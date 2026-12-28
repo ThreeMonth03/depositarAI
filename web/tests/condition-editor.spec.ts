@@ -1292,7 +1292,7 @@ test("catalog filters show exact counts and combine with time and format", async
   expect(restored.result.search?.cards).toHaveLength(1);
 });
 
-test("the BFF rejects a catalog value absent from the sealed vocabulary without advancing the turn", async ({
+test("the website server rejects a catalog value absent from the sealed vocabulary without advancing the turn", async ({
   page,
 }) => {
   await firstSearch(page, "樣本觀測");

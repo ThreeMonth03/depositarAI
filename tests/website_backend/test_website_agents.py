@@ -22,8 +22,11 @@ from depositarai.api.conversation.wire.types import PreviousAnswer, SearchState
 from depositarai.api.shared.model_slots import ModelSlots, current_model_slots
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.public_reply import browser_turn
-from depositarai.website_backend.redis_sessions import _decode
-from depositarai.website_backend.sessions import Session, encode_session
+from depositarai.website_backend.sessions import (
+    Session,
+    decode_session,
+    encode_session,
+)
 from depositarai.website_backend.settings import WebSettings
 from tests.api.conversation.agents.test_answer import Echo, Site, use
 from tests.api.conversation.test_conversation_backend import OurModel, dispatch
@@ -224,7 +227,7 @@ def test_the_shared_session_keeps_the_message_for_the_agent():
     for previous in (before, None):
         raw = encode_session(Session(expires=0, previous_answer=previous))
         assert (b"previous_answer" in raw) == bool(previous)
-        assert _decode(raw).previous_answer == previous
+        assert decode_session(raw).previous_answer == previous
 
 
 def test_the_website_reads_the_same_file_as_the_api(monkeypatch, tmp_path):

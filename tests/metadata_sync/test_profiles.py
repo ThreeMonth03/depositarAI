@@ -13,10 +13,39 @@ from depositarai.operations.metadata_sync import (
     storage,
 )
 from depositarai.operations.metadata_sync.profiles import ProfileSelection
+from tests.catalog.test_catalog_bundle import _resource_enrichment
 from tests.metadata_sync.sync_fixture import SyncFixture, dataset
 
 
 class ProfilesTests(SyncFixture):
+    def test_a_night_that_reads_files_still_warns_about_lost_notes(self):
+        entry = _resource_enrichment()
+        file = entry["context"]
+        resource = {
+            "id": file["resource_id"],
+            "name": file["name"],
+            "format": file["format"],
+            "url": file["url"],
+        }
+        self.rows = [dataset(n) for n in range(1, 11)]
+        self.rows[0].update(name="dataset-one", resources=[resource])
+        baseline = self.baseline(self.sync())
+        for row in self.rows:
+            row["notes"] = ""
+
+        def read_files(_routed, _built, context, _deadline):
+            context[self.rows[0]["id"]] = [entry]
+            return {"included": 1}
+
+        report = self.sync(
+            baseline=baseline,
+            selection=ProfileSelection(
+                carry_profiles=True, read_files=read_files
+            ),
+        )
+        self.assertEqual(1, report["resource_profiles"]["included_count"])
+        self.assertEqual(10, report["diff"]["lost_entries"]["notes"]["count"])
+
     def test_reader_without_carry_is_refused_before_download(self):
         reader = Mock()
         with self.assertRaisesRegex(storage.SyncError, "read_files"):

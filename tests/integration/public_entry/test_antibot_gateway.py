@@ -1,4 +1,4 @@
-"""Real Anubis -> APISIX -> Redis -> BFF acceptance, without a GPU."""
+"""Test Anubis -> APISIX -> Redis -> website server without a GPU."""
 
 import json
 import subprocess

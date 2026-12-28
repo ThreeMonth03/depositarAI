@@ -11,6 +11,7 @@ from depositarai.api.conversation.wire.turn_replies import Reason
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.operations.shared.paths import repository_root
 from depositarai.quality import contract, evaluator
+from depositarai.quality.topic import matches_concepts
 from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
@@ -46,6 +47,12 @@ class SearchQualityTests(unittest.TestCase):
                 self.assertEqual(
                     length > MAX_QUERY_CHARS, "topic_missing" in issues
                 )
+
+    def test_a_search_needs_a_subject_or_an_explicit_browse_flag(self):
+        for fields in ({"topic": None}, {"topic": ""}, {"browse": 1}):
+            value = turn(None)
+            value["response"]["result"]["state"].update(fields)
+            self.assertIn("topic_missing", self.check(value)["issues"])
 
     def test_browse_can_keep_an_empty_topic_or_change_to_a_search(self):
         first, second, third = [
@@ -932,6 +939,69 @@ class QualityPlanTests(unittest.TestCase):
         )
         self.assertEqual(before, plan)
 
+    def test_concepts_require_the_whole_new_subject_in_either_order(self):
+        first = turn(None)
+        second = turn(None, version=2)
+        second["query"] = "改找冬季水鳥"
+        second["expected"].update(
+            topic_changed=True,
+            topic_concepts=[["水鳥", "water birds"], ["冬季", "winter"]],
+        )
+        value = capture(first, second)
+        state = second["response"]["result"]["state"]
+        for topic in ("水鳥冬季", "冬季 水鳥", "WINTER Water Birds"):
+            state["topic"] = topic
+            self.assertEqual("passed", evaluator.evaluate(value)["status"])
+        # A shorter form may come first, and a gap joins no new word.
+        self.assertTrue(
+            matches_concepts(
+                "降雨量 每日", [["日", "每日"], ["雨量", "降雨量"]]
+            )
+        )
+        self.assertTrue(matches_concepts("AB A", [["a"], ["ab"]]))
+        # "aba" occurs twice, but only its second occurrence leaves "ab".
+        self.assertTrue(matches_concepts("ababa", [["aba"], ["ab"]]))
+        self.assertTrue(matches_concepts("C++", [["C++"]]))
+        self.assertFalse(matches_concepts("aab", [["a.b"]]))
+        self.assertFalse(
+            matches_concepts(
+                "air traffic quality", [["traffic"], ["air quality"]]
+            )
+        )
+        for topic in ("烤麵包機", "水鳥", "冬季水鳥青蛙", "水鳥冬季水鳥"):
+            state["topic"] = topic
+            report = evaluator.evaluate(value)
+            self.assertIn(
+                "topic_mismatch", report["cases"][0]["turns"][1]["issues"]
+            )
+
+    def test_invalid_topic_concepts_are_rejected(self):
+        for concepts in (
+            None,
+            [],
+            [[]],
+            ["winter"],
+            "winter",
+            {"winter": ["snow"]},
+            [[""]],
+            [["  "]],
+            [[1]],
+            [["a", "A"]],
+            [["a"], ["a"]],
+            [["a\x00"]],
+            [["a", []]],
+            [["a" * (MAX_QUERY_CHARS + 1)]],
+        ):
+            with self.subTest(concepts=concepts):
+                row = turn(None)
+                row["expected"]["topic_concepts"] = concepts
+                with self.assertRaises(ValueError):
+                    contract.validate_cases(plan_for(capture(row)))
+        row = non_search("rejected", "unsafe")
+        row["expected"]["topic_concepts"] = [["氣候"]]
+        with self.assertRaises(ValueError):
+            contract.validate_cases(plan_for(capture(row)))
+
     def test_topic_change_needs_new_topic_and_consistent_expectations(
         self,
     ):
@@ -968,6 +1038,7 @@ class QualityPlanTests(unittest.TestCase):
     def test_invalid_outcome_expectations_and_boolean_flags_are_rejected(self):
         for fields in (
             {"status": "unavailable"},
+            {"relevance_case": {"category": "rain", "examples": []}},
             {"status": True},
             {"reason": "unsafe"},
             {"status": "clarification_required"},
@@ -1020,9 +1091,16 @@ class QualityPlanTests(unittest.TestCase):
         self.assertEqual(
             {"ok", "clarification_required", "rejected"}, outcomes
         )
-        self.assertRegex(contract.plan_digest(plan), r"^[0-9a-f]{64}$")
+        legacy = copy.deepcopy(plan)
+        for case in legacy["cases"]:
+            for row in case["turns"]:
+                row["expected"].pop("topic_concepts", None)
         self.assertEqual(
             "28a142b52b61288aeed454757a0df6490e92926cfba61f65e2dd15163cdec809",
+            contract.plan_digest(legacy),
+        )
+        self.assertEqual(
+            "cbbcce6fb371e0dc54e91054fc9e0153db2fd213a6f52346dcbec738e7f5bac5",
             contract.plan_digest(plan),
         )
 
@@ -1054,6 +1132,8 @@ class RelevanceQualityTests(unittest.TestCase):
         )
         value = turn(expected["time"], formats=formats, source=metadata)
         value.update(copy.deepcopy(planned))
+        topic = "".join(forms[0] for forms in expected["topic_concepts"])
+        value["response"]["result"]["state"]["topic"] = topic
         search = value["response"]["result"]["search"]
         card = search["cards"][0]
         source = value["source_metadata"][card["dataset_id"]]
@@ -1114,6 +1194,15 @@ class RelevanceQualityTests(unittest.TestCase):
             captured, plan_for(captured), bundle=self.bundle
         )
         return report, report["cases"][0]["turns"][0]
+
+    def test_a_plausible_card_cannot_hide_a_wrong_subject(self):
+        row, _ = self.assessed_turn(
+            "river-quality-csv-confirmed", ["relevant"], 1
+        )
+        row["response"]["result"]["state"]["topic"] = "烤麵包機"
+        report, result = self.evaluate_turn(row)
+        self.assertEqual("failed", report["status"])
+        self.assertEqual(["topic_mismatch"], result["issues"])
 
     def test_plan_covers_the_six_research_scenarios(self):
         self.assertEqual(

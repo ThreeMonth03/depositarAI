@@ -37,8 +37,8 @@ DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
 CATALOG_MISMATCH = "catalog_embedding_mismatch"
 
 
-def catalog_manifest(compose: Mapping[str, str]):
-    return compose.get(CATALOG_MANIFEST, MODEL_DIGEST)
+def catalog_manifest(settings: Mapping[str, str]):
+    return settings.get(CATALOG_MANIFEST, MODEL_DIGEST)
 
 
 def document_text(title: str, content: str):

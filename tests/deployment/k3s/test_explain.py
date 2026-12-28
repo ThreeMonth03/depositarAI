@@ -160,6 +160,104 @@ def test_untrusted_condition_is_never_printed(site, capsys):
     assert "private words" not in capsys.readouterr().out
 
 
+def test_each_form_explains_its_own_cut_before_the_numbers(site, capsys):
+    site.reply = {
+        "reason": "candidate",
+        "rank": 42,
+        "limit": 40,
+        "list_limit": 20,
+        "checked": 40,
+        "joined_limit": 40,
+        "forms": [
+            {
+                "form": "original",
+                "reason": "list_cut",
+                "words": ["雨量"],
+                "matched": [],
+                "bm25": 21,
+                "vector": None,
+            },
+            {
+                "form": "translation",
+                "reason": "candidate",
+                "words": ["rain"],
+                "matched": ["rain"],
+                "bm25": None,
+                "vector": 11,
+            },
+        ],
+    }
+    assert run(site) == 0
+    output = answer(capsys)
+    assert output.index("joined") < output.index("42")
+    assert output.index("list") < output.index("21")
+    assert "雨量" in output and "rain" in output
+    assert "11" in output and "20" in output and "40" in output
+    assert "of these in the record: none" in output
+    assert "rank by words 21, by meaning none" in output
+    assert "rank by words none, by meaning 11" in output
+    assert "Below the list cut" in output
+    assert "Check the title" not in output
+
+
+def test_the_joined_rank_only_appears_if_it_differs(site, capsys):
+    site.reply.update(
+        rank=1,
+        joined_rank=1,
+        list_limit=20,
+        checked=40,
+        joined_limit=40,
+        forms=[
+            {
+                "form": "original",
+                "reason": "page",
+                "words": ["rain"],
+                "matched": ["rain"],
+                "bm25": 1,
+                "vector": None,
+            }
+        ],
+    )
+    assert run(site) == 0
+    assert "Rank in the joined list" not in answer(capsys)
+    site.reply["joined_rank"] = 2
+    assert run(site) == 0
+    assert "Rank in the joined list 2" in answer(capsys)
+
+
+def test_the_largest_public_rank_is_printed(site, capsys):
+    site.reply["rank"] = 9999
+    assert run(site) == 0
+    assert "Rank 9999" in answer(capsys)
+
+
+@pytest.mark.parametrize("rank", [0, True, 10000])
+def test_only_public_ranks_can_be_printed(site, capsys, rank):
+    site.reply["rank"] = rank
+    assert run(site) != 0
+    assert "Rank " not in answer(capsys)
+
+
+def test_untrusted_words_cannot_write_to_the_terminal(site, capsys):
+    site.reply.update(
+        list_limit=20,
+        checked=40,
+        joined_limit=40,
+        forms=[
+            {
+                "form": "original",
+                "reason": "page",
+                "words": ["\x1b[2J"],
+                "matched": [],
+                "bm25": 1,
+                "vector": None,
+            }
+        ],
+    )
+    assert run(site) != 0
+    assert "\x1b" not in capsys.readouterr().out
+
+
 def test_unreadable_settings_stop_before_the_cluster(site, capsys):
     site.config = "missing"
     assert run(site) != 0

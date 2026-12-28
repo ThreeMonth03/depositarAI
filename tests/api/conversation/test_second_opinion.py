@@ -12,7 +12,7 @@ from typing import ClassVar
 from unittest.mock import patch
 
 from depositarai.api.conversation import (
-    catalog_answers,
+    references,
     scope,
     second_opinion,
 )
@@ -621,12 +621,12 @@ class WithoutScopeModelTests(ConversationHTTPCase):
             with (
                 self.subTest(query=query),
                 patch.object(
-                    catalog_answers,
+                    references,
                     "lookups",
                     return_value=CatalogLookups(index, {}),
                 ),
                 patch.object(
-                    catalog_answers,
+                    references,
                     "withdrawals",
                     return_value=SimpleNamespace(ids=frozenset()),
                 ),

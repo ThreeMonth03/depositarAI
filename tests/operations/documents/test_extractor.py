@@ -386,6 +386,10 @@ class ReportContractTests(unittest.TestCase):
                 )
 
     def test_cached_report_must_match_declared_format_and_header_policy(self):
+        with self.assertRaises(extractor.ExtractorError):
+            extractor.validate_report(
+                {**report(), "columns": [""]}, header_policy="absent"
+            )
         value = report()
         self.assertEqual(
             value,
@@ -465,7 +469,12 @@ class ReportContractTests(unittest.TestCase):
             may_require_ocr=True,
         )
         self.assertEqual(value, extractor.validate_report(value))
+        full = {**value, "pages_with_text": 2, "may_require_ocr": False}
+        self.assertEqual(full, extractor.validate_report(full))
         for changes in (
+            {"rows_observed": 1},
+            {"columns": ["site"]},
+            {"pages_with_text": 0},
             {"page_count": True},
             {"page_count": -1},
             {"page_count": 2**31},
@@ -522,6 +531,13 @@ class ReportContractTests(unittest.TestCase):
             status="parse_error", text="", columns=[], rows_observed=None
         )
         self.assertEqual(value, extractor.validate_report(value))
+        for bad in (
+            {"text_truncated": True},
+            {"may_require_ocr": True},
+            {"page_count": 0, "pages_with_text": 0},
+        ):
+            with self.assertRaises(extractor.ExtractorError):
+                extractor.validate_report({**value, **bad})
         value["text"] = "untrusted diagnostic"
         with self.assertRaises(extractor.ExtractorError):
             extractor.validate_report(value)

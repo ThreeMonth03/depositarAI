@@ -9,7 +9,7 @@ from random import Random
 from statistics import fmean
 from typing import Any
 
-from depositarai.api.retrieval.metadata import separate_copies
+from depositarai.api.retrieval.card_fields import separate_copies
 from depositarai.api.retrieval.schemas import relevance_cutoff
 
 from .contract import (
@@ -446,6 +446,7 @@ def _sign_test(gains: int, losses: int) -> float:
 class FirstCards:
     def __init__(self):
         self.ids: dict[str, list[dict[str, str | int]]] = defaultdict(list)
+        self.changes: Counter[str] = Counter()
 
     def record(
         self, key: tuple[str, int], before: Ranking, after: Ranking, pool: Pool
@@ -469,17 +470,22 @@ class FirstCards:
                 (True, False): "losses",
             }
             self.ids[outcome[hit]].append(question)
+            self.changes[key[0]] += hit[1] - hit[0]
 
     def report(self) -> dict[str, Any]:
         both = len(self.ids["both"])
         unchanged = both + len(self.ids["neither"])
         gains, losses = len(self.ids["gains"]), len(self.ids["losses"])
+        # The sign of the mean is the sign of the net change.
+        wins = sum(change > 0 for change in self.changes.values())
+        defeats = sum(change < 0 for change in self.changes.values())
         return {
             "baseline": both + losses,
             "candidate": both + gains,
             "compared": unchanged + gains + losses,
             "unchanged": unchanged,
-            "p_value": _sign_test(gains, losses),
+            "votes": wins + defeats,
+            "p_value": _sign_test(wins, defeats),
             **{
                 name: self.ids[name]
                 for name in (

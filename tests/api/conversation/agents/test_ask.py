@@ -6,19 +6,31 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 
 import pytest
+from pydantic import Field, create_model
 
-from depositarai.api.conversation.agents.ask import STEP
+from depositarai.api.conversation.agents.ask import STEP, step_prompt
 from depositarai.api.conversation.agents.foreign_code import ForeignCode
+from depositarai.api.conversation.agents.load import (
+    MAX_OFFER_CHARS,
+    _tokens,
+    checked_tool,
+    result_space,
+)
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
 from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.shared.answer_model import ReplyError
 from depositarai.api.shared.model_service import ModelService
-from depositarai.extension import Item, List
+from depositarai.extension import Agent, Form, Item, List, ToolError
 from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.transport.http import HTTPResponse
-from tests.api.conversation.test_conversation_backend import OurModel, dispatch
+from tests.api.conversation.test_conversation_backend import (
+    EXPECTED_MODEL,
+    OPTIONS,
+    OurModel,
+    dispatch,
+)
 from tests.support.loopback import serve_loopback
 
 from .test_answer import Echo, Site, use
@@ -26,21 +38,20 @@ from .test_answer import Echo, Site, use
 WANTED = {"word": "hello"}
 
 
-def _tokens(text):
-    ascii_chars = sum(c.isascii() for c in text)
-    return len(text) - ascii_chars + (ascii_chars + 2) // 3
-
-
-@pytest.mark.parametrize("long_list", [False, True])
+@pytest.mark.parametrize("kind", ["text", "list", "empty"])
 def test_the_largest_agent_keeps_its_instructions_and_results(
-    monkeypatch, long_list
+    monkeypatch, kind
 ):
     async def inline(self, function, *args, seconds):
         return function(*args)
 
     monkeypatch.setattr(ForeignCode, "run", inline)
     result = "魚" * 998
-    if long_list:
+    words = list(map(str, range(8)))
+    if kind == "empty":
+        words = [word + "魚" * 1799 for word in words]
+        result = ""
+    if kind == "list":
         result = List(
             items=[Item(text="魚" * 300, note="水") for _ in range(20)]
         )
@@ -54,7 +65,7 @@ def test_the_largest_agent_keeps_its_instructions_and_results(
     fixed = _tokens(sample.asked[0]["prompt"])
     length = 1 + 16384 - 2048 - 3 * 512 - 512 - 2000 - fixed
     monkeypatch.setattr(Echo, "purpose", "查" * length)
-    site = Site(*(use(str(n)) for n in range(8)), {"answer": "好"}, **settings)
+    site = Site(*(use(word) for word in words), {"answer": "好"}, **settings)
     question = "請問" * 256
     reply = site.ask(
         question,
@@ -63,21 +74,12 @@ def test_the_largest_agent_keeps_its_instructions_and_results(
     )
     assert reply.message == "好"
     assert len(site.asked) == 9
-    model = OurModel('{"answer":"好"}')
-    for request in site.asked:
-        dispatch(STEP, request, model)
-    for _, body in model.requests:
-        sent = json.loads(body)
-        options = sent["options"]
-        messages = sent["messages"]
-        assert messages[0]["content"].startswith(prompt)
-        given = json.loads(messages[1]["content"])
-        assert given["message"] == question
-        used = sum(_tokens(m["content"]) for m in messages)
-        assert used + options["num_predict"] < options["num_ctx"]
+    _check_requests(site, prompt, question)
     results = [step["result"] for step in site.last_steps()]
     used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
-    if long_list:
+    if kind == "empty":
+        assert results == [""] * 8
+    elif kind == "list":
         assert used <= 2000
         for preview in results:
             assert list(preview["titles"]) == [str(n) for n in range(1, 21)]
@@ -90,6 +92,103 @@ def test_the_largest_agent_keeps_its_instructions_and_results(
         SettingsError, match="agents.helper: .*fewer than 2000"
     ):
         Site(**settings)
+
+
+def _check_requests(site, prompt, question):
+    model = OurModel('{"answer":"好"}')
+    for request in site.asked:
+        dispatch(STEP, request, model)
+    for _, body in model.requests:
+        sent = json.loads(body)
+        options = sent["options"]
+        messages = sent["messages"]
+        assert messages[0]["content"].startswith(prompt)
+        given = json.loads(messages[1]["content"])
+        assert given["message"] == question
+        used = sum(_tokens(m["content"]) for m in messages)
+        assert used + options["num_predict"] <= options["num_ctx"]
+
+
+@pytest.mark.parametrize(
+    ("steps", "room", "char", "size", "batch"),
+    [
+        (1, 2000, "魚", 20000, 1),
+        (2, 2001, "x", 8000, 1),
+        (3, 2500, '"', 1000, 2),
+        (4, 3999, "\\", 1800, 3),
+        (5, 4000, "魚", 1, 1),
+        (6, 7999, "x", 5000, 6),
+        (7, 8000, "魚", 3000, 2),
+        (8, 2000, "魚", 1800, 1),
+        (8, 2000, "\x00", 500, 8),
+    ],
+)
+def test_all_calls_fit_with_errors_and_escaped_text(
+    monkeypatch, steps, room, char, size, batch
+):
+    async def inline(self, function, *args, seconds):
+        return function(*args)
+
+    received, checked = [], []
+
+    def run(self, request):
+        received.append(request.word)
+        if request.word[0] in "0246":
+            raise ToolError("bad " + char * 500)
+        return char * 9000
+
+    def answer(self, turn):
+        checked.extend(step.input["word"] for step in turn.steps)
+        return turn.reply
+
+    monkeypatch.setattr(ForeignCode, "run", inline)
+    monkeypatch.setattr(Echo, "run", run)
+    monkeypatch.setattr(Agent, "answer", answer)
+    prompt = "說明" * 1500
+    settings = {"prompt": prompt, "tools": ["echo"], "steps": steps}
+    monkeypatch.setattr(Echo, "purpose", "查")
+    fixed = _tokens(step_prompt(prompt, {"echo": checked_tool(Echo(), None)}))
+    spare = 16384 - 2048 - 3 * 512 - 512 - fixed
+    monkeypatch.setattr(Echo, "purpose", "查" * (1 + spare - room))
+    words = [str(n) + char * size for n in range(steps)]
+    calls = [use(*words[i : i + batch]) for i in range(0, steps, batch)]
+    site = Site(*calls, {"answer": "好"}, **settings)
+    assert site.extensions.agents["helper"].results_chars == room
+    question = "請" * 512
+    site.ask(
+        question,
+        state={"topic": "海" * 512},
+        previous_answer={"agent": "helper", "message": char * 512},
+    )
+    _check_requests(site, prompt, question)
+    assert received == checked == words
+    history = site.last_steps()
+    assert len(history) == steps
+    outcomes = [step.get("error", step.get("result")) for step in history]
+    used = sum(len(json.dumps(o, ensure_ascii=False)) for o in outcomes)
+    assert used <= room
+    _check_room(history, char, size, used)
+    for n, step in enumerate(history):
+        assert step["tool"] == "echo"
+        assert step["input"] in (None, {"word": words[n]})
+        if n % 2:
+            assert step["result"]
+        else:
+            assert step["error"].startswith("bad ")
+            assert step["failure"] == "no_result"
+    if size == 1800 and steps == 8:
+        assert any(step["input"] is None for step in history)
+
+
+def _check_room(history, char, size, used):
+    if size == 20000:
+        assert history[0]["input"] is None
+    if size == 1:
+        assert all(step["input"] for step in history)
+        assert used == 4000
+    if char == "\x00":
+        assert history[0]["error"].endswith("…")
+        assert history[1]["result"]["start"].startswith('"\\u0000')
 
 
 def test_an_ascii_remainder_still_takes_a_token(monkeypatch):
@@ -108,6 +207,36 @@ def test_an_ascii_remainder_still_takes_a_token(monkeypatch):
     monkeypatch.setattr(Echo, "purpose", fit + "x")
     with pytest.raises(SettingsError, match="fewer than 2000"):
         Site(**settings)
+
+
+def test_the_prompt_shows_the_default_of_a_field():
+    class Lookup(Echo):
+        class Input(Form):
+            word: str | None
+            limit: int = Field(3, alias="max-items")
+            page: int = 1
+
+    tool = checked_tool(Lookup(), None)
+    prompt = step_prompt("Help.", {"lookup": tool})
+    line = prompt.split("lookup: Return the word.\n")[1].splitlines()[0]
+    fields = json.loads(line)
+    assert fields["word"] == tool.form["properties"]["word"]
+    assert fields["max-items"] == {"type": "integer", "default": 3}
+    assert fields["page"] == {"type": "integer", "default": 1}
+    assert tool.form["properties"]["page"] == {"type": "integer"}
+
+
+def test_the_limit_of_the_offer_counts_what_the_model_reads(monkeypatch):
+    fields = {f"field_{n}": (int, 1000 + n) for n in range(30)}
+    monkeypatch.setattr(Echo, "Input", create_model("Many", **fields))
+    tool = checked_tool(Echo(), None)
+    size = len(step_prompt("", {"echo": tool})) - len(step_prompt("", {}))
+    purpose = Echo.purpose + "x" * (MAX_OFFER_CHARS - size)
+    monkeypatch.setattr(Echo, "purpose", purpose)
+    assert result_space("", {"echo": tool})
+    monkeypatch.setattr(Echo, "purpose", purpose + "x")
+    with pytest.raises(SettingsError, match="fewer tools"):
+        result_space("", {"echo": tool})
 
 
 def test_the_prompt_and_tool_fields_fit_together():
@@ -241,6 +370,10 @@ def test_each_request_offers_only_the_uses_left(monkeypatch):
     first, second, last = [json.loads(body) for _, body in transport.requests]
     answer = last["format"]
     assert answer["required"] == ["answer"]
+    for request in (first, second, last):
+        assert request["options"] == OPTIONS
+        assert request["think"] == "low"
+        assert request["model"] == EXPECTED_MODEL
     for request, left in ((first, 2), (second, 1)):
         batch, allowed = request["format"]["anyOf"]
         assert allowed == answer

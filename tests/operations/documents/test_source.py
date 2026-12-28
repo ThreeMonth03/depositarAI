@@ -6,6 +6,7 @@ import shlex
 import subprocess
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -40,6 +41,9 @@ class DocumentSourceTests(unittest.TestCase):
             "https://data.depositar.io/data.csv?secret=private",
             "https://data.depositar.io/data.csv#fragment",
             "https://data.depositar.io.evil.test/data.csv",
+            "https://notdata.depositar.io/data.csv",
+            "https://data.depositar.io",
+            "https://:@data.depositar.io/data.csv",
             "https://data.depositar.io/files/..%2Fdata.csv",
             "https://data.depositar.io/files/.%2e/data.csv",
             "https://data.depositar.io/files/a%5Cb.csv",
@@ -65,6 +69,7 @@ class DocumentSourceTests(unittest.TestCase):
             "",
             "https://data.depositar.io/data\n.csv",
             "https://data.depositar.io/data .csv",
+            "https://data.depositar.io/data\x7f.csv",
             "https://[broken/data.csv",
             "https://data.depositar.io/\ud800.csv",
             "https://data.depositar.io:+443/data.csv",
@@ -82,6 +87,27 @@ class DocumentSourceTests(unittest.TestCase):
                 ):
                     source.fetch(resource(url=url))
             run.assert_not_called()
+
+    def test_source_must_be_under_the_configured_catalog_path(self):
+        site = replace(source.SITE, address="https://example.test/data")
+        with patch.object(source, "SITE", site):
+            source.source_identity(resource(url=site.address + "/a.csv"))
+            with self.assertRaises(source.SourceError):
+                source.source_identity(resource(url=site.address + "2/a.csv"))
+
+    def test_exact_source_limits_are_usable(self):
+        prefix = "https://data.depositar.io/"
+        item = resource(
+            url=prefix + "x" * (2048 - len(prefix)),
+            id="a b" + "x" * 125,
+            format="CSV" + " " * 125,
+            last_modified="x" * 128,
+            size=0,
+        )
+        self.assertEqual(source.source_identity(item)["declared_size"], 0)
+        item["size"] = source.MAX_FILE_BYTES
+        with patch.object(source, "_run", return_value=(0, response())):
+            self.assertEqual(source.fetch(item)[0], b"station,pH\nA,7.2\n")
 
     def test_key_identity_contains_no_raw_url_or_unrelated_metadata(self):
         item = resource(url="https://data.depositar.io:443/data.csv")
@@ -104,6 +130,7 @@ class DocumentSourceTests(unittest.TestCase):
                 {"format": "ZIP"},
                 {"id": ""},
                 {"last_modified": []},
+                {"last_modified": "a\nb"},
                 {"last_modified": "\ud800"},
             ):
                 with (
@@ -148,6 +175,8 @@ class DocumentSourceTests(unittest.TestCase):
         )
 
     def test_informational_response_and_exact_content_length(self):
+        raw = b"HTTP/1.1 100 Continue\r\n\r\n" + response()
+        self.assertEqual(source._response(raw)[0], b"station,pH\nA,7.2\n")
         raw = b"HTTP/1.1 103 Early Hints\r\nLink: ignored\r\n\r\n" + response(
             b"abc", headers=[b"Content-Length: 3"]
         )
@@ -197,6 +226,14 @@ class DocumentSourceTests(unittest.TestCase):
             ),
             (
                 response(b"abc", headers=[b"Content-Length: -3"]),
+                "document_source_headers_invalid",
+            ),
+            (
+                response(headers=[b"Transfer-Encoding: gzip"]),
+                "document_source_headers_invalid",
+            ),
+            (
+                response(headers=[b"Content-Length: \xb2"]),
                 "document_source_headers_invalid",
             ),
             (b"not http\r\n\r\nabc", "document_source_headers_invalid"),
@@ -472,6 +509,8 @@ class DocumentSourceTests(unittest.TestCase):
         self.assertEqual(observed, body)
         self.assertIs(type(observed), bytes)
         self.assertEqual(metadata["etag"], "ÿ")
+        _, headers = source._response(response(body, headers=[b"ETag: A B"]))
+        self.assertEqual(headers["etag"], "A B")
         for name, key, limit in (
             ("Content-Type", "content_type", 256),
             ("ETag", "etag", 512),

@@ -149,6 +149,9 @@ def _downgrade_offers(search: dict[str, Any], version: int):
     for card in search.get("cards", ()):
         if version < FORMAT_MATCH_VERSION:
             card.pop("format_match", None)
+            presentation = card.get("presentation") or {}
+            if presentation.pop("file_names", None) and not presentation:
+                del card["presentation"]
         if version < PLACE_RELATION_VERSION:
             card.pop("place_relation", None)
     if version < ALTERNATIVES_VERSION:

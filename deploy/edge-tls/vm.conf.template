@@ -105,7 +105,7 @@ http {
             js_content maintenance.respond;
         }
         set $vm_maintenance_path '@VM_MAINTENANCE_PATH@';
-        # Preserve the BFF status and error code for an upstream failure.
+        # Preserve the website server status and error code for an upstream failure.
         proxy_intercept_errors off;
         proxy_ssl_server_name on;
         proxy_ssl_name @ORIGIN_NAME@;

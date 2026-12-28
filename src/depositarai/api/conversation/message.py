@@ -17,21 +17,23 @@ from depositarai.api.shared.model_slots import ModelSlots
 from depositarai.api.shared.stages import Action, record_planning, stage_status
 from depositarai.http_server.request_audit import log_diagnostic
 
-from . import catalog_answers, scope, second_opinion
+from . import (
+    references,
+    scope,
+    second_opinion,
+)
 from .agents import answer as agents
 from .agents.catalog_search import SEARCH_MODELS
 from .context import TurnContext
 from .flow import MessagePiece
-from .turn.mentions import (
-    Mention,
-    committed_year,
-    only_conditions,
-    read_mentions,
-)
+from .turn.mention_parts import Mention
+from .turn.mentions import read_mentions
+from .turn.period_mentions import committed_year
 from .turn.roles import (
     KINDS,
     OVERRULED_KINDS,
 )
+from .turn.topic_text import only_conditions
 from .wire.public_replies import MESSAGES
 from .wire.turn_replies import TurnResponse
 from .wire.types import SearchState, TurnRequest
@@ -78,7 +80,7 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
     async def run(self, turn: TurnContext[TurnRequest], value: TurnRequest):
         turn.use_message(value)
         with observe_stage("Read"):
-            ids = await catalog_answers.reference(turn.settings, value.query)
+            ids = await references.reference(turn.settings, value.query)
             facets = turn.retrieval.facets
             bundle = facets.bundle
             return "read", self.read_conditions(
@@ -277,7 +279,7 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
                 raise BackendFailure("nobody has checked the message")
         if opinion == "distress":
             return opinion, None
-        ids = await catalog_answers.named(turn.settings, request.query)
+        ids = await references.named(turn.settings, request.query)
         # An ID alone can look like a text without a meaning.
         decision = "search" if ids and opinion == "nothing" else ""
         verdict = scope.corrected(

@@ -21,7 +21,7 @@ from depositarai.api.conversation.wire.turn_replies import (
 )
 from depositarai.api.conversation.wire.types import ShownRecord, TurnRequest
 from depositarai.api.retrieval import index, pipeline
-from depositarai.api.retrieval.metadata import NO_LICENCE
+from depositarai.api.retrieval.card_fields import NO_LICENCE
 from depositarai.api.shared.admission import Busy, ScoreCacheSessionKey
 from depositarai.api.shared.backend_contract import (
     BackendBusy,
@@ -41,7 +41,7 @@ from tests.catalog.test_verify_projection import (
 from tests.support.answer_model import answering
 from tests.support.dataset_fixtures import ConversationFixture, in_memory
 
-from .test_catalog_followups import about_dataset
+from .fixtures.records import about_dataset
 
 ROOT = Path(__file__).parents[3]
 PONDS, BATS, TRAILS, WELLS = (
@@ -944,7 +944,7 @@ def test_a_withdrawn_dataset_is_not_named(
 ):
     def withdraw_after_the_call(payload: dict[str, Any]):
         monkeypatch.setattr(
-            "depositarai.api.conversation.catalog_answers.withdrawals",
+            "depositarai.api.conversation.catalog_records.withdrawals",
             lambda _: SimpleNamespace(ids={PONDS}),
         )
         return choice(payload)

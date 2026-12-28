@@ -1,8 +1,8 @@
 """Record each scheduled refresh for the host heartbeat to check.
 
 The refresh and the heartbeat run under different accounts. The record holds
-only a status, two times, fixed texts and days left on the client credential,
-so every local account may read it.
+only a status, times, fixed texts, days left on the client credential and
+counts with public dataset IDs, so every local account may read it.
 Its directory belongs to the refresh account, and only that can write there.
 """
 
@@ -18,6 +18,7 @@ from typing import Any
 from uuid import uuid4
 
 from depositarai import private_io
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations import refresh_policy
 from depositarai.serialization import canonical_json, strict_json
 
@@ -57,6 +58,7 @@ class Progress:
         self.capacity: dict | None = None
         self.oversized_record_ids: list | None = None
         self.files: dict | None = None
+        self.lost_entries: dict | None = None
         self.seconds: dict[str, int] = {}
 
     @property
@@ -205,6 +207,48 @@ def _record_files(status: dict[str, Any], previous: Mapping[str, Any]):
             )
 
 
+def _lost_entries(result: Mapping[str, Any]):
+    """Only fixed names, counts and three public IDs may cross accounts."""
+    fields = (
+        "licence",
+        "notes",
+        "formats",
+        "time",
+        "place",
+        "process",
+        "tags",
+        "publisher",
+        "language",
+        "data_type",
+    )
+    losses = result.get("lost_entries")
+    if not isinstance(losses, dict):
+        return {}
+    safe = {}
+    for field in fields:
+        row = losses.get(field)
+        if not isinstance(row, dict):
+            continue
+        count, shared, ids = (
+            row.get("count"),
+            row.get("shared"),
+            row.get("examples"),
+        )
+        if (
+            type(count) is int
+            and type(shared) is int
+            and refresh_policy.warn_of_loss(count, shared)
+            and isinstance(ids, list)
+            and len(ids) == 3
+            and all(
+                isinstance(key, str) and CKAN_UUID.fullmatch(key)
+                for key in ids
+            )
+        ):
+            safe[field] = {"count": count, "shared": shared, "examples": ids}
+    return {"lost_entries": safe} if safe else {}
+
+
 def _diagnosis(result: Mapping[str, Any]):
     """Use the same allowlist across both sides of the public record."""
     outcome = result["status"]
@@ -268,6 +312,7 @@ def _publish(result: Mapping[str, Any], attempt: str | None):
         status["attempt"] = attempt
     details = _diagnosis(result)
     status.update(details)
+    status.update(_lost_entries(result))
     status.update(refresh_policy.next_step(status))
     if "kubeconfig" in result:
         status["kubeconfig"] = _credential(result)
@@ -383,6 +428,7 @@ def last_refresh(journal: Mapping[str, Any] | None = None):
         if "kubeconfig" in record:
             result["kubeconfig"] = _credential(record)
         result.update(_file_streak(record))
+        result.update(_lost_entries(record))
         if since := _download_failure():
             result["download_failed_since"] = since
     except _INVALID:

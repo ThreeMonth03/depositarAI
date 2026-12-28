@@ -290,7 +290,7 @@ http {
         location /assets/ {
             limit_req zone=files_ip burst=@@FILE_BURST@@ nodelay;
             limit_req zone=files_global burst=@@FILE_BURST@@ nodelay;
-            # Leave connections of the BFF to private requests.
+            # Reserve website server connections for private requests.
             limit_conn file_connections 12;
             root /;
             try_files "" $entry_destination;

@@ -54,7 +54,9 @@ from depositarai.operations.catalog import (
 from depositarai.operations.catalog import errors as catalog_errors
 from depositarai.operations.deployment import certificate_check
 from depositarai.operations.deployment.install import nightly
-from depositarai.operations.deployment.install import run as install
+from depositarai.operations.deployment.install import (
+    recovery as install_recovery,
+)
 from depositarai.operations.deployment.refresh import (
     candidate as refresh_candidate,
 )
@@ -129,6 +131,10 @@ class RefreshFixture(unittest.TestCase):
     seed_template = None
 
     @classmethod
+    def setUpClass(cls):
+        cls.enterClassContext(cls.shared_seed())
+
+    @classmethod
     @contextmanager
     def shared_seed(cls):
         """Build the starting catalog once, before any failure is armed."""
@@ -186,7 +192,8 @@ class RefreshFixture(unittest.TestCase):
         self.seed = copy.deepcopy(template.seed)
         # build_seed already verified this immutable snapshot. The refresh
         # still loads and verifies the private copy on disk.
-        self.bundle = template.bundle
+        # Keep the bundle's lazy lookups private too.
+        self.bundle = replace(template.bundle)
 
     def setUp(self):
         directory = TemporaryDirectory()
@@ -1719,10 +1726,6 @@ class NightlyCuts(RefreshFixture):
 
 
 class RefreshTests(RefreshFixture):
-    @classmethod
-    def setUpClass(cls):
-        cls.enterClassContext(cls.shared_seed())
-
     def test_an_unreachable_index_is_not_a_mismatch(self):
         self.extent(EXTENT_A)
         self.set_window()
@@ -2144,10 +2147,10 @@ class RefreshTests(RefreshFixture):
         service = self.cluster.get("service", record.API)
         with self.subTest("recovery"):
             with (
-                patch.object(install, "_get", return_value=service),
+                patch.object(install_recovery, "_get", return_value=service),
                 self.assertRaisesRegex(record.RefreshStateError, missing),
             ):
-                install._recovery([{"status": "deployed"}], False)
+                install_recovery._recovery([{"status": "deployed"}], False)
         with self.subTest("hourly"):
             with self.assertRaisesRegex(
                 record.RefreshStateError, missing
@@ -4359,6 +4362,61 @@ class LargeRecord(bytes):
 
     def __len__(self):
         return 20 * 1024**2
+
+
+class FieldLossTests(RefreshFixture):
+    document_count = 12
+
+    def prepare_rows(self):
+        super().prepare_rows()
+        for row in self.rows:
+            row.update(
+                start_time="2024-01-01",
+                license_id="cc-by",
+                license_title="CC-BY 4.0",
+                tags=[{"name": "rain"}],
+                organization={"title": "雨量站 Rain Lab"},
+                process_step="Read twice",
+            )
+
+    def test_losses_warn_but_the_catalog_goes_live(self):
+        for row in self.rows[:10]:
+            row.update(
+                start_time="2024/01/01",
+                notes="",
+                subjects=row.pop("tags"),
+                organization={"title": "Rain Lab"},
+                process_step="",
+            )
+        self.set_window()
+        code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        self.assertEqual(
+            result["bundle_id"], self.state()["active"]["bundle_id"]
+        )
+        examples = [row["id"] for row in self.rows[:3]]
+        expected = {
+            name: {"count": 10, "shared": 12, "examples": examples}
+            for name in ("time", "notes", "tags", "process")
+        }
+        saved = json.loads((self.root / "last-run.json").read_bytes())
+        for outcome in (result, saved, refresh_status.last_refresh()):
+            self.assertEqual(expected, outcome["lost_entries"])
+        self.assertEqual(result["next_step"], saved["next_step"])
+        self.assertIn("10/12", saved["next_step"])
+        code, preflight = self.run_cli("--preflight")
+        self.assertEqual(0, code)
+        self.assertEqual(expected, preflight["last_refresh"]["lost_entries"])
+        self.assertEqual("ok", refresh_status.check())
+
+    def test_ordinary_night_has_no_warning(self):
+        for row in self.rows:
+            row.update(title="New title", license_title="CC-BY 3.0")
+        self.set_window()
+        code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        self.assertNotIn("lost_entries", result)
+        self.assertNotIn("next_step", result)
 
 
 class VectorReuseLimitTests(RefreshFixture):

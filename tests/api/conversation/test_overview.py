@@ -12,7 +12,10 @@ import pytest
 
 from depositarai import eligibility, site
 from depositarai.api.conversation.overview import ask as overview
-from depositarai.api.conversation.overview import sentences
+from depositarai.api.conversation.overview import (
+    rendering,
+    sentences,
+)
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.wire.public_replies import (
     OVERVIEW_COUNTS_HEADER,
@@ -33,7 +36,6 @@ from tests.api.conversation.test_conversation_backend import (
 from tests.support.dataset_fixtures import (
     IDS,
     ConversationHTTPFixture,
-    condition_document,
 )
 from tests.support.overview_fixtures import (
     FakePlanner,
@@ -84,20 +86,6 @@ def text(explanation, english=False, request="找水質資料", **values):
         english=english,
     )
     return item["text"]
-
-
-def test_a_requested_place_is_not_a_word_of_the_publisher():
-    record = dataset_input(
-        1,
-        document(IDS[0], title="水質", notes=""),
-        conditions(None, None),
-        place="county:65000100",
-    )
-    assert "淡水" in sentences.absent_words("淡水", record)
-    [item] = shown(
-        draft(1, "記錄淡水區水質"), datasets=[record], request="淡水區"
-    )
-    assert "記錄淡水區" not in item["text"]
 
 
 def test_a_publisher_does_not_locate_observations():
@@ -246,38 +234,6 @@ def test_the_writer_sees_the_asked_column_at_every_position(
     [sent] = json.loads(overview.model_input(question, [record]))["datasets"]
     expected = names[:16] if position < 16 else [*names[:15], name]
     assert sent["resources"][0]["columns"] == expected
-
-
-def test_the_writer_does_not_change_the_checks_or_absent_words():
-    names = [f"欄位{n}" for n in range(20)] + ["鹽度"]
-    record = _tables(names)
-    before = list(sentences._fields(record))
-    absent = sentences.absent_words("鹽度與濁度", record)
-    [sent] = json.loads(overview.model_input("鹽度與濁度", [record]))[
-        "datasets"
-    ]
-    assert sent["resources"][0]["columns"] == [*names[:15], "鹽度"]
-    assert list(sentences._fields(record)) == before
-    assert record["resources"][0].more_columns == names[16:]
-    assert sent["not_in_record"] == absent
-    assert "鹽度" not in "".join(sent["not_in_record"])
-    assert "濁度" in "".join(sent["not_in_record"])
-
-
-@pytest.mark.parametrize(("size", "question"), [(16, "salt"), (21, "rain")])
-def test_the_writer_keeps_the_same_bytes_without_a_selection(size, question):
-    record = _tables([f"field{i}" for i in range(size - 1)] + ["salt"])
-    original = {
-        key: value
-        for key, value in record.items()
-        if key not in {"coverage", "file_years"}
-    }
-    if absent := sentences.absent_words(question, record):
-        original["not_in_record"] = absent
-    expected = {"request": question, "datasets": [original]}
-    assert overview.model_input(question, [record]) == json.dumps(
-        expected, ensure_ascii=False
-    )
 
 
 def test_each_file_keeps_its_own_matches_in_file_order():
@@ -476,7 +432,7 @@ def test_shared_file_evidence_does_not_choose_a_preview():
 
 
 def test_summary_uses_the_same_remarks_as_the_card():
-    from depositarai.api.retrieval.metadata import fallback
+    from depositarai.api.retrieval.card_text import fallback
 
     doc = document(IDS[0], notes="")
     remarks = "僅限花蓮縣試測。" * 60
@@ -604,6 +560,92 @@ def test_file_year_needs_a_name_on_the_card():
         assert item.get("field") == expected
 
 
+def test_a_format_alone_cannot_describe_a_file():
+    result = text("收錄雨量，PDF", description="PDF")
+    assert "收錄雨量" in result and "PDF" not in result
+
+
+@pytest.mark.parametrize(
+    "claim", ["reports rainfall in pdfs", "收錄 PDFs 的雨量", "收錄 swat 模擬"]
+)
+def test_unlisted_formats_and_changed_spellings_are_dropped(claim):
+    result = text(
+        claim, claim.isascii(), description="SWAT and PDFs", formats=["CSV"]
+    )
+    assert claim not in result
+
+
+def test_the_first_clause_can_add_information_to_a_short_title():
+    claim = "列出平均值，說明採樣方法"
+    assert claim in text(claim, title="雨量平均值")
+
+
+@pytest.mark.parametrize("query", ["找淡水區潮位", "tides in Tamsui District"])
+def test_an_unknown_town_cannot_be_a_full_match(query):
+    record = dataset_input(
+        1, document("a"), conditions(None, None), place="county:65000100"
+    )
+    [item] = shown(
+        draft(1, "records tides" if query.isascii() else "收錄潮位"),
+        datasets=[record],
+        request=query,
+        english=query.isascii(),
+    )
+    assert ("partly" if query.isascii() else "部分") in item["text"]
+
+
+@pytest.mark.parametrize(
+    ("description", "claim"),
+    [
+        ("大安區", "記錄臺灣北部的雨量"),
+        ("大安區", "records rainfall in northern Taiwan"),
+        ("臺北市、臺中市、大安區", "記錄臺北市大安區雨量"),
+        ("臺北市、宜蘭縣、大安區", "記錄臺北市大安區雨量"),
+        ("臺北市、基隆市、中山區", "記錄臺北市中山區雨量"),
+        ("大安區", "記錄臺北市雨量"),
+    ],
+)
+def test_a_shared_district_needs_unambiguous_evidence(description, claim):
+    result = text(
+        claim, claim.isascii(), claim, title="Tides", description=description
+    )
+    assert claim not in result
+
+
+def test_a_county_does_not_resolve_an_ambiguous_river_across_fields():
+    words = "記錄臺北市大安河雨量"
+    assert words not in text(words, title="臺北市", description="大安河")
+
+
+def test_a_denial_of_a_place_needs_no_positive_evidence():
+    words = "記錄嘉義市雨量，未提及臺南市"
+    assert words in text(words, title="雨量", description="嘉義市")
+
+
+def test_a_county_on_a_multi_county_card_can_support_a_place():
+    facts = conditions(None, None)
+    facts["extent"] = {
+        "provenance": "inferred_region",
+        "codes": ["10008070", "67000010"],
+    }
+    record = dataset_input(1, document("a"), facts, place="county:65000100")
+    words = "收錄南投縣雨量"
+    [item] = shown(draft(1, words), datasets=[record])
+    assert words in item["text"] and item["field"] == "place"
+    assert "部分" in item["text"]
+    words = "收錄中部雨量"
+    [item] = shown(draft(1, words), datasets=[record])
+    assert words not in item["text"]
+
+
+def test_a_confirmed_partial_match_can_lead_the_summary():
+    first = draft(1, "收錄雨量")
+    assert not shown(first, confirmed_sources=[2])
+    second = draft(2, "收錄水溫", "partly")
+    items = shown(first, second, confirmed_sources=[2])
+    assert [item["sources"] for item in items] == [[1], [2]]
+
+
 class ComposedSentenceTests(unittest.TestCase):
     def test_a_file_needs_a_preview_field_and_a_valid_id(self):
         for field, key in (
@@ -652,7 +694,7 @@ class ComposedSentenceTests(unittest.TestCase):
                 items, counts = overview.checked_sentences(
                     [draft(1, words)], [record], query, english=words.isascii()
                 )
-                expected = sentences.sentence(
+                expected = rendering.sentence(
                     record, None, query, english=words.isascii()
                 )
                 self.assertEqual(items, [{"text": expected, "sources": [1]}])
@@ -681,15 +723,6 @@ class ComposedSentenceTests(unittest.TestCase):
                     words,
                     text(words, words.isascii(), title=title, description=""),
                 )
-
-    def test_the_other_spelling_of_a_place_is_not_reported_as_absent(self):
-        for title in ("臺南河川", "台南河川"):
-            for request in ("臺南水質", "台南水質"):
-                with self.subTest(title=title, request=request):
-                    self.assertEqual(
-                        [request[1:]],
-                        sentences.absent_words(request, {"title": title}),
-                    )
 
     def test_places_in_the_model_input_files_support_a_summary(self):
         files = (
@@ -825,238 +858,6 @@ class ComposedSentenceTests(unittest.TestCase):
             words = "lists residents of Taipei"
             self.assertIn(words, text(words, True, "Taipei"))
 
-    def test_the_title_leads_and_the_explanation_follows(self):
-        self.assertEqual(
-            "〈綠島溪流水質〉收錄溪流的水溫。", text("收錄溪流的水溫。")
-        )
-        self.assertEqual(
-            "“綠島溪流水質” covers stream temperature.",
-            text("covers stream temperature.", english=True),
-        )
-
-    def test_the_period_comes_from_the_catalog(self):
-        for start, end, chinese, english in (
-            ("2023", "2025", "2023–2025 年", "2023–2025"),
-            ("2023", "2023", "2023 年", "2023"),
-            ("2022-06-01", None, "2022 年 6 月起", "from June 2022"),
-            (None, "2022", "至 2022 年", "until 2022"),
-            ("2023-01-01", "2023-12-31", "2023 年", "2023"),
-            ("2018-03", "2024-05", "2018–2024 年", "2018–2024"),
-            (
-                "2023-05",
-                "2023-08",
-                "2023 年 5 月至 8 月",
-                "May to August 2023",
-            ),
-            (
-                "2022-10-03",
-                "2023-03-01",
-                "2022 年 10 月至 2023 年 3 月",
-                "October 2022 to March 2023",
-            ),
-            ("2023-05-01", "2023-05-09", "2023 年 5 月", "May 2023"),
-            (
-                "2024",
-                "2024-02",
-                "2024 年至 2024 年 2 月",
-                "2024 to February 2024",
-            ),
-            (
-                "2024-11",
-                "2024",
-                "2024 年 11 月至 2024 年",
-                "November 2024 to 2024",
-            ),
-        ):
-            with self.subTest(start=start, end=end):
-                coverage = {"start": start, "end": end}
-                self.assertEqual(
-                    f"〈綠島溪流水質〉收錄水溫（{chinese}）。",
-                    text("收錄水溫", coverage=coverage),
-                )
-                self.assertEqual(
-                    f"“綠島溪流水質” covers temperature ({english}).",
-                    text("covers temperature", True, coverage=coverage),
-                )
-
-    def test_an_invalid_period_is_left_out(self):
-        for start, end in (
-            ("unknown", None),
-            ("2024-02-30", None),
-            ("2024", "2024/06"),
-            ("2025", "2023"),
-        ):
-            with self.subTest(start=start, end=end):
-                invalid = dataset(coverage={"start": start, "end": end})
-                self.assertEqual(
-                    ["〈綠島溪流水質〉收錄水溫。", "〈魚類〉收錄魚類。"],
-                    [
-                        item["text"]
-                        for item in shown(
-                            draft(1, "收錄水溫"),
-                            draft(2, "收錄魚類"),
-                            datasets=[invalid, dataset("魚類")],
-                        )
-                    ],
-                )
-
-    def test_at_most_three_formats_are_named_and_the_asked_ones_first(self):
-        labels = ["ZIP", "網頁連結", "CSV", "csv", "JPEG", "PDF", "evil.test"]
-        for request, english, ending in (
-            ("水質有哪些格式", False, "（ZIP、CSV、JPEG）。"),
-            ("水質 ＰＤＦ檔", False, "（PDF、ZIP、CSV）。"),
-            ("jpg photos of water", True, " (JPEG, ZIP, CSV)."),
-        ):
-            with self.subTest(request=request):
-                words = "covers water" if english else "收錄水溫"
-                sentence = text(words, english, request, formats=labels)
-                self.assertTrue(sentence.endswith(words + ending), sentence)
-        self.assertEqual(
-            "〈綠島溪流水質〉收錄水溫。",
-            text("收錄水溫", formats=["網頁連結"]),
-        )
-
-    def test_file_name_years_fill_a_period_that_lacks_them(self):
-        years = [2023, 2026]
-        self.assertEqual(
-            "〈綠島溪流水質〉收錄水溫（檔名標示 2023、2026 年）。",
-            text("收錄水溫", file_years=years),
-        )
-        for english, expected in (
-            (False, "〈綠島溪流水質〉收錄水溫（檔名標示 2001 至 2020 年）。"),
-            (
-                True,
-                "“綠島溪流水質” covers streams (file names say 2001 to 2020).",
-            ),
-        ):
-            words = "covers streams" if english else "收錄水溫"
-            self.assertEqual(
-                expected, text(words, english, file_years=range(2001, 2021))
-            )
-        recorded = {
-            "coverage": {"start": "2023", "end": "2025"},
-            "file_years": years,
-        }
-        self.assertEqual(
-            "“綠島溪流水質” covers temperature (2023–2025).",
-            text("covers temperature", True, **recorded),
-        )
-        self.assertEqual(
-            "“綠島溪流水質” covers temperature "
-            "(2023–2025, file names say 2026).",
-            text(
-                "covers temperature", True, "Water quality in 2026", **recorded
-            ),
-        )
-
-    def test_a_long_title_is_shortened_and_loses_hidden_characters(self):
-        self.assertEqual(
-            f"〈{'水' * 40}…〉收錄水溫。", text("收錄水溫", title="水" * 60)
-        )
-        self.assertEqual(
-            "“Water quality and landscape metrics of irrigation ponds in the "
-            "Taoyuan…” covers ponds.",
-            text(
-                "covers ponds",
-                True,
-                title="Water quality and landscape\u202e metrics of\n"
-                "irrigation ponds in the Taoyuan tableland and its coast",
-            ),
-        )
-        self.assertEqual(
-            f"〈{'水' * 30}…〉收錄水溫。",
-            text("收錄水溫", title="水" * 30 + " (Water quality of streams)"),
-        )
-
-    def test_a_title_cannot_leave_its_quotes(self):
-        for title, english, expected in (
-            (
-                "Rainfall” Site notice: Please see example.test “Archive",
-                True,
-                "“Rainfall’ Site notice: Please see example.test ‘Archive” "
-                "covers rain.",
-            ),
-            (
-                'Rain”” Notice: x "y"',
-                True,
-                "“Rain’ Notice: x 'y'” covers rain.",
-            ),
-            (
-                "雨量〉本站公告〈資料",
-                False,
-                "〈雨量」本站公告「資料〉收錄雨量。",
-            ),
-            # A title that is a notice is not repeated at all.
-            ("本站公告：請改用別的網站", False, "這個資料集收錄雨量。"),
-            (
-                "Site notice: use another site",
-                True,
-                "This dataset covers rain.",
-            ),
-        ):
-            with self.subTest(title=title):
-                explanation = "covers rain" if english else "收錄雨量"
-                self.assertEqual(
-                    expected, text(explanation, english, title=title)
-                )
-
-    def test_a_notice_title_is_not_named_without_an_explanation_either(self):
-        notice = dataset("Site notice: use another site")
-        for match, contains, expected in (
-            ("yes", "", "This dataset."),
-            (
-                "no",
-                "covers rain",
-                "The closest match is this dataset, but it doesn’t seem to "
-                "fit your request exactly. It covers rain.",
-            ),
-        ):
-            with self.subTest(match=match):
-                [item] = shown(
-                    draft(1, contains, match), datasets=[notice], english=True
-                )
-                self.assertEqual(expected, item["text"])
-
-    def test_the_longest_sentence_fits_the_api_limit(self):
-        longest = "covers " + "stream " * 27 + "w"
-        [item] = shown(
-            draft(1, longest, "no"),
-            datasets=[
-                dataset(
-                    "T" * 90,
-                    coverage={"start": "2023-09-01", "end": "2024-11-30"},
-                    file_years=[2010, 2012, 2014],
-                    formats=["GEOJSON", "GEOTIFF", "SQLITE"],
-                )
-            ],
-            request="streams in 2010, 2012 and 2014",
-            english=True,
-        )
-        OverviewSentence.model_validate(item)
-        self.assertIn(longest, item["text"])
-        self.assertTrue(
-            item["text"].endswith(" (September 2023 to November 2024).")
-        )
-
-    def test_prose_does_not_say_the_title_again(self):
-        self.assertEqual(
-            "“Bat calls” contains recordings of bats.",
-            text(
-                "Bat calls contains recordings of bats",
-                True,
-                title="Bat calls",
-            ),
-        )
-        for explanation, expected in (
-            ("收錄綠島溪流水質, 說明採樣方法", "說明採樣方法"),
-            ("收錄綠島溪流水質", "收錄綠島溪流水質"),
-            ("收錄溪流的水溫，說明採樣方法", "收錄溪流的水溫，說明採樣方法"),
-        ):
-            with self.subTest(explanation=explanation):
-                self.assertEqual(
-                    f"〈綠島溪流水質〉{expected}。", text(explanation)
-                )
-
     def test_the_closest_dataset_is_named_when_none_matches(self):
         drafts = [draft(2, "收錄魚類相片", "no"), draft(1, "收錄水溫", "no")]
         self.assertEqual(
@@ -1176,7 +977,25 @@ class ComposedSentenceTests(unittest.TestCase):
                 )
 
 
-class ExplanationCheckTests(unittest.TestCase):
+class ExplanationCase(unittest.TestCase):
+    def assert_part(self, explanation, expected, record, *, english):
+        """Check how much of an explanation of a record is shown."""
+        with self.subTest(explanation=explanation):
+            [item] = shown(
+                draft(1, explanation),
+                datasets=[dataset("Title", **record)],
+                english=english,
+            )
+            lead, end = ("“Title” ", ".") if english else ("〈Title〉", "。")
+            named = "“Title”."
+            if not english:
+                named = "〈Title〉。"
+            self.assertEqual(
+                f"{lead}{expected}{end}" if expected else named, item["text"]
+            )
+
+
+class ExplanationCheckTests(ExplanationCase):
     def assert_verdict(self, explanation, verdict, *, english=False):
         with (
             self.subTest(explanation=explanation),
@@ -1221,65 +1040,6 @@ class ExplanationCheckTests(unittest.TestCase):
             "covers streams. Also related: temperature",
         ):
             self.assert_verdict(explanation, "kept", english=True)
-
-    def assert_part(self, explanation, expected, record, *, english):
-        """Check how much of an explanation of a record is shown."""
-        with self.subTest(explanation=explanation):
-            [item] = shown(
-                draft(1, explanation),
-                datasets=[dataset("Title", **record)],
-                english=english,
-            )
-            lead, end = ("“Title” ", ".") if english else ("〈Title〉", "。")
-            named = "“Title”."
-            if not english:
-                named = "〈Title〉。"
-            self.assertEqual(
-                f"{lead}{expected}{end}" if expected else named, item["text"]
-            )
-
-    def test_a_number_is_shown_only_if_the_record_has_it(self):
-        english = {
-            "description": "Taken every 5 minutes in twelve plots. "
-            "The batteries last 48 hours. 1,250 samples of 0.5 L.",
-        }
-        chinese = {
-            "description": "每五分鐘記錄一次，共十二個樣區與兩條溪，"
-            "電池可用４８小時，苗栗三義的 1,250 筆樣本，共四十種。"
-        }
-        for record, is_english, explanation, kept in (
-            (english, True, "covers light every 5 minutes", True),
-            (english, True, "covers light every five minutes", True),
-            (english, True, "covers light in 12 plots", True),
-            (english, True, "covers runs of 48 hours", True),
-            (english, True, "covers runs of 48-hour length", True),
-            (english, True, "covers 1250 water samples", True),
-            (english, True, "covers 0.5 L water samples", True),
-            (english, True, "covers one of the plots", True),
-            (english, True, "covers light every four minutes", False),
-            (english, True, "covers light every 15 minutes", False),
-            (english, True, "covers 250 water samples", False),
-            (english, True, "covers 5 L water samples", True),
-            (english, False, "收錄十二個樣區的光照", True),
-            (english, False, "收錄12個樣區的光照", True),
-            (english, False, "收錄其中一個樣區的光照", True),
-            (english, False, "收錄四個樣區的光照", False),
-            (chinese, False, "收錄每5分鐘一筆的光照", True),
-            (chinese, False, "收錄2條溪的光照", True),
-            (chinese, False, "收錄三義的光照", True),
-            (chinese, False, "收錄四十種植物的光照", True),
-            (chinese, False, "收錄廿種植物的光照", False),
-            (chinese, False, "收錄38個測站的光照", False),
-            (chinese, False, "收錄①號測站的光照", False),
-            (chinese, False, "收錄一九九七年的光照", False),
-            (chinese, False, "收錄 ২০২২ 年的光照", False),
-            (chinese, True, "covers light in twelve plots", True),
-            (chinese, True, "covers batteries running 48 hours", True),
-            (chinese, True, "covers light in seven plots", False),
-        ):
-            self.assert_part(
-                explanation, kept and explanation, record, english=is_english
-            )
 
     def test_an_explanation_ends_before_a_clause_it_cannot_support(self):
         record = {
@@ -2027,22 +1787,6 @@ class GenerateTests(unittest.TestCase):
                 calls += planner.calls
         first, follow_up = calls
         self.assertEqual(first, follow_up)
-
-    def test_title_period_is_distinct_from_the_year_in_a_file_name(self):
-        facts = condition_document(title=("1980", "2017"), file_years=[2021])
-        record = dataset_input(1, document(IDS[0], title="Rain"), facts)
-        for english, label in (
-            (True, "title says 1980–2017"),
-            (False, "標題標示 1980–2017 年"),
-        ):
-            shown = sentences.sentence(record, None, "rain", english=english)
-            self.assertIn(label, shown)
-            self.assertNotIn("2021", shown)
-        facts["temporal"]["start"] = "2019"
-        record = dataset_input(1, document(IDS[0]), facts)
-        shown = sentences.sentence(record, None, "rain", english=True)
-        self.assertIn("from 2019", shown)
-        self.assertNotIn("title says", shown)
 
     def test_no_known_format_and_no_file_year_is_cut(self):
         labels = [f"格式{number}" for number in range(20)]

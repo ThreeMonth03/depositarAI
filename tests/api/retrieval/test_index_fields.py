@@ -68,6 +68,18 @@ def translated_filters(cond):
 
 
 class IndexFilterTests(unittest.TestCase):
+    def test_containment_includes_equal_boundaries(self):
+        for start, end, low, high, expected in (
+            ("2020-01-01", "2020-03-01", "2020-01-01", "2020-03-01", "covers"),
+            ("2020-01-01", "2020-03-01", "2020-01-01", "2020-04-01", "inside"),
+            ("2020-01-01", "2020-03-01", "2019-01-01", "2020-03-01", "inside"),
+            ("2020-01", "2020-02", "2020-01-31", "2020-03", None),
+            ("2020-02", "2020-03", "2020-01", "2020-03-01", None),
+        ):
+            coverage = {"start": start, "end": end, "status": "complete"}
+            asked = {"start": low, "end": high}
+            self.assertEqual(time_relation(coverage, asked), expected)
+
     def test_only_certain_containment_is_labelled(self):
         for start, end, low, high in (
             ("2018", "2024", "2020", "2024"),
@@ -152,6 +164,22 @@ class IndexFilterTests(unittest.TestCase):
         )
         self.assertEqual(projected["extensions"], ["abc123"])
         self.assertIs(projected["extensions_complete"], True)
+
+    def test_index_requires_a_verified_bundle_identity(self):
+        for value in ("", "A" * 64, "a" * 63):
+            with self.assertRaises(ValueError):
+                index.metadata(condition_document(), value)
+
+    def test_empty_supplemental_index_excludes_only_complete_rows(self):
+        group = {"formats": formats(["PNG"])}
+        for listed, state in ((["PDF"], "outside"), ([""], "unknown")):
+            flat = self._flat_catalog_doc(condition_document(formats=listed))
+            filters = compile_filters(group, format_keys={"PNG": []})
+            translated = {
+                name: compiler._translate(node)
+                for name, node in filters.items()
+            }
+            self.assert_translated(translated, flat, state)
 
     def test_query_accepts_indexed_and_supplemental_formats_together(self):
         group = {"mode": "all", "include": ["CSV", "PNG"], "exclude": ["XML"]}
@@ -411,15 +439,18 @@ class IndexFilterTests(unittest.TestCase):
             ["URL"],
             ["CSV.GZ", "PDF"],
         )
-        filters = [(c, compiler.condition_filter(c)) for c in conditions]
+        filters = [
+            (c, compiler.condition_filter(c), translated_filters(c))
+            for c in conditions
+        ]
         for start, end, listed in itertools.product(dates, dates, declared):
             doc = condition_document(start, end, formats=listed)
             meta = condition_fields(doc)
             flat = self._flat_catalog_doc(doc)
-            for cond, filt in filters:
-                self.assertEqual(
-                    evaluate(filt, flat), classify(meta, cond) != "outside"
-                )
+            for cond, filt, translated in filters:
+                state = classify(meta, cond)
+                self.assert_translated(translated, flat, state)
+                self.assertEqual(evaluate(filt, flat), state != "outside")
 
     def test_extension_filter_agrees_with_reference_classifier(self):
         video = resource("https://www.youtube.com/watch?v=fixture1")

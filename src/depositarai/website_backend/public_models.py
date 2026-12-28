@@ -233,6 +233,14 @@ class PublicCardPresentation(PublicModel):
         ]
         | MISSING
     ) = MISSING
+    # The names of up to two files, if there is no other text.
+    file_names: (
+        Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=160)]],
+            Field(min_length=1, max_length=2),
+        ]
+        | MISSING
+    ) = MISSING
     filename_years: (
         Annotated[
             list[Annotated[int, Field(ge=1950, le=2099)]],

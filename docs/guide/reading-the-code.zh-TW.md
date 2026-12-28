@@ -315,6 +315,7 @@ def test_both_read_the_long_name(monkeypatch):
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
 | `ReadMessage` 找出這些詞句 | `read_mentions` | [mentions.py] |
+| 其中，期間、檔案格式、要保留或取消的條件各由一個檔案讀取 | `_times`、`_files`、`kept_fields`、`lifted_fields` | [period_mentions.py]、[file_mentions.py]、[condition_names.py] |
 | `JudgeMessage` 請兩個模型判斷這是不是在找資料 | `classify`、`asks_for` | [scope.py]、[second_opinion.py] |
 | `PlanSearch` 請回答模型決定用途和主題 | `planner_request`、`read_reply` | [ask.py] |
 | `ApplyPlan` 依照用途更新搜尋 | `apply_roles` | [apply.py] |
@@ -388,7 +389,7 @@ def test_both_read_the_long_name(monkeypatch):
 
 | 你看到的情況 | 先看這裡 | 測試 |
 | --- | --- | --- |
-| 結果上方顯示的年份、地點或格式，和訪客寫的不同 | [mentions.py] 的 `read_mentions` | `tests/api/conversation/turn/test_mentions.py` |
+| 結果上方顯示的年份、地點或格式，和訪客寫的不同 | [mentions.py] 的 `read_mentions` | `tests/api/conversation/turn` |
 | 條件讀對了，卻取代了別的條件，或沒有套用 | [apply.py] 的 `apply_roles`，再看 [ask.py] 裡的提示詞 | `tests/api/conversation/turn` |
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | 先看 [message.py] 的 `JudgeMessage` 中兩個模型的判斷，再看 [planning.py] 的搜尋計畫。計畫失敗時，可能恢復原本的拒絕。 | `tests/api/conversation/test_second_opinion.py` |
@@ -507,6 +508,9 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [actions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py
 [engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
 [mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
+[period_mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/period_mentions.py
+[file_mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/file_mentions.py
+[condition_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/condition_names.py
 [words]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/words
 [plain_search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
@@ -556,4 +560,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: f12a1e571826 -->
+<!-- English: b1843fea7a0b -->

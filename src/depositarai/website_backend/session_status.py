@@ -28,7 +28,7 @@ from .upstream import Upstream, UpstreamError
 TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9][0-9]{0,2}):([0-9a-f]{32})")
 MAX_LOOKUP_ATTEMPTS = 4
 # The website server commit. The search API reports its own revision.
-BFF_REVISION = "X-BFF-Revision"
+WEBSITE_REVISION_HEADER = "X-BFF-Revision"
 CONDITION_EDITOR = "X-Search-Condition-Editor"
 
 
@@ -51,7 +51,7 @@ def add_turn_metadata(
     *,
     operator: bool,
 ):
-    response[BFF_REVISION] = revision
+    response[WEBSITE_REVISION_HEADER] = revision
     if session.history:
         response.data["search_versions"] = [
             saved.version for saved in session.history

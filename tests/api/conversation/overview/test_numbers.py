@@ -6,7 +6,12 @@ from hypothesis import strategies as st
 
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
-from tests.api.conversation.test_overview import dataset, shown, text
+from tests.api.conversation.test_overview import (
+    ExplanationCase,
+    dataset,
+    shown,
+    text,
+)
 from tests.support.overview_fixtures import conditions, document, draft
 
 
@@ -266,104 +271,6 @@ def test_a_year_also_in_an_unseen_filename_has_no_single_source():
     assert "field" not in item
 
 
-def test_a_format_alone_cannot_describe_a_file():
-    result = text("收錄雨量，PDF", description="PDF")
-    assert "收錄雨量" in result and "PDF" not in result
-
-
-def test_three_separate_file_years_stay_separate():
-    result = text("收錄雨量", file_years=[2018, 2020, 2023])
-    assert "2018、2020、2023" in result
-
-
-@pytest.mark.parametrize(
-    "claim", ["reports rainfall in pdfs", "收錄 PDFs 的雨量", "收錄 swat 模擬"]
-)
-def test_unlisted_formats_and_changed_spellings_are_dropped(claim):
-    result = text(
-        claim, claim.isascii(), description="SWAT and PDFs", formats=["CSV"]
-    )
-    assert claim not in result
-
-
-def test_the_first_clause_can_add_information_to_a_short_title():
-    claim = "列出平均值，說明採樣方法"
-    assert claim in text(claim, title="雨量平均值")
-
-
-@pytest.mark.parametrize("query", ["找淡水區潮位", "tides in Tamsui District"])
-def test_an_unknown_town_cannot_be_a_full_match(query):
-    record = dataset_input(
-        1, document("a"), conditions(None, None), place="county:65000100"
-    )
-    [item] = shown(
-        draft(1, "records tides" if query.isascii() else "收錄潮位"),
-        datasets=[record],
-        request=query,
-        english=query.isascii(),
-    )
-    assert ("partly" if query.isascii() else "部分") in item["text"]
-
-
-@pytest.mark.parametrize(
-    "query", ["2021年與2022年潮位", "tides in 2021 and 2022"]
-)
-def test_file_years_at_both_ends_are_already_covered(query):
-    result = text(
-        "records tides" if query.isascii() else "收錄潮位",
-        query.isascii(),
-        query,
-        coverage={"start": "2021", "end": "2022"},
-        file_years=[2021, 2022],
-    )
-    assert "2021–2022" in result
-    assert "file names" not in result and "檔名" not in result
-
-
-@pytest.mark.parametrize(
-    ("description", "claim"),
-    [
-        ("大安區", "記錄臺灣北部的雨量"),
-        ("大安區", "records rainfall in northern Taiwan"),
-        ("臺北市、臺中市、大安區", "記錄臺北市大安區雨量"),
-        ("臺北市、宜蘭縣、大安區", "記錄臺北市大安區雨量"),
-        ("臺北市、基隆市、中山區", "記錄臺北市中山區雨量"),
-        ("大安區", "記錄臺北市雨量"),
-    ],
-)
-def test_a_shared_district_needs_unambiguous_evidence(description, claim):
-    result = text(
-        claim, claim.isascii(), claim, title="Tides", description=description
-    )
-    assert claim not in result
-
-
-def test_a_county_does_not_resolve_an_ambiguous_river_across_fields():
-    words = "記錄臺北市大安河雨量"
-    assert words not in text(words, title="臺北市", description="大安河")
-
-
-def test_a_denial_of_a_place_needs_no_positive_evidence():
-    words = "記錄嘉義市雨量，未提及臺南市"
-    assert words in text(words, title="雨量", description="嘉義市")
-
-
-def test_a_county_on_a_multi_county_card_can_support_a_place():
-    facts = conditions(None, None)
-    facts["extent"] = {
-        "provenance": "inferred_region",
-        "codes": ["10008070", "67000010"],
-    }
-    record = dataset_input(1, document("a"), facts, place="county:65000100")
-    words = "收錄南投縣雨量"
-    [item] = shown(draft(1, words), datasets=[record])
-    assert words in item["text"] and item["field"] == "place"
-    assert "部分" in item["text"]
-    words = "收錄中部雨量"
-    [item] = shown(draft(1, words), datasets=[record])
-    assert words not in item["text"]
-
-
 def test_a_cut_inside_a_region_keeps_only_the_years_source():
     title = "the northern part of Taiwan"
     record = dataset(title=title, description="2019 rainfall")
@@ -371,14 +278,6 @@ def test_a_cut_inside_a_region_keeps_only_the_years_source():
     [item] = shown(draft(1, words), datasets=[record], english=True)
     assert "in the northern part." in item["text"]
     assert item["field"] == "description"
-
-
-def test_a_confirmed_partial_match_can_lead_the_summary():
-    first = draft(1, "收錄雨量")
-    assert not shown(first, confirmed_sources=[2])
-    second = draft(2, "收錄水溫", "partly")
-    items = shown(first, second, confirmed_sources=[2])
-    assert [item["sources"] for item in items] == [[1], [2]]
 
 
 def test_a_long_table_keeps_only_its_own_description():
@@ -399,3 +298,48 @@ def test_a_long_table_keeps_only_its_own_description():
     for words, source in (("收錄 30 站", key), ("收錄 40 站", None)):
         [item] = shown(draft(1, words), datasets=[record])
         assert words in item["text"] and item.get("resource_id") == source
+
+
+class NumberTests(ExplanationCase):
+    def test_a_number_is_shown_only_if_the_record_has_it(self):
+        english = {
+            "description": "Taken every 5 minutes in twelve plots. "
+            "The batteries last 48 hours. 1,250 samples of 0.5 L.",
+        }
+        chinese = {
+            "description": "每五分鐘記錄一次，共十二個樣區與兩條溪，"
+            "電池可用４８小時，苗栗三義的 1,250 筆樣本，共四十種。"
+        }
+        for record, is_english, explanation, kept in (
+            (english, True, "covers light every 5 minutes", True),
+            (english, True, "covers light every five minutes", True),
+            (english, True, "covers light in 12 plots", True),
+            (english, True, "covers runs of 48 hours", True),
+            (english, True, "covers runs of 48-hour length", True),
+            (english, True, "covers 1250 water samples", True),
+            (english, True, "covers 0.5 L water samples", True),
+            (english, True, "covers one of the plots", True),
+            (english, True, "covers light every four minutes", False),
+            (english, True, "covers light every 15 minutes", False),
+            (english, True, "covers 250 water samples", False),
+            (english, True, "covers 5 L water samples", True),
+            (english, False, "收錄十二個樣區的光照", True),
+            (english, False, "收錄12個樣區的光照", True),
+            (english, False, "收錄其中一個樣區的光照", True),
+            (english, False, "收錄四個樣區的光照", False),
+            (chinese, False, "收錄每5分鐘一筆的光照", True),
+            (chinese, False, "收錄2條溪的光照", True),
+            (chinese, False, "收錄三義的光照", True),
+            (chinese, False, "收錄四十種植物的光照", True),
+            (chinese, False, "收錄廿種植物的光照", False),
+            (chinese, False, "收錄38個測站的光照", False),
+            (chinese, False, "收錄①號測站的光照", False),
+            (chinese, False, "收錄一九九七年的光照", False),
+            (chinese, False, "收錄 ২০২২ 年的光照", False),
+            (chinese, True, "covers light in twelve plots", True),
+            (chinese, True, "covers batteries running 48 hours", True),
+            (chinese, True, "covers light in seven plots", False),
+        ):
+            self.assert_part(
+                explanation, kept and explanation, record, english=is_english
+            )

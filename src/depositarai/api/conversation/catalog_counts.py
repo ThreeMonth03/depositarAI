@@ -32,7 +32,7 @@ from depositarai.catalog.search_terms import (
 from depositarai.conditions.query import is_area_preference
 from depositarai.eligibility import EligibilityError
 
-from . import catalog_answers, cues
+from . import cues, references
 from .commit import unread_exclusions
 from .context import TurnContext
 from .dates.calendar_masking import QUOTED_TITLE, with_breaks
@@ -46,21 +46,15 @@ from .places.matching import stated_places
 from .translation import needs_translation
 from .turn.apply import (
     apply_roles,
-    as_browse,
-    topic_anchors,
-    with_anchor_names,
 )
 from .turn.ask import Reply, planner_slots
-from .turn.mentions import (
-    MAX_MENTIONS,
-    own_words,
-    says_more,
-    words_beside,
-)
+from .turn.mention_parts import MAX_MENTIONS
 from .turn.roles import (
     COUNT_KINDS,
     KINDS,
 )
+from .turn.subjects import as_browse, topic_anchors, with_anchor_names
+from .turn.topic_text import own_words, says_more, words_beside
 from .turn.wording import refusal
 from .wire.turn_replies import TurnResponse
 from .wire.types import (
@@ -652,9 +646,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         scope = count.filters
         if is_area_preference(scope.place):
             scope = scope.with_place(as_browse(scope).place)
-        reference_ids = await catalog_answers.reference(
-            turn.settings, scope.topic
-        )
+        reference_ids = await references.reference(turn.settings, scope.topic)
         if reference_ids is None:
             raise EligibilityError("the catalog can't be read")
         forms, failed = (

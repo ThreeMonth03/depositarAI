@@ -7,7 +7,7 @@
     "base_developer": "Mistral AI",
     "base_developer_country": "FR",
     "upstream_source": "https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-BF16/tree/fb3313d27dd71163eb24636a1845883489b542f2",
-    "upstream_release": "Ministral 3 8B Instruct 2512, merged AC-8 r16 Q4_K_M",
+    "upstream_release": "Ministral 3 8B Instruct 2512, merged with our LoRA adapter of rank 16, Q4_K_M",
     "license": "Apache-2.0",
     "digest": "2bd1edd5e3312f8f7de0bba1ab4ddf5ca60e90b8e9c5122c45f31f1f82fd252d",
     "model_card": "https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md"

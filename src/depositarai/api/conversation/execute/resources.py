@@ -2,7 +2,9 @@
 
 import asyncio
 
-from depositarai.api.conversation import catalog_answers
+from depositarai.api.conversation import (
+    catalog_records,
+)
 from depositarai.api.conversation.commit import PlannedSearch
 from depositarai.api.conversation.format_wording import stated_formats
 from depositarai.api.conversation.wire.condition_edits import (
@@ -40,7 +42,7 @@ async def link_resources(
     if reference and filename(reference):
         try:
             matched = await asyncio.to_thread(
-                catalog_answers.link_stored_files,
+                catalog_records.link_stored_files,
                 settings,
                 search.cards,
                 reference,
@@ -58,7 +60,7 @@ async def link_resources(
         return search
     try:
         matches = await asyncio.to_thread(
-            catalog_answers.resource_links,
+            catalog_records.resource_links,
             settings,
             search.cards,
             named.pop(),

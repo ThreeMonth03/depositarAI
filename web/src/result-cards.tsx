@@ -612,7 +612,7 @@ function CardDetails({
   reportClick: () => void;
 }) {
   const m = useMessages();
-  const { summary } = card.presentation ?? {};
+  const { summary, file_names: names } = card.presentation ?? {};
   const process = processingSteps(card);
   const match = formatMatch(card, m);
   return (
@@ -633,6 +633,12 @@ function CardDetails({
           <span lang={textLanguage(card, text)}>{text}</span>
         </p>
       ))}
+      {names && (
+        <p className="excerpt">
+          <strong className="summary-source">{m.namesOfFiles}</strong>{" "}
+          <span>{names.join(m.listSeparator)}</span>
+        </p>
+      )}
       <CardDescription {...{ card, matchTopic }} />
       {process && (
         <details className="process-step">

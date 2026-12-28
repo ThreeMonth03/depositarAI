@@ -153,6 +153,22 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                     self.scope.JOBS, self.scope.required_jobs([path])
                 )
 
+    def test_bad_paths_and_nested_names_cannot_skip_a_gate(self):
+        for path in ("", "/docs/a", "docs/../a", "docs/a\n"):
+            self.assertEqual(self.scope.required_jobs([path]), self.scope.JOBS)
+        self.assertEqual(
+            self.scope.required_jobs(["mkdocs/sub.yml"]), {"private-website"}
+        )
+
+    def test_push_keeps_every_gate_except_unrelated_handbook_work(self):
+        with patch.object(
+            self.scope, "changed_paths", return_value=["web/app.tsx"]
+        ):
+            result = self.scope.changed_jobs(
+                {"GITHUB_EVENT_NAME": "push"}, cwd=ROOT
+            )
+        self.assertEqual(result, WEBSITE_AND_SPECS)
+
     def test_non_pr_events_and_invalid_sha_do_not_even_query_git(self):
         environments = [
             {"GITHUB_EVENT_NAME": event}
@@ -281,6 +297,31 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 self.scope.JOBS,
                 self.scope.changed_jobs(environment, cwd=directory),
             )
+
+    def test_diff_requires_two_commit_ids_and_keeps_both_rename_paths(self):
+        base, head = "a" * 40, "b" * 40
+        with patch.object(changed_paths, "git") as git:
+            with self.assertRaises(ValueError):
+                changed_paths.changed_paths(ROOT, "main", head)
+            git.assert_not_called()
+        commits = f"{head}\n{base}\n".encode()
+        paths = b"web/app.tsx\0docs/guide/new.md\0"
+        with patch.object(
+            changed_paths, "git", side_effect=[commits, paths]
+        ) as git:
+            self.assertEqual(
+                changed_paths.changed_paths(ROOT, base, head),
+                ["web/app.tsx", "docs/guide/new.md"],
+            )
+        self.assertIn("--no-renames", git.call_args.args)
+
+    def test_diff_at_the_byte_limit_is_still_readable(self):
+        base, head = "a" * 40, "b" * 40
+        commits = f"{head}\n{base}\n".encode()
+        raw = b"docs/a.\0" * (1024**2 // 8)
+        with patch.object(changed_paths, "git", side_effect=[commits, raw]):
+            paths = changed_paths.changed_paths(ROOT, base, head)
+        self.assertEqual(len(paths), 1024**2 // 8)
 
     def test_an_unreadable_list_of_changes_keeps_all_gates(self):
         environment = {

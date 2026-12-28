@@ -9,18 +9,46 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     excludes_period,
 )
 from depositarai.api.conversation.places import matching as places
+from depositarai.api.conversation.places.matching import _ADJACENT
+from depositarai.catalog.names import read_names
+from depositarai.catalog.search_terms import word_edges
 
+from .condition_names import is_language_name, lifts_value
 from .file_polarity import (
     continues_list,
 )
 from .mention_parts import Cue, Found, Mention, kept_or
 from .wording import (
-    NEAR_OTHER,
+    _CONNECTING,
     exclusion_spans,
     is_connecting,
-    is_language_name,
-    lifts_value,
     refusal,
+)
+
+# Names for several counties that match no catalog region.
+_INFORMAL = (
+    "|".join(
+        word_edges(name, re.escape(name).replace(r"\ ", r"[-\s]+"))
+        for name in sorted(
+            read_names("informal", {"notice"})["names"], key=len, reverse=True
+        )
+    )
+    or "(?!)"
+)
+INFORMAL_REGION = re.compile(
+    rf"(?:{_INFORMAL})"
+    r"(?!溪|大[圳橋桥學学]|[藥药縱纵])(?:地[區区]|平原|生活圈)?"
+    r"|\b(?:north|south|east|west|central|mid)(?:ern)?[-\s]+"
+    r"(?:region|area|part|side|coast|half|counties|cities)\b(?!\s+of\b)",
+    re.I,
+)
+
+
+# Near something that is no place name: 安平周邊, around that site's area.
+NEAR_OTHER = re.compile(
+    rf"(?<=\w)(?:{_ADJACENT})|\b(?:near|around)\s+(?=(?:the|that|this)\b)"
+    rf"\w+(?P<other>(?:\s+(?!(?:{_CONNECTING.pattern})(?!['’]))[\w'’-]+)+)",
+    re.I,
 )
 
 _BEFORE_NEAR = re.compile(

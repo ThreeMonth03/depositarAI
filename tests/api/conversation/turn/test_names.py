@@ -22,7 +22,7 @@ from depositarai.api.conversation.dates.time import (
     relative_literals,
 )
 from depositarai.api.conversation.overview.evidence import Evidence
-from depositarai.api.conversation.overview.sentences import _numbers
+from depositarai.api.conversation.overview.numbers import _numbers
 from depositarai.api.conversation.places.english_regions import (
     stated_region_name,
 )
@@ -30,7 +30,7 @@ from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.catalog.names import WORDS
 from depositarai.catalog.regions import lookup_query_place
 from depositarai.operations.shared.paths import repository_root
-from tests.api.conversation.turn.test_mentions import CLOCK
+from tests.api.conversation.fixtures.mentions import CLOCK
 
 
 def examples(root: Path = WORDS):
@@ -150,7 +150,7 @@ def test_a_folder_can_name_a_format(tmp_path: Path):
     folder = _japanese_folder(tmp_path)
     question = "2020年のカンマ区切りの水質データ"
     year = ["time", ["2020", "2020"], ""]
-    csv = ["formats", ["CSV"], ""]
+    csv = ["formats", ["CSV"], "unclear_refusal"]
     assert _read(tmp_path, question, "水質データ") == [[year, csv], []]
     (folder / "format.toml").unlink()
     assert _read(tmp_path, question, "逗號分隔", "yesterday", "last year") == [
@@ -159,6 +159,30 @@ def test_a_folder_can_name_a_format(tmp_path: Path):
         [],
         [["time", [], ""]],
     ]
+
+
+@pytest.mark.parametrize("suffix", [".txt", ".tsv"])
+def test_a_language_with_only_a_word_list_opens_the_choice(tmp_path, suffix):
+    shutil.copytree(WORDS, tmp_path, dirs_exist_ok=True)
+    folder = tmp_path / "de"
+    folder.mkdir()
+    (folder / f"extra{suffix}").write_text("Wasser")
+    assert _read(tmp_path, "Wasser nicht als PDF") == [
+        [["formats", ["PDF"], "unclear_refusal"]]
+    ]
+
+
+def test_only_an_installed_language_opens_the_choice(tmp_path: Path):
+    shutil.copytree(WORDS, tmp_path, dirs_exist_ok=True)
+    question = "Wasser 2020 nicht als PDF"
+    year = ["time", ["2020", "2020"], ""]
+    pdf = ["formats", ["PDF"], ""]
+    assert _read(tmp_path, question) == [[year, pdf]]
+    folder = tmp_path / "de"
+    folder.mkdir()
+    (folder / "month.toml").write_text('[5]\nnames=["Mai"]')
+    pdf = ["formats", ["PDF"], "unclear_refusal"]
+    assert _read(tmp_path, question) == [[year, pdf]]
 
 
 @pytest.mark.parametrize(

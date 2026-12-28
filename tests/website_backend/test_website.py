@@ -56,13 +56,13 @@ from depositarai.api.conversation.wire.types import (
     TurnRequest,
 )
 from depositarai.api.retrieval import index as retrieval_index
-from depositarai.api.retrieval.facets import FacetLabels
-from depositarai.api.retrieval.metadata import (
+from depositarai.api.retrieval.card_fields import (
     MAX_TURN_CITATION_BYTES,
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,
     card_presentation_bytes,
 )
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.results import _card
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import (
@@ -759,11 +759,11 @@ class WebHTTPTests(unittest.TestCase):
         with (
             patch.object(self.upstream, "turn", side_effect=run),
             patch(
-                "depositarai.api.conversation.catalog_answers.sealed_bundle",
+                "depositarai.api.conversation.catalog_records.sealed_bundle",
                 return_value=bundle,
             ),
             patch(
-                "depositarai.api.conversation.catalog_answers.catalog_display_metadata",
+                "depositarai.api.conversation.catalog_records.catalog_display_metadata",
                 return_value={
                     key: {"resources": value} for key, value in corpus.items()
                 },
@@ -837,7 +837,7 @@ class WebHTTPTests(unittest.TestCase):
                 row["dataset_id"]: {"title": row["title"]} for row in records
             },
         )
-        answers = "depositarai.api.conversation.catalog_answers"
+        answers = "depositarai.api.conversation.catalog_records"
         with (
             patch.object(backend, "call", side_effect=scored),
             patch.object(self.upstream, "turn", side_effect=run),
@@ -947,11 +947,11 @@ class WebHTTPTests(unittest.TestCase):
         with (
             patch.object(self.upstream, "turn", side_effect=run),
             patch(
-                "depositarai.api.conversation.catalog_answers.sealed_bundle",
+                "depositarai.api.conversation.catalog_records.sealed_bundle",
                 return_value=titles,
             ),
             patch(
-                "depositarai.api.conversation.catalog_answers.catalog_display_metadata",
+                "depositarai.api.conversation.catalog_records.catalog_display_metadata",
                 return_value={
                     row["dataset_id"]: {"resources": [file]} for row in rows
                 },
@@ -4206,7 +4206,7 @@ class WebsiteRouteTests(unittest.TestCase):
         )
         self.addCleanup(self.client.close)
 
-    def test_bff_does_not_serve_frontend_files_or_fallback_pages(self):
+    def test_website_does_not_serve_frontend_files_or_fallback_pages(self):
         for path in ("/", "/index.html", "/assets/site.css", "/missing"):
             with self.subTest(path=path):
                 response = self.client.get(path)
@@ -4433,7 +4433,7 @@ class TransportTests(unittest.TestCase):
             ConversationFixture(),
         )
         response = asyncio.run(
-            engine.turn(TurnRequest(query="氣候"), "bff-transport-test")
+            engine.turn(TurnRequest(query="氣候"), "website-transport-test")
         )
         self.assertEqual(response.status, "ok")
         self.assertTrue(response.search.cards)
@@ -4531,7 +4531,7 @@ class TransportTests(unittest.TestCase):
             result.model_dump(),
         )
 
-    def test_current_search_response_passes_the_bff_boundary(self):
+    def test_current_search_response_passes_the_website_boundary(self):
         value = self.search_response()
         self.assertTrue(
             {"answer", "planning_status", "clarification"}.isdisjoint(
@@ -4560,7 +4560,7 @@ class TransportTests(unittest.TestCase):
                     query="請直接告訴我除了台北市以外的河川英文資料哪個比較好？"
                     "最好有測站資料"
                 ),
-                "bff-notice-test",
+                "website-notice-test",
             )
         )
         result = self.invoke(
@@ -4688,7 +4688,7 @@ class TransportTests(unittest.TestCase):
             },
         ]
 
-    def test_resource_context_passes_bff_without_rewriting_dataset_cards(self):
+    def test_website_preserves_cards_with_resource_context(self):
         for enriched in (False, True):
             with self.subTest(enriched=enriched):
                 value = self.search_response()
@@ -4759,7 +4759,7 @@ class TransportTests(unittest.TestCase):
         result = self.invoke(lambda _request: httpx.Response(200, content=raw))
         self.assertEqual(result.model_dump(), value)
 
-    def test_extreme_catalog_facets_fit_the_bff_with_all_twenty_cards(self):
+    def test_extreme_facets_fit_the_website_with_all_twenty_cards(self):
         selected = "🌍" * 512
         response, rows, counts = self.extreme_facet_response(selected)
         self.assertEqual(200, response.status_code)
@@ -4808,7 +4808,7 @@ class TransportTests(unittest.TestCase):
                 len(visitor.json()["result"]["search"]["cards"]), 20
             )
 
-    def test_compact_selected_facet_preserves_the_exact_bff_choice(self):
+    def test_compact_selected_facet_preserves_the_exact_website_choice(self):
         selected = "🌍" * 512
         response, _, _ = self.extreme_facet_response(selected, format_limit=6)
         self.assertEqual(200, response.status_code)
@@ -4875,7 +4875,7 @@ class TransportTests(unittest.TestCase):
             )
         return response, rows, counts
 
-    def test_facets_preserve_each_card_that_fits_the_bff_without_facets(self):
+    def test_facets_preserve_each_card_that_fits_without_facets(self):
         backend = ConversationFixture()
         fixture = ConversationHTTPFixture(self, backend, rerank_enabled=False)
         backend.retrieval = report("氣候", count=1)
@@ -5023,7 +5023,7 @@ class TransportTests(unittest.TestCase):
         )
         self.assertEqual(first, second)
 
-    def test_maximum_catalog_labels_fit_worker_api_and_bff(self):
+    def test_maximum_catalog_labels_fit_worker_api_and_website(self):
         template = report("氣候", count=1)["results"][0]
         rows = [self.extreme_facet_row(template, i) for i in range(20)]
         documents = {row["dataset_id"]: row for row in rows}

@@ -5,9 +5,11 @@ every other case the wording and the planner must agree.
 """
 
 from itertools import product
+from unittest.mock import patch
 
 import pytest
 
+from depositarai.api.conversation.turn import file_mentions
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import (
@@ -359,6 +361,64 @@ def test_without_the_planner_a_refused_value_is_no_wish(value):
         roles = plain_roles(query, mentions, FIRST).values()
         assert mentions, query
         assert {*roles} <= {"unsure", "exclude"}, query
+
+
+@pytest.mark.parametrize("query", ["2020 nicht als PDF", "2020年 PDFで"])
+def test_unread_words_withhold_only_the_format(query: str):
+    with patch.object(file_mentions, "_THIRD_LANGUAGE", True):
+        items = read_mentions(query)
+    roles = plain_roles(query, items, FIRST)
+    assert roles == {"1": "include", "2": "unsure"}
+    applied = apply_roles(FIRST, items, roles, "water", "new_search")
+    assert applied.state.formats is None
+    assert applied.state.time.start == "2020"
+    assert any("未套用的條件：PDF" in notice for notice in applied.notices)
+
+
+@pytest.mark.parametrize(
+    ("query", "cues"),
+    [
+        # Unread words between two values can belong to the first one.
+        ("水質 PDFまたはCSV以外", ["unclear_refusal", "exclude"]),
+        ("water except PDF and CSV", ["exclude", "exclude"]),
+        ("水質不要PDF和CSV", ["exclude", "exclude"]),
+        ("Wasser ohne PDF, CSV", ["unclear_refusal", "unclear_refusal"]),
+        ("Wasser ohne PDF，CSV", ["unclear_refusal", "unclear_refusal"]),
+        ("Wasser, PDF, CSV, XLSX", ["", "", ""]),
+        ("Wasser ohne PDF, CSV, XLSX", ["unclear_refusal"] * 3),
+        ("Wasser PDF,CSV。XLSX", ["unclear_refusal", "unclear_refusal", ""]),
+        ("Wasser, PDF, CSV", ["", ""]),
+        (
+            "水質 PDF、CSV、XLSX以外",
+            ["unclear_refusal", "unclear_refusal", "exclude"],
+        ),
+        ("PDF、CSV、XLSX以外", ["exclude"] * 3),
+        ("PDF, CSV, XLSX nicht", ["unclear_refusal"] * 3),
+    ],
+)
+def test_only_what_we_read_settles_the_formats_of_a_list(query, cues):
+    with patch.object(file_mentions, "_THIRD_LANGUAGE", True):
+        items = read_mentions(query)
+    assert [item.cue for item in items] == cues
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("Wasser -PDF", ("unsure", "exclude")),
+        ("Wasser format:PDF", ("unsure", "include")),
+        ("Wasser not PDF", ("unsure", "exclude")),
+        ("水質不要PDF", ("unsure", "exclude")),
+        ("Wasser, PDF", ("unsure", "include", "only", "topic")),
+        ("Wasser nicht als .pdf", ("unsure", "include", "only", "topic")),
+    ],
+)
+def test_explicit_roles_and_other_fields_stay_fixed(
+    query: str, expected: tuple[str, ...]
+):
+    with patch.object(file_mentions, "_THIRD_LANGUAGE", True):
+        [item] = read_mentions(query)
+    assert allowed_roles(item, FIRST) == expected
 
 
 def test_without_the_planner_a_plain_wish_is_applied():

@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 import { decodeOverview } from "../src/api/turn";
+import { getSiteAddress } from "../src/locale";
+import { summaryText } from "../src/search/export";
 import { submitWithEnter } from "./ask";
 import {
   fixture,
@@ -36,6 +38,69 @@ test("a summary cites each visible rank once and keeps its language", () => {
     [1, 3],
   ])
     expect(() => read(sources)).toThrow("invalid_overview_response");
+});
+
+test("a break in a file name starts no new line in a copied summary", () => {
+  const cards = sampleCards(1);
+  const file = (resource_id: string, name: string) => ({
+    resource_id,
+    name,
+    format: "CSV" as const,
+    url: "",
+    columns: ["Depth"],
+    excerpt: "" as const,
+  });
+  cards[0].resource_context = [
+    file(first, "A[1]\u2028[2].csv"),
+    file(second, " A[1] [2].csv "),
+  ];
+  const copy = summaryText(
+    [{ text: "Depth.", sources: [1], field: "column", resource_id: first }],
+    cards,
+  );
+  expect(copy.split(/[\n\u2028]/)[1]).toBe("  A[1] [2].csv (1)");
+});
+
+test("copied sentences identify the specific file of the cited card", () => {
+  const cards = sampleCards(2);
+  const base = getSiteAddress() + "/dataset/water/resource/";
+  const files = [first, second].map((resource_id) => ({
+    resource_id,
+    name: "water.csv",
+    format: "CSV" as const,
+    url: base + resource_id,
+    columns: ["Depth"],
+    excerpt: "" as const,
+  }));
+  cards[0].resource_context = files;
+  const depth = { text: "Depth.", sources: [1], field: "column" as const };
+  const copy = summaryText(
+    [
+      { ...depth, resource_id: second },
+      { text: "River.", sources: [1] },
+      { ...depth, resource_id: first },
+      depth,
+      { ...depth, sources: [2], resource_id: first },
+    ],
+    cards,
+  );
+  expect(copy.split("\n\n")[0]).toBe(
+    [
+      "Depth. [1]",
+      "  water.csv",
+      "  " + files[1].url,
+      "River. [1]",
+      "Depth. [1]",
+      "  water.csv",
+      "  " + files[0].url,
+      "Depth. [1]",
+      "Depth. [2]",
+    ].join("\n"),
+  );
+  files[0].url = "https://example.test/unsafe";
+  const unsafe = summaryText([{ ...depth, resource_id: first }], cards);
+  expect(unsafe).toContain("Depth. [1]\n  water.csv (1)\n");
+  expect(unsafe).not.toContain(files[0].url);
 });
 
 test("only one cited card can have a named source field", () => {
@@ -117,6 +182,26 @@ for (const [lang, label] of [
     await page.goto(`/?lang=${lang}`);
     await submitWithEnter(page, "水質");
     const links = page.locator(".overview-cite");
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async (text) => {
+        document.body.dataset.copied = text;
+      };
+    });
+    await page.locator(".overview .copy-link button").press("Enter");
+    const body = page.locator("body");
+    await expect(body).toHaveAttribute("data-copied", /water[.]csv/);
+    const copied = await body.getAttribute("data-copied");
+    expect(copied?.split("\n\n")[0]).toBe(
+      [
+        "水質紀錄。 [1]",
+        "水質紀錄。 [1]",
+        "  water.csv",
+        "  " + cards[0].resource_context[1].url,
+        "water.csv [1]",
+        "  water.csv",
+        "  " + cards[0].resource_context[0].url,
+      ].join("\n"),
+    );
     const target = links.nth(1);
     await expect(target).toHaveAccessibleName(new RegExp(label));
     await target.press("Enter");

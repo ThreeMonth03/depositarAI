@@ -6,7 +6,8 @@ import pytest
 
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import read_reply
-from depositarai.api.conversation.turn.mentions import numbered, read_mentions
+from depositarai.api.conversation.turn.mention_parts import numbered
+from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState
 from tests.support.dataset_fixtures import searched_as_text
 

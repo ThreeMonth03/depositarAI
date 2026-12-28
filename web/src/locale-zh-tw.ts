@@ -235,6 +235,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   columnPosition: (name: string, position: number) =>
     `${name}（第 ${String(position)} 欄）`,
   overviewRetry: "再試一次",
+  overviewRetryNow: "現在可以重新產生 AI 摘要了。",
   overviewRetrying: "正在重新產生 AI 摘要。",
   weakerLabel: "可能相關",
   possibleMatches: "可能相關",
@@ -635,6 +636,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     resource_description: "摘自資源說明：",
     archived_extract: "摘自檔案內容：",
   },
+  namesOfFiles: "檔案：",
   traceRetention: (period: string) =>
     `紀錄最多保存 ${period}，期間內可以要求刪除。`,
   traceId: (id: string) => `紀錄編號 ${id}`,

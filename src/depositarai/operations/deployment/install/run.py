@@ -12,9 +12,8 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
-from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -37,11 +36,8 @@ from depositarai.operations.deployment.install import (
 from depositarai.operations.deployment.refresh import reader
 from depositarai.operations.deployment.refresh.record import (
     API,
-    FOLDER_LABEL,
-    SLOT,
     STATE,
     RefreshStateError,
-    first_state,
     read_record,
     require_current,
 )
@@ -54,7 +50,6 @@ from depositarai.operations.deployment.release.commands import (
     _run,
     template_version,
 )
-from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared.source_identity import (
     require_clean_revision,
 )
@@ -62,12 +57,21 @@ from depositarai.secrets import SERVICE_KEY, one_line
 from depositarai.serialization import compact_json, strict_json
 from depositarai.site import catalog_source
 
+from .namespace import (
+    NAMESPACE,
+    RELEASE,
+    SCOPE,
+    _claim,
+    _disable_default_token,
+    _get,
+    _helm,
+    _owner,
+    _store,
+)
+from .recovery import _preflight, _replace_programs
+
 CHART = settings.CHART
-NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai")
-RELEASE = os.environ.get("HELM_RELEASE", "depositarai")
-SCOPE = ("--namespace", NAMESPACE)
-# Kubernetes puts these into each namespace.
-EMPTY = {"configmap/kube-root-ca.crt", "serviceaccount/default"}
+
 ERRORS = (OSError, ValueError, CatalogError, subprocess.SubprocessError)
 EXPLAINED = "docs/guide/operations/messages.md says what to do."
 WAY_IN = " ".join(
@@ -409,11 +413,6 @@ def _use_site(site: str | Mapping[str, Any]):
         os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
 
 
-def _get(kind: str, *name: str) -> Any:
-    text = settings.get(NAMESPACE, kind, *name, output="json")
-    return strict_json(text) if text else None
-
-
 def _prepare(
     folder: Path,
     values: dict[str, Any],
@@ -521,56 +520,6 @@ def _made(
     }
 
 
-def _preflight(
-    folder: Path,
-    roles: Mapping[str, Mapping[str, Any]],
-    keys: Mapping[str, str],
-    last: Sequence[Mapping[str, Any]],
-    has_refresh_journal: bool,
-    probe_rows: Callable[[], Sequence[Mapping[str, Any]]],
-):
-    """Test the keys before changing the site, even during recovery."""
-    deployed, rollback = _recovery(last, has_refresh_journal)
-    installed = {}
-    if deployed:
-        target = ("--revision", rollback) if rollback else ()
-        installed = _helm("get", "values", RELEASE, *target, "--all")
-    versions = inputs.service_keys(folder, keys)
-    _check_models(roles, keys, versions, installed, probe_rows)
-    if rollback:
-        _run("helm", SCOPE, "rollback", (RELEASE, rollback), timeout=300)
-    return installed, versions
-
-
-def _check_models(
-    roles: Mapping[str, Mapping[str, Any]],
-    keys: Mapping[str, str],
-    versions: Mapping[str, Any],
-    installed: Mapping[str, Any],
-    probe_rows: Callable[[], Sequence[Mapping[str, Any]]],
-):
-    """Ask only the changed services, so a renewal can run during an outage."""
-    previous = installed.get("inputs", {}).get("serviceKeys", {})
-    changed = {
-        name
-        for name in keys
-        if name not in versions
-        or versions[name]["metadata"]["name"] != previous.get(name)
-    }
-    if not roles.get("answer"):
-        return
-    installed_roles = models.active(installed.get("models", {}))
-    selected = {
-        role: model
-        for role, model in roles.items()
-        if model != installed_roles.get(role)
-        or model.get("keySecret") in changed
-    }
-    if any(model.get("api") == "openai" for model in selected.values()):
-        with network.probe(SCOPE, probe_rows()) as pod:
-            models.check(selected, keys, pod)
-
-
 def _store_inputs(
     folder: Path, objects: dict[str, Any], versions: Mapping[str, Any]
 ):
@@ -594,171 +543,6 @@ def _read_key(name: str):
     except ValueError:
         words = "the key in the Secret named by keySecret isn't one word"
         raise ValueError(words) from None
-
-
-def _owner(folder: Path, keys: set[str]):
-    """Refuse a folder or a namespace that belongs to another site.
-
-    :return: the label for both, whether the namespace has it, and the mark
-    """
-    for pattern in ("*", "*/*", "private/*/*", "dictionary/*/*"):
-        for path in folder.glob(pattern):
-            _require(not path.is_symlink(), f"{path} is a link")
-    mark = folder / "mark"
-    text = mark.read_text() if mark.exists() else ""
-    rest = {path.name for path in folder.iterdir()} - {"models"}
-    # A first run that was killed can leave such a file.
-    rest = {n for n in rest if not private_io.RECORD_TEMP.fullmatch(n)}
-    cluster = _get("namespace", "kube-system")["metadata"]["uid"]
-    site = compact_json([str(folder), cluster, NAMESPACE, RELEASE])
-    label = sha256(site).hexdigest()[:16]
-    space = _get("namespace", NAMESPACE)
-    found = space and space["metadata"].get("labels", {}).get(FOLDER_LABEL)
-    _require(
-        text in ("new", label) if text or found == label else not rest,
-        f"{folder} must be empty, or made for this namespace and cluster",
-    )
-    ours = found == label if found else text == "new" or not _others(keys)
-    _require(ours, f"the namespace {NAMESPACE} has things of others")
-    return label, found, text
-
-
-def _claim(folder: Path, label: str, found: str | None, text: str):
-    """Let this folder and the namespace belong together."""
-    if found and text == label:
-        return
-    mark = folder / "mark"
-    # The word `new` stays until the namespace has the label.
-    inputs.write(mark, text or label)
-    if not found:
-        namespace = {
-            "metadata": {"name": NAMESPACE, "labels": {FOLDER_LABEL: label}}
-        }
-        namespace = {"apiVersion": "v1", "kind": "Namespace", **namespace}
-        # Kubernetes refuses the second one of two folders with this conflict.
-        _store(folder, {"namespace": namespace}, f"depositarai-{label}")
-    inputs.write(mark, label)
-
-
-def _disable_default_token():
-    # Kubernetes owns this account and creates it after the namespace.
-    account = _get("serviceaccount", "default")
-    if account is None:
-        _run(
-            "kubectl",
-            SCOPE,
-            "wait",
-            ("--for=create", "serviceaccount/default", "--timeout=30s"),
-            timeout=60,
-        )
-    elif account.get("automountServiceAccountToken") is False:
-        return
-    _run(
-        "kubectl",
-        SCOPE,
-        "patch",
-        (
-            "serviceaccount",
-            "default",
-            "--type=merge",
-            "--patch",
-            '{"automountServiceAccountToken":false}',
-        ),
-        timeout=60,
-    )
-
-
-def _others(keys: set[str]):
-    """Name each object in the namespace, except for these Secrets."""
-    which = ("--namespaced", "--verbs=list,create", "--output=name")
-    kinds = _run("kubectl", SCOPE, "api-resources", which, timeout=60)
-    kinds = [k for k in kinds.decode().split() if not k.startswith("events")]
-    names = settings.get(NAMESPACE, ",".join(kinds), output="name")
-    return set(names.decode().split()) - EMPTY - keys
-
-
-def _store(
-    folder: Path,
-    objects: Mapping[str, Mapping[str, Any]],
-    owner: str = "kubectl",
-):
-    """Send the objects to the cluster, and return their names."""
-    file = folder / "private/objects.json"
-    file.parent.mkdir(mode=0o700, exist_ok=True)
-    how = ("--server-side", f"--field-manager={owner}", "-f", file)
-
-    def apply(*rows: Mapping[str, Any], show: bool):
-        listing = {"apiVersion": "v1", "kind": "List", "items": rows}
-        inputs.write(file, json.dumps(listing))
-        _run("kubectl", SCOPE, "apply", how, timeout=60, log_stderr=show)
-
-    try:
-        apply(*objects.values(), show=False)
-    except ReleaseError:
-        # Find the one that fails. The answer about a Secret can repeat it.
-        for row in objects.values():
-            kind, name = row["kind"], row["metadata"]["name"]
-            try:
-                apply(row, show=kind != "Secret")
-            except ReleaseError:
-                reason = f"Kubernetes didn't store the {kind} {name}"
-                raise ValueError(reason) from None
-    return {key: row["metadata"]["name"] for key, row in objects.items()}
-
-
-def _helm(action: str, *words: str) -> Any:
-    words = (*words, "--output", "json")
-    return strict_json(_run("helm", SCOPE, action, words, timeout=60))
-
-
-def _recovery(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
-    """Find a good release and any rollback to do after the model tests."""
-    api = _get("service", API)
-    slot = api and api["spec"].get("selector", {}).get(SLOT)
-    if not has_refresh_journal and api:
-        # The installer has yet to read the catalog. Check the route now.
-        first_state({"slot": slot}, api)
-    if last and last[0]["status"] == "deployed":
-        return True, ""
-    history = _helm("history", RELEASE) if last else []
-    good = [
-        int(row["revision"])
-        for row in history
-        if row["status"] in ("deployed", "superseded")
-    ]
-    if not good:
-        _require(
-            not has_refresh_journal,
-            "no good Helm revision for the refreshed site",
-        )
-        return False, ""
-
-    revision = str(max(good))
-    if has_refresh_journal:
-        target = _helm("get", "values", RELEASE, "--revision", revision)
-        if slot != stored_slot(target):
-            # A release first tells Helm the slot of the last refresh. If that
-            # broke off, the next release goes on with it.
-            return True, ""
-    return True, revision
-
-
-def _replace_programs(folder: Path, has_refresh_journal: bool):
-    """Check the certificate of the index after any rollback."""
-    # Kubernetes never replaces the index while nobody trusts it.
-    ca, ended = _index_certificate()
-    if has_refresh_journal:
-        _require(not ended, "the certificate of the index has ended")
-        return False
-    return ended or ca != (folder / "private" / inputs.INDEX_CA).read_bytes()
-
-
-def _index_certificate():
-    """Return the CA of the index, and whether its certificate has ended."""
-    name = _helm("get", "values", RELEASE)["inputs"]["catalogTLS"]
-    files = [Path(path).name for path in inputs.SECRETS["catalogTLS"][:2]]
-    ca, node = (settings.secret_key(NAMESPACE, name, key) for key in files)
-    return ca, inputs.ends(node)
 
 
 def _release(

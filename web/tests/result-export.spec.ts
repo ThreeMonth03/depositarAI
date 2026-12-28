@@ -575,7 +575,7 @@ async function mockWebsite(page: Page, options: MockOptions = {}) {
     return route.fulfill({
       headers: {
         "X-BFF-Revision":
-          options.turnRevision?.(value.version) ?? "reported-bff",
+          options.turnRevision?.(value.version) ?? "reported-website",
       },
       json: value,
     });
@@ -607,7 +607,8 @@ test("exports the catalog code for the accepted result across releases", async (
   page,
 }) => {
   const calls = await mockWebsite(page, {
-    turnRevision: (version) => (version === 2 ? "release-b" : "reported-bff"),
+    turnRevision: (version) =>
+      version === 2 ? "release-b" : "reported-website",
     turn: (value) => {
       value.result.search!.data_version = value.version === 2 ? DATA_B : DATA_A;
       return value;
@@ -623,7 +624,7 @@ test("exports the catalog code for the accepted result across releases", async (
       data_version: dataVersion,
     });
     expect(file).not.toMatch(
-      /reported-bff|release-b|api_revision|bff_revision/,
+      /reported-website|release-b|api_revision|bff_revision/,
     );
   }
   expect(calls.filter((call) => call === "POST /api/session")).toHaveLength(1);
@@ -908,7 +909,7 @@ test("owner restoration clears a previously authorized export", async ({
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
 
-test("real BFF reply, displayed cards and both downloaded files agree without extra API", async ({
+test("real website server reply, displayed cards and both downloaded files agree without extra API", async ({
   page,
 }, info) => {
   const requests: string[] = [];

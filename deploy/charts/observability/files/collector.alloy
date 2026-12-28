@@ -374,7 +374,7 @@ loki.process "quality_metrics" {
         // One recorded website turn, including refusals and cancellations.
         name = "turns_total"
         prefix = "depositar_"
-        description = "Public BFF turn outcomes by bounded dimensions"
+        description = "Outcomes of public turns on the website server"
         match_all = true
         action = "inc"
         max_idle_duration = "24h"
@@ -390,7 +390,7 @@ loki.process "quality_metrics" {
         // After validation, up to the point before the event is queued.
         name = "turn_duration_seconds"
         prefix = "depositar_"
-        description = "BFF turn duration"
+        description = "Website server turn duration"
         source = "duration"
         buckets = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 40, 60, 90, 130]
         max_idle_duration = "24h"

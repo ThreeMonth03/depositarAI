@@ -1,7 +1,7 @@
 # The monitoring with its logs, and every alarm that needs no name of your site.
 # README.md of the chart says how you get the six others.
 collectLogs: true
-# Needs monitoring in the settings of the site.
+# Needs monitoringAccess in the settings of the site.
 scrapeSearchApi: true
 scrapeK3sCertificates: true
 grafana:

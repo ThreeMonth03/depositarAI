@@ -190,7 +190,8 @@ class PlaceTests(ModelsCase):
                 "placement.dataNodeLabel=fixture",
             )
             deployments = objects(text, "Deployment")
-            api = environment(containers(text)["conversation-api"])
+            found = containers(text)
+            api = environment(found["conversation-api"])
             self.assertEqual(api["SEARCH_API_ANSWER_CPU"], "1")
             self.assertEqual(api["SEARCH_API_SCOPE_CPU"], "1")
             for name in ("answer-model", "scope-model"):
@@ -208,7 +209,7 @@ class PlaceTests(ModelsCase):
                 self.assertEqual(
                     "void", environment(container)["NVIDIA_VISIBLE_DEVICES"]
                 )
-            limits = containers(text)["answer-model"]["resources"]["limits"]
+            limits = found["answer-model"]["resources"]["limits"]
             self.assertEqual({"cpu": "16", "memory": "32Gi"}, limits)
 
     def test_places_that_do_not_go_together(self):
@@ -305,11 +306,12 @@ class SummaryTests(ModelsCase):
             objects(after, "NetworkPolicy").keys()
             - objects(before, "NetworkPolicy").keys(),
         )
+        original = containers(before)
         new = {
             name: {
                 variable: value
                 for variable, value in environment(container).items()
-                if environment(containers(before)[name]).get(variable) != value
+                if environment(original[name]).get(variable) != value
             }
             for name, container in containers(after).items()
         }
@@ -382,12 +384,13 @@ class SubjectCheckTests(ModelsCase):
 
     def test_nothing_is_started_for_the_check(self):
         before, after = render(), render(*self.ALONE)
+        found = containers(after)
         self.assertEqual(
             {"scope-model"},
-            containers(before).keys() - containers(after).keys(),
+            containers(before).keys() - found.keys(),
         )
         self.assertNotIn("scope-model", after)
-        api = environment(containers(after)["conversation-api"])
+        api = environment(found["conversation-api"])
         self.assertEqual("answer", api["SEARCH_API_SCOPE_USE"])
         result = validate(after)
         self.assertEqual(0, result.returncode, result.stdout)

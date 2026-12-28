@@ -33,6 +33,7 @@ from depositarai.operations.deployment import (
     tls,
 )
 from depositarai.operations.deployment.public_entry import redis_disk
+from depositarai.operations.deployment.release import commands, preflight
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
@@ -1098,6 +1099,26 @@ class HelmTests(unittest.TestCase):
         root = yaml.compose(text)
         check.sections(root)
         check.field(schema, root, "")
+
+    def test_the_reference_page_names_the_settings_of_the_chart(self):
+        schema = json.loads((CHART / "values.schema.json").read_text())
+        page = (ROOT / "docs/REFERENCE.md").read_text()
+        table = page.split("### What you choose")[1].split("\n### ")[0]
+        rows = re.findall(r"^\| (`.*?) \|", table, re.MULTILINE)
+        named = {name for row in rows for name in re.findall("`(.+?)`", row)}
+        for name in named:
+            field = schema
+            for part in name.split("."):
+                self.assertIn(part, set(field.get("properties", ())), name)
+                field = field["properties"][part]
+        chosen = {
+            name
+            for name, field in schema["properties"].items()
+            if "x-owner" not in field
+        }
+        self.assertEqual(
+            set(), chosen - {name.split(".")[0] for name in named}
+        )
 
     def test_images_name_only_what_the_chart_reads(self):
         schema = json.loads((CHART / "values.schema.json").read_text())
@@ -2673,7 +2694,7 @@ class SiteChartTests(unittest.TestCase):
         )
         self.assertEqual("ClientIP", service["sessionAffinity"])
         self.assertEqual(
-            {"clientIP": {"timeoutSeconds": release.HELM_WAIT_SECONDS}},
+            {"clientIP": {"timeoutSeconds": commands.HELM_WAIT_SECONDS}},
             service["sessionAffinityConfig"],
         )
 
@@ -2731,7 +2752,7 @@ class SiteChartTests(unittest.TestCase):
                 (mount["name"], mount.get("subPath"))
                 for mount in container["volumeMounts"]
             }
-            for row in release.release_workloads(
+            for row in preflight.release_workloads(
                 self.render_with_listener(), NAMESPACE
             )
             if row["kind"] in {"Deployment", "StatefulSet"}
@@ -2749,8 +2770,8 @@ class SiteChartTests(unittest.TestCase):
 
     def test_listener_and_edge_input_checksums_roll_only_the_consumer(self):
         def deployments(manifest):
-            return release._deployments(
-                release.release_workloads(manifest, NAMESPACE)
+            return commands._deployments(
+                preflight.release_workloads(manifest, NAMESPACE)
             )
 
         settings = (
@@ -2789,7 +2810,7 @@ class SiteChartTests(unittest.TestCase):
             self.assertIn(switch, references)
             versions[switch] = ""
             with self.assertRaisesRegex(
-                release.ReleaseError, "missing mounted input identity"
+                commands.ReleaseError, "missing mounted input identity"
             ):
                 runner.pin_input_checksums(deepcopy(base))
             versions.clear()
@@ -2818,10 +2839,10 @@ class SiteChartTests(unittest.TestCase):
             self.assertEqual({("-o", metadata_output)}, secret_outputs)
 
     def test_edge_affinity_update_needs_no_extra_rollout_capacity(self):
-        rows = release.release_workloads(
+        rows = preflight.release_workloads(
             self.render_with_listener(), NAMESPACE
         )
-        desired = release._deployments(rows)
+        desired = commands._deployments(rows)
         (service,) = (
             row["spec"]
             for row in rows
@@ -2855,11 +2876,11 @@ class SiteChartTests(unittest.TestCase):
             "--set-string",
             f"images.public-edge=example.test/edge@sha256:{'e' * 64}",
         )
-        old = release._deployments(
-            release.release_workloads(incumbent, NAMESPACE)
+        old = commands._deployments(
+            preflight.release_workloads(incumbent, NAMESPACE)
         )
-        new = release._deployments(
-            release.release_workloads(refreshed, NAMESPACE)
+        new = commands._deployments(
+            preflight.release_workloads(refreshed, NAMESPACE)
         )
         self.assertEqual(old["office-origin"], new["office-origin"])
         self.assertNotEqual(old["public-edge"], new["public-edge"])
@@ -2889,8 +2910,8 @@ class SiteChartTests(unittest.TestCase):
         self,
     ):
         rendered = self.render_with_listener()
-        new = release._deployments(
-            release.release_workloads(rendered, NAMESPACE)
+        new = commands._deployments(
+            preflight.release_workloads(rendered, NAMESPACE)
         )
         old = deepcopy(new)
         origin = old.pop("office-origin")

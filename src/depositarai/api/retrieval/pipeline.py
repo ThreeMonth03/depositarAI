@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
-from depositarai.api.shared.stages import StageName
+from depositarai.api.shared.stages import DatasetSearchExplanation, StageName
 from depositarai.http_server.request_audit import log_diagnostic
 
 if TYPE_CHECKING:
@@ -268,8 +268,18 @@ def _fuse(
     *,
     reserve_unknown: bool = False,
     exact_ids: Sequence[str] = (),
+    explanation: DatasetSearchExplanation | None = None,
 ):
     ranked = _reciprocal_rank_fusion(rankings)
+    if explanation:
+        explanation.fusion_rank = next(
+            (
+                i
+                for i, hit in enumerate(ranked, 1)
+                if hit.id == explanation.dataset_id
+            ),
+            None,
+        )
     if len(ranked) <= top_k:
         return ranked
 
@@ -316,6 +326,7 @@ def _fuse_recall(
         if exact:
             found["exact"] = [identifier for identifier, _ in exact]
             rankings.append(exact)
+    trace = current_trace.get()
     with observe_stage("rrf"):
         fused = _fuse(
             rankings,
@@ -323,8 +334,8 @@ def _fuse_recall(
             getattr(client, "area_ids", None),
             reserve_unknown=getattr(client, "map_area", False),
             exact_ids=found.get("exact", ()),
+            explanation=trace.explanation if trace else None,
         )
-    trace = current_trace.get()
     if trace is not None:
         trace.fused(fused)
         if (explanation := trace.explanation) is not None:

@@ -249,11 +249,38 @@ def _file_advice(files: Mapping[str, Any], code: str | None):
     return {"reason": code, "next_step": action or _NEXT_STEPS[code]}
 
 
+def warn_of_loss(count: int, shared: int):
+    return 10 <= count <= shared and count * 100 >= shared
+
+
+def _loss_warning(result: Mapping[str, Any]):
+    if not (losses := result.get("lost_entries")):
+        return ""
+    examples = [
+        f"{name} {row['count']}/{row['shared']} ({', '.join(row['examples'])})"
+        for name, row in sorted(losses.items())
+    ]
+    return (
+        "Many datasets no longer state what they stated before. See at the "
+        "source whether the publishers removed it or its format changed: "
+        f"{'; '.join(examples)}."
+    )
+
+
+def _success_advice(result: Mapping[str, Any], code: str | None):
+    advice = _file_advice(result.get("files") or {}, code)
+    if warning := _loss_warning(result):
+        step = f"{advice.get('next_step', '')} {warning}"
+        advice["next_step"] = step.strip()
+    return advice
+
+
 def next_step(result: Mapping[str, Any]):
     """Return what to do about the limit in this result.
 
-    The texts are fixed, because every account of the host can read them.
-    A night that worked can still have a problem with the files.
+    Every account of the host can read it, so it holds only fixed texts,
+    numbers and public dataset IDs. A night that worked can still have a
+    problem with the files or with entries that many datasets lost.
     """
     code = failure_reason(result)
     if result.get("status") == "skipped":
@@ -270,7 +297,11 @@ def next_step(result: Mapping[str, Any]):
                 )
             }
     if code is None or code in FILE_REASONS:
-        return _file_advice(result.get("files") or {}, code)
+        return _success_advice(result, code)
+    if code in ACCEPTABLE:
+        # Whoever accepts the change should know what it takes away.
+        step = f"{_loss_warning(result)} {_NEXT_STEPS[code]}"
+        return {"next_step": step.strip()}
     if code not in _NEXT_STEPS:
         return {}
     cause = result.get("cause")

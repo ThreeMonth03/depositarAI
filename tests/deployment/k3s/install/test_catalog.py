@@ -556,7 +556,7 @@ def test_long_texts_go_to_the_model_in_small_requests(
 def test_a_refresh_sends_small_requests_too(server):
     texts = ["title: example | text: chunk"] * 9
     service = {"active": True, "embedding_peer": PEERS[1]}
-    context = {"service": service, "compose": IMAGES}
+    context = {"service": service, "embedding": IMAGES}
     embed = writer.slot_embedding(context, float("inf"))
     assert len(list(embed(texts))) == 9
     assert server.inputs == [

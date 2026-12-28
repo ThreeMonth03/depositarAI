@@ -1,21 +1,39 @@
 """What all readers of conditions share: a mention, and its clause."""
 
 import dataclasses
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal, NamedTuple, TypeVar
 
+from depositarai.api.conversation.dates.calendar_masking import (
+    DATE_CLAUSE,
+    TOKEN_END,
+    TOKEN_START,
+    same_clause,
+)
+from depositarai.api.conversation.dates.calendar_ranges import (
+    bound_label,
+    excludes_period,
+    upper_bound,
+)
+from depositarai.api.conversation.format_wording import FORMAT_LABEL
 from depositarai.api.conversation.places.matching import Anchor
 from depositarai.catalog.choices import CatalogField
 
 from .file_polarity import (
     refused_twice,
+    separates_values,
 )
 from .operands import Operand
 from .wording import (
+    adds_period,
     keeps_value,
     refusal,
+    replaces_others,
 )
+
+MAX_MENTIONS = 12
 
 # "all" lifts every limit; "other" has no field in the committed state.
 Field = Literal[
@@ -129,3 +147,77 @@ def choice_refusal(before: str, after: str):
     # keep the phrase in the topic. A refusal rules out a request.
     cue = "undecided" if refusal(before, after) else ""
     return kept_or(cue, before, after)
+
+
+def numbered(mentions: Sequence[Mention]) -> dict[str, Mention]:
+    """Give each mention the number that the planner knows it by."""
+    return {str(number): item for number, item in enumerate(mentions, 1)}
+
+
+_MINUS = re.compile(rf"{TOKEN_START}-$")
+_TOKEN_END = re.compile(TOKEN_END)
+
+
+def _signed(text: str, item: Found, following: Found | None):
+    """Attach a sign only to the value it touches, outside quoted titles."""
+    start, end = item.span
+    if not item.values or not _TOKEN_END.match(text, end):
+        return item
+    before = text[:start]
+    if item.field in {"formats", "extensions", "place"} and _MINUS.search(
+        before
+    ):
+        return _negative(item, start - 1)
+    if item.field == "formats" and (label := FORMAT_LABEL.search(before)):
+        if "-" in label[0]:
+            return _negative(item, label.start())
+        # A single heading for a list, as in 格式:PDF 或 XLSX, belongs
+        # to the list. Its members keep their separate planner phrases.
+        if (
+            following
+            and following.field == item.field
+            and separates_values(text[end : following.span[0]])
+        ):
+            return item
+        return item._replace(span=(label.start(), end), signed=True)
+    if item.field == "time" and (bound := bound_label(before)):
+        return _signed_bound(item, before, bound)
+    return item
+
+
+def _signed_bound(item: Found, before: str, bound: re.Match[str]):
+    cue = item.cue
+    if cue in {"", "unclear_bound", "added", "whole", "from", "until"}:
+        cue = "until" if upper_bound(bound) else "from"
+    if excludes_period(before[: bound.start()], ""):
+        cue = "exclude"
+    return item._replace(
+        span=(bound.start(), item.span[1]), cue=cue, signed=True
+    )
+
+
+def _negative(item: Found, start: int):
+    """A second refusal cannot make the first one a requirement."""
+    cue: Cue = "refused_twice" if item.cue else "exclude"
+    return item._replace(span=(start, item.span[1]), cue=cue, signed=True)
+
+
+def _without_values(
+    spans: Iterable[tuple[int, int]],
+    found: Sequence[Found],
+    field: Field = "time",
+):
+    return unread((Found(span, field) for span in spans), found)
+
+
+def _direction(
+    text: str, item: Operand | Found, end: int, *, ends: bool
+) -> Cue:
+    """Say whether the value replaces the formats in force or joins them."""
+    before = text[end : item.span[0]]
+    # After another value, as in 把 PDF 換成 CSV, 換成 replaces only that one.
+    first = not end or DATE_CLAUSE.search(before)
+    if first and replaces_others(before):
+        return "whole"
+    after = same_clause("", text[item.span[1] :])[1] if ends else ""
+    return "added" if adds_period(before, after) else ""

@@ -235,22 +235,30 @@ for (const [device, viewport] of Object.entries(sizes)) {
       for (const tab of await page.locator(".page-tabs a").all()) {
         await tab.click();
         const group = new URL(page.url()).hash.slice(1);
-        const inspect = async (state: string) => {
+        const inspect = async (state: string, unchanged?: string[]) => {
           expect(
             await page.evaluate(() => document.documentElement.scrollWidth),
           ).toBe(viewport.width);
-          const audit = await new AxeBuilder({ page }).analyze();
-          expect(audit.violations.map(({ id }) => id)).toEqual([]);
+          const ids =
+            unchanged ??
+            (await new AxeBuilder({ page }).analyze()).violations.map(
+              ({ id }) => id,
+            );
+          expect(ids).toEqual([]);
           if (locale === "en") await expectEnglish(page, "Data and privacy");
           await page.screenshot({
             path: `test-results/ui-preview/privacy-${group}-${state}-${device}-${locale}.png`,
             fullPage: true,
           });
+          return ids;
         };
-        await inspect("closed");
-        const details = page.locator(".page-details > summary:visible");
-        for (const summary of await details.all()) await summary.click();
-        await inspect("open");
+        const closed = await inspect("closed");
+        const details = await page
+          .locator(".page-details > summary:visible")
+          .all();
+        for (const summary of details) await summary.click();
+        // Keep both previews, even for a group with nothing to open.
+        await inspect("open", details.length ? undefined : closed);
       }
       expect(offOrigin).toEqual([]);
       expect(apiRequests).toEqual([]);

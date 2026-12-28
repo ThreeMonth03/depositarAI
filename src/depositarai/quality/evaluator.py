@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, TypeVar
 
-from depositarai.api.retrieval.metadata import (
+from depositarai.api.retrieval.card_fields import (
     bounded_text,
     card_coverage,
     validate_temporal_coverage,
@@ -39,6 +39,7 @@ from .contract import (
     unresolved_counts,
     validate_cases,
 )
+from .topic import matches_concepts
 
 # The quality report does not assess the full stage rankings. Per-card
 # reranker scores are listed as missing unless every captured card has one.
@@ -175,6 +176,26 @@ def check_card(
     }
 
 
+def _checked_topic(
+    state: Mapping[str, Any], status: str | None, expected: Mapping[str, Any]
+):
+    topic = state.get("topic")
+    browse = state.get("browse", False)
+    if (
+        topic is None
+        or not bounded_text(topic, MAX_QUERY_CHARS)
+        or type(browse) is not bool
+        or (browse and topic)
+        or (status == "ok" and not topic and not browse)
+    ):
+        return None, ["topic_missing"]
+    if "topic_concepts" in expected and not matches_concepts(
+        topic, expected["topic_concepts"]
+    ):
+        return topic, ["topic_mismatch"]
+    return topic, []
+
+
 def _topic_issues(
     result: Mapping[str, Any],
     state: Mapping[str, Any],
@@ -189,16 +210,8 @@ def _topic_issues(
         issues.append("status_mismatch")
     if result.get("reason") != expected.get("reason", "none"):
         issues.append("reason_mismatch")
-    topic = state.get("topic")
-    browse = state.get("browse", False)
-    if (
-        not bounded_text(topic, MAX_QUERY_CHARS)
-        or type(browse) is not bool
-        or (browse and topic)
-        or (status == "ok" and not topic and not browse)
-    ):
-        issues.append("topic_missing")
-        topic = None
+    topic, problems = _checked_topic(state, status, expected)
+    issues.extend(problems)
     previous = previous_state or {}
     previous_topic = previous.get("topic")
     if expected["retain_topic"] and (

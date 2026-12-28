@@ -15,7 +15,7 @@ from unittest.mock import patch
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from depositarai.api.conversation import catalog_counts
+from depositarai.api.conversation import catalog_counts, catalog_records
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute import periods
 from depositarai.api.conversation.wire.condition_edits import (
@@ -218,12 +218,12 @@ def test_saved_count_opens_only_the_confirmed_rows(rows, sizes):
             return_value=SimpleNamespace(ids=withdrawn),
         ),
         patch.object(
-            catalog_counts.catalog_answers,
+            catalog_records,
             "sealed_bundle",
             return_value=bundle,
         ),
         patch.object(
-            catalog_counts.catalog_answers,
+            catalog_records,
             "catalog_display_metadata",
             return_value={k: {"resources": []} for k in bundle.by_id},
         ),

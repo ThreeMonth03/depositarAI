@@ -2,16 +2,29 @@
 settings."""
 
 import unittest
+from types import MappingProxyType
 
 from depositarai import scope_classifier
 from depositarai.catalog import codec as catalog_codec
 from depositarai.catalog.build import codec as build_codec
 from depositarai.catalog.build.policy import BundleError
 from depositarai.catalog.errors import ProtocolError
-from depositarai.serialization import canonical_json, compact_json, strict_json
+from depositarai.serialization import (
+    canonical_json,
+    compact_json,
+    mutable_json,
+    strict_json,
+)
 
 
 class CanonicalJSONTests(unittest.TestCase):
+    def test_sealed_records_can_be_encoded_and_edited_independently(self):
+        record = MappingProxyType({"rows": ({"values": [1]},)})
+        copy = mutable_json(record)
+        self.assertEqual(compact_json(copy), b'{"rows":[{"values":[1]}]}')
+        copy["rows"][0]["values"].append(2)
+        self.assertEqual(record["rows"][0]["values"], [1])
+
     def test_form_behind_stored_digests_never_changes(self):
         for value, expected in (
             (
@@ -62,6 +75,6 @@ class StrictJSONTests(unittest.TestCase):
                 strict_json(raw)
 
     def test_invalid_utf8_and_invalid_json_are_rejected(self):
-        for raw in (b'"\xff"', b"{", b"{} trailing"):
+        for raw in (b'"\xff"', b"{", b"{} trailing", b"\xef\xbb\xbf{}"):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 strict_json(raw)

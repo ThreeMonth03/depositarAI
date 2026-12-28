@@ -717,6 +717,17 @@ test("gaps and duplicate names preserve the matched header indices", () => {
   };
   for (const m of [en("", ""), zhTW("", "")]) {
     const preview = columnPreview(file, m);
+    expect(preview.headings).toEqual([
+      m.columnPosition(columns[0], 2),
+      m.columnPosition(columns[3], 8),
+    ]);
+    const tentative = { ...file.csv_layout, certain: false };
+    expect(
+      columnPreview({ ...file, csv_layout: tentative }, m).headings,
+    ).toEqual([columns[0], columns[3]]);
+    expect(
+      columnPreview({ ...file, csv_layout: undefined }, m).headings,
+    ).toEqual([columns[0], columns[3]]);
     expect(preview.names).toEqual([
       "…",
       columns[0],
@@ -768,13 +779,15 @@ test("opening a CSV brings the first marked column into view locally", async ({
   ]);
   const panel = page.locator(".resource-columns");
   const summary = page.locator(".resource-context summary").first();
-  await expect(summary).toContainText(columns[28]);
-  await expect(summary).toContainText(columns[31]);
+  const headings = ["失業人數（千人）（第 41 欄）", "Flow (m3/s)（第 44 欄）"];
+  await expect(summary.locator(".matching-columns")).toHaveText(
+    headings.join("、"),
+  );
   await summary.focus();
   const before = await page.evaluate(() => window.scrollY);
   await summary.press("Enter");
   const matches = panel.locator("mark");
-  await expect(matches.locator("code")).toHaveText([columns[28], columns[31]]);
+  await expect(matches.locator("code")).toHaveText(headings);
   await expect(matches.first()).toContainText("符合搜尋的欄位");
   await expect(panel).toHaveAccessibleName("CSV 欄位節錄");
   await expect(summary).toBeFocused();
@@ -803,7 +816,9 @@ test("opening a CSV brings the first marked column into view locally", async ({
   await expect(panel.locator("code")).toHaveText([
     ...columns.slice(0, 28),
     "…",
-    ...columns.slice(28),
+    headings[0],
+    ...columns.slice(29, 31),
+    headings[1],
     "…",
   ]);
 });
@@ -841,6 +856,66 @@ test("matching headers stay beside each CSV on a phone", async ({ page }) => {
   await expect(columns.locator("code")).toHaveText(files[0].columns);
   await resources.locator(".resource-context summary").first().click();
 });
+
+test("a long matched heading and its position fit a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const heading = "station".repeat(18);
+  const file = {
+    ...csv,
+    columns: [heading, "Depth"],
+    matching_columns: [0, 1],
+    csv_layout: { ...checked, positions: [255, 256], column_count: 256 },
+  };
+  await show(page, "en", [
+    { resource_context: [file] },
+    { resource_context: [{ ...file, csv_layout: undefined }] },
+  ]);
+  const previews = page.locator(".result-card .matching-columns");
+  await expect(previews).toHaveText([
+    heading + " (Column 255), Depth (Column 256)",
+    heading + ", Depth",
+  ]);
+  await previews.first().click();
+  const mark = page.locator(".resource-columns mark").first();
+  await expect(mark.locator("code")).toHaveText(heading + " (Column 255)");
+  await expect(mark).toBeVisible();
+  for (const target of [previews.first(), mark]) {
+    expect(
+      await target.evaluate((element) => {
+        const card = element.closest(".result-card")!;
+        const box = card.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element.querySelector("code") ?? element);
+        return (
+          box.right <= window.innerWidth &&
+          card.scrollWidth <= card.clientWidth &&
+          Array.from(range.getClientRects()).every(
+            (line) => line.left >= box.left && line.right <= box.right,
+          )
+        );
+      }),
+    ).toBe(true);
+  }
+});
+
+for (const language of ["zh-TW", "en"] as const)
+  test(`a card without other text names its files in ${language}`, async ({
+    page,
+  }) => {
+    const names = ["Daily water levels.csv", "Monthly salinity.csv"];
+    await show(page, language, [
+      { presentation: { file_names: names } },
+      { presentation: undefined },
+    ]);
+    const line = page.locator(".excerpt").filter({ hasText: names[0] });
+    await expect(line).toHaveText(
+      language === "en"
+        ? "Files: Daily water levels.csv, Monthly salinity.csv"
+        : "檔案： Daily water levels.csv、Monthly salinity.csv",
+    );
+  });
 
 for (const language of ["zh-TW", "en"] as const)
   test(`processing steps fold once in ${language}`, async ({ page }) => {

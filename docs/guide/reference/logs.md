@@ -78,6 +78,7 @@ under `warnings`, `stage` and `cause`.
 | `retrieval_degraded` | With `vector` as the `stage`, the search by meaning failed, so only the words counted. The embedding model or the index gave no usable answer in time, or had no place left. With `rerank`, the reranker failed, so the two searches chose the order. |
 | `conversation_file_quotes_failed` | A step in the files of a dataset failed. If `stage` is `rerank` or `translate`, the words of the question chose the passages. Otherwise the answer came without quotes. |
 | `conversation_agent_failed`, `conversation_tool_failed` | [Your own agent](../operations/your-own-agents.md) or its tool failed. |
+| `conversation_agent_batch_interrupted` | The time of the question ran out while an agent used its tools. `completed` names those that had finished. |
 | `overview_failed` | There was no AI summary. |
 | `model_reply_failed` | A model's reply was empty (`empty_stop`), the site rejected it at the token limit (`length_stop`) or it had the wrong form (`invalid_output`). The site may have asked again. |
 
@@ -88,7 +89,8 @@ long.
 | --- | --- |
 | `scope` | The subject check. Look at its model. |
 | A name with `conversation_` | A call to the answer model, such as `conversation_plan` for the plan of the search |
-| `retrieval_pipeline`, `plain_search` | The search itself. `kind` says how. |
+| `retrieval_pipeline` | The search with a plan |
+| `plain_search` | The search for the words as typed. The site falls back to it when a first question gets no place in time or no usable plan. |
 | `eligibility_unavailable` | The API couldn't find out which datasets it may show. Look at the list of withdrawn datasets. |
 | `retrieval_unavailable` | The API got no usable list from the index. Look at OpenSearch. |
 | `condition_filter_unavailable` | The API couldn't check the conditions of the search for the datasets that it found. The index lacks the fields for them. |

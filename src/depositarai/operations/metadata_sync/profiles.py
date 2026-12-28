@@ -203,6 +203,7 @@ def apply_profiles(
         candidate.catalog = CatalogBundle.load(
             Path(enriched["bundle_path"]),
             expected_manifest_sha256=enriched["manifest_sha256"],
+            retain_display=True,
         )
         candidate.built = enriched
     return report

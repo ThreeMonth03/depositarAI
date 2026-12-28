@@ -111,7 +111,7 @@ def _forwarded_id(headers: Iterable[tuple[bytes, bytes]]):
 
 
 class SourcePseudonyms:
-    """Use one short-lived HMAC key in the BFF's event loop."""
+    """Use one short-lived HMAC key per website server event loop."""
 
     def __init__(self):
         self._key = None

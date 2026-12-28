@@ -293,6 +293,10 @@ filters. They aren't on the cards, because the filter still leaves them out.
 - `presentation.file_descriptions` pairs each file's `name` with the publisher's
   `text`. When the dataset has no description, remarks or processing steps,
   the card can show up to two such pairs, with the requested format first.
+- `presentation.file_names` names one or two files if the card has no other text at all. Files
+  that fit the topic come first. If a name goes on after the title of the dataset with a space,
+  an underscore, a colon or a hyphen, the title is left out. If the title and the rest are parts
+  of one date or range, such as `2019-2020`, the name stays whole. The field came with version 40.
 - In each CSV, `matching_columns` lists up to three zero-based indices in
   that file's `columns` that match the question.
 - A CSV can have `csv_layout` with the original `column_count` and the

@@ -30,7 +30,7 @@ PROFILE = {
 MAX_CHUNKS = int(PROFILE["max_chunks_per_document"])
 
 
-def embedding_identity(compose: Mapping[str, Any]):
+def embedding_identity(settings: Mapping[str, Any]):
     """Bind the writer's model and document input parameters."""
     inputs = {
         "document_template": embedding.DOCUMENT_TEMPLATE,
@@ -38,7 +38,7 @@ def embedding_identity(compose: Mapping[str, Any]):
     }
     return EmbeddingIdentity(
         embedding.MODEL,
-        embedding.catalog_manifest(compose),
+        embedding.catalog_manifest(settings),
         canonical_json_sha256(inputs),
         embedding.DIMENSIONS,
         embedding.QUERY_PREFIX,

@@ -97,7 +97,7 @@ in UTC:
 
 | Result | What it means | What to do |
 | --- | --- | --- |
-| `refreshed` | The searches use the new catalog. | Nothing, unless `reason` starts with [`files_`](operations/nightly-refresh.md#files-of-new-datasets) |
+| `refreshed` | The searches use the new catalog. | Nothing, unless there is a [`next_step`](operations/nightly-refresh.md#see-whether-it-worked) |
 | `unchanged` | Nothing changed at the source that matters for the search. | The same |
 | `deferred` | There wasn't enough time or room, so the site keeps the old catalog tonight. | Nothing, up to 50 hours after `last_success_at`. If it is older or empty, find out why. |
 | `skipped` | The refresh couldn't start, or a first run of that night was cut off early. It starts only once a day. | The same as with `deferred` |

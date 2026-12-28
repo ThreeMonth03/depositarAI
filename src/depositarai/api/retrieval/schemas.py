@@ -62,7 +62,7 @@ from depositarai.conditions.query import (
     validate_conditions,
 )
 
-from .metadata import (
+from .card_fields import (
     MAX_CITATION_DOI,
     MAX_CITATION_TEXT,
     validate_card_licence,

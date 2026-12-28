@@ -1,4 +1,4 @@
-"""Exercise private abuse records at the BFF and API request boundaries."""
+"""Check private abuse records at the website server and API."""
 
 import asyncio
 import gc
@@ -239,7 +239,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             "X-Depositar-Client-Network": NETWORK,
         }
 
-    async def test_bff_correlates_turn_and_overview_and_logs_local_reset(self):
+    async def test_website_links_turn_to_overview_and_logs_local_reset(self):
         sessions = Sessions()
         app = website(self.web_settings, sessions=sessions)
         client = self.client(app, self.edge_headers())
@@ -327,7 +327,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(turn.status_code, 200, turn.text)
             self.assertRegex(turn.headers["X-Depositar-Turn-Signal"], signal)
 
-    async def test_bff_accepts_one_id_from_an_authenticated_private_peer(self):
+    async def test_website_accepts_one_id_from_an_authenticated_peer(self):
         app = website(
             replace(
                 self.web_settings,
@@ -622,7 +622,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             {"session_capacity", "request"},
         )
 
-    async def test_bff_classifies_challenge_quota_and_redis_health(self):
+    async def test_website_classifies_challenge_quota_and_redis_health(self):
         origin = "https://public.example.test"
         settings = replace(self.web_settings, public_origin=origin)
         app = website(settings, sessions=UnreachableStore(capacity=1))

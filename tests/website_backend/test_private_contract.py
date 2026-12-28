@@ -699,6 +699,27 @@ def test_town_relation_reaches_only_readers_that_know_it():
     )
 
 
+def test_only_contract_40_receives_the_names_of_files():
+    reply = full_search_reply()
+    for version in SUPPORTED_CONTRACTS:
+        sent = _sent(reply, version)
+        _validate(version, "TurnResponse", sent)
+        card = _page(sent, current=True)["search"]["cards"][0]
+        shown = card["presentation"]
+        assert shown.get("file_names") == (
+            ["water.csv"] if version == 40 else None
+        )
+        assert shown["filename_years"] == [2020]
+
+    data = reply.model_dump()
+    presentation = data["search"]["cards"][0]["presentation"]
+    data["search"]["cards"][0]["presentation"] = {
+        "file_names": presentation["file_names"]
+    }
+    only = type(reply).model_validate(data)
+    assert "presentation" not in _sent(only, 39)["search"]["cards"][0]
+
+
 def test_only_contract_40_and_the_current_page_receive_the_format_match():
     reply = full_search_reply()
     match = reply.model_dump()["search"]["cards"][0]["format_match"]

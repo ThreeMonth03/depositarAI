@@ -35,8 +35,18 @@ from 2020 to 2025, and then only for CSV files:
 ```
 
 `time`, `formats` and `retain_topic` are always needed. `retain_topic` says whether the
-topic stays the same, not how the model words it. For a question back or a refusal, add
-`status` and `reason`. Other conditions, such as `organizations`, look like `formats`.
+topic stays the same. For a question back or a refusal, add `status` and `reason`.
+Other conditions, such as `organizations`, look like `formats`.
+
+Without more, any subject passes, even a wrong one. To check it too, add the words that it must have
+to `expected`. Each list holds the accepted forms of one word:
+
+```json
+"topic_concepts": [["wintertime", "winter"], ["waterbirds", "aquatic birds"]]
+```
+
+The order of the words, capital letters and spaces don't matter. `topic_mismatch` means that the
+subject lacks one of the words, or has others too.
 
 Save the plan as `plan.json` in a folder outside the repository that only you can read.
 Below, `private_dir` is the path of this folder. After
@@ -115,8 +125,11 @@ five got worse. So `first_card` compares them question by question:
 - `missing_baseline` and `missing_candidate` list the questions without any result, and `unknown`
   those where nobody has decided whether the first card is right. They don't count. Neither do
   questions without a known relevant dataset.
-- `p_value` says how often chance alone would split the changes at least this unevenly, if a gain
-  and a loss were equally likely. It is only right if the questions don't depend on each other.
+- `votes` counts conversations, because the questions of one conversation depend on each other. Each
+  conversation has one vote, for the version that got more of its first cards right. Without a
+  difference, it doesn't vote.
+- `p_value` says how often chance alone would split the votes at least this unevenly, if a vote for
+  either version were equally likely.
 
 If a capture doesn't have the questions of the plan, the comparison stops, and
 `question_set_mismatch` lists what is missing or different.

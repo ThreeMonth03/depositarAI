@@ -14,8 +14,8 @@ from depositarai.api.conversation.places.matching import (
     resolve_area,
 )
 from depositarai.api.conversation.places.romanizations import _CODES
-from depositarai.api.conversation.turn.apply import without_area
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.subjects import without_area
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.catalog import spatial
 from depositarai.catalog.regions import lookup_query_place

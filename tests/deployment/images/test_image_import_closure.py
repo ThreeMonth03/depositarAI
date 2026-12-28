@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -109,6 +110,17 @@ def _stage_image(image: str, staged: Path) -> str:
     return _entry_module(image)
 
 
+@cache
+def _imports(source: bytes, package: str) -> frozenset[str]:
+    # An edited entry point has different bytes. Relative imports also
+    # depend on the package, even when two images ship identical files.
+    return frozenset(dependencies(ast.parse(source), package))
+
+
+def teardown_module():
+    _imports.cache_clear()
+
+
 def _absent_imports(staged: Path) -> set[tuple[str, str]]:
     """Pair each file with the repository modules that its image lacks.
 
@@ -124,9 +136,7 @@ def _absent_imports(staged: Path) -> set[tuple[str, str]]:
         (path.as_posix(), module)
         for path in files
         for module in absent
-        & dependencies(
-            ast.parse((staged / path).read_bytes()), module_context(path)[1]
-        )
+        & _imports((staged / path).read_bytes(), module_context(path)[1])
     }
 
 
@@ -197,9 +207,7 @@ def test_image_ships_no_module_that_nothing_imports(image: str):
     for path in PYTHON_IMAGES[image]:
         if path.endswith(".py"):
             module, package = module_context(path)
-            used |= dependencies(
-                ast.parse((ROOT / path).read_bytes()), package
-            )
+            used |= _imports((ROOT / path).read_bytes(), package)
             used.add(module.rpartition(".")[0])
             shipped.add(module)
         elif path == FLOW_FILE:

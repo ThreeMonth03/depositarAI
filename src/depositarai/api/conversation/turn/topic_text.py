@@ -1,13 +1,14 @@
-"""Take the words that became conditions out of a search topic."""
+"""Find the words of a search topic beside the conditions."""
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from itertools import pairwise
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar_masking import (
     DATE_CLAUSE,
     QUOTED_TITLE,
+    without_quantities,
 )
 from depositarai.api.conversation.dates.calendar_ranges import open_bound_parts
 from depositarai.api.conversation.format_wording import (
@@ -21,8 +22,82 @@ from depositarai.api.conversation.places.matching import (
     _nearest_as_nearby,
 )
 from depositarai.api.conversation.places.names import names_feature
+from depositarai.catalog.query import HAN
+from depositarai.query_text import checked_query
 
-from .mentions import Mention
+from .mention_parts import Mention, numbered
+from .wording import is_connecting, without_edits
+
+
+def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
+    """Whether the message has nothing but conditions, as in 那 2016 年呢.
+
+    Such a message changes the search in force and never names a subject.
+    """
+    return bool(mentions) and not own_words(query, mentions)
+
+
+def may_name_subject(query: str, mentions: Sequence[Mention]) -> bool:
+    """Whether words are left beside the conditions.
+
+    Amounts don't count, as in 至少 6200 筆, nor do words that only change a
+    condition, as in 2015 年移除就好.
+    """
+    words = without_quantities(own_words(query, mentions))
+    return bool(without_edits(words))
+
+
+def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
+    """Whether the message has words beside its conditions and the subject.
+
+    The planner can overlook 沙丘 in 改找沙丘，年份照舊.
+    """
+    words = cues.literal_text(own_words(query, mentions))
+    subject = cues.literal_text(subject)
+    if subject:
+        # Han words can touch their neighbours, as in 2012 年的水鳥.
+        start = "" if HAN.fullmatch(subject[0]) else r"(?<!\w)"
+        end = "" if HAN.fullmatch(subject[-1]) else r"(?!\w)"
+        pattern = start + re.escape(subject) + end
+        words = re.sub(pattern, "", words, flags=re.IGNORECASE).strip()
+    return not is_connecting(words)
+
+
+def words_beside(
+    query: str, conditions: Sequence[Mention], *, keep: Collection[str] = ()
+) -> list[str]:
+    """Keep numbered phrases in place, even when a later one repeats them."""
+    if conditions and conditions[0].source and query != conditions[0].source:
+        query = checked_query(query)
+    parts, start, cursor = [], 0, 0
+    for key, mention in numbered(conditions).items():
+        at = (
+            mention.span[0]
+            if mention.source == query
+            else query.find(mention.text, cursor)
+        )
+        if at < 0:
+            continue
+        cursor = at + len(mention.text)
+        if key not in keep:
+            before = query[start:at]
+            if mention.field == "formats":
+                before = FORMAT_LABEL.sub("", before)
+            parts.append(before)
+            start = cursor
+    return [*parts, query[start:]]
+
+
+def own_words(
+    query: str, conditions: Sequence[Mention], *, keep: Collection[str] = ()
+) -> str:
+    """Return the message without these conditions and what connects them."""
+    parts = words_beside(query, conditions, keep=keep)
+    # Without PDF, the clause 只要 of 改找沙丘，只要 PDF says nothing.
+    clauses = [re.split(r"(?<=[,，;；])", part) for part in parts]
+    kept = ("".join(c for c in p if not is_connecting(c)) for p in clauses)
+    return " ".join(part.strip(" ,，;；.。") for part in kept if part)
+
 
 # The words around a subject that answers the last search: "I meant otters",
 # 那水獺呢 or 改找水獺. "And Quiet Flows the Don" has no question mark, so it

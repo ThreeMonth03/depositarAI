@@ -710,7 +710,7 @@ class ColleagueSearchTests(unittest.TestCase):
         versions = dated_versions(dataset["url"], resources)
         with (
             patch(
-                "depositarai.api.conversation.catalog_answers.sealed_bundle"
+                "depositarai.api.conversation.catalog_records.sealed_bundle"
             ) as bundle,
             patch(
                 "depositarai.api.conversation.execute.version_file.catalog_display_metadata",

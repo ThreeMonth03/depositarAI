@@ -30,7 +30,16 @@ from depositarai.conditions.predicates import date_bounds
 
 from .file_polarity import UNNEEDED, file_polarity
 from .operands import Operand
-from .wording import BACK_LINK, RANGE_LINK, refusal
+from .wording import refusal
+
+# Joins two dates such as 2015年底到2019年初.
+RANGE_LINK = re.compile(r"\s*(?:年\s*)?[初中底末]\s*[到至]\s*")
+# Leads from a date to an earlier one: 2018 往回看到 2012.
+BACK_LINK = re.compile(
+    r"\s*[^\d.;。；]{0,12}?(?:往[前回]|回[溯推]|倒推"
+    r"|\bback(?:wards?)?\s+(?:to|through|until)\b)[^\d.;。；]{0,8}",
+    re.I,
+)
 
 # Adjacent cues can rule out a bare date without proving either endpoint.
 _BOUND_CLAUSE = re.compile(rf"{DATE_CLAUSE.pattern}|\n", re.I)

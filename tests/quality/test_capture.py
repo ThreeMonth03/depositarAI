@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from depositarai.quality import capture
+from depositarai.quality import capture, contract
 from depositarai.quality.contract import plan_digest
 
 
@@ -47,6 +47,80 @@ def cases():
             }
         ],
     }
+
+
+class PlanTests(unittest.TestCase):
+    def test_plan_limits_and_detached_copy(self):
+        plan = cases()
+        turns = plan["cases"][0]["turns"]
+        turns.extend(copy.deepcopy(turns[1:]) * 6)
+        detached = capture._cases(plan)
+        detached["cases"][0]["turns"].clear()
+        self.assertEqual(len(turns), 8)
+        for count in (3, 4):
+            plan["cases"] = [
+                {"id": str(n), "turns": turns[:1]} for n in range(count)
+            ]
+            if count == 3:
+                capture._cases(plan)
+            else:
+                with self.assertRaises(capture.SharedBatchCaptureError):
+                    capture._cases(plan)
+
+    def test_condition_reader_requires_both_fields_and_rejects_place(self):
+        for value in (
+            {"time": None},
+            {"time": None, "formats": None, "place": "county:63000"},
+        ):
+            with self.assertRaises(ValueError):
+                contract.conditions(value)
+
+    def test_invalid_expectations_are_refused_before_capture(self):
+        for change in (
+            {"time": {"start": "2025", "end": "2024"}},
+            {"time": {"start": "2025", "end": None, "endpoints": "exclusive"}},
+            {"time": {"start": "2025", "end": None, "field": "created"}},
+            {"place": "county:63000"},
+            {"retain_topic": True},
+            {"topic_concepts": []},
+            {"topic_concepts": [[]]},
+            {"topic_concepts": [["A"], ["a"]]},
+            {"status": "rejected", "reason": "unsafe", "topic_changed": True},
+        ):
+            plan = cases()
+            plan["cases"][0]["turns"][0]["expected"].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                contract.validate_cases(plan)
+        plan = cases()
+        plan["cases"] *= 2
+        with self.assertRaises(ValueError):
+            contract.validate_cases(plan)
+        plan = cases()
+        del plan["cases"][0]["turns"][0]["expected"]["formats"]
+        with self.assertRaises(ValueError):
+            contract.validate_cases(plan)
+
+    def test_maximum_review_and_example_sizes(self):
+        plan = cases()
+        first = plan["cases"][0]["turns"][0]
+        expected = first["expected"]
+        expected["relevance_case"] = {
+            "category": "river",
+            "examples": [{"verdict": "relevant", "evidence": "water"}] * 8,
+            "top_five": {"first_verdict": "relevant", "minimum_hits": 5},
+        }
+        contract.validate_cases(plan)
+        review = {
+            "catalog_manifest_sha256": "a" * 64,
+            "judgments": {str(n): "relevant" for n in range(40)},
+        }
+        contract._relevance_review(review)
+
+    def test_a_changed_topic_cannot_also_be_retained(self):
+        plan = cases()
+        plan["cases"][0]["turns"][1]["expected"]["topic_changed"] = True
+        with self.assertRaises(ValueError):
+            contract.validate_cases(plan)
 
 
 class CaptureTests(unittest.TestCase):

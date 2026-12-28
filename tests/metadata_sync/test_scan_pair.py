@@ -208,6 +208,9 @@ class StabilityTests(unittest.TestCase):
                     with self.assertRaises(type(error)) as caught:
                         self.stable([*prefix, error])
                     self.assertIs(error, caught.exception)
+                    if len(prefix) == 2:
+                        [check] = caught.exception.count_checks
+                        self.assertEqual(1, check["scanned_count"])
                     self.assertEqual(len(prefix) + 1, len(self.calls))
 
     def test_changed_scan_count_and_empty_catalog_have_closed_codes(self):
@@ -320,6 +323,15 @@ class StabilityTests(unittest.TestCase):
         self.assertEqual((1000, 1002), interval)
         self.assertEqual(4, fetch.call_count)
 
+    def test_same_operator_tick_can_cover_both_scans(self):
+        with (
+            patch.object(time, "monotonic", return_value=0),
+            patch.object(time, "time", return_value=0),
+        ):
+            fetch = Mock(side_effect=[self.page, self.empty] * 2)
+            _, interval, _ = scan_pair.observed_download(10, fetch)
+        self.assertEqual((0, 0), interval)
+
     def test_observation_rejects_invalid_and_reversed_operator_clocks(self):
         for value in (True, -1, float("nan"), float("inf"), "1000"):
             with self.subTest(value=value):
@@ -372,11 +384,20 @@ class StabilityTests(unittest.TestCase):
         self.assertEqual((1000, 1002), interval)
 
     def test_late_final_page_rejects_even_with_valid_matching_record(self):
-        for fetch_times in ((0, 10, 10, 12), (0, 12, 12, 12)):
+        for fetch_times in ((0, 10, 10, 11), (0, 10, 10, 12), (0, 12, 12, 12)):
             with self.subTest(fetch_times=fetch_times):
                 with self.assertRaises(MetadataSourceError) as caught:
                     self.observe(fetch_times)
                 self.assertEqual("timeout", caught.exception.code)
+
+    def test_a_pair_finishing_at_the_deadline_is_too_late(self):
+        fetch = Mock(side_effect=[self.page, self.empty] * 2)
+        with (
+            patch.object(time, "monotonic", side_effect=[0, 0, 0, 0, 10]),
+            self.assertRaises(MetadataSourceError) as caught,
+        ):
+            scan_pair.stable_download(10, fetch)
+        self.assertEqual("timeout", caught.exception.code)
 
     def test_late_completed_observation_rejects(self):
         with self.assertRaises(MetadataSourceError) as caught:

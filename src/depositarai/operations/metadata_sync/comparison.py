@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import logging
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.conditions.completeness import description_items
+from depositarai.operations import refresh_policy
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import mutable_json
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _ring_key(ring: Sequence[tuple[float, float] | list[float]]):
@@ -110,6 +116,47 @@ def _changes(
     return changed
 
 
+def _stated(bundle: CatalogBundle, identifier: str):
+    items = description_items(
+        bundle.by_id[identifier],
+        bundle.condition_metadata[identifier],
+        bundle.display[identifier],
+    )
+    return {key for key, item in items.items() if item.state == "stated"}
+
+
+def _lost_entries(
+    before: CatalogBundle,
+    after: CatalogBundle,
+    changed: Sequence[Mapping[str, Any]],
+    shared: int,
+):
+    """Name what many datasets no longer state. This is only a warning."""
+    if (
+        # A new recipe reads the same record differently.
+        before.recipe_version != after.recipe_version
+        # Not every caller loads the texts that only a card shows.
+        or not (before.display and after.display)
+    ):
+        return {}
+    # Equal documents, conditions and presentation have the same entries.
+    losses: dict[str, list[str]] = defaultdict(list)
+    try:
+        for row in changed:
+            key = row["dataset_id"]
+            for field in _stated(before, key) - _stated(after, key):
+                losses[field].append(key)
+    except Exception as error:  # noqa: BLE001
+        # An odd record must not keep the new catalog from the visitors.
+        _LOGGER.warning("lost_entries_failed error=%s", type(error).__name__)
+        return {}
+    return {
+        field: {"count": len(ids), "shared": shared, "examples": ids[:3]}
+        for field, ids in sorted(losses.items())
+        if refresh_policy.warn_of_loss(len(ids), shared)
+    }
+
+
 def compare(before: CatalogBundle | None, after: CatalogBundle):
     old = (
         {row["dataset_id"]: row for row in before.documents} if before else {}
@@ -135,6 +182,8 @@ def compare(before: CatalogBundle | None, after: CatalogBundle):
         before.embedding_identity,
     ) != (after.recipe_version, after.embedding_identity):
         status = "review_required"
+    shared = len(new) - len(added)
+    losses = _lost_entries(before, after, changed, shared) if before else {}
     return {
         "status": status,
         "baseline_count": len(old),
@@ -142,7 +191,8 @@ def compare(before: CatalogBundle | None, after: CatalogBundle):
         "added": added,
         "missing": missing,
         "changed": changed,
-        "unchanged_count": len(old.keys() & new.keys()) - len(changed),
+        "unchanged_count": shared - len(changed),
+        **({"lost_entries": losses} if losses else {}),
         "review_reasons": reasons,
         "same_bundle": before is not None
         and before.bundle_id == after.bundle_id,

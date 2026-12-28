@@ -167,7 +167,8 @@ Install the NVIDIA driver and the NVIDIA container runtime. Then prepare what th
 - the namespace `depositarai-gpu-plugin`
 - in it, the ConfigMap `depositarai-gpu-handoff`. Its key `uuid` has the UUIDs of the cards,
   separated by commas. Their numbers can change after a restart.
-- the node labels `depositarai-gpu-handoff=approved` and `depositarai-gpu-product=approved`
+- the node label `depositarai-gpu-handoff=approved`: the plug-in may hand out the cards of this node
+- the node label `depositarai-gpu-product=approved`: the models of a site may take them
 - the image of the plug-in on the machine, because it never downloads it
 
 If others use the machine too, check that no program holds the cards. `nvidia-smi` shows only

@@ -66,6 +66,19 @@ def test_dates_explain_a_possible_change_even_with_equal_requests(tmp_path):
     assert row["capture_dates"][0] == "2026-12-02"
 
 
+def test_date_comparison_distinguishes_unknown_from_same(tmp_path):
+    day = "2026-12-01"
+    case = {**chat("one"), "capture_date": day}
+    for days, expected in (
+        ([day] * 4, False),
+        ([day, day, day, None], None),
+        ([day, "2026-12-02", day, None], True),
+    ):
+        rows = [{**case, "capture_date": d} for d in days]
+        [result] = model_swap.compare(files(tmp_path, [rows]))
+        assert result["different_dates"] is expected
+
+
 def test_four_marks_and_private_first_token(tmp_path, capsys):
     old = chat("old")
     new = chat("new")
@@ -158,6 +171,7 @@ def test_refuses_different_inputs(tmp_path, capsys, change, reason):
         ("image_digest", "a" * 64),
         ("model_digest", "e" * 64),
         ("request_count", 0),
+        ("request_count", 2),
     ],
 )
 def test_refuses_mixed_or_reused_evidence(tmp_path, field, value):
@@ -169,11 +183,26 @@ def test_refuses_mixed_or_reused_evidence(tmp_path, field, value):
         model_swap.compare(paths)
 
 
+def test_different_starts_and_unique_cases_are_required(tmp_path):
+    base = chat("one")
+    paths = files(tmp_path, [[base] * 4, [base] * 4])
+    with pytest.raises(ValueError, match="case_id"):
+        model_swap.compare(paths)
+    paths = files(tmp_path, [[base] * 4])
+    for path in paths[2:]:
+        header, case = map(json.loads, path.read_text().splitlines())
+        header["image_digest"] = "a" * 64
+        path.write_bytes(canonical_json(header) + canonical_json(case))
+    with pytest.raises(ValueError, match="run 3 image_digest"):
+        model_swap.compare(paths)
+
+
 def test_cache_and_missing_replies_cannot_pass(tmp_path):
     base = chat("one")
     for bad in (
         {**base, "cache_hits": 1},
         {**base, "replies": []},
+        {**base, "replies": [{"text": "甲乙", "tokens": ["甲"]}]},
         {**base, "requests": []},
     ):
         paths = files(tmp_path, [[base, base, base, bad]])
@@ -208,6 +237,42 @@ def test_incomplete_reranker_coverage_is_a_failure(tmp_path):
     assert model_swap.compare(paths)[0]["mark"] == "failed"
     paths = files(tmp_path, [[base, base, base, short]])
     assert model_swap.compare(paths)[0]["mark"] == "failed"
+
+
+def test_complete_ranking_requires_one_finite_score_per_passage(tmp_path):
+    base = rank("one", {"a": 1, "b": 0}, ["a"])
+    for change in (
+        {"shown": ["a", "a"]},
+        {"order": ["a", "a", "b"]},
+        {"order": ["a", "a"]},
+    ):
+        bad = {**base, "ranking": {**base["ranking"], **change}}
+        assert (
+            model_swap.compare(files(tmp_path, [[bad] * 4]))[0]["mark"]
+            == "failed"
+        )
+    mixed = {**base, "replies": [{"text": "reply"}]}
+    assert (
+        model_swap.compare(files(tmp_path, [[mixed] * 4]))[0]["mark"]
+        == "failed"
+    )
+    invalid = model_swap.Ranking.model_validate(
+        {**base["ranking"], "scores": {"a": float("inf"), "b": 0}}
+    )
+    assert not invalid.complete(base["requests"])
+
+
+def test_only_the_last_start_can_change_the_page(tmp_path):
+    base = rank("one", {"a": 0, "b": -9}, ["a", "b"])
+    page = rank("one", {"a": 0, "b": -9}, ["a"])
+    [row] = model_swap.compare(files(tmp_path, [[base, base, base, page]]))
+    assert row["mark"] == "new_differs"
+    assert row["shown_order_changed"]
+    assert not row["within_tolerance"]
+    ranking = model_swap.Ranking.model_validate(
+        {**base["ranking"], "scores": {"a": 0, "b": -8}}
+    )
+    assert ranking.relevant() == ["a", "b"]
 
 
 def test_a_ranking_decision_must_agree_on_the_fourth_start(tmp_path):

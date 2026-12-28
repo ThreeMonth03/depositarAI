@@ -25,20 +25,17 @@ from depositarai.ckan_ids import CKAN_UUID
 from depositarai.conditions.predicates import condition_fields
 from depositarai.serialization import mutable_json
 
-from .metadata import (
-    add_row_descriptions,
+from .card_fields import (
     bounded_text,
     card_coverage,
-    card_presentation,
-    card_time,
-    first_format_match,
-    link_labels,
-    period_links,
     validate_card_licence,
     validate_card_presentation,
     validate_published_languages,
     validate_temporal_coverage,
 )
+from .card_presentation import card_presentation
+from .card_text import add_row_descriptions, first_format_match, link_labels
+from .file_years import card_time, period_links
 
 if TYPE_CHECKING:
     from .schemas import PlaceRelation
