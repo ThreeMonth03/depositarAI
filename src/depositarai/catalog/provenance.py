@@ -9,6 +9,7 @@ from .resources import (
     MAX_INDEX_TEXT_CHARS,
     MAX_RESOURCES,
     resource_text,
+    resource_url,
     validate_resource_context,
 )
 
@@ -47,6 +48,20 @@ def validate_enrichment_resources(value: Any) -> list[dict[str, Any]]:
         _validated_entry(item, context)
         for item, context in zip(value, contexts, strict=True)
     ]
+
+
+def matches_resource(
+    context: Mapping[str, Any],
+    resource: Mapping[str, Any] | None,
+    dataset_url: str,
+):
+    """Match a validated context to its dataset's file by format and URL."""
+    return (
+        resource is not None
+        and isinstance(resource.get("format"), str)
+        and resource["format"].upper() == context["format"]
+        and context["url"] == resource_url(dataset_url, context["resource_id"])
+    )
 
 
 def _bind_csv_read(item: Mapping[str, Any], copied: dict[str, Any]) -> None:
