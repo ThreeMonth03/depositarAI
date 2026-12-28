@@ -23,7 +23,7 @@ from depositarai.api.conversation.wire.types import (
     SearchState,
     TurnRequest,
 )
-from depositarai.api.retrieval.schemas import RetrievalText
+from depositarai.api.retrieval.schemas import RetrievalResponse, RetrievalText
 from depositarai.api.shared.admission import (
     CLIENT_HEADER,
     NETWORK_HEADER,
@@ -74,6 +74,16 @@ def _count():
 
 
 class PublicModelTests(unittest.TestCase):
+    def test_format_match_needs_a_positive_filter(self):
+        search = full_search_reply().search.model_dump()
+        applied = search["applied_conditions"]
+        group = applied["formats"]
+        group["exclude"] = ["ZIP"]
+        RetrievalResponse.model_validate(search)
+        group["include"] = []
+        with self.assertRaisesRegex(ValidationError, "format match"):
+            RetrievalResponse.model_validate(search)
+
     def test_a_turn_names_its_visitor_network_and_session(self):
         upstream = Upstream(SETTINGS)
         session = ScoreCacheSessionKey("cache", 123, "event")

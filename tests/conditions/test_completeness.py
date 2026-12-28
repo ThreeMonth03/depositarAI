@@ -536,9 +536,110 @@ def test_a_long_name_on_a_format_match_is_shortened_after_cleaning():
         assert card["format_match"]["name"] == name[:157] + "..."
 
 
+@pytest.mark.parametrize(
+    ("file_name", "clean"),
+    [("levels@raw", ""), ("Water 0912-345-678", "Water")],
+)
+def test_format_match_prefers_the_clean_file_name(file_name, clean):
+    file = _file(
+        "Water",
+        file_name=file_name,
+        format="Shapefile",
+        url="https://example.org/map.zip",
+    )
+    row = dataset(1, resources=[file])
+    with closing(SealedCatalogFixture([row])) as built:
+        bundle = built.bundle
+        card = catalog_card(
+            bundle.documents[0],
+            bundle.condition_metadata[row["id"]],
+            1,
+            display=bundle.display[row["id"]],
+            wanted_formats={"ZIP"},
+        )
+        assert card["format_match"] == {
+            "name": clean,
+            "reason": "archive",
+            "declared": "SHP",
+            "format": "ZIP",
+        }
+
+
+@pytest.mark.parametrize(
+    ("declared", "suffix", "label"),
+    [
+        ("CSV", "csv", "CSV"),
+        ("CSV", "unknown", "CSV"),
+    ],
+)
+def test_only_a_disputed_pair_changes_the_index_label(declared, suffix, label):
+    file = _file(
+        format=declared,
+        url=f"https://example.org/sheet.{suffix}",
+        mimetype="application/vnd.openxmlformats-officedocument."
+        "spreadsheetml.sheet",
+    )
+    row = dataset(1, name="dataset-one", resources=[file])
+    files = {row["id"]: [_resource_enrichment(resource_id=file["id"])]}
+    with closing(SealedCatalogFixture([row], files=files)) as built:
+        bundle = built.bundle
+        card = catalog_card(
+            bundle.documents[0],
+            bundle.condition_metadata[row["id"]],
+            1,
+            display=bundle.display[row["id"]],
+            wanted_formats={"CSV"},
+        )
+        assert card["resource_formats"] == [label]
+        assert "format_match" not in card
+
+
+def test_a_disputed_reading_keeps_other_files_and_their_order():
+    files = [
+        _file(url="https://example.org/sheet.xlsx"),
+        _file("notes", id="b", format="a report"),
+        _file("map", id="c", format="SHP", url="https://example.org/a.zip"),
+        _file("photo", id="d", format="JPEG", url="https://example.org/a.jpg"),
+    ]
+    row = dataset(1, name="dataset-one", resources=files)
+    profiles = {row["id"]: [_resource_enrichment(resource_id=files[0]["id"])]}
+    with closing(SealedCatalogFixture([row], files=profiles)) as built:
+        bundle = built.bundle
+        card = catalog_card(
+            bundle.documents[0],
+            bundle.condition_metadata[row["id"]],
+            1,
+            display=bundle.display[row["id"]],
+            wanted_formats={"ZIP"},
+        )
+        assert card["resource_formats"] == ["a report", "CSV", "JPEG", "SHP"]
+        assert card["format_match"]["reason"] == "archive"
+
+
+def test_a_second_conflict_can_still_supply_the_suffix():
+    sheet = _file(
+        url="https://example.org/sheet.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument."
+        "spreadsheetml.sheet",
+    )
+    other = {**sheet, "id": "b", "name": "other"}
+    row = dataset(1, name="dataset-one", resources=[sheet, other])
+    files = {row["id"]: [_resource_enrichment(resource_id=sheet["id"])]}
+    with closing(SealedCatalogFixture([row], files=files)) as built:
+        bundle = built.bundle
+        card = catalog_card(
+            bundle.documents[0],
+            bundle.condition_metadata[row["id"]],
+            1,
+            display=bundle.display[row["id"]],
+            wanted_formats={"XLSX"},
+        )
+        assert card["resource_formats"] == ["CSV", "XLSX"]
+
+
 def test_the_first_matching_file_decides_whether_to_explain():
     archive = _file(
-        "map", id="b", format="SHP", url="https://example.org/map.zip"
+        "map", id="b", format="Shapefile", url="https://example.org/map.zip"
     )
     plain = _file("boundaries", id="a", format="SHP")
     dispute = _file(
@@ -563,6 +664,7 @@ def test_the_first_matching_file_decides_whether_to_explain():
         assert match() is None
         assert match("SHP", "ZIP") is None
         assert match("CSV") is None
+        assert match("SHP") is None
         assert match("ZIP", "XLSX") == {
             "name": "map",
             "reason": "archive",

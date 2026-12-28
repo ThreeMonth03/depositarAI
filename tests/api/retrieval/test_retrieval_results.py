@@ -380,6 +380,35 @@ class RetrievalResultTests(unittest.TestCase):
                     "水質", invalid, conditions={}, manifest_sha256="b" * 64
                 )
 
+    def test_format_match_is_checked_and_detached_from_the_report(self):
+        wanted = {"formats": formats(["PDF"])}
+        source = report("水質", count=1, conditions=wanted)
+        row = source["results"][0]
+        read = {"name": "levels", "reason": "read", "format": "PDF"}
+        row["format_match"] = dict(read)
+        found = ValidatedSearch.from_report(
+            "水質", source, conditions=wanted, manifest_sha256="b" * 64
+        )
+        row["format_match"].clear()
+        found.cards()[0]["format_match"].clear()
+        self.assertEqual(read, found.cards()[0]["format_match"])
+        conflict = dict(read, reason="conflict", declared="7Z")
+        row["format_match"] = conflict
+        self.assertEqual(
+            conflict, results.validate_result(row)["format_match"]
+        )
+        for bad in (
+            dict(read, name="水" * 161),
+            dict(read, declared="CSV"),
+            dict(read, format="XLSX"),
+            dict(conflict, declared="PDF"),
+            dict(conflict, declared=None),
+            dict(conflict, declared="zip"),
+            dict(conflict, declared="A" * 13),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ResultError):
+                results.validate_result(dict(row, format_match=bad))
+
     def test_malformed_retrieval_shapes_fail_closed(self):
         query = "臺灣氣候資料"
 
