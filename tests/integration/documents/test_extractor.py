@@ -385,6 +385,71 @@ class ExtractorRuntimeTests(unittest.TestCase):
             'name score site\nA, B 7 East\nRoom "2"', absent["text"]
         )
 
+    def test_csv_table_starts(self):
+        # Raw text, physical header line, separator and expected confidence.
+        # An ambiguous first row can be shown, but cannot give a recipe.
+        cases = (
+            ("站,溫度\n甲,1\n乙,2", 1, ",", True),
+            ("\n\n站,溫度\n甲,1\n乙,2", 3, ",", True),
+            ("\n站;溫度\n甲;1\n乙;2", 2, ";", True),
+            ("站\t溫度\n甲\t1\n乙\t2", 1, "\t", True),
+            ("調查\n站,水深\n甲,1\n乙,2", 2, ",", True),
+            ("調查\n單位\n站;深度\n甲;1\n乙;2", 3, ";", True),
+            ("調查,,\n站,區,深度\n甲,南,1\n乙,北,2", 2, ",", True),
+            ("報表,北區\n站;水深\n甲;1\n乙;2", 2, ";", False),
+            ("調查,初稿\n站,區,深度\n甲,南,1\n乙,北,2", 2, ",", False),
+            ("調查,初稿\n站,,深度\n甲,南,1\n乙,北,2", 2, ",", False),
+            ("報表,北區\n站;;水深\n甲;南;1\n乙;北;2", 2, ";", False),
+            ("調查\n站,%\n甲,1\n乙,2", 2, ",", False),
+            ("調查,初稿\n站,2020,值\n甲,1,2\n乙,2,3", 2, ",", False),
+            ("調查,初稿\n站,區,深度\n甲,南,1\n乙,北,2\n註", 2, ",", False),
+            ("站,水深\n甲,1\n乙,2\n來源", 1, ",", False),
+            ("站;水深\n甲;1\n乙;2\n註;僅供參考;初稿", 1, ";", False),
+            ("調查\n站,日期\n甲,112/2/28\n乙,113/2/29", 2, ",", True),
+            ('調查\n站,值\n甲,"1,200"\n乙,"2,300"', 2, ",", True),
+            ('"調查,甲\n初稿"\n站;值\n甲;1\n乙;2', 3, ";", True),
+            ("sep=;\n報表,北\n站;值\n甲;1\n乙;2", 3, ";", True),
+            ("站,水深\n地點,公尺\n甲,1\n乙,2", 1, ",", False),
+            ("站,雨量\n,毫米\n甲,1\n乙,2", 1, ",", False),
+            ("縣市,人口,人口\n縣市,男,女\n甲,1,2\n乙,3,4", 1, ",", False),
+            ("調查,初稿\n站,深度\n甲,1\n乙,2", 1, ",", False),
+            ("站,區\n甲,南\n乙,北", 1, ",", False),
+            ("調查\n站,區\n甲,南\n乙,北", 0, None, False),
+            ("甲,1\n乙,2\n丙,3", 1, ",", False),
+            ("1,2\n3,4\n5,6", 1, ",", False),
+            ("站,值;分數\n甲,1;2\n乙,3;4", 1, ",", False),
+            ("站,值\n甲,1\n乙,2\n註;甲;乙\n備;丙;丁", 1, ",", False),
+            ("站,值\n甲,1\n乙,2\n丙,3\n\n區,數\n丁,4", 1, ",", False),
+            # A wider reading below the names mustn't take their place.
+            ("站,鉛,鎘\n甲,ND,ND,\n乙,1,2,\n丙,3,4,", 1, ",", False),
+            ("name,score\n1,Amy,-\n2,Bob,3\n3,Cid,4", 1, ",", False),
+            ("報表,北區\n站;%;值\n甲;1;2\n乙;2;3", 1, ",", False),
+        )
+        for raw, line, separator, certain in cases:
+            with self.subTest(raw=raw):
+                report = self.extract_report(raw.encode(), "CSV")
+                self.assertEqual("ok", report["status"])
+                if not line:
+                    self.assertEqual([], report["columns"])
+                    self.assertNotIn("csv_read", report)
+                    continue
+                expected = raw.splitlines()[line - 1].split(separator)
+                self.assertEqual(expected, report["columns"])
+                layout = report["csv_read"]
+                self.assertEqual(line, layout["header_line"])
+                self.assertEqual(separator, layout["separator"])
+                self.assertEqual(certain, layout["certain"])
+
+    def test_csv_wide_tables_keep_the_last_names(self):
+        for width in (33, 256):
+            with self.subTest(width=width):
+                names = [f"field{i}" for i in range(width)]
+                row = ",".join(["1"] * width)
+                raw = ",".join(names) + f"\n{row}\n{row}\n"
+                result = self.extract_report(raw.encode(), "CSV")
+                self.assertEqual(names, result["columns"])
+                self.assertEqual(width, result["csv_read"]["column_count"])
+
     def test_csv_wider_table_wins_even_after_a_comma_in_the_title(self):
         for raw, separator, line in (
             ("報表,臺北\n區;人口;戶數\n南;2;3\n北;4;5\n", ";", 2),

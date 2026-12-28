@@ -12,7 +12,7 @@ import {
   newSession,
   privateAccess,
 } from "./access-fixture";
-import { composerReady } from "./ask";
+import { composerReady, newSearch } from "./ask";
 
 function reply(version: number, referenceDate: string): Reply {
   return {
@@ -94,7 +94,7 @@ test("a new search deletes the session and starts another at version zero", asyn
   await submit(page, "只要 CSV");
   await expect(page.locator(".message")).toHaveCount(4);
   await composerReady(page);
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await newSearch(page).click();
   await expect(page.locator(".message")).toHaveCount(0);
   await expect(page.locator(".result-card")).toHaveCount(0);
   await expect.poll(() => deleted).toEqual(["Bearer session-1"]);
@@ -291,7 +291,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       release();
       await expect(input).toBeEnabled();
       await expect(input).toHaveValue("只要 CSV");
-      await expect(page.getByRole("button", { name: "新搜尋" })).toHaveCount(0);
+      await expect(page.locator("button.reset")).toHaveCount(0);
       await expect(expired.locator("p").first()).toHaveText(expiryMessage);
       await expect(page.locator(".message")).toHaveCount(0);
       await expect(page.locator(".result-card")).toHaveCount(0);
@@ -664,7 +664,7 @@ test("a stale reply is a protocol error and never restores the old session", asy
     "資料涵蓋與 2024 年重疊",
   );
 
-  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+  await newSearch(page).click();
   await expect(page.locator(".message")).toHaveCount(0);
   await expect(page.locator(".result-card")).toHaveCount(0);
   await expect(activeAlert(page)).toHaveCount(0);
@@ -846,7 +846,7 @@ for (const cause of [
       { token: "Bearer cutover-fixture-1", version: 1, query: "只要 CSV" },
     ]);
 
-    const reset = page.getByRole("button", { name: "＋ 新搜尋" });
+    const reset = newSearch(page);
     if (storeUnavailable) {
       await reset.click();
       await expect(activeAlert(page)).toContainText("無法確認網站");

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { activeAlert, anonymousAccess, installClock } from "./access-fixture";
-import { composerReady } from "./ask";
+import { composerReady, earlierSearch as action, newSearch } from "./ask";
 import {
   advance,
   fixture,
@@ -13,11 +13,6 @@ import {
 } from "./english-fixture";
 import { sendTurn } from "./fixture-replies";
 import { observeLateReply } from "./late-reply";
-
-const action = (page: Page, version: number) =>
-  page.getByRole("button", {
-    name: `Search again · 1 question (number ${version})`,
-  });
 
 const trace = {
   enabled: false,
@@ -146,7 +141,9 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   await expect(action(page, 1)).toHaveAccessibleName(/River water quality/);
   await expect(action(page, 2)).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: /Search again · 1 question/ }),
+    page.getByRole("button", {
+      name: /^Search again · 1 question\b/,
+    }),
   ).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
@@ -175,8 +172,8 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   );
   await expect(action(page, 3)).toHaveCount(0);
   await action(page, 2).click();
-  await expect(action(page, 4)).toHaveCount(0);
   await expect(page.locator(".results").last()).toContainText("Birds");
+  await expect(action(page, 4)).toHaveCount(0);
   await action(page, 1).click();
   await expect(page.locator(".results").last()).toContainText(
     "River water quality",
@@ -186,7 +183,9 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   await expect(action(page, 1)).toHaveCount(0);
   await expect(action(page, 6)).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: /Search again · 1 question/ }),
+    page.getByRole("button", {
+      name: /^Search again · 1 question\b/,
+    }),
   ).toHaveCount(4);
 });
 
@@ -252,7 +251,7 @@ test("a question about an earlier list offers its own restore button", async ({
   await expect(answer).toContainText("River water quality");
   await expect(answer.locator(".result-card")).toHaveCount(0);
   const restore = answer.getByRole("button", {
-    name: /Search again · 1 question \(number 1\).*River water quality/,
+    name: /^Search again · 1 question \(number 1\): River water quality/,
   });
   await expect(restore).toBeVisible();
   const request = page.waitForRequest("**/api/turn");
@@ -375,7 +374,7 @@ test("reload uses the server’s searches and a reset clears them", async ({
     "River water quality",
   );
   await expect(action(page, 2)).toBeVisible();
-  await page.getByRole("button", { name: "New search" }).click();
+  await newSearch(page, "en").click();
   await expect(page.locator(".message")).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("textbox")).toBeEnabled();

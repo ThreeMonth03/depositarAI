@@ -33,6 +33,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     browse_bundle,
     condition_document,
+    csv_context,
     facet_bundle,
     planner_reply,
     ranked_with_digests,
@@ -77,6 +78,7 @@ def monitoring_file():
 
 
 _FILE_CARD_TOPIC = "檔案呈現樣本"
+_YEARLY_FILES_TOPIC = "逐年水位樣本"
 # The subject that the planner names in a first message with these words.
 _TOPICS = {
     LANGUAGE_TOPIC: LANGUAGE_TOPIC,
@@ -87,6 +89,7 @@ _TOPICS = {
     "纸鸢放飞次数": "纸鸢放飞次数",
     "noise measurements": "noise measurements",
     _FILE_CARD_TOPIC: _FILE_CARD_TOPIC,
+    _YEARLY_FILES_TOPIC: _YEARLY_FILES_TOPIC,
     "澎湖": "澎湖古蹟",
     "農曆新年": "農曆新年",
     "氣候": "氣候",
@@ -327,12 +330,27 @@ def _file_card_report(payload):
     return envelope
 
 
+def _yearly_files_report(payload):
+    """The files of each dataset are in the order of their IDs."""
+    envelope = report(payload["query"], 3, conditions=payload["conditions"])
+    for row in envelope["results"]:
+        row["resource_context"] = [
+            csv_context(row["url"], key, f"水位_{years}.csv", ["測站", years])
+            for key, years in zip(
+                CATALOG_IDS, ("2021", "2022-2024", "2023"), strict=False
+            )
+        ]
+    return envelope
+
+
 def _catalog_retrieve_fixture(payload, built):
     if built is not None and payload["query"] == LANGUAGE_TOPIC:
         value = language_report(built, payload)
         return {**value, "manifest_sha256": "b" * 64}
     if payload["query"] == _FILE_CARD_TOPIC:
         return _file_card_report(payload)
+    if payload["query"] == _YEARLY_FILES_TOPIC:
+        return _yearly_files_report(payload)
     if payload["query"] == SHOW_MORE_TOPIC:
         return report(SHOW_MORE_TOPIC, 20, conditions=payload["conditions"])
     if ids := CATALOG_QUERY_IDS.get(payload["query"]):

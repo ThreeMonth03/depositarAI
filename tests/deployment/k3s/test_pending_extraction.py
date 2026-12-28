@@ -538,6 +538,27 @@ class RereadTests(PendingExtractionFixture):
         self.night(17)
         self.assertEqual([], self.requests)
 
+    def test_a_failed_reread_keeps_its_tries_with_a_reader_for_csv(self):
+        # Version 5 changed nothing for a PDF that version 4 couldn't read.
+        pdf = file_entry(1)
+        self.add_files(pdf)
+        self.answer = lambda raw: report_of(raw, "Cover")
+        with patch.object(pending_extraction, "READER_VERSION", 3):
+            self.night(1)
+
+        def answer(raw):
+            raise TimeoutError
+
+        self.answer = answer
+        with patch.object(pending_extraction, "READER_VERSION", 4):
+            self.night(2)
+            self.night(3)
+        self.assertEqual(2, self.tried()[pdf["id"]]["tries"])
+        self.night(10)
+        self.assertEqual(3, self.tried()[pdf["id"]]["tries"])
+        self.night(20)
+        self.assertEqual([], self.requests)
+
     def test_an_old_scan_gets_one_more_read(self):
         self.add_files(file_entry(1))
         self.answer = lambda raw: report_of(
@@ -1263,22 +1284,54 @@ def test_only_suspicious_old_results_wait_for_the_new_reader():
     assert names(due) == ["File 4", "File 5", "File 2", "File 1"]
 
 
-def test_revision_three_csv_recipe_gets_one_strict_reread():
-    table = file_entry(1, format="CSV")
-    fingerprint = pending_extraction.fingerprint(table)
-    tried = {"fingerprint": fingerprint, "reader_version": 3}
-    text = {
-        "context": {
-            "format": "CSV",
-            "columns": ["site", "score"],
-            "csv_layout": {"certain": True},
-        }
+@pytest.mark.parametrize(
+    ("version", "file_format", "certain", "again"),
+    [
+        (3, "CSV", True, True),
+        (4, "CSV", True, None),
+        (4, "CSV", False, True),
+        (5, "CSV", False, None),
+        (3, "PDF", None, True),
+        (4, "PDF", None, None),
+    ],
+)
+def test_a_new_reader_opens_only_what_it_can_read_better(
+    version, file_format, certain, again
+):
+    """Version 5 changed only the CSV files that no version was sure of."""
+    assert pending_extraction.READER_VERSION == 5
+    file = file_entry(1, format=file_format)
+    tried = {
+        "fingerprint": pending_extraction.fingerprint(file),
+        "reader_version": version,
+        "page_count": 1,
     }
-    today = date(2026, 12, 15)
-    priority = pending_extraction._priority
-    assert priority(text, tried, fingerprint, today) is True
-    tried["reader_version"] = pending_extraction.READER_VERSION
-    assert priority(text, tried, fingerprint, today) is None
+    context = {"resource_id": file["id"], "format": file_format}
+    if file_format == "CSV":
+        context |= {
+            "columns": ["site", "score"],
+            "csv_layout": {"certain": certain},
+        }
+    texts = {"dataset-0": [{"context": context, "index_text": "A" * 60}]}
+    due = pending_extraction.waiting(
+        entries([file]), texts, {file["id"]: tried}, date(2026, 12, 15)
+    )
+    assert [item[-1] for item in due] == ([again] if again else [])
+
+
+def test_an_unreadable_pdf_waits_for_a_reader_of_pdfs():
+    for file_format, count in (("CSV", 1), ("PDF", 0)):
+        file = file_entry(1, format=file_format)
+        attempt = {
+            "fingerprint": pending_extraction.fingerprint(file),
+            "reader_version": 4,
+            "status": "unreadable",
+            "tries": pending_extraction.NO_MORE_TRIES,
+        }
+        due = pending_extraction.waiting(
+            entries([file]), {}, {file["id"]: attempt}, date(2026, 12, 15)
+        )
+        assert len(due) == count
 
 
 def test_new_reader_retries_unknown_columns_once():

@@ -201,6 +201,35 @@ jobs:
         shell: bash scripts/ci/runner/run-as-ci-user.sh {0}
         run: bash scripts/ci/ci.sh observability-producers
 
+  observability-startup:
+    needs: main-mode
+    if: *full-run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - &tool-versions
+        id: ci-tools
+        run: grep -E '^(node|python)_version=' scripts/ci/install/tools.env >> "$GITHUB_OUTPUT"
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.ci-tools.outputs.python_version }}
+      - name: Configure the Docker Hub pull mirror
+        run: bash scripts/ci/install/install-registry-mirror.sh "$RUNNER_TEMP"
+      - name: Install the locked packages
+        run: |
+          bash scripts/ci/install/packages.sh "$RUNNER_TEMP/packages" checks
+          bash scripts/ci/install/install-tool.sh helm "$RUNNER_TEMP"
+          source scripts/ci/install/install-common.sh
+          download_verified "$country_db_url" "$country_db_sha256" "$RUNNER_TEMP/country.mmdb"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Start the monitoring images with the rendered chart
+        env:
+          CI_ENV: ${{ runner.temp }}/packages
+          OBSERVABILITY_FIXTURE_MMDB: ${{ runner.temp }}/country.mmdb
+        run: bash scripts/ci/ci.sh observability-startup
+
   core-api:
     needs: main-mode
     if: *full-run
@@ -252,6 +281,7 @@ jobs:
       - web-static
       - core-tests
       - k3s-offline
+      - observability-startup
       - core-api
       - python-coverage
     if: *required-check
@@ -307,9 +337,7 @@ jobs:
     steps:
       - *require-needs
       - *checkout
-      - &tool-versions
-        id: ci-tools
-        run: grep -E '^(node|python)_version=' scripts/ci/install/tools.env >> "$GITHUB_OUTPUT"
+      - *tool-versions
       - name: Select affected specialist gate
         id: scope
         env:

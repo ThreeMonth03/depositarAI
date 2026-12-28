@@ -74,6 +74,7 @@ from tests.support.dataset_fixtures import (
     browse_bundle,
     report,
 )
+from tests.support.handbook import commands_under
 from tests.support.site_flow import site_engine
 
 from .test_catalog_counts import in_memory
@@ -244,21 +245,46 @@ def test_a_full_queue_without_a_subject_model_returns_busy(monkeypatch):
     assert not backend.calls and not backend.opinion_calls
 
 
-def test_ordinary_search_visits_only_the_five_working_steps(monkeypatch):
+def test_message_paths(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("SEARCH_API_SCOPE_USE", raising=False)
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
-    engine = ConversationEngine(SETTINGS, ConversationFixture())
+    engine = site_engine(tmp_path)
+    path = _message_path(engine, "氣候", monkeypatch)
+    assert path == (
+        "read —read→ judge —judged→ plan —planned→ "
+        "apply —committed→ search —reply→ ok"
+    )
+    engine.backend.scope = {"decision": "unsafe"}
+    refused = _message_path(engine, "氣候", monkeypatch)
+    assert refused == "read —read→ judge —refused→ unsafe"
+    with capsys.disabled():
+        print("", path, refused, sep="\n")
+    for suffix, heading in (
+        ("", "How the search API handles a message"),
+        (".zh-TW", "搜尋 API 如何處理一則訊息"),
+    ):
+        page = f"../reading-the-code{suffix}.md"
+        assert commands_under(page, heading, "text").splitlines() == [
+            path,
+            refused,
+        ]
+
+
+def _message_path(engine, query, monkeypatch):
     visited = []
-    for step in engine.extensions.steps.values():
-        original = step.piece.run
+    with monkeypatch.context() as patch:
+        for step in engine.extensions.steps.values():
+            original = step.piece.run
 
-        async def visit(turn, value, run=original):
-            visited.append(turn.step)
-            return await run(turn, value)
+            async def visit(turn, value, run=original):
+                result = await run(turn, value)
+                visited.append(f"{turn.step} —{result[0]}→")
+                return result
 
-        monkeypatch.setattr(step.piece, "run", visit)
-    reply = asyncio.run(engine.turn(TurnRequest(query="氣候"), "test"))
-    assert reply.status == "ok"
-    assert visited == ["read", "judge", "plan", "apply", "search"]
+            patch.setattr(step.piece, "run", visit)
+        reply = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+    ending = reply.reason if reply.reason != "none" else reply.status
+    return " ".join([*visited, ending])
 
 
 def test_main_wiring_cannot_send_ordinary_plans_to_count(tmp_path):
@@ -1633,7 +1659,8 @@ def test_the_picture_leads_from_a_message_to_the_summary():
     )
     assert "step_plan -->|no plan| step_plain" in shown
     assert "step_count --> step_apply" not in shown
-    assert "<br>Can end here: refused<br>Models: scope, answer" in shown
+    assert "step_judge -->|site has agents| step_agents" in shown
+    assert "Models: subject model (scope), answer" in shown
 
 
 def test_the_picture_puts_each_step_into_its_file():
@@ -1643,7 +1670,7 @@ def test_the_picture_puts_each_step_into_its_file():
         r"subgraph (file\d)\[.*<br>(.*)\"\]\n((?: {12}.*\n)+)", shown
     )
     colors = {color for color, _, _ in frames}
-    assert len(colors) == len(frames) == 6
+    assert len(colors) == len(frames) == 7
     for color, file, boxes in frames:
         for name, box_color in re.findall(r"(\w+)\[.*:::(\w+)", boxes):
             assert box_color == color.replace("file", "color")

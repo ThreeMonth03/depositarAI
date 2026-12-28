@@ -53,6 +53,9 @@ machine() { # As the page says, on a machine that has nothing of the site yet
   follow 'Close the ports'
   sudo ufw status verbose
   follow 'Install Kubernetes'
+  # k3s can't answer this in its first seconds.
+  timeout 120 bash -c 'until sudo k3s secrets-encrypt status; do sleep 2; done' |
+    grep -F 'Encryption Status: Enabled'
 }
 
 settings() { # What a person writes into the example of a version. Only the last site has a refresh.

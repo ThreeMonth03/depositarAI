@@ -376,16 +376,23 @@ class CatalogPresentationTests(unittest.TestCase):
                 1,
                 display=self.metadata,
                 interval=(low, high),
-            )["presentation"]
+            )
 
-        presentation = show()
+        card = show()
+        previews = card["resource_context"]
+        self.assertEqual(
+            ["2020", "2021", "2022"], [file["columns"][0] for file in previews]
+        )
+        wanted = {key: previews[2][key] for key in ("name", "format", "url")}
+        self.assertEqual([wanted], card["matched_resources"])
+        presentation = card["presentation"]
         [file] = presentation["file_descriptions"]
         self.assertEqual("levels 2022.csv", file["name"])
         self.assertEqual(
             [2019, 2020, 2021, 2022], presentation["filename_years"]
         )
         self.metadata["resources"] = []
-        self.assertEqual("2022", show()["summary"]["text"])
+        self.assertEqual("2022", show()["presentation"]["summary"]["text"])
         self.assertEqual("2020", document["resource_context"][0]["columns"][0])
 
     def test_short_description_and_filename_year_are_separate(self):
@@ -543,6 +550,34 @@ class CatalogPresentationTests(unittest.TestCase):
         self.assertEqual("逐月彙整。", self.presentation()["process_step"])
         self.metadata["process_step"] = "未提供"
         self.assertNotIn("process_step", self.presentation())
+
+    def test_processing_steps_leave_out_labels_of_removed_links(self):
+        self.document["notes"] = "河口測站的逐月觀測資料"
+        link = "https://example.test/"
+        for raw, shown in (
+            (f"雨量: {link}rain 溫度: {link}air", None),
+            (f"1. 雨量:{link}rain 2. 溫度:{link}air", None),
+            (f"Rainfall data: {link}rain Air temperature: {link}air", None),
+            (f"逐月彙整。資料來源: {link}", "逐月彙整。"),
+            (f"雨量: {link}rain 溫度: 每日平均", "溫度: 每日平均"),
+            (
+                f"原始資料由氣象單位提供並經本團隊校正: {link}",
+                "原始資料由氣象單位提供並經本團隊校正:",
+            ),
+            ("方法: 逐月彙整", "方法: 逐月彙整"),
+            (f"雨量：{link}rain 溫度：{link}air", None),
+            (f"內插補值\n資料來源：{link}", "內插補值"),
+            (f"逐月彙整 資料來源: {link}", "逐月彙整"),
+            (f"平均 方法: 內插 來源: {link}", "平均 方法: 內插"),
+            (f"Monthly means\nSource: {link}", "Monthly means"),
+            (f"Monthly means. Source: {link}", "Monthly means."),
+            (f"Monthly means of rain: {link}", "Monthly means of rain:"),
+        ):
+            with self.subTest(raw):
+                self.metadata["process_step"] = raw
+                self.assertEqual(
+                    shown, self.presentation().get("process_step")
+                )
 
     def test_repeated_steps_do_not_repeat_the_description_or_remarks(self):
         self.metadata["process_step"] = "逐月彙整。"

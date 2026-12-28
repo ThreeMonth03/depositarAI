@@ -4,18 +4,162 @@ web/src/generated has all fields of the replies, and web-contract.sh --check
 compares them.
 """
 
+import asyncio
 import unittest
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from pydantic import ValidationError
 
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
+from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.types import (
+    CountSelection,
+    SearchState,
+    TurnRequest,
+)
+from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.trace.contract import CaptureChoice
+from depositarai.transport.version import COUNT_SELECTION_VERSION
+from depositarai.website_backend.boundary import internal_error, problem
 from depositarai.website_backend.public_models import PublicConditionIds
 from depositarai.website_backend.public_reply import public_reply
+from depositarai.website_backend.sessions import (
+    SavedReply,
+    Session,
+    SessionError,
+)
+from depositarai.website_backend.trace import SearchTrace
+from depositarai.website_backend.turn import _project_result, _settle
+from depositarai.website_backend.upstream import Upstream
 from depositarai.website_backend.visitor_data import read_features
+from tests.support.web_support import SETTINGS
+from tests.website_backend.test_website_trace import MemorySink
+
+
+def _count():
+    return CountSelection(
+        scope=SearchState(topic="Rain", formats={"include": ["PDF"]}),
+        forms=["Rain"],
+        reference=False,
+        quoted=[],
+        basis="Rain, PDF",
+        lang=1,
+    )
 
 
 class PublicModelTests(unittest.TestCase):
+    def test_a_filter_change_cannot_reuse_the_old_count(self):
+        count = _count()
+        edit = {"op": "remove", "group": "formats_include"}
+        session = Session(expires=1, state=count.scope, current_count=count)
+        self.assertIsNone(session.previous_search(edit)["count_selection"])
+        with self.assertRaises(ValidationError):
+            ConditionEditRequest(
+                state=count.scope, edit=edit, count_selection=count
+            )
+
+    def test_only_the_version_of_the_count_can_open_it(self):
+        session = Session(
+            expires=1,
+            version=2,
+            pending_count=_count(),
+            retrieval_text=RetrievalText(query="Wind"),
+        )
+        with self.assertRaises(SessionError):
+            session.saved_search(1)
+        self.assertIsNone(session.saved_search(2).retrieval_text)
+
+    def test_a_count_answer_after_withdrawal_has_no_open_action(self):
+        session = Session(expires=1, deletion_status="complete")
+        reply = TurnResponse(
+            status="ok",
+            reason="catalog_count",
+            message="Rain",
+            state=session.state,
+            revision="b" * 40,
+            count_selection=_count(),
+        )
+        _settle(session, reply, TurnRequest(query="How many?"))
+        self.assertIsNone(session.pending_count)
+        self.assertNotIn("count_version", _project_result(session, reply))
+
+    def test_a_count_can_open_at_the_first_supported_contract(self):
+        upstream = Upstream(SETTINGS)
+        count = _count()
+        request = ConditionEditRequest(
+            state=count.scope, edit={"op": "repeat"}, count_selection=count
+        )
+        info = {"conversation_contract_version": COUNT_SELECTION_VERSION}
+        with (
+            patch.object(upstream, "_version", AsyncMock(return_value=info)),
+            patch.object(upstream, "_post", AsyncMock()) as post,
+        ):
+            asyncio.run(upstream.turn(request.model_dump()))
+        self.assertEqual(
+            count.model_dump(), post.await_args.args[1]["count_selection"]
+        )
+
+    def test_an_earlier_link_uses_the_last_available_topic(self):
+        session = Session(
+            expires=1, state=SearchState(topic="Rain"), version=1
+        )
+        session.remember_search()
+        session.state = SearchState(topic="Wind")
+        reply = TurnResponse(
+            status="ok",
+            reason="earlier_search",
+            message="Rain",
+            state=session.state,
+            revision="b" * 40,
+            plan=CatalogTurnPlan(
+                action="ask_about_earlier_search",
+                earlier_search=1,
+                record_rank=None,
+            ),
+        )
+        self.assertEqual(
+            1, _project_result(session, reply)["earlier_search_version"]
+        )
+        session.history = ()
+        self.assertNotIn(
+            "earlier_search_version", _project_result(session, reply)
+        )
+
+    def test_only_temporary_errors_suggest_a_retry(self):
+        for status, code, retry in (
+            (429, "busy", "7"),
+            (503, "upstream_unavailable", "7"),
+            (408, "request_timeout", None),
+        ):
+            response = problem(status, code, retry_after=7)
+            self.assertEqual(retry, response.get("Retry-After"))
+            self.assertEqual("no-store", response["Cache-Control"])
+        failure = internal_error({})
+        self.assertEqual(503, failure.status_code)
+        self.assertEqual("2", failure["Retry-After"])
+        self.assertEqual("no-store", failure["Cache-Control"])
+
+    def test_withdrawal_removes_the_count_link_from_a_lost_reply(self):
+        session = Session(
+            expires=1,
+            version=1,
+            shared_search_id="shared",
+            pending_count=_count(),
+            saved_reply=SavedReply(
+                revision="a" * 40,
+                result={"catalog_count": True, "count_version": 1},
+                context_used={},
+            ),
+        )
+        SearchTrace(SETTINGS, MemorySink()).withdraw(session)
+        with self.assertRaises(SessionError):
+            session.saved_search(1)
+        self.assertNotIn("count_version", session.saved_reply.result)
+
     def test_literal_search_reaches_the_public_policy(self):
         policy = {
             "available": False,

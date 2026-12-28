@@ -1,7 +1,7 @@
 name: Install
 
 # Install a site as the handbook says, on an empty machine. Stand-ins play the CKAN
-# site and the language models.
+# site and the language models. Install and upgrade its monitoring on the same host.
 on:
   push:
     tags: ['v*']

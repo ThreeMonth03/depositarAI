@@ -319,7 +319,7 @@ does that, but it takes [some hours](install.md#tested). When a disk is gone, yo
 | Open conversations and quotas | Visitors start again, with the full quota. |
 | Searches that visitors shared | They are gone. |
 | Logs and numbers of the monitoring | They are gone, for up to 13 months back. |
-| The database of k3s, with all Secrets | You make all Secrets again. The copy from an [update of k3s](k3s-update.md#3-change-the-version) doesn't help, because it is on the same disk. It holds all Secrets, so delete it yourself after a week. |
+| The database of k3s, with all Secrets | You make all Secrets again. The copy that an [update of k3s](k3s-update.md#3-change-the-version) leaves under `/var/backups` doesn't help, because it is on the same disk. It holds all Secrets, so delete it yourself after a week. |
 | The private keys of your CAs | You make new CAs, and all certificates again. Only a copy in another safe place prevents that. |
 | Settings of the site and of the refresh | You write them again. Without your notes, this is the hard part. |
 

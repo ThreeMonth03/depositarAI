@@ -2,7 +2,12 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
-import { cardArea, cardPeriod, datasetLanguage } from "../src/card-facts";
+import {
+  cardArea,
+  cardFiles,
+  cardPeriod,
+  datasetLanguage,
+} from "../src/card-facts";
 import {
   columnPreview,
   firstNames,
@@ -51,6 +56,31 @@ const csv: CsvResourceContext = {
   columns: [],
   excerpt: "",
 };
+test("a preview keeps the place of its matched link", () => {
+  const second = {
+    ...csv,
+    name: "second.csv",
+    resource_id: csv.resource_id.slice(0, -1) + "2",
+    url: csv.url.slice(0, -1) + "2",
+    columns: ["depth"],
+    matching_columns: [0],
+  };
+  const link = {
+    name: "third.csv",
+    url: csv.url.slice(0, -1) + "3",
+    format: "CSV",
+  };
+  const card = {
+    ...sampleCards(1)[0],
+    matched_resources: [
+      { name: second.name, url: second.url, format: second.format },
+      link,
+    ],
+    resource_context: [{ ...csv, columns: ["date"] }, second],
+  };
+  expect(cardFiles(card)).toEqual([second, link, card.resource_context[0]]);
+});
+
 const checked = {
   encoding: "utf-8" as const,
   separator: "," as const,

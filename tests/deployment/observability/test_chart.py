@@ -23,6 +23,9 @@ from depositarai.api.conversation.planning import PlannerRetry
 from depositarai.http_server.app_events import OverviewOutcome
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
+from tests.support.handbook import commands_under
+
+from .mounts import mounted_files, workload
 
 ROOT = repository_root()
 CHART = ROOT / "deploy/charts/observability"
@@ -82,46 +85,6 @@ def chart_files(items):
     return files
 
 
-def workload(items, role):
-    (pod,) = (
-        item["spec"]["template"]["spec"]
-        for item in items
-        if item["kind"] in ("StatefulSet", "Deployment")
-        and item["metadata"]["name"] == f"fixture-obs-{role}"
-    )
-    (container,) = (
-        container
-        for container in pod["containers"]
-        if container["name"] == role
-    )
-    return pod, container
-
-
-def mounted_config(items, pod, container, path):
-    (mount,) = (
-        mount
-        for mount in container["volumeMounts"]
-        if mount["mountPath"] == str(path.parent)
-        and "subPath" not in mount
-        and "subPathExpr" not in mount
-    )
-    (source,) = (
-        volume["configMap"]
-        for volume in pod["volumes"]
-        if volume["name"] == mount["name"]
-    )
-    # The chart mounts the complete ConfigMap without path remapping.
-    if "items" in source:
-        raise AssertionError("unsupported ConfigMap path remapping")
-    (data,) = (
-        item["data"]
-        for item in items
-        if item["kind"] == "ConfigMap"
-        and item["metadata"]["name"] == source["name"]
-    )
-    return data[path.name]
-
-
 def runtime_config(test, items, pod, container, flag, *remaining_args):
     args = container["args"]
     test.assertTrue(args[0].startswith(flag + "="), args)
@@ -132,7 +95,7 @@ def runtime_config(test, items, pod, container, flag, *remaining_args):
         test.assertFalse(container.get(field), field)
     path = PurePosixPath(args[0].partition("=")[2])
     test.assertTrue(path.is_absolute(), args)
-    return yaml.safe_load(mounted_config(items, pod, container, path))
+    return yaml.safe_load(mounted_files(items, pod, container)[path])
 
 
 def assert_prometheus_retention(test, items, size):
@@ -281,9 +244,8 @@ def assert_loki_tenant_policy(test, items, pod, container, runtime_file, days):
         )
         test.assertFalse(worker.get("env"))
         test.assertFalse(worker.get("envFrom"))
-        source = mounted_config(
-            items, pod, worker, PurePosixPath(worker["command"][-1])
-        )
+        program = PurePosixPath(worker["command"][-1])
+        source = mounted_files(items, pod, worker)[program]
         test.assertEqual(
             source.strip(), (CHART / "files/disk.py").read_text().strip()
         )
@@ -1105,17 +1067,25 @@ class ChartTests(unittest.TestCase):
         self.assertIn("Skipped: 0", result.stdout)
 
     def test_local_volumes_match_the_four_monitoring_claims(self):
-        guide = (CHART / "README.md").read_text()
-        block = guide.split("```bash\n", 1)[1].split("```", 1)[0]
+        # The guide of this chart gives the four sizes for the page's commands.
+        (sizes,) = re.findall(
+            r"`(metrics=\S+ qa=\S+ access=\S+ grafana=\S+)`",
+            (CHART / "README.md").read_text(),
+        )
+        page = commands_under(
+            "monitoring.md", "3. Give each program a disk of its own"
+        )
+        # Kubernetes prints its node, or gets a volume.
+        stand_ins = Path(__file__).with_name("fixtures") / "one_node.sh"
         result = command(
             "bash",
             "-c",
-            block,
+            f"source {stand_ins}\n"
+            + page.replace("metrics=4 grafana=2", sizes),
             env={
                 **os.environ,
                 "OBS_RELEASE": "fixture",
                 "OBS_NAMESPACE": "monitoring",
-                "node": "example",
             },
         )
         self.assertEqual(result.returncode, 0, result.stderr)

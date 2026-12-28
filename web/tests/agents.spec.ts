@@ -28,14 +28,14 @@ const languages = {
     question: "3 英尺是幾公尺？",
     reply: "3 英尺是 0.914 公尺。",
     searchInstead: "改為搜尋資料集",
-    newSearch: "新搜尋",
+    newSearch: "＋ 新搜尋",
   },
   en: {
     name: title.en,
     question: "3 feet in metres?",
     reply: "3 feet are 0.914 metres.",
     searchInstead: "Search for datasets instead",
-    newSearch: "New search",
+    newSearch: "+ New search",
   },
 } as const;
 
@@ -130,7 +130,9 @@ for (const [language, copy] of Object.entries(languages)) {
       expect(violations.map(({ id }) => id)).toEqual([]);
       await picture(page, "chosen");
 
-      await page.getByRole("button", { name: copy.newSearch }).click();
+      await page
+        .getByRole("button", { name: copy.newSearch, exact: true })
+        .click();
       await expect(button).toHaveAttribute("aria-pressed", "false");
       await ask(page, copy.question);
       await expect(page.getByText(copy.reply)).toBeVisible();

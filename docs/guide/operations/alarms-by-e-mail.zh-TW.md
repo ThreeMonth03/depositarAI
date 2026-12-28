@@ -16,6 +16,8 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
 請先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，並將 `OBS_SITE_VALUES` 設為監控設定檔的路徑。
 
+**你使用的是[小型監控](monitoring.zh-TW.md)嗎？** 請將第 5 步的 `values-observability.yaml` 改成 `values-metrics.yaml`，因為前者還會收集紀錄。
+
 **你已經會收到告警信了嗎？** 請保留原本的 Secret 和設定檔中的名稱，繼續使用現有的 ping key。完成步驟 2 後，直接跳到步驟 5。
 
 建立模型告警的項目之前，請確認主機上的 `depositar-disk` 已經回報。必要時請先[設定磁碟檢查的排程](open-to-visitors.md#set-up-the-checks-from-outside)（英文）。如果 Healthchecks 中還有 `depositar-image-filesystem-warning` 和 `depositar-image-filesystem-critical`，請刪除這兩個項目。設定檔中若有 `imageFilesystem`，也請移除。
@@ -69,7 +71,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
       --set-string "productNamespace=$SITE_NAMESPACE"
     ```
 
-    最後幾行會說明告警的傳送對象。如果你曾在 Grafana 的頁面上變更傳送對象，這個步驟會以 chart 的設定取代。
+    最後幾行會說明告警的傳送對象。如果你曾在 Grafana 的頁面上變更傳送對象，這個步驟會以 chart 的設定取代。如果 Grafana 無法啟動，請[退回前一個版本](monitoring.zh-TW.md#update-it)。
 
 6. 幾分鐘後，Healthchecks 的 **Grafana** 項目應顯示為正常。如果一直顯示為新項目，處理方式見 [Grafana](alarms.zh-TW.md#grafana)。接著傳送測試告警。
 
@@ -115,4 +117,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: b21eb2812445 -->
+<!-- English: 7e5eb9ebd90a -->

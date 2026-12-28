@@ -653,6 +653,7 @@ test("a refused filter stays editable and waits before retrying", async ({
   await expect(submit).toBeDisabled();
   await expect(page.locator(".message.user")).toHaveCount(1);
   await page.clock.runFor(79_000);
+  await expect(form.locator(".retry-countdown")).toContainText("1");
   await expect(submit).toBeDisabled();
   await expect(retry).toBeDisabled();
   expect(edits).toHaveLength(1);

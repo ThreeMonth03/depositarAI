@@ -26,6 +26,11 @@ export async function pauseClock(page: Page, start = new Date()) {
   await page.clock.pauseAt(start.getTime() + 1000);
 }
 
+/** A page that asks again does so after about a second. */
+export async function passTimeToAskAgain(page: Page) {
+  for (let second = 0; second < 5; second++) await page.clock.runFor(1000);
+}
+
 export const privateAccess: Access = {
   mode: "private",
   principal: { kind: "private", id: null },

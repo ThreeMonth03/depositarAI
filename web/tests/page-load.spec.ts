@@ -74,6 +74,7 @@ test("a page that works does not load again", async ({ page }) => {
   await page.goto("/?lang=en");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
   await expect(page.getByRole("main")).toBeVisible();
+  await expect.poll(() => seen.refused).toBe(1);
   await page.clock.runFor(latestReloadMs);
   expect(seen).toEqual({ loads: 1, refused: 1 });
 });
@@ -121,8 +122,16 @@ for (const running of [false, true])
     await page.route("**/api/turn", () => {});
     await page.goto("/");
     const input = page.getByRole("search").getByRole("textbox");
+    // Recovery records the attempt before scheduling the reload.
+    await expect
+      .poll(() =>
+        page.evaluate(() => sessionStorage.getItem("depositar.page-reload")),
+      )
+      .not.toBeNull();
     if (running) {
+      const sent = page.waitForRequest("**/api/turn");
       await submitRivers(page);
+      await sent;
       await expect(page.locator(".search-progress")).toBeVisible();
     } else await input.fill("河川水質");
     await page.clock.runFor(latestReloadMs);

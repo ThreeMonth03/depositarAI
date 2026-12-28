@@ -4,7 +4,14 @@ set -euo pipefail
 # The hosted test sets these before calling the functions.
 declare SITE_NAMESPACE step
 outside() { # Only what listened before the installation may listen now.
-  listeners | diff "$HOME/listeners" -
+  # The guide must show the stand-in and leave out the expected k3s ports.
+  local ports
+  ports=$(listeners)
+  grep -qE '^tcp .*:8081$' <<< "$ports"
+  if grep -qE ':(6443|10250|8472)$' <<< "$ports"; then
+    return 1
+  fi
+  diff "$HOME/listeners" - <<< "$ports"
   other_computer
   echo 'Nothing new can be reached from outside.'
 }

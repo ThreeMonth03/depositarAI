@@ -23,6 +23,7 @@ from depositarai.http_server.responses import json_response
 from depositarai.operations.deployment import (
     entry_settings,
     front_proxy_config,
+    gateway_config,
     proxy_tls_config,
     tls,
 )
@@ -30,6 +31,7 @@ from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
 from depositarai.operations.shared.paths import repository_root
+from depositarai.site import BUILT_IN
 from depositarai.website_backend.app import OVERVIEW_WAIT_SECONDS, create_app
 from depositarai.website_backend.boundary import MAX_BODY_BYTES
 from depositarai.website_backend.public_models import ErrorCode
@@ -238,10 +240,48 @@ def test_gateway_reports_a_lost_upstream_at_both_listeners():
         for status, code in ((502, "bad_gateway"), (504, "gateway_timeout")):
             assert f"error_page {status} = @{code};" in server
             handler = server.split(f"location @{code} {{", 1)[1]
-            assert "default_type application/json;" in handler
+            assert "default_type application/json;" in handler.split("}", 1)[0]
             body = handler.split(f"return {status} '", 1)[1].split("'")[0]
             assert json.loads(body) == {"error": {"code": code}}
         assert "proxy_intercept_errors on;" not in server
+
+
+def test_gateway_uses_separate_listeners_and_limits_for_each_phase():
+    configs = servers()
+    website = configs["website"]
+    assert "listen 127.0.0.1:8080;" in website
+    assert "listen 8081 ssl;" in website
+    assert "limit_conn origin_total 48;" in configs["origin"]
+    routes = json.loads(configs["routes"].removesuffix("#END\n"))["routes"]
+    for route in routes:
+        limits = route["upstream"]["timeout"]
+        assert limits["connect"] == 3
+        assert limits["send"] == 5
+        assert limits["read"] == 128
+
+
+def test_the_fallback_link_opens_the_configured_catalog_in_english():
+    gateway = {"active.conf": gateway_config.render_cluster_gateway("AA")}
+    address = "https://example.org/library?a=1&b=2"
+    gateway_config.add_page(
+        gateway,
+        {
+            "language": "en",
+            "name": BUILT_IN.name,
+            "title": BUILT_IN.title,
+            "address": address,
+        },
+    )
+    html = read("web/index.html").replace(
+        "<!-- source-catalog -->", BUILT_IN.address
+    )
+    for old, new in re.findall(
+        r"sub_filter '([^']+)' '([^']*)';", gateway["page-settings.conf"]
+    ):
+        html = html.replace(old, new)
+    link = html.split('rel="noreferrer">')[-1].split("</a>")[0]
+    assert re.sub(r"<[^>]+>", "", link).strip() == "Go to the original catalog"
+    assert 'href="https://example.org/library?a=1&amp;b=2"' in html
 
 
 def test_native_failure_is_json_for_auth_and_the_main_request():

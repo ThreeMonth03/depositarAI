@@ -285,6 +285,30 @@ def test_duplicate_start_keeps_a_failure_from_the_same_night(site):
 
 
 @pytest.mark.parametrize(
+    ("ended", "reason", "expected"),
+    [
+        (None, None, "interrupted"),
+        ("2026-12-20T23:00:00Z", None, "interrupted"),
+        ("2026-12-22T01:00:00+08:00", "already_started", "interrupted"),
+        ("2026-12-21T19:00:00Z", None, "unchanged"),
+        ("2026-12-22T00:00:00Z", "already_started", "skipped"),
+    ],
+)
+def test_legacy_journal_needs_a_real_finish_on_its_day(
+    site, ended, reason, expected
+):
+    # An older journal names the day but has no attempt ID.
+    record = {"status": "skipped" if reason else "unchanged"}
+    if ended:
+        record["ended_at"] = ended
+    if reason:
+        record["reason"] = reason
+    site.status_file.write_text(json.dumps(record))
+    last = refresh_status.last_refresh({"day": "2026-12-21"})
+    assert last["status"] == expected
+
+
+@pytest.mark.parametrize(
     "reason",
     ["reader_failed", "reader_not_started", "source_refused", "step_failed"],
 )

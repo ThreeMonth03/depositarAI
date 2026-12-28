@@ -92,11 +92,31 @@ ports](install.md#close-the-ports) stops everybody else at the ports of Kubernet
 past those rules. There, the chart lets in only the address in `frontMachineCIDR`. A firewall in front of the
 machine should stop everybody else at this port too.
 
-The chart lets each part of the site ask only the services that it needs. There is one way to the
-internet: if a language model runs there, the search API may reach every public address at the port
-of the model, which is usually 443. Kubernetes can't allow a service by its name. Every other part
-has to stay inside. Check this on your machine: a new Pod in the namespace of the site must not
-reach an address on the internet.
+The chart lets each part of the site ask only the services that it needs. In two cases, the search
+API can reach more than that:
+
+- If a language model or the service of an agent runs on the internet, the API can reach every public
+  IPv4 address at that port, usually 443. Kubernetes can't allow a service by its name.
+- If the language model runs in another namespace, the API can reach every Pod there, at every port.
+
+Everything else has to stay inside. Check on your machine that Kubernetes obeys this: a new Pod
+without labels in the namespace of the site must not reach an address on the internet. This Pod shows
+only the rule for everything else, not what the search API can reach.
+
+### Check the listening ports
+
+Other programs on the machine can accept connections too. List them before you install the site, and
+again before you let visitors in. Write the port of your SSH server in place of `22`:
+
+```sh
+ss -Hltun \
+  'not ( sport = :22 or sport = :6443 or sport = :10250 or sport = :8472 )'
+```
+
+The command leaves out SSH and the three ports of Kubernetes. Compare the addresses and ports with
+your first list. The new lines should be only ports of k3s at `127.0.0.1` and those that you have
+opened for a test. **Go on only if you know what each new line is.** The port of the site isn't in the list, because
+Kubernetes forwards it without a program that listens. Try that one from another machine.
 
 ## Turn on the entry
 

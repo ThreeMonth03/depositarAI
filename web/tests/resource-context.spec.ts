@@ -15,7 +15,7 @@ import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { followUpPlaceholder, selectTurns } from "../src/search/turn-views";
 import { activeAlert, newSession, privateAccess } from "./access-fixture";
-import { submitWithEnter } from "./ask";
+import { newSearch, submitWithEnter } from "./ask";
 import {
   fixture,
   reply as sendReply,
@@ -612,8 +612,7 @@ test("deleting the search before it doesn’t close a count’s datasets", async
     await page.getByRole("textbox").fill(query);
     await submitWithEnter(page);
     await expect(open).toBeEnabled();
-    if (query.includes("CSV"))
-      await page.getByRole("button", { name: "新搜尋" }).click();
+    if (query.includes("CSV")) await newSearch(page).click();
   }
   expect(shared.sessionBodies.map(({ capture }) => capture)).toEqual([
     true,
@@ -750,6 +749,39 @@ test("displays a plain snippet and marks a capped excerpt from the API", async (
   await expect(excerpt).toBeHidden();
   await card.getByText("檔案摘錄", { exact: true }).click();
   await expect(excerpt).toBeVisible();
+});
+
+test("the card and the comparison show the files of the asked year first", async ({
+  page,
+}) => {
+  const reply = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/turn" && response.ok(),
+  );
+  await ask(page, "找 2023 年的逐年水位樣本");
+  // An open page of the last version accepts files only in this order.
+  const { result } = await (await reply).json();
+  const names = ["水位_2021.csv", "水位_2022-2024.csv", "水位_2023.csv"];
+  expect(
+    result.search.cards[0].resource_context.map(
+      ({ name }: ResourceContext) => name,
+    ),
+  ).toEqual(names);
+  const wanted = [names[1], names[2], names[0]];
+  await expect(
+    page.locator(".result-card").first().locator(".resource-name a"),
+  ).toContainText(wanted);
+  const choices = page.locator(".compare-choice input");
+  await choices.nth(0).check();
+  await choices.nth(1).check();
+  await page.getByRole("button", { name: "查看比較" }).first().click();
+  const columns = page
+    .getByRole("dialog")
+    .getByRole("row")
+    .filter({ hasText: zhTW("", "").csvExcerpt });
+  await expect(columns.getByRole("cell").first()).toHaveText(
+    new RegExp(wanted.join(".*"), "su"),
+  );
 });
 
 test("metadata-only datasets keep their card without inventing file contents", async ({

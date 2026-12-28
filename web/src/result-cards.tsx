@@ -19,6 +19,7 @@ import type {
 import { safeDatasetUrl, safePublisherUrl } from "./api/endpoints";
 import {
   cardArea,
+  cardFiles,
   cardPeriod,
   countyNames,
   datasetLanguage,
@@ -411,29 +412,23 @@ function CardResources({
     return null;
   return (
     <div className="resource-contexts" aria-label={m.resultFiles}>
-      {card.matched_resources
-        ?.filter(
-          (matched) =>
-            !card.resource_context.some(
-              (preview) => preview.url === matched.url,
-            ),
-        )
-        .map((resource) => (
+      {cardFiles(card).map((resource) =>
+        "resource_id" in resource ? (
+          <ResourcePreview
+            key={resource.url}
+            resource={resource}
+            descriptions={card.presentation}
+            onOpen={reportClick}
+          />
+        ) : (
           <div className="resource-context" key={resource.url}>
             <div className="resource-name">
               {resource.format && <span>{resource.format}</span>}
               <ResourceLanding resource={resource} onOpen={reportClick} />
             </div>
           </div>
-        ))}
-      {card.resource_context.map((resource) => (
-        <ResourcePreview
-          key={resource.resource_id}
-          resource={resource}
-          descriptions={card.presentation}
-          onOpen={reportClick}
-        />
-      ))}
+        ),
+      )}
     </div>
   );
 }

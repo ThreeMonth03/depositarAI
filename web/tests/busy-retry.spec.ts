@@ -17,7 +17,8 @@ import {
   privateAccess,
   rejectedReply,
 } from "./access-fixture";
-import { ask } from "./ask";
+import { ask, composerReady, newSearch } from "./ask";
+import { observeRequests } from "./late-reply";
 
 test("a classroom shares the entry without retrying in lockstep", async () => {
   const original = { now: performance.now, random: Math.random, setTimeout };
@@ -347,6 +348,7 @@ for (const stop of [true, false]) {
     page,
   }) => {
     await pauseClock(page);
+    const requests = await observeRequests(page, "GET", "/api/access");
     await page.addInitScript(() => {
       Math.random = () => 0;
     });
@@ -374,7 +376,11 @@ for (const stop of [true, false]) {
     await expect(page.locator(".access-status")).toContainText("搜尋服務忙碌");
     if (stop) {
       await page.getByRole("button", { name: "停止等待" }).click();
+      await expect(
+        page.getByRole("button", { name: "重新確認" }),
+      ).toBeEnabled();
       await page.clock.runFor(2000);
+      await requests.expectStarted(1);
       expect(checks).toBe(1);
       await page.getByRole("button", { name: "重新確認" }).click();
       await expect(box).toHaveValue("河川水質");
@@ -397,6 +403,7 @@ for (const stop of [true, false]) {
 for (const stop of [true, false]) {
   test(`a hidden tab holds a refused turn, stop=${stop}`, async ({ page }) => {
     await pauseClock(page);
+    const requests = await observeRequests(page, "POST", "/api/turn");
     await page.addInitScript(() => {
       Math.random = () => 0;
       Object.defineProperty(document, "hidden", {
@@ -419,14 +426,19 @@ for (const stop of [true, false]) {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await page.clock.runFor(2000);
+    await requests.expectStarted(1);
     expect(attempts).toHaveLength(1);
-    if (stop) await page.getByRole("button", { name: "停止等待" }).click();
+    if (stop) {
+      await page.getByRole("button", { name: "停止等待" }).click();
+      await expect(page.locator(".search-progress")).toHaveCount(0);
+    }
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { value: false });
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await page.clock.runFor(1000);
     if (stop) {
+      await requests.expectStarted(1);
       expect(attempts).toHaveLength(1);
     } else {
       await expect(page.locator(".results")).toHaveCount(1);
@@ -548,12 +560,15 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     expect(bodies).toHaveLength(2);
     expect(bodies[1]).toEqual(bodies[0]);
   });
+}
 
-  test(`public ${name}: a search that stays busy stops retrying and leaves the choice to the user`, async ({
+for (const access of [anonymousAccess, privateAccess]) {
+  test(`${access.mode}: a search that stays busy stops retrying and leaves the choice to the user`, async ({
     page,
   }) => {
     const bodies: unknown[] = [];
     await pauseClock(page);
+    const requests = await observeRequests(page, "POST", "/api/turn");
     await useAccess(page, access);
     await page.route("**/api/turn", (route) => {
       bodies.push(route.request().postDataJSON());
@@ -568,6 +583,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     });
     await expect(alert).toHaveCSS("border-left-color", "rgb(138, 48, 39)");
     // The first attempt plus three automatic retries, then nothing more.
+    await requests.expectStarted(4);
     expect(bodies).toHaveLength(4);
     await expect(alert).not.toContainText("額度");
     await expect(alert.locator(".retry-countdown")).toBeVisible();
@@ -575,7 +591,10 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     await expect(alert.locator(".retry-countdown")).toHaveText(
       "現在可以按「重試這次搜尋」。",
     );
+    await composerReady(page);
+    await expect(newSearch(page)).toBeEnabled();
     await page.clock.runFor(1250);
+    await requests.expectStarted(4);
     expect(bodies).toHaveLength(4);
     await alert.getByRole("button", { name: "重試這次搜尋" }).click();
     await expect(page.locator(".results")).toHaveCount(1);
@@ -590,6 +609,7 @@ for (const code of ["session_busy", "quota_exceeded", ""])
   test(`${code} is not retried automatically`, async ({ page }) => {
     let calls = 0;
     await pauseClock(page);
+    const requests = await observeRequests(page, "POST", "/api/turn");
     await useAccess(page, privateAccess);
     await page.route("**/api/turn", (route) => {
       calls++;
@@ -599,6 +619,7 @@ for (const code of ["session_busy", "quota_exceeded", ""])
     await submit(page, "氣候");
     await expect(activeAlert(page)).toBeVisible();
     await page.clock.runFor(60_000);
+    await requests.expectStarted(1);
     expect(calls).toBe(1);
   });
 

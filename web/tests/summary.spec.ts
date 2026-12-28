@@ -9,7 +9,7 @@ import {
 } from "../src/locale";
 import { summaryText } from "../src/search/export";
 import { pauseClock } from "./access-fixture";
-import { ask, searchEnded } from "./ask";
+import { ask, newSearch, searchEnded } from "./ask";
 import {
   fixture,
   reply,
@@ -352,15 +352,15 @@ for (const manual of [false, true]) {
     const warning = page.locator(".result-expiry");
     await warning.getByRole("button").click();
     await granted.promise;
-    if (!manual) await expect(warning).toBeHidden();
-    const handle = await page.evaluate(() =>
-      sessionStorage.getItem("depositar.search"),
-    );
-    expect(handle).toMatch(/:offered$/);
-    if (!manual)
-      expect(Number(handle?.split(":")[0])).toBeGreaterThan(
-        time.getTime() + 3000_000,
-      );
+    const readHandle = () =>
+      page.evaluate(() => sessionStorage.getItem("depositar.search"));
+    if (!manual) {
+      await expect(warning).toBeHidden();
+      await expect
+        .poll(async () => Number((await readHandle())?.split(":")[0]))
+        .toBeGreaterThan(time.getTime() + 3000_000);
+    }
+    expect(await readHandle()).toMatch(/:offered$/);
     await page.clock.fastForward(manual ? 2000 : 300_000);
     try {
       await page.reload();
@@ -554,7 +554,7 @@ for (const order of ["before", "after", "reset"]) {
         "Lake",
       );
       if (order === "reset") {
-        await page.getByRole("button", { name: "新搜尋" }).click();
+        await newSearch(page).click();
         await expect(lists).toHaveCount(0);
         await ask(page, "Estuary");
         await expect(lists.locator(".overview-text")).toContainText("Estuary");

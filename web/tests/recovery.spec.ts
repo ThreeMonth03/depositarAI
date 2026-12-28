@@ -11,7 +11,13 @@ import {
   expiredSession,
   privateAccess,
 } from "./access-fixture";
-import { ask, askForError, composerReady, submitWithEnter } from "./ask";
+import {
+  ask,
+  askForError,
+  composerReady,
+  newSearch,
+  submitWithEnter,
+} from "./ask";
 import { observeLateReply } from "./late-reply";
 
 const session = {
@@ -120,7 +126,7 @@ test("invalid successful session replies never allocate a turn or arm an invalid
       page.getByRole("textbox", { name: "搜尋或追問" }),
     ).toBeDisabled();
     expect(calls).toEqual(["POST /api/session"]);
-    await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+    await newSearch(page).click();
   }
   expect(errors).toEqual([]);
 });
@@ -286,7 +292,7 @@ test("malformed successful turns keep prior results and require an explicit new 
     ).toBeDisabled();
     expect(turns).toHaveLength(2);
     expect(sessions).toBe(1);
-    await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+    await newSearch(page).click();
     await expect(page.locator(".result-card")).toHaveCount(0);
     await ask(page, "河川水質");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
@@ -296,7 +302,7 @@ test("malformed successful turns keep prior results and require an explicit new 
       { version: 0, token: "Bearer session-2" },
     ]);
     expect(errors).toEqual([]);
-    await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+    await newSearch(page).click();
   }
 });
 
@@ -342,7 +348,9 @@ for (const end of ["the website", "the timer"] as const)
       await input.fill("宜蘭的空氣品質");
       await retry.click();
       await expect(input).toBeDisabled();
-      await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
+      await page
+        .getByRole("button", { name: "開始新搜尋並保留問題", exact: true })
+        .click();
     } else {
       await input.fill("宜蘭的空氣品質");
       await page.clock.fastForward(1_800_000);
@@ -558,7 +566,7 @@ test("New search clears the tab before DELETE or a late answer", async ({
     const deleting = page.waitForRequest(
       (request) => request.method() === "DELETE",
     );
-    await page.getByRole("button", { name: "New search" }).click();
+    await newSearch(page, "en").click();
     await deleting;
     await expect(input).toHaveValue("");
     await expect(page.locator(".message, .search-progress")).toHaveCount(0);
@@ -614,7 +622,7 @@ for (const code of ["rate_limited", "challenge_required", "lost"]) {
       await submitWithEnter(page);
       await opening;
       if (busy) await expect(page.locator(".progress-hint")).toBeVisible();
-      await page.getByRole("button", { name: "New search" }).click();
+      await newSearch(page, "en").click();
       await composerReady(page);
       gate.resolve();
       if (code === "lost") {
@@ -651,7 +659,7 @@ for (const recovered of [true, false]) {
     });
     await page.route("**/api/turn", (route) => route.fulfill({ json: reply }));
     await page.goto("/?lang=en");
-    const reset = page.getByRole("button", { name: "New search" });
+    const reset = newSearch(page, "en");
     const warning = page.getByText("We couldn’t confirm", { exact: false });
     await ask(page, "Rain");
     await reset.click();
@@ -735,7 +743,7 @@ test("a failed reset replaces the retry offer for the previous turn", async ({
   await submitWithEnter(page);
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
   await expect(retry).toBeVisible();
-  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+  await newSearch(page).click();
   await expect(activeAlert(page)).toContainText("無法確認網站");
   await expect(retry).toHaveCount(0);
   await expect(input).toBeEnabled();

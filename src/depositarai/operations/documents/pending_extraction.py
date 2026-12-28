@@ -40,7 +40,9 @@ from depositarai.site import SITE
 NEXT_TRIES = (1, 7)
 # The catalog binds each text to the exact image. Only a change in what
 # the reader can recover should reopen old results, even across image builds.
-READER_VERSION = 4
+READER_VERSION = 5
+# Version 5 reads only some CSV files in another way.
+_NEWEST = {"CSV": READER_VERSION, "PDF": 4}
 NO_MORE_TRIES = len(NEXT_TRIES) + 1
 FAILURES_IN_A_ROW = 3
 # Allow a second group of files, even if the first three links are gone.
@@ -123,9 +125,11 @@ def _suspicious(text: Mapping[str, Any], tried: Mapping[str, Any]):
     context = text["context"]
     if context["format"] == "CSV":
         layout = context.get("csv_layout")
-        # Older readers could certify a table that strict CSV rejects.
+        # Before version 4, a reader could be sure of a table that strict
+        # CSV rejects. Version 5 can find another first line if version 4
+        # wasn't sure.
         if layout is not None:
-            return True
+            return tried.get("reader_version", 1) < 4 or not layout["certain"]
         # A BOM-less UTF-16 header may have survived as spaced letters.
         spaced = any(
             len(name.split()) >= 3
@@ -140,16 +144,22 @@ def _suspicious(text: Mapping[str, Any], tried: Mapping[str, Any]):
     )
 
 
+def _has_newest_try(tried: Mapping[str, Any], file_format: str):
+    """Whether the last try used the newest reader for this format."""
+    return tried.get("reader_version", 1) >= _NEWEST[file_format]
+
+
 def _priority(
     text: Mapping[str, Any] | None,
     tried: Mapping[str, Any],
+    file_format: str,
     fingerprint: str,
     today: date,
 ) -> bool | None:
     """Return whether this is a reread, or None when it should wait."""
     if tried.get("fingerprint") != fingerprint:
         tried = {}
-    if tried.get("reader_version", 1) < READER_VERSION:
+    if not _has_newest_try(tried, file_format):
         if text is not None:
             if _suspicious(text, tried):
                 return True
@@ -296,7 +306,13 @@ def waiting(
             previous = tried.get(identifier, {})
             if previous.get("fingerprint") == current:
                 seen.add(identifier)
-            again = _priority(known.get(identifier), previous, current, today)
+            again = _priority(
+                known.get(identifier),
+                previous,
+                resource["format"].strip().upper(),
+                current,
+                today,
+            )
             if again is not None and (reread or not again):
                 retry = not again and previous.get("fingerprint") == current
                 due.setdefault((again, retry), []).append(
@@ -797,7 +813,7 @@ class PendingExtraction:
             if self.counts["failed"] >= FAILURES_PER_NIGHT:
                 raise StoppedError("many_failures")
             self._wait_for_reader(site)
-            self._write_down(resource["id"], fingerprint, again)
+            self._write_down(resource, fingerprint, again)
             most -= 1
             rereads_left -= int(again)
             self.counts["waiting"] -= 1
@@ -837,13 +853,17 @@ class PendingExtraction:
         self.causes[cause] = self.causes.get(cause, 0) + 1
         return stop
 
-    def _write_down(self, identifier: str, fingerprint: str, reread: bool):
+    def _write_down(
+        self, resource: Mapping[str, Any], fingerprint: str, reread: bool
+    ):
         """Count a try before it starts, in case it ends this program."""
+        identifier = resource["id"]
+        file_format = resource["format"].strip().upper()
         before = self.memory["tried"].get(identifier, {})
         same = before.get("fingerprint") == fingerprint
         # Even a successful read spends a try when its catalog fails.
         retry = same and (
-            before.get("reader_version", 1) == READER_VERSION
+            _has_newest_try(before, file_format)
             or (before.get("status") == "failed" and not reread)
         )
         # A terminal result sets tries to NO_MORE_TRIES even on its first

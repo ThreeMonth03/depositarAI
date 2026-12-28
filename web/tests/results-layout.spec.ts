@@ -297,6 +297,10 @@ for (const [viewport, size] of Object.entries({
       const summary = panel.getByRole("region", { name: "AI summary" });
       const submit = page.getByRole("button", { name: "Search", exact: true });
       await expect(composer).toBeEnabled();
+      // This choice comes with the access reply and moves the page on a phone.
+      await expect(
+        page.locator("header summary", { hasText: "Help improve search" }),
+      ).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
 
       const positions = () =>

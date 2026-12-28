@@ -439,3 +439,20 @@ job = "observability-offline"
 step = "Test the producer pipeline and the alert queries"
 command = "bash scripts/ci/runner/run-pytest.sh observability-producers"
 container = false
+
+[jobs.observability-startup]
+suites = ["pytest/observability-startup"]
+workflow = "ci"
+job = "observability-startup"
+step = "Start the monitoring images with the rendered chart"
+container = true
+command = '''
+python3 -B -c '
+from scripts.ci.images import container_inventory, registry
+images = [item["pin"] for item in container_inventory.auxiliary_pins()
+          if item["name"].startswith("observability-")]
+raise SystemExit(registry.pull_images(images))
+'
+bash scripts/ci/runner/run-pytest.sh observability-startup
+'''
+local = { command = "bash scripts/ci/runner/run-pytest.sh observability-startup" }

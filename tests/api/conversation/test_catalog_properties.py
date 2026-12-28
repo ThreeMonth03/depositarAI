@@ -1,5 +1,6 @@
 """Check relations between searches on invented catalogs, without a model."""
 
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,12 +9,17 @@ from unittest.mock import patch
 from hypothesis import example, given, settings, target
 from hypothesis import strategies as st
 
+from depositarai.api.conversation import catalog_counts, planning
 from depositarai.api.conversation.execute import periods
 from depositarai.api.conversation.execute.card_order import order_as_shown
+from depositarai.api.conversation.file_versions import filename_version
+from depositarai.api.conversation.message import MessageReading
+from depositarai.api.conversation.turn.ask import Reply
+from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
-from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval import query
 from depositarai.api.retrieval.conditions import (
     executable_conditions,
@@ -150,6 +156,79 @@ def test_unfiltered_total_uses_the_catalog_size():
     candidates.assert_not_called()
 
 
+def test_a_saved_count_keeps_all_the_prior_filters_and_the_map_origin():
+    previous = SearchState.model_validate(
+        {
+            "topic": "river",
+            "time": {"start": "2024", "end": "2024"},
+            "publisher": {"include": ["Bay Lab"]},
+            "extensions": {"include": ["csv.gz"]},
+            "place": "county:67000",
+            "place_source": "map",
+            "place_anchor": {"key": "county:67000", "source": "turn"},
+        }
+    )
+    count = SearchState(topic="river", formats=formats(["PDF"]))
+    saved = catalog_counts._visible_scope(count, previous)
+    assert saved == previous.updated({"formats": count.formats})
+    # Two separate tests of one field cannot be represented by a single
+    # group. Opening the count must never silently choose just one.
+    for extra in (
+        {"time": {"start": "2023", "end": "2024"}},
+        {"publisher": {"include": ["Hill Lab"]}},
+        {"extensions": {"include": ["pdf"]}},
+        {"place": "county:63000"},
+    ):
+        assert (
+            catalog_counts._visible_scope(count.updated(extra), previous)
+            is None
+        )
+
+
+def test_a_missing_subject_only_retries_a_first_search_with_filters():
+    query = "CSV, river levels"
+    first = planning._Try({})
+    reply = Reply(kind="new_search")
+    mentions = read_mentions(query)
+    start = SearchState()
+    assert planning._doubt(reply, first, query, start, mentions)
+    for answer, state, message in (
+        (reply, SearchState(topic="river"), query),
+        (Reply(kind="count"), start, query),
+        (reply, start, "river levels"),
+        (reply, start, "CSV"),
+    ):
+        assert not planning._doubt(
+            answer, first, message, state, read_mentions(message)
+        )
+
+
+def test_an_unhelpful_retry_cannot_discard_the_original_filter():
+    query = "CSV, river levels"
+    first = planning._Try({1: "Weather"})
+    reply = Reply(kind="new_search", roles={"1": "include"})
+    doubt = planning._doubt(
+        reply, first, query, SearchState(), read_mentions(query)
+    )
+    assert planning._spare(reply, doubt, first) == reply
+
+
+def test_a_classifier_next_to_an_english_word_still_counts_the_catalog():
+    request = TurnRequest(query="有幾筆data?")
+    reading = MessageReading(request.state, (), False)
+    scope = planning.count_scope(request, reading, Reply(kind="count"))
+    assert scope == SearchState()
+
+
+def test_file_editions_keep_a_family_but_cannot_invent_a_date():
+    legacy = "2020-01-01"
+    name = "tide_２０２４-０２-２９_v1.csv"
+    first, tag, family = filename_version(name, legacy)
+    assert (first, tag) == ("2024-02-29", "1")
+    assert filename_version("tide_v2.csv", legacy) == (legacy, "2", family)
+    assert filename_version("tide_2024-01_2024-02.csv", legacy)[0] is None
+
+
 def test_reference_count_reads_only_the_named_datasets():
     bundle, withdrawn = _catalog([(["CSV"], None, None, False)] * 20)
     keys = list(bundle.by_id)
@@ -167,6 +246,28 @@ def test_reference_count_reads_only_the_named_datasets():
         )
     total.assert_called_once_with(1, 0, "reference", 1)
     assert matches.call_count <= 1
+
+
+def test_opening_a_reference_count_keeps_one_card_per_eligible_owner():
+    catalog = _catalog([(["CSV"], None, None, False)] * 3)
+    bundle, withdrawn = catalog
+    first, second, third = bundle.by_id
+    withdrawn.add(second)
+    topic = periods.CountTopic(
+        reference_ids=(first, first, second, "absent", third)
+    )
+    state = SearchState(topic="report.csv")
+    request = ConditionEditRequest(state=state, edit={"op": "repeat"})
+    with _sealed(catalog):
+        answer, total = periods.count_catalog(
+            SETTINGS, state, topic, "count", 1, "report.csv"
+        )
+        page = periods.browse_search(
+            SETTINGS, request, state, "page", None, topic, Counter()
+        )
+    assert "2 datasets" in answer
+    assert total == len(page.cards) == 2
+    assert set(_ids(page)) == {first, third}
 
 
 def test_count_checks_conditions_only_on_topic_matches():

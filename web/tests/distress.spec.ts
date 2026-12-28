@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { helpPlace, helpText, namesSubject } from "../src/crisis-lines";
 import startSite from "../src/generated/site";
-import { getMessages, setLocale, setSite } from "../src/locale";
+import { getLocale, getMessages, setLocale, setSite } from "../src/locale";
 import type { SearchMessage } from "../src/search/messages";
 import { renderNotice } from "../src/search/notices";
 import { searchNeedsHelp } from "../src/search/turn-views";
@@ -365,6 +365,7 @@ test("only plain names of the subject bring the line", () => {
 
 test("another site shows no words about numbers it doesn't have", async () => {
   const notice = { code: "distress", params: {} } as const;
+  const previous = getLocale();
   setSite({ ...startSite, address: "https://example.org" });
   try {
     for (const locale of ["zh-TW", "en"] as const) {
@@ -375,6 +376,6 @@ test("another site shows no words about numbers it doesn't have", async () => {
     }
   } finally {
     setSite(startSite);
-    await setLocale("zh-TW");
+    await setLocale(previous);
   }
 });

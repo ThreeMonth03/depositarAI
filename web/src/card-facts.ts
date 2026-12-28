@@ -1,4 +1,4 @@
-import type { Card } from "./api/endpoints";
+import type { Card, ResourceContext, ResourceLink } from "./api/endpoints";
 import { getMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
@@ -10,6 +10,19 @@ export function datasetTitle(
   m: Messages,
 ) {
   return title.trim() || (url ? m.viewDataset : m.untitledDataset);
+}
+
+/** Keep the ranked links in place, filling in previews by URL. */
+export function cardFiles(card: Card) {
+  const files = new Map<string, ResourceLink | ResourceContext>();
+  for (const file of card.matched_resources ?? []) files.set(file.url, file);
+  for (const file of card.resource_context) files.set(file.url, file);
+  return [...files.values()];
+}
+
+/** The previews come by ID. Show the ones that fit the search first. */
+export function cardPreviews(card: Card) {
+  return cardFiles(card).filter((file) => "resource_id" in file);
 }
 
 export function cardPeriod(card: Card, m: Messages) {

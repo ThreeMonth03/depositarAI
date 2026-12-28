@@ -208,7 +208,7 @@ its own:
 | `python-coverage` | `python-coverage` | Whether the Python tests run at least 80 % of your changed lines |
 | Build reader handbook | `docs` | This handbook |
 | Copy-paste ratchet | `duplication` | Code that you copied |
-| `core-api`, `website-fixture`, `website-nginx`, and names with `entry-` | The same name, [with Docker](#a-check-that-needs-docker) | The programs in their containers |
+| `core-api`, `observability-startup`, `website-fixture`, `website-nginx`, and names with `entry-` | The same name, [with Docker](#a-check-that-needs-docker) | The programs in their containers |
 | Trivy / rendered chart configuration | `chart-config` | The settings of the containers |
 | Check work description | – | The four headings of the pull request, and private details in its text |
 | Other names with Trivy, Python lock audit, Dependency Review | – | Known security holes in images and packages. Often, they aren't from your change. |

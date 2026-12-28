@@ -1228,6 +1228,35 @@ def test_reinstall_never_resets_a_missing_switch(machine, file, key):
     assert machine.objects["configmap", name] == saved
 
 
+def test_monitoring_guide_opens_metrics_to_one_release(
+    machine, file, tmp_path
+):
+    installed(file)
+    setting = commands_under(
+        "monitoring.md", "1. Let it read the numbers", "yaml"
+    )
+    file.write_text(file.read_text() + "\n" + setting)
+    installed(file)
+    text = render(tmp_path, machine.values, file)
+    (policy,) = (
+        item
+        for item in kubernetes_yaml.objects(text)
+        if item["metadata"]["name"] == "conversation-api-metrics"
+    )
+    (rule,) = policy["spec"]["ingress"]
+    (source,) = rule["from"]
+    assert source["namespaceSelector"]["matchLabels"] == {
+        "kubernetes.io/metadata.name": "metrics"
+    }
+    assert source["podSelector"]["matchLabels"] == {
+        "app.kubernetes.io/name": "depositarai-observability",
+        "app.kubernetes.io/instance": "metrics",
+        "app.kubernetes.io/component": "metrics",
+    }
+    assert rule["ports"] == [{"port": 8000, "protocol": "TCP"}]
+    assert not machine.timers
+
+
 def test_reinstall_preserves_the_withdrawal_list(machine, file):
     installed(file)
     names = machine.values["inputs"]

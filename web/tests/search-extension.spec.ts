@@ -7,7 +7,7 @@ import {
   pauseClock,
   privateAccess,
 } from "./access-fixture";
-import { composerReady, searchEnded } from "./ask";
+import { composerReady, newSearch, searchEnded } from "./ask";
 import {
   advance,
   conditions,
@@ -214,7 +214,7 @@ for (const scenario of [
       return;
     }
     if (scenario === "reset") {
-      await page.getByRole("button", { name: "新搜尋" }).click();
+      await newSearch(page).click();
       await expect(page.locator(".result-card")).toHaveCount(0);
       release();
       await page.clock.fastForward(1800_000);
@@ -306,7 +306,7 @@ for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
     await expect(cards).toHaveCount(1);
     await box.fill("更新的草稿");
     if (scenario === "reset") {
-      await page.getByRole("button", { name: "新搜尋" }).click();
+      await newSearch(page).click();
       await expect(cards).toHaveCount(0);
     }
     hold.resolve();

@@ -106,7 +106,10 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
   });
   await expect(row).toBeHidden();
   const requested: string[] = [];
-  page.on("request", (request) => requested.push(request.method()));
+  page.on("request", (request) => {
+    // The page may load the map now. It waits until the browser has time.
+    if (request.url().includes("/api/")) requested.push(request.url());
+  });
   await timeline.locator("summary").press("Enter");
   await expect(row).toBeVisible();
   summary.resolve();

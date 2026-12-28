@@ -10,7 +10,7 @@ import {
   rejectedReply,
   submitRivers,
 } from "./access-fixture";
-import { composerReady, searchEnded } from "./ask";
+import { composerReady, newSearch, searchEnded } from "./ask";
 import { advance, fixture, reply } from "./english-fixture";
 
 for (const change of ["none", "link", "new text", "composition"]) {
@@ -360,7 +360,7 @@ test("a lost search session requires reset without offering a login route in pri
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
-  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+  await newSearch(page).click();
   await composerReady(page);
 });
 
@@ -383,7 +383,7 @@ for (const [code, message] of [
     await page.goto("/");
     await submitRivers(page);
     await expect(activeAlert(page)).toContainText(message);
-    await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
+    await expect(newSearch(page)).toBeEnabled();
     expect(calls).toEqual(["/api/access", "/api/session"]);
   });
 
@@ -643,6 +643,7 @@ test.describe("office edge maintenance", () => {
     await submitRivers(page);
     await expect(activeAlert(page)).toContainText("服務維護中");
     await page.clock.fastForward(121_000);
+    await expect(page.locator(".message")).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toHaveValue(
       "河川水質",
     );
@@ -688,7 +689,7 @@ test("an interrupted turn requires a new search before another model request", a
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
   expect(turns).toBe(1);
-  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+  await newSearch(page).click();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");

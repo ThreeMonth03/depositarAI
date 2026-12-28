@@ -30,6 +30,7 @@ from .metadata import (
     card_licence,
     card_presentation,
     card_time,
+    period_links,
     validate_card_licence,
     validate_card_presentation,
     validate_published_languages,
@@ -338,6 +339,7 @@ def add_card_facts(
     row: Mapping[str, Any],
     metadata: Mapping[str, Any],
     place: str | None = None,
+    interval: tuple[int, int] | None = None,
 ):
     """Add what the catalog has found out about the dataset of this row."""
     if access := metadata.get("inferred_file_access"):
@@ -347,6 +349,12 @@ def add_card_facts(
         card["place_relation"] = relation
     if notes := _notes(metadata, row["organization_name"]):
         card["notes"] = notes
+    if interval and (
+        links := period_links(
+            card["resource_context"], row["metadata_modified"], interval
+        )
+    ):
+        card["matched_resources"] = links
 
 
 def coverage_counties(metadata: Mapping[str, Any]) -> list[str] | None:
@@ -450,7 +458,7 @@ def catalog_card(
     elif time.outside_coverage:
         row["presentation"] = {"filename_years": time.outside_coverage}
     card = _card(row, rank)
-    add_card_facts(card, row, metadata, place)
+    add_card_facts(card, row, metadata, place, interval)
     return card
 
 

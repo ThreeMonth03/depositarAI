@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import type { Overview, Reply } from "../src/api/endpoints";
 import { citationStart } from "../src/graphemes";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { composerReady, searchEnded } from "./ask";
+import { composerReady, newSearch, searchEnded } from "./ask";
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
@@ -278,7 +278,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
       release();
     }
     await page.unroute("**/api/turn");
-    const restart = page.getByRole("button", { name: "開始新搜尋並保留問題" });
+    const restart = page.getByRole("button", {
+      name: "開始新搜尋並保留問題",
+      exact: true,
+    });
     await expect(restart).toBeFocused();
     await restart.press("Enter");
     await expect(textbox(page)).toBeFocused();
@@ -980,6 +983,18 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await captureBrandHeader(page, prefix, "help");
       await helpBrand.click();
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    });
+
+    test(`search UI omission, reset and error: ${device} ${scheme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      await previewFixture(page);
+      await page.goto("/");
+      await search(page, "颱風路徑");
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      const prefix = `${device}-${scheme}`;
 
       await search(page, "只要附近的資料");
       await expect(
@@ -988,9 +1003,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "condition-omission");
 
-      const reset = page.getByRole("button", { name: "新搜尋" });
+      const reset = newSearch(page);
       await reset.click();
-      await expect(reset).toHaveCount(0);
+      await expect(page.locator("button.reset")).toHaveCount(0);
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       const nextRequest = page.waitForRequest(
         (item) => item.url().endsWith("/api/turn") && item.method() === "POST",

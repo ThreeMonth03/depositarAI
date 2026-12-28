@@ -13,6 +13,7 @@ from depositarai.api.conversation.cues import (
     literal_text,
     stated_rank,
 )
+from depositarai.api.conversation.dates.calendar_masking import DATE_CLAUSE
 from depositarai.api.conversation.notices import area_label, period_label
 from depositarai.api.conversation.wire.types import EVERY_DATASET, SearchState
 from depositarai.api.retrieval.schemas import (
@@ -40,7 +41,7 @@ from .roles import (
     allowed_roles,
     keeps,
 )
-from .topic_text import linked_subject
+from .topic_text import corrected_words, linked_subject, switched_words
 from .wording import (
     count_refusals,
     is_connecting,
@@ -447,17 +448,10 @@ def read_reply(
     foreign = _is_foreign(topic, query, state.topic, shown)
     if reading.own_topic or foreign:
         topic = _own_topic(roles, query, mentions)
-    if kind == "refine":
+    if state.has_search:
+        kind, topic = _next_search(kind, topic, state, query, mentions, roles)
+    elif kind == "refine":
         topic = _joined(state.topic, topic)
-    elif state.has_search:
-        subject = topic
-        if topic and topic == checked_query(query):
-            # The planner copied the message, together with its conditions.
-            subject = _own_topic(roles, query, mentions)
-        topic, subject = linked_subject(topic), linked_subject(subject)
-        kind = _subject_change(
-            kind, subject, state.topic, query, mentions, roles
-        )
     return Reply(kind, topic, roles, raw.get("record"), foreign, reread)
 
 
@@ -544,6 +538,29 @@ def _beside_subject(
     return " ".join(words_beside(query, mentions, keep=keep))
 
 
+def _next_search(
+    kind: str,
+    topic: str | None,
+    state: SearchState,
+    query: str,
+    mentions: Sequence[Mention],
+    roles: Mapping[str, str],
+) -> tuple[str, str | None]:
+    """Return the kind and the subject of a search that follows another."""
+    corrected = corrected_words(query)
+    if kind == "refine" and not corrected:
+        return kind, _joined(state.topic, topic)
+    subject = topic
+    if topic and topic == checked_query(query):
+        # The planner copied the message, together with its conditions.
+        subject = _own_topic(roles, query, mentions)
+    topic, subject = linked_subject(topic), linked_subject(subject)
+    if corrected:
+        return _after_correction(corrected, subject), topic
+    kind = _subject_change(kind, subject, state.topic, query, mentions, roles)
+    return kind, topic
+
+
 def _subject_change(
     kind: str,
     topic: str | None,
@@ -584,6 +601,19 @@ def _subject_change(
     if mentions and kind == "new_search":
         return kind
     return "refine" if points_back(before, after) else "new_search"
+
+
+def _after_correction(corrected: str, topic: str | None):
+    """Keep the filters, unless a later clause switches to the subject."""
+    if not topic:
+        return "refine"
+    topic = topic.casefold()
+    before = corrected.casefold().partition(topic)[0]
+    _, *leads = DATE_CLAUSE.split(before)
+    switches = topic in (switched_words(corrected) or "").casefold() or any(
+        replaces_others(lead) or announces_search(lead) for lead in leads[-1:]
+    )
+    return "new_search" if switches else "refine"
 
 
 def _related(words: Sequence[str], others: Sequence[str]):

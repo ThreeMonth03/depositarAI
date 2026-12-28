@@ -12,6 +12,7 @@ import {
   resumeSearch,
 } from "../src/search/resume-after-reload";
 import { activeAlert } from "./access-fixture";
+import { earlierSearch } from "./ask";
 import { fixture, results } from "./english-fixture";
 
 const trace = {
@@ -796,9 +797,7 @@ test("a stale copy asks once and keeps the draft typed during reload", async ({
   const box = page.getByRole("search").getByRole("textbox");
   await box.fill("Birds in 2024");
   gate.resolve();
-  await expect(
-    page.getByRole("button", { name: /Search again/ }),
-  ).toBeVisible();
+  await expect(earlierSearch(page, 1)).toBeVisible();
   await expect(box).toHaveValue("Birds in 2024");
   expect(
     await page.evaluate(() => sessionStorage.getItem("depositar.search")),
@@ -810,7 +809,7 @@ test("earlier searches alone can be extended after reload", async ({
   page,
 }) => {
   await reloadHistory(page, "");
-  const earlier = page.getByRole("button", { name: /Search again/ });
+  const earlier = earlierSearch(page, 2);
   await expect(earlier).toBeVisible();
   const warning = page.locator(".result-expiry");
   await expect(warning).toContainText("This search expires");
@@ -828,9 +827,7 @@ test("an expired reply for an offered summary keeps the earlier searches", async
   page,
 }) => {
   await reloadHistory(page, `:1:10:${"a".repeat(32)}:offered`);
-  await expect(
-    page.getByRole("button", { name: /Search again/ }),
-  ).toBeVisible();
+  await expect(earlierSearch(page, 2)).toBeVisible();
   await expect(activeAlert(page)).toContainText("The page was reloaded");
   await expect(activeAlert(page)).not.toContainText("Please ask it again");
 });

@@ -1,7 +1,9 @@
 import { type Card, safeDatasetUrl } from "./api/endpoints";
 import {
   cardArea,
+  cardFiles,
   cardPeriod,
+  cardPreviews,
   datasetLanguage,
   lacksFiles,
   licenceText,
@@ -46,7 +48,7 @@ function columnList(names: string[], separator: string) {
 }
 
 function rowStatements(card: Card, m: Messages) {
-  const lines = card.resource_context.flatMap((file) => {
+  const lines = cardPreviews(card).flatMap((file) => {
     if (file.format !== "CSV" || !file.one_row) return [];
     const name = file.name.trim() || m.unnamedFile;
     return [name + "\n" + file.one_row];
@@ -55,7 +57,7 @@ function rowStatements(card: Card, m: Messages) {
 }
 
 function csvPreview(card: Card, m: Messages) {
-  const previews = card.resource_context
+  const previews = cardPreviews(card)
     .filter((file) => file.format === "CSV")
     .map((file) => {
       const { count, names } = columnPreview(file, m);
@@ -95,9 +97,7 @@ function sharedFields(cards: Card[]) {
 }
 
 function sharedPreview(card: Card, shared: Set<string>, m: Messages) {
-  const previews = card.resource_context.filter(
-    (file) => file.format === "CSV",
-  );
+  const previews = cardPreviews(card).filter((file) => file.format === "CSV");
   if (!previews.length) return undefined;
   const lines = previews.flatMap(({ name, columns }) => {
     const names = columns.filter((column) => shared.has(column));
@@ -298,10 +298,7 @@ export function comparisonDescription(rows: Row[], m: Messages) {
 
 function fileLinks(card: Card, m: Messages) {
   const links = new Map<string, string>();
-  for (const file of [
-    ...card.resource_context,
-    ...(card.matched_resources ?? []),
-  ]) {
+  for (const file of cardFiles(card)) {
     const url = safeDatasetUrl(file.url);
     if (url) links.set(url, file.name.trim() || m.unnamedFile);
   }

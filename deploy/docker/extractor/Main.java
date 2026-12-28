@@ -354,7 +354,8 @@ public final class Main {
             if (row.size() != header.size()) return false;
         }
         List<String> names = header.toList();
-        return names.stream().noneMatch(Main::blank)
+        return (start == 0 || named(header))
+                && names.stream().noneMatch(Main::blank)
                 && names.stream().noneMatch(Main::numberOrDate)
                 && names.stream().distinct().count() == header.size()
                 && supports(rows, start);
@@ -400,13 +401,32 @@ public final class Main {
         return !quoted;
     }
 
+    private static final Pattern YEAR = Pattern.compile(
+            "(?:1[89]|20)[0-9]{2}");
+
+    // Below the first row, a reading can look like a heading. It then has a
+    // number, a sign for a missing value or one cell too many.
+    private static boolean named(CSVRecord header) {
+        return !blank(header.get(header.size() - 1))
+                && header.toList().stream().allMatch(cell -> blank(cell)
+                        || YEAR.matcher(cell.strip()).matches()
+                        || word(cell) && !numberOrDate(cell));
+    }
+
+    private static boolean word(String cell) {
+        return cell.codePoints().anyMatch(Character::isLetter);
+    }
+
     private static CSVRecord run(List<CSVRecord> rows) {
         for (int i = 0; i < 5 && i + 2 < rows.size(); i++) {
             if (!stable(rows, i) || !shorter(rows, i)) continue;
             CSVRecord header = rows.get(i);
-            boolean labels = header.toList().stream().allMatch(cell ->
-                    cell.codePoints().anyMatch(Character::isLetter));
-            if (labels && (i == 0 || supports(rows, i))) return header;
+            if (i == 0 && header.toList().stream().allMatch(Main::word)) {
+                return header;
+            }
+            // One heading can be blank or a year. The numbers below another
+            // one then show where the table starts.
+            if ((i == 0 || named(header)) && supports(rows, i)) return header;
         }
         return null;
     }

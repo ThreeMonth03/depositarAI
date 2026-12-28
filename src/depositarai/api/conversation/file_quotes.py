@@ -12,8 +12,8 @@ import re
 import time
 from collections import Counter
 from collections.abc import Sequence
-from operator import itemgetter
-from typing import Annotated, Any, Literal
+from operator import attrgetter
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import Field
 
@@ -96,7 +96,17 @@ class Choice(StrictModel):
     passages: list[Annotated[int, Field(ge=1)]] = Field(max_length=MAX_QUOTES)
 
 
-def _select(ranked: list[tuple[int, FileQuote]], limit: int):
+class Passage(NamedTuple):
+    """A quote with its place in the texts of the shown datasets."""
+
+    place: int
+    quote: FileQuote
+    # A table can have more columns than the names that we keep.
+    columns: int
+    names: int
+
+
+def _select(ranked: list[Passage], limit: int):
     """Reserve each dataset's best passage, then fill in rank order.
 
     When there are more datasets than places, their best passages compete
@@ -106,11 +116,12 @@ def _select(ranked: list[tuple[int, FileQuote]], limit: int):
         return ranked
     first: dict[str, int] = {}
     rest: list[int] = []
-    for position, (_, quote) in enumerate(ranked):
-        if quote.dataset_id in first:
+    for position, passage in enumerate(ranked):
+        dataset_id = passage.quote.dataset_id
+        if dataset_id in first:
             rest.append(position)
         else:
-            first[quote.dataset_id] = position
+            first[dataset_id] = position
     selected = [*first.values(), *rest][:limit]
     return [ranked[i] for i in sorted(selected)]
 
@@ -121,10 +132,7 @@ def passages(
     question: str,
     period: Interval | None = None,
 ):
-    """Return up to 80 passages in order of shared words.
-
-    Each comes with its place in the texts of the shown datasets.
-    """
+    """Return up to 80 passages in order of shared words."""
     files = file_texts(settings.bundle_path, settings.manifest_sha256)
     asked = search_terms(question)
     interval = period.compile() if period else None
@@ -150,6 +158,8 @@ def passages(
             if columns := context["columns"]:
                 label += _COLUMN_WORDS
                 parts = ["、".join(public_value(columns))]
+            layout = context.get("csv_layout") or {}
+            counts = layout.get("column_count", 0), len(columns)
             for place, part in enumerate(parts):
                 words = asked & search_terms(label + part)
                 quote = FileQuote(
@@ -158,7 +168,7 @@ def passages(
                     file=file,
                     text=part.strip(),
                 )
-                found.append((words, place, quote))
+                found.append((words, place, quote, counts))
     # A word counts less if many passages have it. Without a shared word,
     # the beginning of each file comes first.
     common = Counter(word for words, *_ in found for word in words)
@@ -169,7 +179,9 @@ def passages(
             found[index][1],
         ),
     )
-    ranked = [(index, found[index][2]) for index in best]
+    ranked = [
+        Passage(index, found[index][2], *found[index][3]) for index in best
+    ]
     return _select(ranked, MAX_RANKED)
 
 
@@ -178,7 +190,7 @@ async def best_passages(
     records: Sequence[ShownRecord],
     question: str,
     deadline: float,
-) -> list[FileQuote]:
+) -> list[Passage]:
     """Return up to 12 passages for a question, in the order of the texts.
 
     The reranker chooses them, because it also reads a question in another
@@ -192,7 +204,7 @@ async def best_passages(
         try:
             order, _ = await turn.retrieval.reranker.rank_passages(
                 [question] * len(offered),
-                [f"{_name(quote)}\n{quote.text}" for _, quote in offered],
+                [f"{_name(p.quote)}\n{p.quote.text}" for p in offered],
                 turn.call,
                 deadline - CHOICE_RESERVE_S,
             )
@@ -201,7 +213,7 @@ async def best_passages(
             _log_failure(turn, error, "rerank")
     if chosen is None:
         chosen = _select(offered, MAX_PASSAGES)
-    return [quote for _, quote in sorted(chosen, key=itemgetter(0))]
+    return sorted(chosen, key=attrgetter("place"))
 
 
 def _name(quote: FileQuote):
@@ -218,17 +230,17 @@ def _log_failure(turn: TurnContext, error: Exception, stage: str):
     )
 
 
-def model_input(question: str, offered: Sequence[FileQuote]):
+def model_input(question: str, offered: Sequence[Passage]):
     return {
         "question": question,
         "passages": [
             {
                 "number": number,
-                "dataset": quote.dataset_title,
-                "file": _name(quote),
-                "text": quote.text,
+                "dataset": passage.quote.dataset_title,
+                "file": _name(passage.quote),
+                "text": passage.quote.text,
             }
-            for number, quote in enumerate(offered, 1)
+            for number, passage in enumerate(offered, 1)
         ],
     }
 
@@ -277,7 +289,7 @@ async def answer(
                         OPERATION, model_input(question, offered), TIMEOUT_S
                     )
                 )
-        quotes = [offered[n - 1] for n in sorted(set(choice.passages))]
+        chosen = [offered[n - 1] for n in sorted(set(choice.passages))]
     except (
         BackendFailure,
         BundleError,
@@ -293,29 +305,33 @@ async def answer(
     if not found and not (choice.status == "not_found" and about_files):
         return None
     shown = [
-        quote
-        for quote in (quotes if found else offered)
-        if catalog_answers.still_eligible(turn.settings, quote.dataset_id)
+        passage
+        for passage in (chosen if found else offered)
+        if catalog_answers.still_eligible(
+            turn.settings, passage.quote.dataset_id
+        )
     ]
     return _reply(turn, shown, records, found, nothing) if shown else None
 
 
 def _reply(
     turn: TurnContext,
-    passages: list[FileQuote],
+    passages: list[Passage],
     records: Sequence[ShownRecord],
     found: bool,
     nothing: str | None,
 ):
-    titles = {quote.dataset_id: quote.dataset_title for quote in passages}
+    quotes = [passage.quote for passage in passages]
+    titles = {quote.dataset_id: quote.dataset_title for quote in quotes}
     identifier, title = titles.popitem()
     several = bool(titles)
     english = needs_translation(turn.request.query)
     text = _message(None if several else title, found, english)
     if not found:
         text = nothing or text
-        text += _searched(records, passages, several, english)
-    files = {quote.file.url: quote.file for quote in passages}
+        text += _searched(records, quotes, several, english)
+    text += _unnamed_columns(passages, english)
+    files = {quote.file.url: quote.file for quote in quotes}
     return turn.response(
         "ok" if found else "rejected",
         text,
@@ -323,7 +339,21 @@ def _reply(
         # Each quote links its own file.
         catalog_sources=[] if several or found else list(files.values()),
         catalog_record_id=None if several else identifier,
-        quotes=passages if found else None,
+        quotes=quotes if found else None,
+    )
+
+
+def _unnamed_columns(passages: Sequence[Passage], english: bool):
+    """Name each table that has more columns than the names that we have."""
+    # The names of a table are one passage.
+    return "".join(
+        f"\n“{passage.quote.file.name}” has {passage.columns} columns. "
+        f"We have the names of {passage.names}."
+        if english
+        else f"\n「{passage.quote.file.name}」共有 {passage.columns} 欄，"
+        f"我們只有其中 {passage.names} 欄的欄名。"
+        for passage in passages
+        if passage.columns > passage.names
     )
 
 
