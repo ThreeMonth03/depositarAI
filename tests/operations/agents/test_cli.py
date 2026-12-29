@@ -89,6 +89,24 @@ def test_check_names_the_effective_steps_and_agents(folder, run, name):
         assert "Missing from" not in shown
 
 
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda f: f.symlink_to("my_code.py"), "is a link"),
+        (lambda f: f.mkdir(), "can't go to the site"),
+        (lambda f: f.write_bytes(bytes(500_000)), "more than 500000 bytes"),
+    ],
+)
+def test_check_refuses_a_file_that_install_refuses(
+    folder, run, change, reason
+):
+    change(folder / "projects.csv")
+    code, out = run("check")
+    assert code == 1
+    [line] = out.splitlines()
+    assert line.startswith("wrong: ") and reason in line
+
+
 def test_check_compares_only_the_replaced_list_by_id(folder, run):
     rows = yaml.safe_load(DEFAULT.read_bytes())["message"]
     message = [row for row in rows if row.get("id") != "count"]

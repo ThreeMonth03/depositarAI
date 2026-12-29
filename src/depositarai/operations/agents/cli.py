@@ -64,6 +64,7 @@ from depositarai.api.shared.mcp import McpError
 from depositarai.api.shared.model_service import read_key
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.extension import List, Table, Text
+from depositarai.operations.shared.agent_files import read_files
 from depositarai.operations.shared.check_models import NO_CATALOG, Models
 from depositarai.transport.http import is_address
 
@@ -453,6 +454,10 @@ def _run(options: argparse.Namespace):
         )
     extensions = replace(extensions, explain=_explain)
     if options.command == "check":
+        try:
+            read_files(options.file.parent)
+        except ValueError as error:
+            raise SettingsError(str(error)) from None
         return check(options.file, settings, extensions)
     if options.command == "tool":
         return try_tool(extensions, options.name, options.input)

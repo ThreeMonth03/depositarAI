@@ -183,7 +183,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `…: the commands set this. Delete it from your settings.` | Remove the named setting from your file. For `nameOverride`, the site keeps the label that selects its running Pods. |
 | `the site needs a namespace of its own` | [Set the names](install.md#set-the-names) with another namespace than `default`. |
 | `… must be empty, or made for this namespace and cluster` | The folder has other files, or belongs to another site. Only the folder `models` may be there before. If it is the folder of this site, and only Kubernetes is new, [say so](#the-folder-of-a-site-on-a-new-kubernetes). |
-| `… is a link`, `agents.folder: use files without links` | The command writes only into real folders. Move the files to the place of the link. If your models are on another disk, mount it at the folder `models` instead. Links deeper in `models` stay as they are, but the site can follow them only inside this folder. |
+| `… is a link` | Copy the files to the place of the link. The command doesn't follow it. If your models are on another disk, mount it at the folder `models` instead. Links deeper in `models` stay as they are, but the site can follow them only inside this folder. |
 | `the cluster must be this one machine` | Start the command on the machine that runs Kubernetes. The site needs a cluster with one machine. |
 | `invalid secret …`, `secret changed during read` | Somebody changed this password, or others can read the file. Put the old file back, with the mode 0600. |
 | `product_source_…` | The site runs only published code. `git status` in `~/depositarAI` shows what is different. |

@@ -290,6 +290,11 @@ def test_only_the_named_services_can_be_reached(
         (lambda f: (f / "more").mkdir(), "more can't go to the site", ""),
         (lambda f: (f / "資料.csv").touch(), "資料.csv can't go", ""),
         (
+            lambda f: (f / "list.csv").symlink_to("extensions.yaml"),
+            "list.csv is a link",
+            "",
+        ),
+        (
             lambda f: (f / "big.csv").write_bytes(bytes(500_000)),
             "more than 500000 bytes",
             "",
@@ -423,12 +428,13 @@ def test_the_chart_and_the_check_have_the_same_forms():
 
 def test_the_package_can_fill_its_budget_exactly(agents, monkeypatch):
     from depositarai.operations.deployment.install import agents as package
+    from depositarai.operations.shared import agent_files
 
     files = [item for item in agents.iterdir() if item.is_file()]
     settings = yaml.safe_load((agents / package.SETTINGS).read_bytes())
     size = sum(item.stat().st_size for item in files)
     monkeypatch.setattr(
-        package, "MAX_BYTES", size + len(json.dumps(settings).encode())
+        agent_files, "MAX_BYTES", size + len(json.dumps(settings).encode())
     )
     assert package.read(agents)[0]["agents"]["kind"] == "Secret"
 
