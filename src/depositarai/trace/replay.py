@@ -10,7 +10,7 @@ from depositarai.serialization import strict_json
 
 from . import files
 from .contract import TraceManifest, validate_event
-from .limits import TraceLimits
+from .limits import MAXIMA, TraceLimits
 
 
 def _read(fd: int, name: str, limit: int, remaining: int):
@@ -25,7 +25,7 @@ def read_export(path: str | Path, limits: TraceLimits):
     """Read the fixed, private directory layout made by trace export."""
     with private_io.opened_directory(path) as fd:
         raw = _read(
-            fd, "manifest.json", files.MANIFEST_BYTES, limits.max_session_bytes
+            fd, files.MANIFEST, files.MANIFEST_BYTES, limits.max_session_bytes
         )
         value = strict_json(raw)
         if type(value) is not dict:
@@ -52,7 +52,7 @@ def _read_events(
         raw = _read(fd, name, limits.max_event_bytes, remaining)
         remaining -= len(raw)
         event = validate_event(strict_json(raw))
-        if name != f"turn-{event['turn']:03d}.json":
+        if name != files.event_name(event["turn"]):
             raise ValueError("trace_replay_turn_mismatch")
         events.append(event)
     return events
@@ -64,7 +64,7 @@ def _events(trace: Mapping[str, Any], manifest: Mapping[str, Any]):
         type(trace["trace_version"]) is not int
         or trace["trace_version"] != 1
         or type(events) is not list
-        or len(events) > 100
+        or len(events) > MAXIMA["max_turns"]
     ):
         raise ValueError("trace_replay_invalid_export")
     by_turn = {}
@@ -162,7 +162,7 @@ def render(trace: Mapping[str, Any]):
     """Print only fixed stage labels and turn numbers, including gaps."""
     manifest = TraceManifest.model_validate(trace["manifest"]).model_dump()
     files.session_id(manifest["shared_search_id"])
-    files._turns(manifest["turns"], 100)
+    files._turns(manifest["turns"], MAXIMA["max_turns"])
     files._gaps(manifest["gaps"])
     events = _events(trace, manifest)
     gaps = {row["turn"] for row in manifest["gaps"]}

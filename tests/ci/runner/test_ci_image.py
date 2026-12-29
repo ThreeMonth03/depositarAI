@@ -14,12 +14,7 @@ import yaml
 from depositarai.operations import dockerfile
 from scripts.ci.runner import ci_image
 
-
-@pytest.fixture(autouse=True)
-def all_cpus(monkeypatch):
-    """Ignore the CPUs that the person who runs the tests chose."""
-    cpus = set(range(os.cpu_count() or 1))
-    monkeypatch.setattr(os, "sched_getaffinity", lambda _: cpus)
+pytestmark = pytest.mark.usefixtures("all_cpus")
 
 
 def put(root: Path, relative: Path, text: str) -> None:

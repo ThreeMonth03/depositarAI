@@ -7,8 +7,9 @@ you let in only two networks for tests, and at the end everybody.
 
 Three things that you should know:
 
-- Keep [the nightly refresh and hourly check](install.md#the-refresh-at-night) on. If you
-  remove withdrawn datasets by hand, set `refresh.withdrawals: manual` with `refresh.enabled: false`.
+- Keep [the nightly refresh and hourly check](install.md#the-refresh-at-night) on. Without them, set
+  `refresh.withdrawals: manual`. Then somebody must [take out each dataset](withdraw-a-dataset.md)
+  that is no longer public, also at weekends. Try this once before you let everybody in.
 - This setup has only been tried on a restricted network. It still needs a trial with visitors
   from the open internet and with a site from `install`.
 - If a service on the internet runs your language models, it gets every question of your visitors.
@@ -27,8 +28,9 @@ Three things that you should know:
 Settle this before you start, because it can take longer than the rest:
 
 - **Who answers visitors.** The privacy page promises an answer within 30 days to anybody who wants
-  a search deleted. So somebody has to read the mail to your address, also in the holidays, and
-  [be able to delete a search](visitor-data.md#somebody-asks-you-to-delete-a-search).
+  a search deleted. In Taiwan, a [request for a copy](visitor-data.md#somebody-asks-for-a-copy) has
+  15 days. So somebody has to read the mail to your address, also in the holidays, and [be able to
+  delete a search](visitor-data.md#somebody-asks-you-to-delete-a-search).
 - **Your data protection office.** Show it [what is kept](visitor-data.md#what-is-kept-and-for-how-long)
   and the page **Data and privacy** of your site. No page of this guide is legal advice.
 - **Whoever runs your network.** [Prepare the network](machine-in-front.md#prepare-the-network) has
@@ -111,8 +113,8 @@ these files have to stay small, and a full one has to be gone after two days:
     of your site:
 
     ```sh
-    folder=$(sudo find /var/log/pods -mindepth 2 -maxdepth 2 -type d \
-      -path "/var/log/pods/${SITE_NAMESPACE:?}_*" -print -quit) &&
+    folder=$(sudo find /var/log/pods -mindepth 3 -maxdepth 3 -name '*.log' \
+      -path "/var/log/pods/${SITE_NAMESPACE:?}_*" -printf '%h\n' -quit) &&
       old=$(sudo mktemp "${folder:?}/0.log.20200101-XXXXXX") &&
       sudo touch -d '2 days ago' "$old" &&
       sudo systemctl start depositarai-k3s-expiry.service &&
@@ -197,6 +199,7 @@ machine of the site itself may reach it, with certificates for a test:
       email: search@example.org
     publicEntry: {enabled: true}
     logCleanupConfirmed: true
+    monitoringKeepsLogs: true
     entryPolicy:
       quota_per_guest: 20
       quota_per_network: 60
@@ -234,19 +237,17 @@ machine of the site itself may reach it, with certificates for a test:
 
 Do all steps of [Set up the deletion](visitor-data.md#set-up-the-deletion) now, except for the log
 of the machine in front, which doesn't run yet. The test of the monitoring takes two days. Until it
-has passed, nobody may come in, and nothing may collect logs except for the test.
+has passed, nobody may search, not even your colleagues, because the monitoring already collects
+each search, and nothing else may collect logs.
 
 <a id="let-visitors-in"></a>
 
 ## Let a few visitors in
 
-1. Replace `entry` in your settings, and set `monitoringKeepsLogs` to `true`. **Do this before the
-   first visitor comes in,** because the monitoring from the last section collects the logs from
-   then on. Otherwise the privacy page says that nobody keeps them. Then start `install` again. [Set
-   up the listener](machine-in-front.md#set-up-the-listener) explains the values of `entry`:
+1. Replace `entry` in your settings, and start `install` again. [Set up the
+   listener](machine-in-front.md#set-up-the-listener) explains the values of `entry`:
 
     ```yaml
-    monitoringKeepsLogs: true
     entry:
       origin: https://search.example.org
       proxy:
@@ -268,8 +269,10 @@ has passed, nobody may come in, and nothing may collect logs except for the test
 
 <a id="shut-visitors-out-at-once"></a>
 
-**Stop if** one step doesn't end as it should. On the machine in front, put the maintenance page back
-first, because this works at once, even while another program holds the site:
+**To shut visitors out at once,** put the maintenance page on. Do this also if one of the steps
+above doesn't end as it should. It needs no lease, and works even while another program holds the
+site. Type it on the machine in front, after you have [set
+`EDGE_TLS_VM_DIR`](../operations.md#on-the-machine-in-front):
 
 ```sh
 echo unknown > "${EDGE_TLS_VM_DIR:?}/maintenance"
@@ -283,8 +286,9 @@ way can still finish:
 curl --silent --show-error --output /dev/null --dump-header - https://search.example.org/
 ```
 
-Then find the cause. If you can't reach the machine in front, or the answer is another one, [close
-the entry](alarms.md#close-or-limit-the-entry) on the machine of the site.
+If you can't reach the machine in front, or the answer is another one, [close the
+entry](alarms.md#close-or-limit-the-entry) on the machine of the site. If that fails too, whoever
+runs your network must block the public address. Only then look for the cause.
 
 From now on, visitors notice when you change something. [A new version, and the way
 back](release.md) says how you show them a maintenance page meanwhile.
@@ -317,8 +321,8 @@ Four checks at Healthchecks.io watch the site from outside the cluster. If one f
 Both machines run the same script, `scripts/operations/heartbeat.py`, from a systemd timer of an
 ordinary account, every five minutes.
 
-1. In Healthchecks, create the four checks. Set the period to **5 minutes** and the grace time to
-   **10 minutes**, and check who gets the messages.
+1. In Healthchecks, create the four checks. Without a refresh, leave out the two about it. Set the
+   period to **5 minutes** and the grace time to **10 minutes**, and check who gets the messages.
 2. On both machines, log in as the account that will own the timer. Name the check, create the
     folders, and let the timer run while nobody is logged in. On the machine in front, set `check`
     to `website`:
@@ -405,11 +409,14 @@ The copy checks the website and reports `"tls": "not watched"` to Healthchecks.
 
 ## Let everybody in
 
-**Go on only if** visitors from both test networks can search, all four checks from outside say `ok`,
-and the refresh worked in its first two nights.
+**Go on only if** visitors from both test networks can search, all four checks from outside say
+`ok`, and the refresh worked in its first two nights. Without a refresh, leave out its two checks
+and these nights.
 
-1. On the machine in front, replace the test networks in `front_machine_client_cidrs_file` with
-    these two lines. Together, they are all IPv4 addresses:
+1. If a firewall in front of the machine lets only the test networks reach the public port, have it
+    opened for everybody, but never the port of the listener. On the machine in front, replace the
+    test networks in `front_machine_client_cidrs_file` with these two lines. Together, they are all
+    IPv4 addresses:
 
     ```text
     0.0.0.0/1
@@ -423,6 +430,6 @@ and the refresh worked in its first two nights.
    names. If they don't, somebody else may have searched in between, so repeat it. If it is always
    the same name, all visitors share one quota.
 
-**Stop if** one of these fails, as [above](#let-a-few-visitors-in). In the first days, look at the
-alarms and at the mail to your address every day. If the site gets too many searches, [limit the
-entry](alarms.md#close-or-limit-the-entry).
+**If one of these fails,** [shut visitors out](#shut-visitors-out-at-once). In the first days, look
+at the alarms and at the mail to your address every day. If the site gets too many searches, [limit
+the entry](alarms.md#close-or-limit-the-entry).

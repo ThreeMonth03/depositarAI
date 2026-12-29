@@ -76,12 +76,13 @@ digest of the C1 manifest. The search index must then be built with the same mod
 
 ## Reranker
 
-Set `reranker_model_root` to the absolute path of an empty folder, for example
-`/srv/depositarai/models/reranker`. Then this downloads six files, about 2.5 GB:
+Set `reranker_model_root` to the absolute path where the folder `reranker` belongs, for example
+`/srv/depositarai/models/reranker`. This makes the folder and downloads six files, about 2.5 GB:
 
 ```bash
 (
   set -euo pipefail
+  install -d -m 0700 -- "$reranker_model_root"
   export DOWNLOAD_MAX_SECONDS=7200
   jq -r '.[] | select(.role == "reranker") |
     (.upstream_source | sub("/tree/"; "/resolve/")) as $folder |

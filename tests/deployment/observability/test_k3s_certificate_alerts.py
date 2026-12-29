@@ -8,15 +8,10 @@ from tempfile import TemporaryDirectory
 import yaml
 
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.observability.test_chart import (
-    API_ADDRESS,
-    API_PORT,
-    HELM,
-    command,
-    observer_selector,
-    render,
-    workload,
-)
+
+from .chart import API_ADDRESS, API_PORT, HELM, command, render
+from .mounts import workload
+from .network_policy import observer_selector
 
 PROMTOOL = shutil.which("promtool")
 METRIC = "k3s_certificate_expiration_seconds"

@@ -313,27 +313,38 @@ def _entries(steps: dict[str, PlacedPiece], links: Mapping[str, Any]):
         steps[name] = step._replace(entries=(*step.entries, port))
 
 
-def _check_message(steps: dict[str, PlacedPiece]):
+def _check_plans(steps: dict[str, PlacedPiece]):
+    """Keep counts apart from ordinary plans, and see if one can retry."""
     # Steps import this module to declare their inputs and outputs.
-    from .message import Judged
+    from .actions import ApplyPlan
     from .planning import CountCatalog, NoPlan, PlanSearch
 
     for index, (name, step) in enumerate(steps.items(), 2):
-        if isinstance(step.piece, PlanSearch) and "count" in step.targets:
+        if not isinstance(step.piece, PlanSearch):
+            continue
+        for port, wrong in (("planned", CountCatalog), ("count", ApplyPlan)):
+            if port not in step.targets:
+                continue
+            target = steps[step.targets[port]]
+            if isinstance(target.piece, wrong):
+                raise SettingsError(
+                    f"row {index}: {_row_name(name)}next.{port}: send "
+                    "ordinary plans to ApplyPlan and use next.count "
+                    "for CountCatalog"
+                )
+        if "count" in step.targets:
             target = steps[step.targets["count"]]
             step.piece.retry_counts = any(
                 port in target.targets and target.piece.Output[port] is NoPlan
                 for port in ("no_count", "search_words")
             )
-        if isinstance(step.piece, PlanSearch) and "planned" in step.targets:
-            target = steps[step.targets["planned"]]
-            if isinstance(target.piece, CountCatalog):
-                raise SettingsError(
-                    f"row {index}: {_row_name(name)}next.planned: send "
-                    "ordinary plans to ApplyPlan and use next.count "
-                    "for CountCatalog"
-                )
 
+
+def _check_message(steps: dict[str, PlacedPiece]):
+    from .message import Judged
+    from .planning import NoPlan
+
+    _check_plans(steps)
     judged = any(Judged in s.piece.Output.values() for s in steps.values())
     plain = [
         _destination(name, row)

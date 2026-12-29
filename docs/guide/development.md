@@ -270,8 +270,9 @@ bash scripts/ci/install/packages.sh /absolute/private/depositarai dev
 
 From the repository root, run `python -m pytest FILE` for one offline test file.
 Repeat the first command when `dependencies/uv.lock` changes. Some tests also need programs that
-this doesn't install, above all those in `tests/deployment`, which need Helm and kubeconform. Run
-them with `make test`, which has everything.
+this doesn't install, above all those in `tests/deployment`, which need Helm and kubeconform. Those
+of the web servers need threads and a local socket pair, and say so if your shell refuses them. Run
+all these with `make test`, which has everything.
 
 [CONTRIBUTING.md]: https://github.com/ThreeMonth03/depositarAI/blob/main/CONTRIBUTING.md
 [map of the folders]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/REPOSITORY_LAYOUT.md

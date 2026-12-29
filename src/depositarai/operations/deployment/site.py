@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
-from depositarai import eligibility
 from depositarai.catalog import embedding
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
@@ -118,7 +117,7 @@ def _withdrawals(scope: Sequence[str], values: Mapping[str, Any]):
     inputs = values["inputs"]
     name = inputs.get("withdrawals") or inputs["eligibility"]
     data = _read("kubectl", scope, "get", "configmap", _name(name))["data"]
-    listed = eligibility.parse(data[eligibility.FILE_NAME].encode("ascii"))
+    listed, _ = withdrawal_status.read_list(data)
     waiting = withdrawal_status.waiting_ids(listed, data)
     return {"count": len(listed.ids), **withdrawal_status.report(waiting)}
 
@@ -543,6 +542,7 @@ def _show(report: Mapping[str, Any]):
 
     method = report["method"]
     print(f"Follow the parts of the handbook for {method}.")
+    print(f"Kubeconfig {report['kubeconfig']}")
     print(f"Namespace {field('namespace')}  Release {field('release')}")
     print(f"Settings folder {field('settings_folder')}")
     print(
@@ -611,7 +611,9 @@ def _choose(args: argparse.Namespace) -> dict[str, Any]:
         os.environ["KUBECONFIG"] = str(
             other if not default.exists() and other.exists() else default
         )
-    return _select(namespace, args.release, config)
+    # With two files in ~/.kube, this one can lead to another cluster.
+    chosen = {"kubeconfig": os.environ["KUBECONFIG"]}
+    return chosen | _select(namespace, args.release, config)
 
 
 def _select(
@@ -653,11 +655,12 @@ def main(argv: Sequence[str] | None = None):
         report = {"hint": str(error)}
     except ERRORS:
         report = {
+            "kubeconfig": os.environ.get("KUBECONFIG"),
             "hint": (
                 "Cannot read the cluster. See whether k3s runs: "
                 "sudo systemctl status k3s\n"
                 f"If it does, try {CLUSTER_HINT}"
-            )
+            ),
         }
     if args.json:
         print(json.dumps(report, ensure_ascii=False))
@@ -667,5 +670,7 @@ def main(argv: Sequence[str] | None = None):
         for site in report.get("sites", []):
             print(f"Namespace {site['namespace']}  Release {site['release']}")
         show_health({})
+        if chosen := report.get("kubeconfig"):
+            print(f"Kubeconfig {chosen}")
         print(report["hint"])
     return int("method" not in report)

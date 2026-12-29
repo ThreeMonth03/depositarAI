@@ -75,9 +75,9 @@ from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import CatalogLookups
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.turn import _overview_query
-from tests.api.conversation import test_conversation_retrieval as retrieval
 from tests.api.conversation import test_overview as overview
-from tests.api.conversation.agents.test_answer import SETTINGS, Site
+from tests.api.conversation.fixtures.agents import SETTINGS, Site
+from tests.api.conversation.fixtures.withdrawal import WithdrawalCase
 from tests.fixtures.site_flow.judge import Refuse
 from tests.support.dataset_fixtures import (
     CONDITIONS,
@@ -234,6 +234,38 @@ def test_literal_search_pins_public_identifiers(monkeypatch):
     assert not backend.calls and not backend.opinion_calls
 
 
+def test_literal_repeat_keeps_the_cards_already_shown(monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    settings = replace(SETTINGS, literal_search=True, rerank_enabled=False)
+    backend = ConversationFixture()
+    backend.retrieval = report("water", count=2)
+    engine = ConversationEngine(settings, backend)
+    first = asyncio.run(
+        engine.turn(TurnRequest(query="water", top_k=2), "test")
+    )
+    assert first.search is not None
+    shown = [card.dataset_id for card in first.search.cards]
+    # The next recall starts with a different dataset.
+    found = report("water", count=len(shown) + 1)
+    first_row, second_row, _ = found["results"]
+    first_row["rank_fusion_score"] = 0.5
+    second_row["rank_fusion_score"] = 1.0
+    found["results"][:2] = [second_row, first_row]
+    backend.retrieval = found
+    repeat = ConditionEditRequest(
+        state=first.state,
+        edit={"op": "repeat"},
+        previous_dataset_ids=shown,
+        top_k=len(shown) + 1,
+    )
+    reply = asyncio.run(engine.turn(repeat, "test"))
+    assert reply.search is not None
+    assert [card.dataset_id for card in reply.search.cards] == [
+        *shown,
+        IDS[len(shown)],
+    ]
+
+
 def test_literal_search_has_no_summary_or_overflow_to_the_judge():
     from depositarai.api.shared.admission import Busy, FairQueue
 
@@ -348,6 +380,16 @@ def test_main_wiring_cannot_send_ordinary_plans_to_count(tmp_path):
         SettingsError, match=r"row 5: next\.planned.*CountCatalog"
     ):
         site_engine(tmp_path)
+
+
+def test_main_wiring_cannot_send_counts_to_ordinary_apply():
+    plan = rows()
+    plan[4]["next"]["count"] = "apply"
+    plan.pop(6)
+    with pytest.raises(
+        SettingsError, match=r"row 5: next\.count.*CountCatalog"
+    ):
+        prepare(plan, MessagePiece)
 
 
 class CustomCount(MessagePiece[PlannerDecision]):
@@ -705,6 +747,9 @@ def test_the_handbook_names_the_code_in_each_file(suffix):
     )
     sources["types.py"] = _guide_symbols(
         Path("src/depositarai/api/conversation/wire/types.py")
+    )
+    sources["web_spec_server.py"] = _guide_symbols(
+        Path("tests/support/web_spec_server.py")
     )
     missing = []
     # FastAPI examples are on the left of the last table.
@@ -1224,8 +1269,10 @@ def test_operator_file_inserts_and_replaces_pieces(operator, monkeypatch):
 @pytest.mark.parametrize(
     ("case", "method"),
     [
-        (
-            retrieval.WithdrawalTests,
+        pytest.param(
+            WithdrawalCase,
+            "check_withdrawn_datasets",
+            id="WithdrawalTests-"
             "test_withdrawn_datasets_never_reach_cards_or_condition_checks",
         ),
         (

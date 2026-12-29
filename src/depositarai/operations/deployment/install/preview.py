@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from depositarai.operations.deployment.page import read_page
 from depositarai.operations.deployment.public_entry import quota
 from depositarai.operations.deployment.public_entry.policy import EntryQuotas
 from depositarai.operations.deployment.refresh import reader
@@ -21,7 +22,6 @@ from depositarai.operations.deployment.release.commands import (
     _deployments,
     _template,
 )
-from depositarai.site import BUILT_IN, read_site
 from depositarai.website_backend.visitor_data import (
     RecordSettings,
     read_features,
@@ -60,6 +60,23 @@ def _questions(
         summary = models.get("summary", answer).removesuffix(".")
         lines.append(f"The AI summary comes from {summary}.")
     return lines
+
+
+def _names(values: Mapping[str, Any]):
+    """Return the names and addresses that visitors will read."""
+    page = read_page(values)
+    english, chinese = page["name"]["en"], page["name"]["zh"]
+    both = english if english == chinese else f"{english} ({chinese})"
+    operator = values.get("operator", {})
+    contact = "nobody as the operator"
+    # Helm removes a setting that is null.
+    if operator.get("name"):
+        contact = f"{operator['name']}, {operator['email']}"
+    return [
+        f"The page has the title {page['title']}.",
+        f"The site searches {both} at {page['address']}.",
+        f'"Data and privacy" names {contact}.',
+    ]
 
 
 def _access(deployments: Mapping[str, Any]):
@@ -146,28 +163,46 @@ def _requests(rows: Sequence[Mapping[str, Any]], refresh: Mapping[str, Any]):
     return lines
 
 
+def _same_disk(folder: Path, store: Path):
+    try:
+        return folder.stat().st_dev == store.stat().st_dev
+    except OSError:
+        return False
+
+
 def _disk(values: Mapping[str, Any]):
     folder = Path(values["storage"]["folder"])
     try:
         required = inputs.required_install_bytes(folder, values["models"])
+        beside = inputs.bytes_before_images(folder, values["models"])
     except PermissionError:
         raise ValueError(
             f"Cannot open the site folder {folder}. Check your permissions."
         ) from None
-    lines = [f"First install needs {required // 10**9} GB free for the site."]
+    size = required // 10**9
+    lines = [f"The first install needs {size} GB free for {folder}."]
     try:
         available = shutil.disk_usage(folder).free
     except OSError:
-        lines.append("The site folder could not be measured.")
+        lines.append(
+            "This folder can't be measured here. "
+            "Make it on the machine of the site and check again."
+        )
     else:
-        lines.append(f"The site disk has {available / 10**9:.2f} GB free.")
+        lines.append(f"Its disk has {available / 10**9:.2f} GB free.")
+    store = Path(inputs.image_store())
+    if _same_disk(folder, store):
+        lines.append("The images come to the same disk.")
+    else:
+        beside = 0
     command = [
         sys.executable,
         "-I",
         "-B",
         inputs.ROOT / "scripts/operations/image-filesystem.py",
         "preview",
-        inputs.image_store(),
+        f"--beside={beside}",
+        store,
     ]
     result = subprocess.run(
         command, capture_output=True, check=True, timeout=10
@@ -188,11 +223,9 @@ def describe(
     web = _environment(deployments["web"])
     api = _environment(deployments["conversation-api"])
     features = read_features(web).get("features", {})
-    source = web.get("DEPOSITAR_SITE")
-    catalog = read_site(source.encode()) if source else BUILT_IN
     summaries = features.get("ai_summary", True)
     lines = [
-        f"The site searches the catalog at {catalog.address}.",
+        *_names(values),
         _access(deployments),
     ]
     if "office-origin" in deployments:
@@ -214,9 +247,8 @@ def describe(
     if ignored_summary:
         lines.append(IGNORED_SUMMARY)
     lines.extend(_refresh(values["refresh"]))
-    logs = "logs"
-    if not RecordSettings.from_environment(web).monitoring:
-        logs = "no logs"
+    records = RecordSettings.from_environment(web)
+    logs = "logs" if records.monitoring else "no logs"
     lines.append(
         "Search steps, including unused flows: "
         + ", ".join(
@@ -227,6 +259,10 @@ def describe(
     )
     lines += [
         f'"Data and privacy" says that monitoring keeps {logs}.',
+    ]
+    if records.addresses:
+        lines.append("It also says that the logs contain IP addresses.")
+    lines += [
         "",
         *_requests(rows, values["refresh"]),
         *_disk(values),

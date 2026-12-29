@@ -11,13 +11,9 @@ from unittest.mock import Mock, call, patch
 import yaml
 
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.observability.test_chart import (
-    CHART,
-    HELM,
-    command,
-    render,
-    workload,
-)
+
+from .chart import CHART, HELM, command, render
+from .mounts import workload
 
 PROMTOOL = shutil.which("promtool")
 SPEC = importlib.util.spec_from_file_location(

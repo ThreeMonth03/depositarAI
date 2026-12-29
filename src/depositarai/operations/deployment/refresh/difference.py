@@ -24,6 +24,7 @@ from depositarai.operations.metadata_sync import ckan, transport, visibility
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
 
+from . import withdrawal_status
 from .cluster import withdrawal_list
 
 if TYPE_CHECKING:
@@ -209,9 +210,7 @@ def review_retirement(
 
 def _listed(cluster: Cluster, spec: Mapping[str, Any]):
     configmap = cluster.get("configmap", withdrawal_list(spec))
-    listed = eligibility.parse(
-        configmap["data"][eligibility.FILE_NAME].encode("ascii")
-    )
+    listed, _ = withdrawal_status.read_list(configmap["data"])
     return configmap, listed
 
 

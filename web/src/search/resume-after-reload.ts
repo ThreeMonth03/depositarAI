@@ -170,6 +170,13 @@ function restoredReply(
     sent.requestId,
   );
   if (hasHistory && session.version !== reply.version) return undefined;
+  // Withdrawal can clear the history without advancing the turn.
+  reply.trace = session.trace;
+  if (session.trace && session.trace.deletion_status !== "none") {
+    delete reply.search_versions;
+    delete reply.result.earlier_search_version;
+    delete reply.result.count_version;
+  }
   return { reply, summaryOnRequest: sent.summaryOnRequest };
 }
 

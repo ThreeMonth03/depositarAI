@@ -1,0 +1,156 @@
+"""Check that an earlier release can resume a search and its overview."""
+
+import base64
+import json
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import httpx
+
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
+from depositarai.api.shared.admission import FairQueue
+from depositarai.website_backend.public_reply import browser_turn
+from depositarai.website_backend.redis_sessions import RedisSessions
+from depositarai.website_backend.session_limits import SNAPSHOT_TTL_SECONDS
+from depositarai.website_backend.session_status import session_status
+from depositarai.website_backend.sessions import Session
+from depositarai.website_backend.sessions import encode_session as _encode
+from depositarai.website_backend.trace import SearchTrace
+from depositarai.website_backend.turn import queue_overview
+from tests.support.web_support import SETTINGS, FakeUpstream
+
+from .fixtures import Upstream, previous_release
+
+
+class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_open_search_and_pending_overview_survive_an_update(self):
+        # Exercise the turn and _record_turn with the fixture Upstream.
+        # Keep the Redis session and the actual compressed _save_snapshot
+        # argument together. Only the Redis transport is replaced here.
+        path = Path(__file__).with_name("fixtures") / "previous_search.json"
+        saved = json.loads(path.read_text())
+        raw = json.dumps(saved["session"], ensure_ascii=False).encode()
+        packed = base64.b64decode(saved["snapshot"], validate=True)
+        store = RedisSessions("fixture", "fixture")
+        self.addAsyncCleanup(store.close)
+        token = "a" * 43
+        request = SimpleNamespace(
+            headers=httpx.Headers(
+                {
+                    "Authorization": "Bearer " + token,
+                    "X-Search-Turn": "0:" + "2" * 32,
+                }
+            ),
+            scope={"state": {"owner": None}},
+        )
+        upstream = Upstream()
+        with (
+            mock.patch.object(
+                store,
+                "_script",
+                return_value=[raw, None, None, 999999, 60000, b"0"],
+            ),
+            mock.patch.object(store, "_call", return_value=packed),
+        ):
+            response = await session_status(
+                request, store, SearchTrace(SETTINGS, None), upstream
+            )
+            session = await store.read(token, None)
+        wire = browser_turn(response.data, SETTINGS.key_file)
+        self.assertEqual([1], wire["search_versions"])
+        self.assertEqual(1, wire["version"])
+        self.assertEqual("河川水質", wire["result"]["state"]["topic"])
+        self.assertEqual(
+            ["CSV"], wire["result"]["state"]["formats"]["include"]
+        )
+        (card,) = wire["result"]["search"]["cards"]
+        self.assertEqual("河川水質", card["title"])
+        self.assertEqual((card["dataset_id"],), session.previous_dataset_ids)
+        self.assertEqual(session.state, session.saved_search(1).state)
+        # A rollback reads the same fields, including the unspent request.
+        self.assertEqual(saved["session"], json.loads(_encode(session)))
+        reply = await queue_overview(
+            session, 1, upstream, FairQueue(), mock.Mock(), mock.Mock()
+        )
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual("找河川水質 CSV", upstream.overviews[0]["query"])
+        self.assertEqual(
+            [card["dataset_id"]], upstream.overviews[0]["dataset_ids"]
+        )
+        self.assertFalse(session.can_overview(1))
+
+    async def test_previous_release_session_and_saved_reply(self):
+        attempt = "2" * 32
+        raw, packed = previous_release(attempt, {"topic": "water"})
+        store = RedisSessions("example.test", "fixture")
+        self.addAsyncCleanup(store.close)
+        request = SimpleNamespace(
+            headers=httpx.Headers(
+                {
+                    "Authorization": "Bearer " + "a" * 43,
+                    "X-Search-Turn": "0:" + attempt,
+                }
+            ),
+            scope={"state": {"owner": None}},
+        )
+        with (
+            mock.patch.object(
+                store,
+                "_script",
+                return_value=[raw, None, None, 999999, 60000, b"0"],
+            ),
+            mock.patch.object(
+                store,
+                "_call",
+                side_effect=[packed, packed, packed, None],
+            ),
+        ):
+            response = await session_status(
+                request, store, SearchTrace(SETTINGS, None), FakeUpstream()
+            )
+            lost = await session_status(
+                request, store, SearchTrace(SETTINGS, None), FakeUpstream()
+            )
+        self.assertEqual({"status": "committed", "version": 1}, lost.data)
+        self.assertEqual(SNAPSHOT_TTL_SECONDS, 600)
+        wire = browser_turn(response.data, SETTINGS.key_file)
+        self.assertEqual(wire["version"], 1)
+        self.assertEqual(wire["result"]["state"]["topic"], "water")
+        self.assertNotIn("api_version", wire["result"]["search"])
+        self.assertEqual(wire["condition_editor"], wire["condition_tools"])
+
+
+class OverviewRestoreTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retry_only_restores_the_original_empty_slot(self):
+        store = RedisSessions("example.test", "fixture")
+        self.addAsyncCleanup(store.close)
+        request = OverviewRequest(
+            query="找氣候資料",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=["00000000-0000-4000-8000-000000000001"],
+        )
+        original = Session(0, version=1, overview=request, overview_version=1)
+        empty = replace(original, overview=None)
+        cases = (
+            (empty, True),
+            (original, False),
+            (replace(empty, version=2, overview_version=2), False),
+        )
+        for latest, restore in cases:
+            with (
+                self.subTest(latest=latest, restore=restore),
+                mock.patch.object(
+                    store, "_load", return_value=(b"current", latest)
+                ),
+                mock.patch.object(store, "_update") as update,
+            ):
+                await store._restore_overview("key", "owner", original)
+                if restore:
+                    update.assert_awaited_once_with(
+                        "key", b"current", original
+                    )
+                else:
+                    update.assert_not_awaited()

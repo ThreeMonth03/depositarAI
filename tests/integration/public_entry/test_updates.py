@@ -14,7 +14,7 @@ from typing import ClassVar
 import pytest
 
 from tests.integration.public_entry.entry_fixture import stage_entry
-from tests.integration.public_entry.test_runtime import (
+from tests.integration.public_entry.runtime_fixture import (
     PublicEntryRuntimeFixture,
     read_entry_counters,
 )

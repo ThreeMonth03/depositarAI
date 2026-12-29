@@ -24,8 +24,9 @@ from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.catalog.layout import SOURCE_NAME
 from depositarai.catalog.manifest import verified_rows
 from depositarai.website_backend.public_models import PublicCard
-from tests.catalog.test_catalog_bundle import RESOURCE_UUID, _dataset
 from tests.metadata_sync.sync_fixture import SyncFixture
+from tests.support.catalog_bundle import _dataset
+from tests.support.enrichment import RESOURCE_UUID
 
 
 def _record():

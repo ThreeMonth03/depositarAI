@@ -50,26 +50,22 @@ def finding_key(image, result, finding):
     )
 
 
-def is_fixable_high_or_critical(finding):
-    return finding["Severity"] in GATE_SEVERITIES and bool(
-        (finding.get("FixedVersion") or "").strip()
-    )
-
-
-def blocks_gate(image, result, finding, allowlist):
-    return is_fixable_high_or_critical(finding) and not allowlist.get(
-        finding_key(image, result, finding)
-    )
+def fixable_key(image, result, finding):
+    fixed = finding.get("FixedVersion") or ""
+    if finding["Severity"] in GATE_SEVERITIES and fixed.strip():
+        return finding_key(image, result, finding)
+    return None
 
 
 def actionable_report(image, report, allowlist):
     """Copy the Trivy report with only findings that block the gate."""
+    _, _, blocked = evaluate(image, report, allowlist)
     results = []
-    for result in image_results(report):
+    for result in report["Results"]:
         findings = [
             finding
             for finding in result.get("Vulnerabilities") or ()
-            if blocks_gate(image, result, finding, allowlist)
+            if fixable_key(image, result, finding) in blocked
         ]
         results.append({**result, "Vulnerabilities": findings})
     return {**report, "Results": results}
@@ -81,10 +77,9 @@ def evaluate(image, report, allowlist):
     fixable = set()
     for result in image_results(report):
         for finding in result.get("Vulnerabilities") or ():
-            severity = finding["Severity"]
-            reported[severity] += 1
-            if is_fixable_high_or_critical(finding):
-                fixable.add(finding_key(image, result, finding))
+            reported[finding["Severity"]] += 1
+            if key := fixable_key(image, result, finding):
+                fixable.add(key)
     blocked = {key for key in fixable if not allowlist.get(key)}
     return reported, fixable, blocked
 

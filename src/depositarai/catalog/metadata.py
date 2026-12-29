@@ -11,7 +11,7 @@ from typing import Any, Optional
 
 from . import resources, steps
 from .formats import alternate_urls, file_url
-from .policy import INFERRED_CONDITION_ROWS
+from .policy import _BIDI_CONTROLS, INFERRED_CONDITION_ROWS, label_order
 from .spatial import catalog_extent
 
 
@@ -55,12 +55,6 @@ ARRAY_LIMITS = {
     "groups": 64,
     "resources": MAX_RESOURCES,
 }
-
-
-_BIDI_CODEPOINTS = frozenset(
-    [0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E]
-    + list(range(0x2066, 0x206A))
-)
 
 
 _SUPPRESSED_TAG_TOKEN_RE = re.compile(
@@ -155,9 +149,8 @@ def _clean_unicode(extracted: str, counters: MutableMapping[str, Any]) -> str:
     control_count = 0
     bidi_count = 0
     for character in unicodedata.normalize("NFKC", extracted):
-        codepoint = ord(character)
         category = unicodedata.category(character)
-        if codepoint in _BIDI_CODEPOINTS:
+        if character in _BIDI_CONTROLS:
             bidi_count += 1
             continue
         if category in ("Cc", "Cf"):
@@ -258,7 +251,7 @@ def _unique_names(
     unique = {name.casefold(): name for name in names}
     if len(unique) != len(names):
         _increment(counters, counter, len(names) - len(unique))
-    return sorted(unique.values(), key=lambda name: (name.casefold(), name))
+    return sorted(unique.values(), key=label_order)
 
 
 def _item_name(item: Any, list_name: str) -> Any:
@@ -705,7 +698,7 @@ def clean_package(
         "resource_count": len(resources),
         "resource_formats": sorted(
             {item["format"] for item in resources if item["format"]},
-            key=lambda item: (item.casefold(), item),
+            key=label_order,
         ),
         "metadata_created": _clean_text(
             package.get("metadata_created"),

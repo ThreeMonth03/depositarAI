@@ -16,9 +16,7 @@ from depositarai.operations.documents import controller, sets
 
 class DocumentSetTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.fd = private_io.open_directory(self.root)
         self.addCleanup(os.close, self.fd)
         self.rows = [

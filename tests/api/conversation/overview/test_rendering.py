@@ -8,9 +8,14 @@ from depositarai.api.conversation.overview import rendering
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.wire.public_replies import OverviewSentence
 from depositarai.api.retrieval.index import condition_parts
-from tests.api.conversation.test_overview import dataset, shown, text
 from tests.support.dataset_fixtures import IDS, condition_document
-from tests.support.overview_fixtures import document, draft
+from tests.support.overview_fixtures import (
+    dataset,
+    document,
+    draft,
+    shown,
+    text,
+)
 
 
 def test_three_separate_file_years_stay_separate():

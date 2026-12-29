@@ -10,16 +10,18 @@ import yaml
 
 from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.observability.mounts import ALERTS, mounted_files
-from tests.deployment.observability.test_chart import (
+
+from .chart import (
     CHART,
     HELM,
     KUBE_VERSION,
     KUBECONFORM,
     ROOT,
+    assert_valid,
     command,
     render,
-    workload,
 )
+from .mounts import workload
 
 PING = "https://hc-ping.com/"
 SECRET = "fixture-healthchecks"
@@ -270,18 +272,4 @@ class NotificationTests(unittest.TestCase):
                 self.assertIn("grafana.healthchecks", result.stderr)
 
     def test_strict_vendored_schemas(self):
-        result = render(*EVERY_RULE, *WITH_SECRET)
-        checked = command(
-            KUBECONFORM,
-            "-strict",
-            "-schema-location",
-            str(CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"),
-            input=result.stdout,
-        )
-        self.assertEqual(
-            checked.returncode, 0, checked.stdout + checked.stderr
-        )
-
-
-if __name__ == "__main__":
-    unittest.main()
+        assert_valid(self, render(*EVERY_RULE, *WITH_SECRET))

@@ -12,20 +12,18 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
-import tomllib
 
 from conftest import docker_suites
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.runner import ci_image_run
-from tests.integration.documents import test_extractor
+from scripts.ci.runner import ci_image_run, ci_job, unittest_proof
+from tests.integration.documents import fixtures
 
 ROOT = repository_root()
 FIXTURES = Path(__file__).parent / "fixtures"
+JOBS = ci_job.manifest(ROOT)
 SUITES = [
     (*suite.split("/", 1), job["container"])
-    for job in tomllib.loads(
-        (ROOT / "scripts/ci/jobs.toml").read_text(encoding="utf-8")
-    )["jobs"].values()
+    for job in JOBS.values()
     for suite in job.get("suites", ())
 ]
 FOLDER_JOBS = [
@@ -261,35 +259,65 @@ def test_every_test_file_belongs_to_one_job(checkout):
     selected = Counter()
     for job in FOLDER_JOBS:
         selected.update(selected_files(checkout, job))
-    in_image = {f"{name.replace('.', '/')}.py" for name in IN_IMAGE} & files
+    # A suite can be a file or a folder.
+    suites = tuple(f"{name}." for name in IN_IMAGE)
+    in_image = {
+        file
+        for file in files
+        if file.removesuffix("py").replace("/", ".").startswith(suites)
+    }
     assert selected == Counter(files - in_image)
+
+
+def test_the_redis_job_loads_every_file_of_its_folder(monkeypatch):
+    name = "tests.website_backend.shared_sessions.real_redis"
+    assert name in IN_IMAGE
+
+    def modules(suite):
+        for test in suite:
+            if isinstance(test, unittest.TestSuite):
+                yield from modules(test)
+            else:
+                yield type(test).__module__
+
+    monkeypatch.chdir(ROOT)
+    loaded = unittest_proof.load(name)
+    files = (ROOT / name.replace(".", "/")).glob("test_*.py")
+    assert set(modules(loaded)) == {f"{name}.{file.stem}" for file in files}
 
 
 def test_only_the_parser_runs_without_the_scanned_image(checkout):
     path = "tests/integration/documents/test_extractor.py"
-    classes = ("ExtractorRuntimeTests", "LeftProcessTests", "ServiceTests")
-    source = "import unittest\n" + "".join(
-        f"class {name}(unittest.TestCase):\n    def test_probe(self): pass\n"
-        for name in classes
-    )
-    write_test(checkout, path, source)
+    service = "tests/integration/documents/test_extractor_service.py"
+    classes = {
+        path: ("ExtractorRuntimeTests",),
+        service: ("LeftProcessTests", "ServiceTests"),
+    }
+    for file, names in classes.items():
+        source = "import unittest\n" + "".join(
+            f"class {name}(unittest.TestCase):\n"
+            "    def test_probe(self): pass\n"
+            for name in names
+        )
+        write_test(checkout, file, source)
     result = run(checkout, "core-host", "--collect-only")
     assert result.returncode == 0, result.stdout + result.stderr
     assert [line for line in result.stdout.splitlines() if "::" in line] == [
         f"{path}::ExtractorRuntimeTests::test_probe"
     ]
 
-    # The scan runs the whole module with unittest, including the parser.
-    job = tomllib.loads((ROOT / "scripts/ci/jobs.toml").read_text())["jobs"][
-        "scan-extractor"
+    # The image job runs both the parser and service suites.
+    job = JOBS["scan-extractor"]
+    modules = [suite.removeprefix("unittest/") for suite in job["suites"]]
+    assert modules == [
+        file.removesuffix(".py").replace("/", ".") for file in classes
     ]
-    (suite,) = job["suites"]
-    module = suite.removeprefix("unittest/")
-    assert module in job["command"]
-    loaded = unittest.defaultTestLoader.loadTestsFromName(module)
-    assert {type(test).__name__ for group in loaded for test in group} == set(
-        classes
-    )
+    assert job["command"].split()[-len(modules) :] == modules
+    for module, names in zip(modules, classes.values(), strict=True):
+        loaded = unittest.defaultTestLoader.loadTestsFromName(module)
+        assert {
+            type(test).__name__ for group in loaded for test in group
+        } == set(names)
 
 
 def test_a_missing_compiler_fails_ci(monkeypatch, tmp_path):
@@ -297,10 +325,10 @@ def test_a_missing_compiler_fails_ci(monkeypatch, tmp_path):
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("CI_ENV", raising=False)
     with pytest.raises(unittest.SkipTest, match="javac"):
-        test_extractor.compile_parser(tmp_path)
+        fixtures.compile_parser(tmp_path)
     monkeypatch.setenv("CI", "true")
     with pytest.raises(AssertionError, match="javac"):
-        test_extractor.compile_parser(tmp_path)
+        fixtures.compile_parser(tmp_path)
 
 
 @pytest.mark.parametrize(

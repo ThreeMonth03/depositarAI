@@ -14,10 +14,8 @@ import pytest
 
 from depositarai.operations.image_recipes import APISIX_IMAGE
 from depositarai.operations.shared.paths import repository_root
-from tests.support.public_entry_compose import (
-    example_config,
-    render_public_entry,
-)
+
+from .challenge_plan import render_plan
 
 pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 
@@ -78,21 +76,6 @@ def _replace_in_location(text, name, old, new):
     finish = text.index("\n        }\n", start)
     location = _replace(text[start:finish], old, new)
     return text[:start] + location + text[finish:]
-
-
-def render_plan(**settings):
-    """Render an entry with the networks that the Lua contract names."""
-    return render_public_entry(
-        example_config(
-            network_subnets={
-                "website": "10.253.250.0/28",
-                "quota": "10.253.250.16/28",
-                "outbound": "10.253.250.32/28",
-                "antibot-gateway": "10.253.250.48/28",
-            },
-            **settings,
-        )
-    )
 
 
 def render_fixture():

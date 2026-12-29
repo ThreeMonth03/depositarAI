@@ -3,7 +3,7 @@
 {{- $_ := set $.faults (cat
     "prepared must be true, once all volumes, Secrets and files"
     "that the values name are there. The command `install` makes"
-    "them") true -}}
+    "them, and `install --check` renders a new site without them") true -}}
 {{- end -}}
 {{- if eq .Release.Namespace "default" -}}
 {{- $_ := set $.faults
@@ -36,6 +36,11 @@
 {{- $_ := set $.faults (cat
     "countryCollector requires the observability namespace and"
     "release, and the entry ConfigMap") true -}}
+{{- end -}}
+{{- if eq true .Values.entryPolicy.observability_access -}}
+{{- $_ := set $.faults (cat
+    "countryCollector works only without"
+    "entryPolicy.observability_access. Turn one of them off") true -}}
 {{- end -}}
 {{- end -}}
 {{- if and (not .Values.publicEntry.enabled) (or $country.namespace .Values.entry.proxy.enabled .Values.entry.proxy.precheck) -}}

@@ -7,6 +7,18 @@ from depositarai.operations.shared.paths import repository_root
 # Under pressure quota Redis can forget a rarely used counter.
 # Session Redis refuses writes to keep existing searches.
 
+JOURNAL = """bind 0.0.0.0
+port 6379
+protected-mode yes
+aclfile /tmp/users.acl
+dir /data
+appendonly yes
+appendfsync always
+"""
+KEEPALIVE = """tcp-keepalive 30
+loglevel warning
+"""
+
 # Used by both startup scripts after writing the application ACL. The
 # maintenance credential is generated per start and never mounted into a
 # client container. Redis remains the container's foreground process.

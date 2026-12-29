@@ -14,13 +14,14 @@ from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared import answer_model
 from depositarai.api.shared.config import Settings
-from tests.catalog.test_verify_projection import make_bundle
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY, PLAN, in_memory
+from tests.support.private_files import private_text
+from tests.support.projection import make_bundle
 
+from .fixtures.quotes import PONDS, entry, projected_backend
 from .fixtures.records import about_dataset
 from .test_conversation_backend import OurModel
-from .test_file_quotes import PONDS, entry, projected_backend
 
 TITLE = "北溪水質調查"
 FACT = "每週採集紫藻孢子"
@@ -38,9 +39,7 @@ async def _search(tmp_path, monkeypatch, file):
         },
     )
     (path,) = (tmp_path / "bundles").glob("sha256-*")
-    key = tmp_path / "key"
-    key.write_text(KEY + "\n")
-    key.chmod(0o600)
+    key = private_text(tmp_path / "key", KEY + "\n")
     settings = Settings(
         "a" * 40,
         bundle.manifest_sha256,

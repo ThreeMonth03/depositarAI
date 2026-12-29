@@ -91,6 +91,10 @@ def _fields(record: Mapping[str, Any]) -> Iterator[Evidence]:
         elif key == "resources":
             for file in item:
                 yield from _fields(file)
+        elif key == "columns" and isinstance(record, Preview):
+            yield from _values_in_field(
+                record.all_columns, "column", resource_id
+            )
         else:
             yield from _values_in_field(
                 item, _field_name(key, record), resource_id

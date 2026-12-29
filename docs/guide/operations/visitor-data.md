@@ -65,8 +65,8 @@ so that no sentence there becomes wrong because of a setting:
 If this ConfigMap is missing, the page says that it can't show the periods at the moment, or whether
 countries are counted. This happens when the monitoring is older than the site, so [update the
 monitoring](alarms-by-e-mail.md#set-it-up) first. If your site has no monitoring at all, set
-`monitoringKeepsLogs=false`. Set it to `true` before the monitoring gets the first log of a visitor,
-or the page says that nobody keeps these logs.
+`monitoringKeepsLogs=false`. Set it to `true` before the monitoring gets the log of the first
+search, or the page says that nobody keeps these logs.
 
 ## What was in force
 
@@ -383,8 +383,8 @@ the other one was about.
   service outside, say also that this service may have received the question too, and that you can't
   delete it there.
 - **Not found:** say that no search fits these words and this time. Other words or a more exact time
-  can help, because we keep no account with a search, and no network address either. Leave out the
-  part about the address if `observability_access` was on at that time.
+  can help, because we keep no account with a search, and not the address of the connection either.
+  Leave out the part about the address if `observability_access` was on at that time.
 - **Refused:** say so. The privacy page doesn't promise a reason.
 
 ## Somebody asks for a copy
@@ -413,7 +413,8 @@ what they don't:
 - **What was asked, and when.** You can find a question by its words, with its time, its conditions,
   its results and the clicks. E-mail addresses, the numbers of Taiwanese IDs and [many telephone
   numbers](../reference/logs.md#which-words-are-kept) in it are masked, unless your site also keeps
-  the question in full. All searches of one conversation belong together for up to three hours.
+  the question in full. A network address that somebody typed isn't masked. All searches of one
+  conversation belong together for up to three hours.
 - **Not who it was.** There is no account, and a name only if somebody typed one. Two conversations of
   one person aren't connected.
 - **Perhaps the network address.** By default, no log of the site has it. Only if

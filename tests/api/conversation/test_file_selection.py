@@ -5,10 +5,8 @@ import pytest
 from depositarai.api.conversation import file_quotes
 from depositarai.api.conversation.wire.types import ShownRecord
 
-from . import test_file_quotes
-from .test_file_quotes import BATS, PONDS, entry
-
-settings = test_file_quotes.settings
+from .fixtures.quotes import BATS, PONDS, entry
+from .fixtures.quotes import settings as settings
 
 
 def passages(settings, monkeypatch, rows, question, *, other=(), forms=()):

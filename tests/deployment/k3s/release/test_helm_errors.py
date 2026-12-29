@@ -1,0 +1,99 @@
+"""An error of Helm becomes advice, without the values of the site."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from depositarai.operations.deployment.release import (
+    commands as release_commands,
+)
+from depositarai.operations.deployment.release import helm_errors
+from tests.deployment.k3s.chart.render import helm
+
+
+def test_chart_faults_reach_the_operator_without_values():
+    result = helm(
+        "--set",
+        "publicEntry.enabled=true,entry.origin=bad,operator.name=,"
+        "logCleanupConfirmed=false,models.reranker.device=cpu",
+    )
+    advice = helm_errors.explain(result.stderr.encode())
+    guide = Path("docs/guide/operations/messages.md").read_text()
+    messages = [
+        line.split("`")[1]
+        for line in guide.splitlines()
+        if line.startswith(("| `set operator.", "| `set logCleanup"))
+    ]
+    assert len(messages) == 2
+    assert all(message in advice for message in messages)
+    assert "entry.origin must be" in advice
+    assert "models.reranker.device" in advice
+    assert "bad" not in advice and "cpu" not in advice
+
+
+@pytest.mark.parametrize(
+    ("cause", "message"),
+    [
+        ("context deadline exceeded", "context deadline exceeded"),
+        ("x509: certificate has expired", "certificate has expired"),
+        ("connect: connection refused", "connection refused"),
+        ("timed out waiting for the condition", "timed out waiting"),
+    ],
+)
+def test_upgrade_reports_only_the_fixed_cause(
+    monkeypatch, capsys, cause, message
+):
+    def failed(*args, **options):
+        raise subprocess.CalledProcessError(
+            1, args, stderr=f"Error: {cause} MARKER_MARKER".encode()
+        )
+
+    monkeypatch.setattr(subprocess, "run", failed)
+    with pytest.raises(ValueError, match="helm upgrade failed"):
+        release_commands._run("helm", (), "upgrade", (), timeout=30)
+    assert capsys.readouterr().err.strip() == message
+    assert (
+        f"`{message}`" in Path("docs/guide/operations/messages.md").read_text()
+    )
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (
+            "models.answer.model=MARKER_MARKER",
+            "models.answer.model works",
+        ),
+        (
+            "models.answer.api=openai,models.answer.model=MARKER_MARKER",
+            "provider is empty",
+        ),
+        (
+            "models.answer.address=http://example.org/MARKER_MARKER",
+            "models.answer.address needs https://",
+        ),
+        (
+            "models.answer.api=openai,models.answer.provider=Example,"
+            "models.answer.model=MARKER_MARKER,"
+            "models.answer.address=https://example.org:99999",
+            "models.answer.address needs a port",
+        ),
+        (
+            "models.summary.model=MARKER_MARKER",
+            "models.summary: set api too.",
+        ),
+        ("requests.web.cpu=999000m", "requests.web.cpu is too high"),
+        ("requests.rerankre.cpu=1", "requests names an unknown container"),
+        ("limits.rerankre.cpu=1", "limits: Unknown setting rerankre."),
+        (
+            "refresh.files.pernight=1",
+            "refresh.files: Unknown setting pernight.",
+        ),
+    ],
+)
+def test_chart_advice_keeps_values_private(options, message):
+    result = helm("--set-string", options)
+    advice = helm_errors.explain(result.stderr.encode())
+    assert message in advice
+    assert "MARKER_MARKER" not in advice and "999000m" not in advice

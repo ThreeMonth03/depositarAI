@@ -5,7 +5,7 @@ import hashlib
 import os
 import stat
 import zlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Optional
 
@@ -19,13 +19,19 @@ from depositarai.private_files import (
 from .codec import RecordedEmbeddingIdentity, read_gzip_embedding_identity
 from .errors import BundleError
 from .layout import (
-    ARTIFACT_NAMES,
-    MANIFEST_NAME,
+    BUNDLE_FILES,
     MAX_ARTIFACT_COMPRESSED_BYTES,
     MAX_ARTIFACT_EXPANDED_BYTES,
     SOURCE_NAME,
 )
 from .policy import MAX_DOCUMENT_LINE_BYTES, MAX_DOCUMENTS
+
+READ_FLAGS = (
+    os.O_RDONLY
+    | getattr(os, "O_CLOEXEC", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+)
 
 
 def check_directory(directory: Path) -> None:
@@ -36,9 +42,7 @@ def check_directory(directory: Path) -> None:
         raise BundleError(
             "cannot inspect the catalog bundle directory"
         ) from None
-    if not is_private_directory(root, 0o500) or names != set(
-        ARTIFACT_NAMES + (MANIFEST_NAME,)
-    ):
+    if not is_private_directory(root, 0o500) or names != set(BUNDLE_FILES):
         raise BundleError("catalog bundle directory is not sealed")
 
 
@@ -50,13 +54,7 @@ def _open_sealed(path: Path, *, max_bytes: int) -> tuple[int, os.stat_result]:
     if stat.S_ISLNK(by_name.st_mode):
         raise BundleError("sealed bundle files must not be symlinks")
     try:
-        descriptor = os.open(
-            str(path),
-            os.O_RDONLY
-            | getattr(os, "O_NOFOLLOW", 0)
-            | getattr(os, "O_CLOEXEC", 0)
-            | getattr(os, "O_NONBLOCK", 0),
-        )
+        descriptor = os.open(str(path), READ_FLAGS)
     except OSError:
         raise BundleError("cannot open a sealed bundle file") from None
     try:
@@ -109,22 +107,14 @@ def read_sealed_file(path: Path, *, max_bytes: int) -> bytes:
         os.close(descriptor)
 
 
-def _verify_sealed_digest(
-    descriptor: int, *, expected_sha256: str, expected_bytes: int
-) -> None:
+def artifact_digest(read: Callable[[int], bytes]) -> tuple[str, int]:
+    """Hash all compressed bytes and count them in the same pass."""
     digest = hashlib.sha256()
-    total_compressed = 0
-    while True:
-        chunk = os.read(descriptor, 1024 * 1024)
-        if not chunk:
-            break
+    size = 0
+    while chunk := read(1024 * 1024):
         digest.update(chunk)
-        total_compressed += len(chunk)
-    if (
-        total_compressed != expected_bytes
-        or digest.hexdigest() != expected_sha256
-    ):
-        raise BundleError("sealed artifact digest differs from its manifest")
+        size += len(chunk)
+    return digest.hexdigest(), size
 
 
 def _gzip_line_exceeds_bounds(
@@ -185,11 +175,11 @@ def read_artifact(
             raise BundleError(
                 "sealed artifact compressed size differs from its manifest"
             )
-        _verify_sealed_digest(
-            fd,
-            expected_sha256=expected_digest,
-            expected_bytes=expected_bytes,
-        )
+        digest, size = artifact_digest(lambda n: os.read(fd, n))
+        if size != expected_bytes or digest != expected_digest:
+            raise BundleError(
+                "sealed artifact digest differs from its manifest"
+            )
         lines, expanded = _read_gzip_lines(fd)
         if (
             expanded != expected_expanded_bytes

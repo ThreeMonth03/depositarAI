@@ -12,10 +12,10 @@ A test is often the shortest answer. Search the file for the name of the test.
 | Question | Test | File |
 | --- | --- | --- |
 | Why was a message refused although one model allowed it? | `test_an_overruled_refusal_leads_to_a_search_or_a_refusal` | [test_second_opinion.py] |
-| What is computed again when the title of a dataset changes? | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_refresh.py] |
+| What is computed again when the title of a dataset changes? | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_vectors.py] |
 | What do I change to add a filter? | `test_one_more_choice_filters_without_a_new_index` | [test_choices.py] |
-| Which card is "the second one"? | `test_the_second_one_is_the_second_card_of_the_page` | [test_website.py] |
-| Can an old summary appear below a new search? | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_website_overview.py] |
+| Which card is "the second one"? | `test_the_second_one_is_the_second_card_of_the_page` | [test_card_order.py] |
+| Can an old summary appear below a new search? | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_cancellation.py] |
 
 ## One search, step by step
 
@@ -51,10 +51,11 @@ A message goes through several steps. [flow.yaml] lists them in order. For each 
 class that does the work, and the step that follows each possible result. The summary has a list of
 its own, because it is a request of its own.
 
-[flow.py] has `Piece`, the base class of all steps. A step declares what it takes (`Input`), what it
-can return (`Output`) and which models it may ask (`possible_models`). To change the flow, change an
-arrow in `flow.yaml`, or name another class there. When the API starts, it checks that each step gets
-the type that it takes. [A site can do the same](#add-a-step-of-your-own) without a change here.
+[flow.py] has `Piece`, the base class of all steps. A step declares what it takes (`Input`) and what
+it can return (`Output`). `possible_models` names models only for the picture. It doesn't limit which
+ones the step asks. To change the flow, change an arrow in `flow.yaml`, or name another class there.
+When the API starts, it checks that each step gets the type that it takes. [A site can do the
+same](#add-a-step-of-your-own) without a change here.
 
 The first row of `message` and `literal` names two entries. `entry: {message: read, edit: edit}`
 sends a message to `ReadMessage`, and a changed filter to `EditConditions`. For the picture,
@@ -312,11 +313,11 @@ the data into a file beside your code, and start `install` again whenever it cha
 
 #### Change the question
 
-[short_names.py] writes out the short name of a project, so that a search for "WQ-7" looks for "water
-quality monitoring". It has two steps. `ForSearch` stands before `ReadMessage`. The AI summary of a
-new search gets the words as the visitor typed them, so `ForSummary` changes them again before
-`CollectRecords`. Copy the file into your folder, put your names into `NAMES`, and begin both lists of
-your `flow.yaml` like this:
+[short_names.py] writes out the short name of a project, so that a search for "WQ-7" looks for
+"water quality monitoring". It has two steps. `ForSearch` stands before `ReadMessage`, so your
+agents read the long name too. The AI summary of a new search gets the words as the visitor typed
+them, so `ForSummary` changes them again before `CollectRecords`. Copy the file into your folder,
+put your names into `NAMES`, and begin both lists of your `flow.yaml` like this:
 
 ```yaml
 message:
@@ -334,7 +335,9 @@ summary:
 ```
 
 In `literal`, `ForSearch` leads to `topic`, and there is no summary. Write this test into
-`~/my-site/test_short_names.py`. It checks the question that our steps and the summary get:
+`~/my-site/test_short_names.py`. It checks the question that our steps and the summary get. The words
+for the index come from the answer model, and its stand-in here always chooses 氣候. So also try a
+search on your site:
 
 ```python
 from pathlib import Path
@@ -401,7 +404,7 @@ The website server then removes all fields that the browser doesn't need
 The next question can point to a card. "The second one" means the second card on the
 page, even if the search API returned it as the third.
 `test_the_second_one_is_the_second_card_of_the_page` in
-`tests/website_backend/test_website.py` shows how this fits together.
+`tests/website_backend/turn/test_card_order.py` shows how this fits together.
 [How results are ordered and summed up](reference/results.md) has the details.
 
 ### The AI summary
@@ -467,9 +470,9 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
 | A normal question was refused | Check both votes in `JudgeMessage` in [message.py] and the plan in [planning.py]. A failed plan can restore a refusal. | `tests/api/conversation/test_second_opinion.py` |
 | A dataset is missing | [Ask the site](operations/messages.md#a-dataset-doesnt-appear) where the dataset falls out. Then check `_retrieve_with_embedding` in [pipeline.py] and `render_cards` in [cards.py]. | `tests/api/retrieval` |
-| A strange order | `as_shown` in [turn_replies.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
+| A strange order | `as_shown` in [turn_replies.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/turn/test_card_order.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
 | Plain results without conditions | `PlainSearch.run` in [plain_search.py] after a failed plan, or `_claim_turn_or_reserve_plain_search` in [engine.py] when the queue is full. `conversation_degraded` gives the cause of an attempt. Count only turns with `status=degraded` and `has_search=true`. | `tests/api/conversation/test_degraded_search.py` |
-| No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview` in [website app.py]. | `tests/api/conversation/test_overview.py` |
+| No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview` in [website app.py]. | `tests/api/conversation/overview` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
 
 **Replaced or left out?** After a follow-up, the page says what the message did, for
@@ -551,6 +554,9 @@ A new address such as `/api/example` needs a change in five places:
    All three proxies use this map. For a new class, also check the list for
    defense counts in [collector.alloy].
 5. [endpoints.ts]: call it from the page.
+
+An address outside `/api/` also needs a `location` in the files beside [audit-route.conf], and an
+entry in `BACKEND_PATHS` of `tests/support/web_spec_server.py`, which serves the browser tests.
 
 Then renew the TypeScript types with `make format` and run the tests.
 `test_routes.py` compares Django's addresses and methods with the gateway's.
@@ -643,10 +649,10 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
-[test_refresh.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/test_refresh.py
+[test_vectors.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/refresh/test_vectors.py
 [test_choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/catalog/test_choices.py
-[test_website.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py
-[test_website_overview.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website_overview.py
+[test_card_order.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/turn/test_card_order.py
+[test_cancellation.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/overview/test_cancellation.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py

@@ -41,7 +41,7 @@ from . import catalog_records, cues
 from .context import TurnContext
 from .execute.search import kept_forms, topic_forms
 from .translation import needs_translation
-from .wire.turn_replies import MAX_QUOTES, FileQuote
+from .wire.turn_replies import MAX_CITATIONS, MAX_QUOTES, FileQuote
 from .wire.types import ShownRecord
 
 LOGGER = logging.getLogger(__name__)
@@ -453,7 +453,9 @@ def _reply(
         text,
         reason="catalog_metadata" if found else "file_contents_unavailable",
         # Each quote links its own file.
-        catalog_sources=[] if several or found else list(files.values()),
+        catalog_sources=[]
+        if several or found
+        else list(files.values())[:MAX_CITATIONS],
         catalog_record_id=None if several else identifier,
         quotes=quotes if found else None,
     )

@@ -386,11 +386,11 @@ class RunbookTests(unittest.TestCase):
                     f"{home}/my-site-before.2/commit:{new}",
                     f"{backup}/commit:{old}",
                 ],
-                bash(commands_under("update-the-site.md", title)),
+                bash(commands_under("update-the-site.md", title, block=2)),
             )
             for command, names in (
                 (
-                    commands_under("update-the-site.md", title, block=4),
+                    commands_under("update-the-site.md", title, block=5),
                     {"backup": backup},
                 ),
                 (
@@ -422,6 +422,44 @@ class RunbookTests(unittest.TestCase):
             self.assertLess(stop, restore)
             self.assertLess(restore, switch)
             self.assertNotIn("release.md#go-back)", steps[:switch])
+
+    def test_the_source_is_asked_before_the_site_opens_again(self):
+        check = 'withdrawals "$REFRESH_CONFIG" check'
+        for page, finish, restore in (
+            (
+                "recovery.md",
+                "Finish an interrupted refresh",
+                "Restore the previous catalog",
+            ),
+            (
+                "recovery.zh-TW.md",
+                "完成中斷的每晚更新",
+                "換回前一份資料集目錄",
+            ),
+        ):
+            with self.subTest(page=page):
+                text = (PAGES / page).read_text()
+                part = text.split(f"## {finish}\n", 1)[1].split("\n## ")[0]
+                back = part.split('"$REFRESH_CONFIG" --rollback', 1)[1]
+                asked, opening = back.split(check, 1)
+                self.assertIn('id="ask-the-source-again"', asked)
+                self.assertIn("`checked`", opening)
+                for way in (
+                    "after-a-restart-of-the-machine",
+                    "when-you-are-done",
+                ):
+                    self.assertNotIn(f"(#{way})", asked)
+                    self.assertIn(f"(#{way})", opening)
+                part = text.split(f"### {restore}\n", 1)[1].split("\n## ")[0]
+                self.assertIn(
+                    "(#ask-the-source-again)",
+                    part.split("--use-previous", 1)[1],
+                )
+        # These pages open the site after the same step.
+        for page in ("release.md", "update-the-site.md"):
+            text = " ".join((PAGES / page).read_text().split())
+            link = text.index("(recovery.md#restore-the-previous-catalog)")
+            self.assertIn("only after `checked`", text[link : link + 250])
 
     def test_operator_sources_use_helm_for_deployment_restarts(self):
         violations = {

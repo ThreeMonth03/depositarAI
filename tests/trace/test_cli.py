@@ -31,9 +31,7 @@ UNDISPLAYED = "00000000-0000-4000-8000-000000000002"
 
 class CLITests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.base = Path(temporary.name)
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.root = self.base / "traces"
         self.store = TraceStore(self.root)
 

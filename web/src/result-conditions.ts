@@ -68,13 +68,14 @@ export function wholeUnits(
   end: string | null,
 ): [string | null, string | null] {
   const [s, e] = [start, end].map((value) => value?.split("-").map(Number));
+  const year = (value: number) => String(value).padStart(4, "0");
   if (
     (!s || ((s[1] ?? 1) === 1 && (s[2] ?? 1) === 1)) &&
     (!e || ((e[1] ?? 12) === 12 && (e[2] ?? 31) === 31))
   )
-    return [s ? String(s[0]) : null, e ? String(e[0]) : null];
+    return [s ? year(s[0]) : null, e ? year(e[0]) : null];
   const month = (parts: number[]) =>
-    `${String(parts[0])}-${String(parts[1]).padStart(2, "0")}`;
+    `${year(parts[0])}-${String(parts[1]).padStart(2, "0")}`;
   if (
     (!s || (s.length > 1 && (s[2] ?? 1) === 1)) &&
     (!e || (e.length > 1 && (e[2] ?? 31) >= lastDay(e[0], e[1])))

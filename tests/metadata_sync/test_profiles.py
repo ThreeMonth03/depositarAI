@@ -13,13 +13,13 @@ from depositarai.operations.metadata_sync import (
     storage,
 )
 from depositarai.operations.metadata_sync.profiles import ProfileSelection
-from tests.catalog.test_catalog_bundle import _resource_enrichment
 from tests.metadata_sync.sync_fixture import SyncFixture, dataset
+from tests.support.enrichment import resource_enrichment
 
 
 class ProfilesTests(SyncFixture):
     def test_a_night_that_reads_files_still_warns_about_lost_notes(self):
-        entry = _resource_enrichment()
+        entry = resource_enrichment()
         file = entry["context"]
         resource = {
             "id": file["resource_id"],

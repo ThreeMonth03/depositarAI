@@ -37,6 +37,27 @@ test("the smoke check uses the results as a visitor does", async ({ page }) => {
   expect(page.context().pages()).toEqual([page]);
 });
 
+test("the smoke check types after the browser check", async ({ page }) => {
+  let passed = false;
+  await page.route("**/api/access", async (route) => {
+    if (passed) return route.fallback();
+    // The page can be used while it waits for this answer.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return route.fulfill({
+      status: 403,
+      json: {
+        error: { code: "challenge_required", verification_path: "/verify" },
+      },
+    });
+  });
+  await page.route("**/verify*", (route) => {
+    passed = true;
+    return route.fulfill({ status: 302, headers: { location: "/" } });
+  });
+  const { report } = await visit(page, "颱風路徑");
+  expect(report).toMatchObject({ card_count: 5 });
+});
+
 test("the smoke check waits while the summary is written", async ({ page }) => {
   await page.route("**/api/overview", async (route) => {
     await page.waitForResponse("**/api/interactions");

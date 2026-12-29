@@ -18,6 +18,7 @@ from contextlib import (
     redirect_stdout,
 )
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from threading import Event
 from unittest.mock import Mock, patch
@@ -42,12 +43,18 @@ from depositarai.website_backend.app import create_app as website
 from depositarai.website_backend.identity import EDGE_PEER_NETWORKS
 from depositarai.website_backend.sessions import SessionError, Sessions
 from tests.support.dataset_fixtures import IDS, KEY, ConversationFixture
-from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
+from tests.support.private_files import private_text
+from tests.support.web_support import (
+    EDGE_KEY,
+    NETWORK,
+    SETTINGS,
+    FakeUpstream,
+    public_headers,
+)
 
 IP = "192.0.2.37"
-NETWORK = "192.0.2.0/24"
-EDGE_KEY = "d" * 64
 GUEST_ID = "e" * 64
+edge_headers = partial(public_headers, subject=GUEST_ID)
 COOKIE = "fictional-private-cookie"
 QUERY = "氣候合成查詢"
 URI = "/fixture-private-path"
@@ -145,10 +152,9 @@ class UnreachableStore(Sessions):
 
 class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        service_key = self.secret(directory.name, "api", KEY)
-        edge_key = self.secret(directory.name, "edge", EDGE_KEY)
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        service_key = private_text(directory / "api", KEY + "\n")
+        edge_key = private_text(directory / "edge", EDGE_KEY + "\n")
         self.api_settings = Settings(
             "a" * 40,
             "b" * 64,
@@ -171,13 +177,6 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
         self.handler.stream = self.stream
         self.secrets = [IP, NETWORK, KEY, EDGE_KEY, GUEST_ID, COOKIE, URI]
         self.secrets.extend([QUERY, QUERY_STRING, MODEL_OUTPUT])
-
-    @staticmethod
-    def secret(directory, label, value):
-        path = Path(directory) / label
-        path.write_text(value + "\n")
-        path.chmod(0o600)
-        return path
 
     def client(self, app, headers=None, *, peer=IP):
         client = httpx.AsyncClient(
@@ -226,23 +225,10 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             if record["request_id"] == request_id
         }
 
-    @staticmethod
-    def edge_headers(origin=ORIGIN):
-        return {
-            "Origin": origin,
-            "X-Depositar-Edge-Key": EDGE_KEY,
-            "X-Depositar-Subject": GUEST_ID,
-            "X-Depositar-Principal-Kind": "guest",
-            "X-Depositar-Access-Mode": "anonymous",
-            "X-Depositar-Turn-Limit": "10",
-            "X-Depositar-Window-Seconds": "86400",
-            "X-Depositar-Client-Network": NETWORK,
-        }
-
     async def test_website_links_turn_to_overview_and_logs_local_reset(self):
         sessions = Sessions()
         app = website(self.web_settings, sessions=sessions)
-        client = self.client(app, self.edge_headers())
+        client = self.client(app, edge_headers())
         session = await client.post("/api/session", json={})
         self.assertEqual(session.status_code, 200, session.text)
         token = session.json()["token"]
@@ -308,7 +294,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {"DEPOSITAR_APP_EVENTS": "0"}):
             app = website(self.web_settings, upstream)
         peer = str(EDGE_PEER_NETWORKS[0][1])
-        client = self.client(app, self.edge_headers(), peer=peer)
+        client = self.client(app, edge_headers(), peer=peer)
         session = await client.post("/api/session", json={})
         for version, outcome, signal in (
             (0, ("ok", "none"), r"^[0-9a-f]{32}$"),
@@ -410,7 +396,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
                     "depositarai.website_backend.app.WebsiteView.finalize_response",
                 ),
                 "/api/session",
-                self.edge_headers(),
+                edge_headers(),
             ),
             (
                 self.api,
@@ -627,7 +613,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
         settings = replace(self.web_settings, public_origin=origin)
         app = website(settings, sessions=UnreachableStore(capacity=1))
         client = self.client(
-            app, {"Host": "public.example.test", **self.edge_headers(origin)}
+            app, {"Host": "public.example.test", **edge_headers(origin)}
         )
         gate = await client.get(
             "/_depositar_public/v1/auth", headers={"X-Request-ID": VALID_ID}

@@ -18,9 +18,7 @@ from urllib.parse import urlencode
 
 import yaml
 
-from depositarai.api.conversation.engine import (
-    ConversationEngine,
-)
+from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.planning import PlannerRetry
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.config import Settings
@@ -34,16 +32,17 @@ from depositarai.operations.deployment.entry_settings import (
     enable_country_observations,
 )
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.observability.test_chart import (
+from tests.deployment.observability.chart import (
     CHART,
     HELM,
-    assert_loki_retention,
-    assert_prometheus_retention,
-    chart_files,
     command,
     render,
 )
-from tests.integration.observability.test_abuse_alerts import (
+from tests.deployment.observability.retention import (
+    assert_loki_retention,
+    assert_prometheus_retention,
+)
+from tests.integration.observability.abuse_fixture import (
     ALLOY,
     HOST,
     LOKI,
@@ -51,7 +50,7 @@ from tests.integration.observability.test_abuse_alerts import (
     AbuseAlertFixture,
     request,
 )
-from tests.integration.public_entry.test_challenge_edge import render_plan
+from tests.integration.public_entry.challenge_plan import render_plan
 from tests.support.conversation_http import CLOCK
 from tests.support.dataset_fixtures import ConversationFixture
 
@@ -394,146 +393,6 @@ def promql_expectations(dashboard):
                     }
                 )
     return queries
-
-
-@unittest.skipUnless(HELM and PROMTOOL, "offline Helm and promtool needed")
-class ProductDashboardTests(unittest.TestCase):
-    def setUp(self):
-        result = render()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        files = chart_files(kubernetes_yaml.objects(result.stdout))
-        self.panels = {
-            panel["id"]: panel
-            for panel in json.loads(files["product.json"])["panels"]
-        }
-
-    def test_first_scrapes_and_resets(self):
-        series = [
-            ("turns_total", 'search_kind="text"', "1x60"),
-            ("turns_total", 'search_kind="plain"', "_x57 1x2"),
-            ("turns_total", 'search_kind="condition_edit"', "4x57 0 1x1"),
-            ("turns_total", 'search_kind="none"', "1x60"),
-            (
-                "planner_retries_total",
-                f'retry="{PlannerRetry.UNREADABLE}"',
-                "_x59 1",
-            ),
-            ("overviews_total", 'outcome="shown"', "_x57 1x2"),
-            (
-                "model_replies_total",
-                'stage="conversation_plan",outcome="cut_at_limit"',
-                "_x59 1",
-            ),
-            (
-                "model_replies_total",
-                'stage="conversation_plan",outcome="used"',
-                "4x57 0 1x1",
-            ),
-        ]
-        checks = [
-            (1, 0, [("{}", 2)]),
-            (1, 1, [("{}", 2)]),
-            (
-                1,
-                2,
-                [
-                    ('{search_kind="text"}', 0),
-                    ('{search_kind="plain"}', 1),
-                    ('{search_kind="condition_edit"}', 1),
-                ],
-            ),
-            (10, 0, [("{" + f'retry="{PlannerRetry.UNREADABLE}"' + "}", 1)]),
-            (11, 0, [('{outcome="shown"}', 1)]),
-            (
-                14,
-                0,
-                [
-                    ('{stage="conversation_plan",outcome="cut_at_limit"}', 1),
-                    ('{stage="conversation_plan",outcome="used"}', 1),
-                ],
-            ),
-        ]
-        self.check_queries(series, checks, counts=True)
-
-    def test_crowded_hour_counts_each_source_once(self):
-        series = [
-            ("defense_requests_count", 'defense="quota_network"', "0+2x60"),
-            ("defense_requests_count", 'defense="quota_global"', "0+1x60"),
-            ("defense_requests_count", 'defense="quota_individual"', "0+3x60"),
-            ("app_defense_requests_total", 'defense="busy"', "_x59 1"),
-            (
-                "app_defense_requests_total",
-                'defense="fair_queue_rate"',
-                "0+1x60",
-            ),
-            ("turns_total", 'search_kind="plain"', "_x57 1x2"),
-            ("turns_total", 'search_kind="text"', "0+1x60"),
-        ]
-        self.check_queries(
-            series,
-            [
-                (12, index, [("{}", count)])
-                for index, count in enumerate((120, 60, 1, 1))
-            ],
-            counts=True,
-        )
-
-    def test_quality_shares_exclude_old_and_unmeasured_samples(self):
-        series = [
-            ("turns_total", 'quality="results"', "0+10x60"),
-            ("turns_total", 'search_kind="plain",quality="na"', "0+5x60"),
-            ("turns_total", 'search_kind="text",quality="zero"', "0+1x60"),
-            (
-                "turns_total",
-                'search_kind="condition_edit",quality="weak_only"',
-                "0+1x60",
-            ),
-            ("turns_total", 'search_kind="text",quality="results"', "0+2x60"),
-        ]
-        self.check_queries(
-            series, [(4, 0, [("{}", 0.25)]), (4, 1, [("{}", 0.25)])]
-        )
-
-    def check_queries(self, series, checks, *, counts=False):
-        queries = []
-        for panel, index, expected in checks:
-            expr = self.panels[panel]["targets"][index]["expr"]
-            # increase extrapolates to the edges of its time window.
-            queries.append(
-                {
-                    "expr": f"round({expr})" if counts else expr,
-                    "eval_time": "1h",
-                    "exp_samples": [
-                        {"labels": labels, "value": value}
-                        for labels, value in expected
-                    ],
-                }
-            )
-        path = (
-            Path(self.enterContext(tempfile.TemporaryDirectory()))
-            / "queries.yaml"
-        )
-        path.write_text(
-            yaml.safe_dump(
-                {
-                    "tests": [
-                        {
-                            "interval": "1m",
-                            "input_series": [
-                                {
-                                    "series": f"depositar_{name}{{{labels}}}",
-                                    "values": values,
-                                }
-                                for name, labels, values in series
-                            ],
-                            "promql_expr_test": queries,
-                        }
-                    ]
-                }
-            )
-        )
-        result = command(PROMTOOL, "test", "rules", str(path))
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 @unittest.skipUnless(

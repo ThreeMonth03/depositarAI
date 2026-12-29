@@ -47,7 +47,7 @@
 ### 修復完成後
 
 1. [比較網站的執行狀態](#see-what-is-running)與修復之前的紀錄。如果你刻意將搜尋切換到另一份資料集目錄，或重新建立了網站，請略過這一步，由下一步的檢查確認。
-2. 釋放每晚更新的鎖，再[檢查每晚更新](nightly-refresh.md#check-it-without-running-it)。只有在搜尋使用正確的資料集目錄，而且只由一個 API 回應時，這項檢查才會通過。
+2. 釋放每晚更新的鎖，再[檢查每晚更新](nightly-refresh.md#check-it-without-running-it)。只有在搜尋使用正確的資料集目錄，而且只由一個 API 回應時，這項檢查才會通過。沒有每晚更新的網站，請改用[下方的第一組指令](#see-what-is-running)，結果必須只有一個 API 顯示 `true`。
 3. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 4. [查看前置機器的檢查結果](alarms.zh-TW.md#read-both-checks)，結果應為 `ok`。
 5. 重新啟用每晚更新的排程，並以 `exec 8<&-` 歸還站台鎖。如果排程在修復之前就已停用，則不要啟用：
@@ -142,11 +142,11 @@ as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" ch
 
 | 結果 | 處理方式 |
 | --- | --- |
-| `incomplete` 和 `slot_pending` | 可以繼續。這是此時的正常結果，每個資料集都已向來源確認。 |
+| `incomplete` 和 `slot_pending` | 可以繼續，即使結束代碼是 1。這是此時的正常結果，每個資料集都已向來源確認。 |
 | `incomplete` 和 `datasets_left` | 時間不夠確認所有資料集。請再執行一次。 |
 | `anomaly` | 一次有太多資料集消失，因此指令沒有移除其中任何一個。請先查看來源，如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)（英文），再執行一次。如果是來源出錯，請等到來源修復。 |
 | `skipped` | 另一個程式正在使用同一個鎖。請等它結束，再執行一次。 |
-| `failed` | 如果來源沒有回應（`withdrawal_source_unavailable`），可以繼續，因為每小時的檢查會再詢問來源。其他情形請先[排除原因](withdraw-a-dataset.md#if-it-cant-be-taken-out)（英文），再執行一次。 |
+| `failed` | 如果來源沒有回應（`withdrawal_source_unavailable`），請先切換回舊的資料集目錄，之後的檢查會再詢問來源。如果是其他 `reason`，請先[排除原因](withdraw-a-dataset.md#if-it-cant-be-taken-out)（英文），再執行一次。 |
 
 接著切換回舊的資料集目錄：
 
@@ -154,7 +154,15 @@ as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" ch
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
 ```
 
-這個指令會將搜尋切換回舊的資料集目錄，並確認它能正常回應。**顯示 `rolled_back` 就代表成功，** 再執行一次則會顯示 `nothing_pending`。如果是其他結果，請查看 `stage` 和 `exception`，排除原因後再執行一次。成功之後，請依情況繼續：
+這個指令會將搜尋切換回舊的資料集目錄，並確認它能正常回應。**顯示 `rolled_back` 就代表成功，** 再執行一次則會顯示 `nothing_pending`。如果是其他結果，請查看 `stage` 和 `exception`，排除原因後再執行一次。
+
+<a id="ask-the-source-again"></a>**重新開放網站之前，請再向來源確認一次**這份目錄中的資料集：
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
+```
+
+**顯示 `checked` 之後才能繼續。** 如果來源沒有回應，請讓網站維持關閉，稍後再執行一次。`datasets_left`、`anomaly`、`skipped` 和其他錯誤，請依照上表處理。如果剛才完成的是中斷的每晚更新，請依情況繼續：
 
 - **主機曾經重新啟動：** 不要關閉維護頁，請繼續[主機重新啟動之後](#after-a-restart-of-the-machine)的第 5 步。
 - **其他情形：** 請依照[修復完成後](#when-you-are-done)的步驟結束。
@@ -209,7 +217,7 @@ kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
 ```
 
-這個指令會檢查前一份資料集目錄和它的索引，必要時啟動它的搜尋 API，再將搜尋切換過去。你或每小時的檢查已經移除的資料集不會重新出現。**顯示 `restored` 或 `already_restored` 即代表成功。** 如果你也要退回舊版程式，現在就繼續安裝舊版。請保留維護頁，兩個排程都維持停用。
+這個指令會檢查前一份資料集目錄和它的索引，必要時啟動它的搜尋 API，再將搜尋切換過去。你或每小時的檢查已經移除的資料集不會重新出現。**顯示 `restored` 或 `already_restored` 即代表成功。** 接著請[向來源確認](#ask-the-source-again)，顯示 `checked` 之後才能重新開放網站。如果你也要退回舊版程式，現在就繼續安裝舊版。請保留維護頁，兩個排程都維持停用。
 
 **發行新版後，在某一晚的結果為 `refreshed` 之前，** 網站仍使用原來的資料集目錄。如果前一個 slot 屬於另一個版本，指令不會變更任何內容，並回傳 `{"status": "failed", "reason": "previous_release", ...}`。如果程式有問題，請保留目前的資料集目錄，退回舊版程式。如果資料集目錄也有問題，請修正來源後重新更新，或用你需要的版本重新建立資料集目錄。
 
@@ -236,10 +244,10 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 發行新版需要空間存放映像：再加入 12 GB 之後，磁碟的使用量仍須低於 80%。使用量達到 85% 時，Kubernetes 會自行刪除沒有 Pod 使用的映像，直到降回 80%。退回舊版時需要這些映像，屆時就必須重新下載。可用空間低於 5% 時，Kubernetes 還會停止 Pod。因此請先清出空間。在那之前，不要發行、退回舊版、[查看變更的內容](release.md#see-what-would-change)或匯入映像，因為這些工作都會占用這個磁碟。
 
-1. 這些指令會找出存放映像的磁碟，並顯示它的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果無法測量磁碟，請在 `python3` 前面加上 `sudo`：
+1. 這些指令會找出存放映像的磁碟，並顯示它的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果無法測量磁碟，請在 `python3` 前面加上 `sudo`。之後在同一個 shell 執行 `install` 或發行新版，也會測量這個磁碟：
 
     ```sh
-    K3S_IMAGE_STORE=$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)
+    export K3S_IMAGE_STORE="$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)"
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
@@ -371,4 +379,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: e428f09c8987 -->
+<!-- English: 0d1b0a3b4daf -->

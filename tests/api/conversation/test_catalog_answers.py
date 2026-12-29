@@ -66,6 +66,8 @@ class ResourceMatchingTests(unittest.TestCase):
             for query, expected in (
                 ("這份的前一期是哪個檔案？", rows[:3]),
                 ("這份的下一期是哪個檔案？", rows[-3:]),
+                ("previous year", [rows[2]]),
+                ("next year", [rows[6]]),
             ):
                 with self.subTest(start=start, query=query):
                     direction = adjacent_request(query)

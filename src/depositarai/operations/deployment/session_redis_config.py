@@ -21,18 +21,9 @@ START = (
     + "exec redis-server /run/session-store/redis.conf\n"
 )
 
-CONFIG = f"""bind 0.0.0.0
-port 6379
-protected-mode yes
-aclfile /tmp/users.acl
-dir /data
-appendonly yes
-appendfsync always
-aof-load-truncated no
+CONFIG = f"""{redis_retention.JOURNAL}aof-load-truncated no
 save ""
 maxmemory {REDIS_MAX_MEMORY}
 maxmemory-policy noeviction
 maxclients 128
-tcp-keepalive 30
-loglevel warning
-"""
+{redis_retention.KEEPALIVE}"""

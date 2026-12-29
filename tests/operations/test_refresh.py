@@ -6,8 +6,7 @@ from pathlib import Path
 
 from depositarai.operations import refresh_policy
 from depositarai.operations.metadata_sync import sync
-from tests.metadata_sync.fixtures import keyset_page
-from tests.metadata_sync.test_stage_catalog import dataset
+from tests.support.ckan import dataset, keyset_page
 
 
 class RefreshTests(unittest.TestCase):
@@ -43,12 +42,12 @@ class RefreshTests(unittest.TestCase):
         ]
         rotated = ring[1:-1] + ring[:2]
         rows = [
-            {
-                **dataset(),
-                "id": f"00000000-0000-4000-8000-{number:012d}",
-                "name": f"area-fixture-{number}",
-                "spatial": {"type": "Polygon", "coordinates": [ring]},
-            }
+            dataset(
+                number,
+                name=f"area-fixture-{number}",
+                title="Public metadata",
+                spatial={"type": "Polygon", "coordinates": [ring]},
+            )
             for number in range(201)
         ]
         _, report = self.compare(
@@ -65,10 +64,11 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(("unchanged", 0), (decision, diff["changed"]))
 
     def test_refresh_detects_a_move_with_no_search_text_change(self):
-        row = {
-            **dataset(),
-            "spatial": {"type": "Point", "coordinates": [121, 25]},
-        }
+        row = dataset(
+            name="test-dataset",
+            title="Public metadata",
+            spatial={"type": "Point", "coordinates": [121, 25]},
+        )
         moved = {"coordinates": [139.7, 35.6], "type": "Point"}
         original, report = self.compare([row], [{**row, "spatial": moved}])
         decision, _, diff = self.review(report)

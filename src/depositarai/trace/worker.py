@@ -12,7 +12,7 @@ from typing import Any
 from depositarai.private_io import canonical
 
 from .contract import UNAVAILABLE_TRACE, OverviewUpdate, validate_event
-from .limits import TraceLimits
+from .limits import MAXIMA, TraceLimits
 from .store import TraceStore
 
 
@@ -186,18 +186,18 @@ class TraceSink:
     def _gap(self, session: _Session, turn: int, status: str):
         if status == "revoked" or session.deletion_status != "none":
             return
-        session.gaps[min(turn, 100)] = status
+        session.gaps[min(turn, MAXIMA["max_turns"])] = status
         session.has_gaps = True
 
     def note_gap(self, identifier: str, epoch: int, turn: int, code: str):
         """Retain finite payload-free gaps independently of the data queue."""
-        from .files import is_gap_status, session_id, valid_gap_turn
+        from .files import is_gap_status, session_id, valid_turn
 
         session_id(identifier)
         if (
             type(epoch) is not int
             or epoch < 0
-            or not valid_gap_turn(turn)
+            or not valid_turn(turn)
             or not is_gap_status(code)
         ):
             return "unavailable"

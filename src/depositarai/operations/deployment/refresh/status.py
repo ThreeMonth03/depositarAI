@@ -324,8 +324,12 @@ def _publish(result: Mapping[str, Any], attempt: str | None):
         or result.get("reason") == "already_started"
     ):
         path = path.with_name("last-refusal.json")
+    _publish_file(path, canonical_json(status))
+
+
+def _publish_file(path: Path, data: bytes):
     temporary = path.with_suffix(f".{os.getpid()}.tmp")
-    temporary.write_bytes(canonical_json(status))
+    temporary.write_bytes(data)
     temporary.chmod(0o644)
     temporary.replace(path)
 
@@ -355,12 +359,8 @@ def record_download(*, failed: bool):
         if not failed:
             marker.unlink(missing_ok=True)
         elif not marker.exists():
-            temporary = marker.with_suffix(f".{os.getpid()}.tmp")
-            temporary.write_text(
-                datetime.now(timezone.utc).isoformat(), encoding="ascii"
-            )
-            temporary.chmod(0o644)
-            temporary.replace(marker)
+            now = datetime.now(timezone.utc).isoformat()
+            _publish_file(marker, now.encode("ascii"))
     except OSError as error:
         detail = type(error).__name__
         print(f"k3s_refresh_status_write_failed {detail}", file=sys.stderr)

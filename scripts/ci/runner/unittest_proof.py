@@ -2,13 +2,23 @@
 
 import sys
 import unittest
+from pathlib import Path
+
+
+def load(name):
+    """Load a test module, one class of it, or every test file of a folder."""
+    loader = unittest.defaultTestLoader
+    folder = Path(*name.split("."))
+    if folder.is_dir():
+        return loader.discover(str(folder), top_level_dir=".")
+    return loader.loadTestsFromName(name)
 
 
 class ProofRunner(unittest.TextTestRunner):
     """Measure the loaded suite before unittest consumes it."""
 
     def run_suite(self, name):
-        test = unittest.defaultTestLoader.loadTestsFromName(name)
+        test = load(name)
         selected = test.countTestCases()
         result = self.run(test)
         # A skipped setUpClass or setUpModule leaves its tests unexecuted

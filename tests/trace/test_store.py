@@ -25,9 +25,7 @@ from .fixtures import IDENTIFIER, OTHER, event, overview_update
 
 class StoreTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.base = Path(temporary.name)
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.root = self.base / "traces"
         self.now = [1000.0]
         self.store = TraceStore(self.root, clock=lambda: self.now[0])

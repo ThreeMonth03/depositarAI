@@ -214,12 +214,22 @@ function checkResults(turn, report) {
 }
 
 async function search(page, entry, query, report) {
-  await openEntry(page, entry);
+  // The browser check replaces the page, and with it what was typed before.
+  const checked = page.waitForResponse(
+    (response) =>
+      matchesResponse(response, entry, "GET", "/api/access") && response.ok(),
+  );
+  const accessError = page.locator(".access-unavailable:visible").first();
+  const [open] = await Promise.all([
+    Promise.race([
+      checked.then(() => true),
+      accessError.waitFor().then(() => false),
+    ]),
+    openEntry(page, entry),
+  ]);
+  if (!open) throw new ProductFailure("entry_unavailable");
   const input = page.locator('textarea[aria-label="搜尋或追問"]:enabled');
-  const accessError = page.locator(".access-unavailable:visible");
-  await input.or(accessError).first().waitFor();
-  if (await accessError.isVisible())
-    throw new ProductFailure("entry_unavailable");
+  await input.waitFor();
   await input.pressSequentially(query);
   if (await page.locator("#query-length-error").isVisible()) {
     throw new Error("query_too_long");

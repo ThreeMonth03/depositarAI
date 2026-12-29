@@ -38,7 +38,7 @@ class ImageFilesystemGuardTests(unittest.TestCase):
                         "statvfs",
                         return_value=reading(available),
                     ),
-                    patch("sys.argv", ["image-filesystem.py", "check", "."]),
+                    patch("sys.argv", ["image-filesystem.py", "check", "/"]),
                     redirect_stdout(StringIO()) as output,
                 ):
                     self.assertEqual(image_filesystem.main(), code)
@@ -50,7 +50,7 @@ class ImageFilesystemGuardTests(unittest.TestCase):
                 patch.object(
                     image_filesystem.os, "statvfs", return_value=reading(free)
                 ),
-                patch("sys.argv", ["image-filesystem.py", "reserve", "."]),
+                patch("sys.argv", ["image-filesystem.py", "reserve", "/"]),
                 redirect_stdout(StringIO()),
                 redirect_stderr(StringIO()) as error,
             ):
@@ -65,7 +65,7 @@ class ImageFilesystemGuardTests(unittest.TestCase):
                 patch.object(
                     image_filesystem.os, "statvfs", return_value=reading(free)
                 ),
-                patch("sys.argv", ["image-filesystem.py", "preview", "."]),
+                patch("sys.argv", ["image-filesystem.py", "preview", "/"]),
                 redirect_stdout(StringIO()) as output,
             ):
                 self.assertEqual(image_filesystem.main(), 0)
@@ -73,10 +73,24 @@ class ImageFilesystemGuardTests(unittest.TestCase):
             self.assertIn("80%", output.getvalue())
             assert output.getvalue().endswith(": 1\n") == (free == 212)
 
+    def test_a_folder_without_an_absolute_path_is_not_measured(self):
+        for path in ("", "."):
+            with (
+                self.subTest(path=path),
+                patch.object(
+                    image_filesystem.os, "statvfs", return_value=reading(900)
+                ) as statvfs,
+                patch("sys.argv", ["image-filesystem.py", "reserve", path]),
+                redirect_stderr(StringIO()) as error,
+            ):
+                self.assertEqual(image_filesystem.main(), 1)
+                self.assertIn("absolute path", error.getvalue())
+                statvfs.assert_not_called()
+
     def test_measurement_failure_blocks_the_release(self):
         with (
             patch.object(image_filesystem.os, "statvfs", side_effect=OSError),
-            patch("sys.argv", ["image-filesystem.py", "check", "."]),
+            patch("sys.argv", ["image-filesystem.py", "check", "/"]),
             redirect_stderr(StringIO()) as output,
         ):
             self.assertEqual(image_filesystem.main(), 1)
@@ -99,7 +113,7 @@ class ImageFilesystemGuardTests(unittest.TestCase):
                 ) as exec_command,
                 patch(
                     "sys.argv",
-                    ["image-filesystem.py", "guard", ".", *release_argv],
+                    ["image-filesystem.py", "guard", "/", *release_argv],
                 ),
                 redirect_stdout(StringIO()) as output,
                 redirect_stderr(StringIO()),
@@ -116,3 +130,18 @@ class ImageFilesystemGuardTests(unittest.TestCase):
                 self.assertEqual(statvfs.call_count, 3)
                 self.assertIn("80.0%", output.getvalue())
                 self.assertIn("79.9%", output.getvalue())
+
+    def test_preview_counts_what_else_comes_to_the_same_disk(self):
+        for beside, enough in ((0, True), (14, True), (15, False)):
+            options = ["preview", f"--beside={beside}000000000", "/"]
+            with (
+                self.subTest(beside=beside),
+                patch.object(
+                    image_filesystem.os, "statvfs", return_value=reading(227)
+                ),
+                patch("sys.argv", ["image-filesystem.py", *options]),
+                redirect_stdout(StringIO()) as output,
+            ):
+                self.assertEqual(image_filesystem.main(), 0)
+            self.assertIn("The images need 12 GB for /.", output.getvalue())
+            self.assertEqual("enough room" in output.getvalue(), enough)

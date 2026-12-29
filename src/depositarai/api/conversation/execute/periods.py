@@ -248,7 +248,8 @@ def _adjacent_interval(
 ):
     try:
         if year:
-            target = f"{int((anchor.start or '')[:4]) + offset:04d}"
+            edge = anchor.end if offset > 0 else anchor.start
+            target = f"{int((edge or '')[:4]) + offset:04d}"
             return Interval(start=target, end=target)
         return Interval(
             start=_shift_date(anchor.start or "", offset, cadence),

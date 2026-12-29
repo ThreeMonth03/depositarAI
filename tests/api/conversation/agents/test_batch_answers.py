@@ -15,8 +15,13 @@ from depositarai.api.conversation.agents.foreign_code import (
 )
 from depositarai.api.conversation.agents.use_tool import as_data
 from depositarai.extension import Item, List, ToolError
-
-from .test_answer import DONE, HERE, Direct, Site, use
+from tests.api.conversation.fixtures.agents import (
+    DONE,
+    HERE,
+    Direct,
+    Site,
+    use,
+)
 
 
 def direct(*replies):

@@ -470,8 +470,10 @@ async def queue_overview(
     except asyncio.CancelledError:
         event.outcome = "cancelled"
         if not dispatched:
+            # Leave the trace slot open for the restored offer's retry.
             _restore_overview(session, version, saved)
-        _finish_overview(trace, session, link, request, None)
+        else:
+            _finish_overview(trace, session, link, request, None)
         raise
     _finish_overview(trace, session, link, request, result)
     return _overview_reply(

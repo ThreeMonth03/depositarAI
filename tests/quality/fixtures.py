@@ -3,7 +3,10 @@ regression tests.
 """
 
 import copy
+import json
+import unittest
 from collections.abc import Mapping
+from types import SimpleNamespace
 from typing import Any
 
 from depositarai.api.retrieval.card_fields import card_coverage
@@ -14,7 +17,25 @@ from depositarai.conditions.query import (
     classify_parts,
     supplemental_formats,
 )
-from tests.support.dataset_fixtures import IDS, condition_document, report
+from depositarai.operations.shared.paths import repository_root
+from depositarai.quality import evaluator
+from depositarai.reranker.contract import (
+    MODEL_ID,
+    MODEL_REVISION,
+    MODEL_SHA256,
+    PASSAGE_VERSION,
+    PROMPT_SHA256,
+    passage,
+    replay_release_id,
+    text_sha256,
+)
+from tests.support.dataset_fixtures import (
+    IDS,
+    condition_document,
+    formats,
+    report,
+    result,
+)
 
 
 def turn(
@@ -158,3 +179,102 @@ def plan_for(value: dict[str, Any]):
             for case in value["cases"]
         ],
     }
+
+
+CSV_ONLY = formats(["CSV"])
+
+
+class SearchFixture(unittest.TestCase):
+    def check(self, value):
+        return evaluator.evaluate(capture(value))["cases"][0]["turns"][0]
+
+
+class ReviewFixture(unittest.TestCase):
+    def setUp(self):
+        path = repository_root() / "tests/fixtures/search-quality.json"
+        self.cases = {
+            case["id"]: case["turns"][0]
+            for case in json.loads(path.read_text())["cases"]
+            if len(case["turns"]) == 1
+            and "relevance_case" in case["turns"][0]["expected"]
+        }
+
+        self.bundle = SimpleNamespace(
+            bundle_id="1" * 64,
+            manifest_sha256="b" * 64,
+            documents=[dict(result(1, 1.0), dataset_id=key) for key in IDS],
+        )
+
+    def assessed_turn(
+        self, case_id, verdicts, relevant_count, *, ids=None, candidates=None
+    ):
+        planned = self.cases[case_id]
+        expected = planned["expected"]
+        formats = expected["formats"]
+        metadata = condition_document(
+            "2020", "2025", formats=formats["include"] if formats else ["PDF"]
+        )
+        value = turn(expected["time"], formats=formats, source=metadata)
+        value.update(copy.deepcopy(planned))
+        topic = "".join(forms[0] for forms in expected["topic_concepts"])
+        value["response"]["result"]["state"]["topic"] = topic
+        search = value["response"]["result"]["search"]
+        card = search["cards"][0]
+        source = value["source_metadata"][card["dataset_id"]]
+        ids = IDS[: len(verdicts)] if ids is None else ids
+        candidates = ids if candidates is None else candidates
+        value["response"]["stages"] = {
+            "status": {"rerank": "executed"},
+            "rerank": [{"dataset_id": key} for key in reversed(candidates)],
+        }
+        search.update(
+            cards=[
+                dict(card, dataset_id=key, rank=i)
+                for i, key in enumerate(ids, 1)
+            ],
+            candidate_count=len(ids),
+            relevant_count=relevant_count,
+            rerank_replay={
+                "bundle_id": self.bundle.bundle_id,
+                "catalog_manifest_sha256": self.bundle.manifest_sha256,
+                "model_id": MODEL_ID,
+                "model_revision": MODEL_REVISION,
+                "model_sha256": MODEL_SHA256,
+                "prompt_sha256": PROMPT_SHA256,
+                "release_id": replay_release_id(
+                    self.bundle.bundle_id, search["revision"]
+                ),
+                "release_revision": search["revision"],
+                "passage_version": PASSAGE_VERSION,
+                "calls": [list(range(len(candidates)))],
+                "cache_hits": [],
+                "queries": [
+                    {
+                        "text": "fixture query",
+                        "sha256": text_sha256("fixture query"),
+                    }
+                ],
+                "inputs": [
+                    {
+                        "dataset_id": key,
+                        "query_index": 0,
+                        "passage_sha256": text_sha256(passage(result(1, 1.0))),
+                    }
+                    for key in candidates
+                ],
+            },
+        )
+        search["condition_counts"][card["condition_status"]] = len(ids)
+        value["source_metadata"] = dict.fromkeys(ids, source)
+        value["relevance_review"] = {
+            "catalog_manifest_sha256": search["catalog_manifest_sha256"],
+            "judgments": dict(zip(ids, verdicts, strict=True)),
+        }
+        return value, search
+
+    def evaluate_turn(self, value):
+        captured = capture(value)
+        report = evaluator.evaluate(
+            captured, plan_for(captured), bundle=self.bundle
+        )
+        return report, report["cases"][0]["turns"][0]

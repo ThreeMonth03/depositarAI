@@ -8,8 +8,8 @@ import pytest
 from depositarai.api.retrieval.results import catalog_card
 from depositarai.catalog.licences import licence_name
 from depositarai.conditions.completeness import _tables, completeness
-from tests.catalog.test_catalog_bundle import _resource_enrichment
 from tests.metadata_sync.sync_fixture import dataset
+from tests.support.enrichment import resource_enrichment
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture
 
 TAIWAN = [[119.9, 21.8], [122.1, 21.8], [122.1, 25.4], [119.9, 25.4]]
@@ -423,7 +423,7 @@ def catalog():
             row = dataset(
                 number, name="dataset-one", resources=[_file()], notes=""
             )
-            reading = _resource_enrichment(
+            reading = resource_enrichment(
                 resource_id=_file()["id"], columns=list(changes)
             )
             files[row["id"]] = [reading]
@@ -513,7 +513,7 @@ def test_a_reading_settles_a_disputed_format(another_file):
     if another_file:
         resources.append(_file("other.xlsx", id="b", format="XLSX"))
     row = dataset(1, name="dataset-one", resources=resources)
-    files = {row["id"]: [_resource_enrichment(resource_id=file["id"])]}
+    files = {row["id"]: [resource_enrichment(resource_id=file["id"])]}
     with closing(SealedCatalogFixture([row], files=files)) as built:
         bundle = built.bundle
         doc = bundle.documents[0]
@@ -596,7 +596,7 @@ def test_only_a_disputed_pair_changes_the_index_label(declared, suffix, label):
         "spreadsheetml.sheet",
     )
     row = dataset(1, name="dataset-one", resources=[file])
-    files = {row["id"]: [_resource_enrichment(resource_id=file["id"])]}
+    files = {row["id"]: [resource_enrichment(resource_id=file["id"])]}
     with closing(SealedCatalogFixture([row], files=files)) as built:
         bundle = built.bundle
         card = catalog_card(
@@ -618,7 +618,7 @@ def test_a_disputed_reading_keeps_other_files_and_their_order():
         _file("photo", id="d", format="JPEG", url="https://example.org/a.jpg"),
     ]
     row = dataset(1, name="dataset-one", resources=files)
-    profiles = {row["id"]: [_resource_enrichment(resource_id=files[0]["id"])]}
+    profiles = {row["id"]: [resource_enrichment(resource_id=files[0]["id"])]}
     with closing(SealedCatalogFixture([row], files=profiles)) as built:
         bundle = built.bundle
         card = catalog_card(
@@ -640,7 +640,7 @@ def test_a_second_conflict_can_still_supply_the_suffix():
     )
     other = {**sheet, "id": "b", "name": "other"}
     row = dataset(1, name="dataset-one", resources=[sheet, other])
-    files = {row["id"]: [_resource_enrichment(resource_id=sheet["id"])]}
+    files = {row["id"]: [resource_enrichment(resource_id=sheet["id"])]}
     with closing(SealedCatalogFixture([row], files=files)) as built:
         bundle = built.bundle
         card = catalog_card(

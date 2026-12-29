@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.public_entry import test_runtime as runtime_fixture
+from tests.integration.public_entry import runtime_fixture, session_checks
 
 pytestmark = pytest.mark.docker(job="entry-gateway-identity-and-updates")
 
@@ -88,7 +88,7 @@ class IdentityGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
 
 
 class GuestSessionManagementTests(
-    runtime_fixture.PublicEntrySessionManagementTests
+    session_checks.PublicEntrySessionManagementTests
 ):
     """Exercise guest session management on the HTTPS fixture."""
 

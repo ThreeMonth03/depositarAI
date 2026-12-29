@@ -10,7 +10,11 @@ import unittest
 import urllib.parse
 from unittest.mock import Mock, patch
 
+from hypothesis import assume, example, given
+from hypothesis import strategies as st
+
 from depositarai.api.retrieval import results
+from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.retrieval.relevance import (
     relevance_cutoff,
     valid_relevance_prefix,
@@ -69,11 +73,29 @@ class RetrievalResultTests(unittest.TestCase):
             ("臺 北 市 資料", "臺北市 資料"),
             ("河川 水質", "河川 水質"),
             ("A B 1 2 か な 한 글", "A B 1 2 か な 한 글"),
+            ("水-質", "水質"),
+            ("水、土、河 資料", "水土河 資料"),
         ):
             with self.subTest(raw=raw):
                 self.assertEqual(expected, normalize_query(raw))
                 self.assertEqual(expected, normalize_query(expected))
-        self.assertEqual("河 川", normalize_query("河，川"))
+        self.assertEqual("河川", normalize_query("河，川"))
+
+    @given(
+        text=st.lists(
+            st.sampled_from(
+                [*'水質土 -、，()A1"\u3000ㄱㅏ각', "ㄱ\u200dㅏ", "ᄀ\u200cᅡ"]
+            ),
+            min_size=1,
+            max_size=12,
+        ).map("".join)
+    )
+    @example(text="ㄱ\u200dㅏ")
+    @example(text="水 質 " + "A " * 63)
+    def test_a_query_that_is_normalized_twice_stays_the_same(self, text):
+        assume(text.strip(' -、，()"\u3000'))
+        once = normalize_query(text)
+        self.assertEqual(once, normalize_query(once))
 
     def test_marks_without_words_cannot_supply_a_literal_search(self):
         for text in ("☀️", "\u0301", "…️"):
@@ -540,6 +562,16 @@ class RetrievalResultTests(unittest.TestCase):
         self.assertEqual(
             [{"condition": "file_access", "value": "none"}], card["notes"]
         )
+
+    def test_nearby_cards_use_the_same_town_as_the_area_filter(self):
+        key = "near:10019010"
+        rows = {
+            name: {"extent": {"provenance": "geometry", "codes": [code]}}
+            for name, code in (("town", "66000010"), ("nearby", "66000020"))
+        }
+        self.assertEqual(set(rows), code_area_members(rows, key))
+        for expected, row in rows.items():
+            self.assertEqual(expected, results.place_relation(row, key))
 
     def test_only_a_nearby_search_labels_a_neighbour_as_nearby(self):
         code = "63000010"

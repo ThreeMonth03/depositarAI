@@ -10,10 +10,10 @@
 | 問題 | 測試 | 檔案 |
 | --- | --- | --- |
 | 有一個模型允許，訊息為什麼仍被拒絕？ | `test_an_overruled_refusal_leads_to_a_search_or_a_refusal` | [test_second_opinion.py] |
-| 資料集改了標題，哪些內容需要重新計算？ | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_refresh.py] |
+| 資料集改了標題，哪些內容需要重新計算？ | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_vectors.py] |
 | 新增一種篩選條件要改哪裡？ | `test_one_more_choice_filters_without_a_new_index` | [test_choices.py] |
-| 「第二筆」是指哪一張卡片？ | `test_the_second_one_is_the_second_card_of_the_page` | [test_website.py] |
-| 舊的摘要會出現在新的搜尋下面嗎？ | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_website_overview.py] |
+| 「第二筆」是指哪一張卡片？ | `test_the_second_one_is_the_second_card_of_the_page` | [test_card_order.py] |
+| 舊的摘要會出現在新的搜尋下面嗎？ | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_cancellation.py] |
 
 ## 一次搜尋的每一步
 
@@ -42,7 +42,7 @@
 
 一則訊息會經過幾個步驟。[flow.yaml] 依序列出這些步驟，並寫明每個步驟由哪個類別執行，以及每種結果之後接哪個步驟。摘要是另一個請求，因此有自己的清單。
 
-[flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）、可能傳回的結果（`Output`），以及可能詢問的模型（`possible_models`）。若要更改流程，請修改 `flow.yaml` 中的連線，或在那裡寫上另一個類別。搜尋 API 啟動時，會檢查每個步驟收到的資料型別是否正確。[網站也可以有自己的步驟](#add-a-step-of-your-own)，不必修改本專案。
+[flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）和可能傳回的結果（`Output`）。`possible_models` 只用來在流程圖上標示步驟可能詢問的模型，不會限制步驟詢問哪些模型。若要更改流程，請修改 `flow.yaml` 中的連線，或在那裡寫上另一個類別。搜尋 API 啟動時，會檢查每個步驟收到的資料型別是否正確。[網站也可以有自己的步驟](#add-a-step-of-your-own)，不必修改本專案。
 
 `message` 和 `literal` 的第一列會指定兩個起點。`entry: {message: read, edit: edit}` 會將訊息交給 `ReadMessage`，將條件變更交給 `EditConditions`。畫圖時，`next` 指定每種結果會交給哪個步驟。如果有多種結果，你可以在步驟的類別中用 `usual` 標示一般搜尋會走的路線。以下是另外兩種情況：
 
@@ -270,7 +270,7 @@ class CountOurs(MessagePiece):
 <a id="change-the-question"></a>
 #### 改寫問題
 
-[short_names.py] 會將計畫的簡稱換成全名，因此訪客輸入「WQ-7」時，網站會搜尋「water quality monitoring」。檔案中有兩個步驟。`ForSearch` 放在 `ReadMessage` 之前。新搜尋的 AI 摘要取得的仍是訪客原本輸入的文字，所以要由 `ForSummary` 在 `CollectRecords` 之前再換一次。請將檔案複製到你的資料夾，在 `NAMES` 填入你的簡稱和全名，並將 `flow.yaml` 中兩份清單的開頭改成這樣：
+[short_names.py] 會將計畫的簡稱換成全名，因此訪客輸入「WQ-7」時，網站會搜尋「water quality monitoring」。檔案中有兩個步驟。`ForSearch` 放在 `ReadMessage` 之前，因此你的代理也會讀到全名。新搜尋的 AI 摘要取得的仍是訪客原本輸入的文字，所以要由 `ForSummary` 在 `CollectRecords` 之前再換一次。請將檔案複製到你的資料夾，在 `NAMES` 填入你的簡稱和全名，並將 `flow.yaml` 中兩份清單的開頭改成這樣：
 
 ```yaml
 message:
@@ -287,7 +287,7 @@ summary:
   # Then all rows of summary
 ```
 
-在 `literal` 清單中，`ForSearch` 的下一步是 `topic`，而且沒有摘要。將以下測試寫入 `~/my-site/test_short_names.py`，就能檢查內建步驟和摘要取得的問題：
+在 `literal` 清單中，`ForSearch` 的下一步是 `topic`，而且沒有摘要。將以下測試寫入 `~/my-site/test_short_names.py`，就能檢查內建步驟和摘要取得的問題。送往索引的字詞由回答模型決定，而測試中的替身一律選「氣候」，因此也請在你的網站上實際搜尋一次：
 
 ```python
 from pathlib import Path
@@ -341,7 +341,7 @@ def test_both_read_the_long_name(monkeypatch):
 | 如果訪客要找最新的資料、指定了地點，或載入更多結果，再將部分資料集移到前面 | `_ordered` | [answer.py] |
 | 網站伺服器把相關且符合所有條件的資料集移到最前面 | `as_shown` | [turn_replies.py] |
 
-最後，網站伺服器移除瀏覽器不需要的欄位（[public_reply.py] 的 `browser_turn`），網頁再顯示卡片。下一個問題可以直接提到卡片。「第二筆」指的是網頁上的第二張卡片，即使搜尋 API 把它排在第三。`tests/website_backend/test_website.py` 的 `test_the_second_one_is_the_second_card_of_the_page` 說明了整個過程。細節請見[結果如何排序和摘要](reference/results.md)。
+最後，網站伺服器移除瀏覽器不需要的欄位（[public_reply.py] 的 `browser_turn`），網頁再顯示卡片。下一個問題可以直接提到卡片。「第二筆」指的是網頁上的第二張卡片，即使搜尋 API 把它排在第三。`tests/website_backend/turn/test_card_order.py` 的 `test_the_second_one_is_the_second_card_of_the_page` 說明了整個過程。細節請見[結果如何排序和摘要](reference/results.md)。
 
 ### AI 摘要
 
@@ -395,9 +395,9 @@ def test_both_read_the_long_name(monkeypatch):
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | 先看 [message.py] 的 `JudgeMessage` 中兩個模型的判斷，再看 [planning.py] 的搜尋計畫。計畫失敗時，可能恢復原本的拒絕。 | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | 先[用指令詢問網站](operations/messages.md#a-dataset-doesnt-appear)（英文），找出資料集在哪一步消失。程式先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
-| 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[turn_replies.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
+| 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[turn_replies.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/turn/test_card_order.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
 | 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [plain_search.py] 的 `PlainSearch.run`。排隊名額已滿時，看 [engine.py] 的 `_claim_turn_or_reserve_plain_search`。紀錄檔中的 `conversation_degraded` 會寫出這次嘗試的原因。統計時只計入 `status=degraded` 且 `has_search=true` 的 `turn`。 | `tests/api/conversation/test_degraded_search.py` |
-| 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 [website app.py] 所記錄的 `overview` 中查看原因。 | `tests/api/conversation/test_overview.py` |
+| 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 [website app.py] 所記錄的 `overview` 中查看原因。 | `tests/api/conversation/overview` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
 
 **是取代，還是沒有套用？** 每次追問之後，網頁會列出這次的變動，例如「已加上 CSV。已移除 PDF。」搜尋 API 的回覆也在 `changes` 中以 `added`、`removed` 和 `kept` 列出相同的內容。如果條件被取代，原來的條件會列在 `removed`，新的條件會列在 `added`。沒有套用的條件不在這三項之中，而是由網頁上的提示說明，例如「未套用的條件：…」。
@@ -464,6 +464,8 @@ formats CSV ('CSV',)
 4. [audit-route.conf]：把這個網址設成和 Django 相同的紀錄檔分類。三個 proxy 都用這份對照表。
    如果你新增了分類，也要檢查 [collector.alloy] 裡統計防護事件的清單。
 5. [endpoints.ts]：從網頁呼叫它。
+
+`/api/` 以外的網址還需要在 [audit-route.conf] 同一個資料夾的設定裡加入 `location`，也要加進 `tests/support/web_spec_server.py` 的 `BACKEND_PATHS`，瀏覽器測試會使用這個伺服器。
 
 接著執行 `make format` 更新 TypeScript 型別，再執行測試。`test_routes.py` 會比對 Django 和 API 閘道的網址及方法。
 `test_request_layers.py` 會檢查紀錄檔分類、瀏覽器驗證和請求大小上限：
@@ -538,10 +540,10 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
-[test_refresh.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/test_refresh.py
+[test_vectors.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/refresh/test_vectors.py
 [test_choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/catalog/test_choices.py
-[test_website.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py
-[test_website_overview.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website_overview.py
+[test_card_order.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/turn/test_card_order.py
+[test_cancellation.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/overview/test_cancellation.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 [candidates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/candidates.py
@@ -561,4 +563,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: c48ed96bac1f -->
+<!-- English: 66c4b91f28e3 -->

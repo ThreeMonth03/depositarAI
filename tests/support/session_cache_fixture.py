@@ -20,6 +20,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ranked_with_digests,
 )
+from tests.support.private_files import private_text
 
 OPS = ("conversation_translate", "rerank")
 SETTINGS = Settings(
@@ -100,9 +101,7 @@ class GenerationCacheFixture:
         self.test, self.store, self.peer = test, store, peer
         temp = tempfile.TemporaryDirectory()
         test.addCleanup(temp.cleanup)
-        key_file = Path(temp.name) / "key"
-        key_file.write_text(KEY + "\n")
-        key_file.chmod(0o600)
+        key_file = private_text(Path(temp.name) / "key", KEY + "\n")
         settings = replace(SETTINGS, key_file=key_file)
         self.apis = FixtureAPI(test, settings), FixtureAPI(test, settings)
 

@@ -252,6 +252,30 @@ test("blank source titles and the warning follow the page language", async () =>
   }
 });
 
+test("a late link copy cannot hide a refused summary", async ({ page }) => {
+  await page.addInitScript(() => {
+    const first = Promise.withResolvers<void>();
+    navigator.clipboard.writeText = (text) =>
+      text.includes("#q=") ? first.promise : Promise.reject(new Error());
+    document.addEventListener("release-copy", () => first.resolve());
+  });
+  await fixture(page, (route) => reply(route, results()));
+  await page.goto("/?lang=en");
+  await search(page);
+  await expect(page.locator(".overview-cite")).toHaveCount(1);
+  const menu = await openDownloads(page);
+  await menu.getByRole("button", { name: "Copy link to this search" }).click();
+  await menu.getByRole("button", { name: "Copy summary and sources" }).click();
+  const field = menu.getByRole("textbox");
+  await expect(field).toBeVisible();
+  await page.evaluate(async () => {
+    document.dispatchEvent(new Event("release-copy"));
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(field).toHaveValue(/water quality/u);
+});
+
 for (const refused of [false, true]) {
   test(`copy keeps the answer language and rank (refused ${refused})`, async ({
     page,

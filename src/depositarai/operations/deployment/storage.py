@@ -144,16 +144,20 @@ def measure(point: Mount) -> list[str]:
     )
 
 
+def image_store():
+    """Return the folder of the container images, which can be a mount."""
+    return Path(
+        os.environ.get("K3S_IMAGE_STORE", str(K3S / "agent/containerd"))
+    )
+
+
 def _paths(root: Path | None, volumes: dict[str, Path]) -> dict[str, Path]:
     paths = {}
     if root is not None:
         paths["site"] = root
     paths.update(
         k3s=K3S / "server/db",
-        # Check space on the disk where k3s stores container images.
-        images=Path(
-            os.environ.get("K3S_IMAGE_STORE", str(K3S / "agent/containerd"))
-        ),
+        images=image_store(),
         status=REFRESH_STATUS,
     )
     if root is not None:

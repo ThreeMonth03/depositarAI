@@ -17,7 +17,8 @@ together, read [Follow one search](../guide/reading-the-code.md).
 | `docs/guide/` | The handbook, which is also a website. `docs/theme/` has a few templates for it. |
 | `docs/development/` | This page, [MAINTAINING](MAINTAINING.md), [HANDBOOK](HANDBOOK.md), [BUILD](BUILD.md), and [our own site](OUR_SITE.md) |
 
-In `src/depositarai/`, a folder imports only from those below it in this table. CI checks this.
+In `src/depositarai/`, a folder imports only from the rows below its own, and not from another
+folder in its row. CI checks this with the `layers` in `pyproject.toml`.
 
 | Folder | What is in it |
 | --- | --- |
@@ -26,8 +27,7 @@ In `src/depositarai/`, a folder imports only from those below it in this table. 
 | `trace/` | Searches that visitors share with us |
 | `quality/` | Comparing the answers of the site with what you expected |
 | `api/` | The search API. `conversation/` reads a message and answers it, and `retrieval/` searches the index. The messages between the servers are in `conversation/wire/`. |
-| `conditions/`, `reranker/` | The conditions of a search, and how a dataset is compared with them. The service that sorts the results. |
-| `extension.py` | [All that the agents and tools of an operator may import](../guide/operations/your-own-agents.md). A change here breaks their code. |
+| `conditions/`, `reranker/`, `extension.py` | The conditions of a search, and how a dataset is compared with them. The service that sorts the results. [All that the agents and tools of an operator may import](../guide/operations/your-own-agents.md): a change here breaks their code. |
 | `words/` | No code, only what people write for a month, a county, a format or a licence, with one folder for each language |
 | `catalog/`, `http_server/` | Building, checking and reading the catalog file. What both web servers share. |
 | `transport/` and single files | Requests, settings, secrets and private files |

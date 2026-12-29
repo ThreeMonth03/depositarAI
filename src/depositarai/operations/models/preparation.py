@@ -303,10 +303,14 @@ def _read_registry_block(
 ):
     try:
         channel.settimeout(min(SOCKET_TIMEOUT, _remaining(deadline)))
-        return response.read1(size)
+        block = response.read1(size)
     except (OSError, http.client.HTTPException):
         _remaining(deadline)
         raise BlobTransportError("registry read failed") from None
+    if not block and response.length:
+        # The connection ended early. Only `read` has an error for this.
+        raise BlobTransportError("registry read failed")
+    return block
 
 
 def _stream_blob(

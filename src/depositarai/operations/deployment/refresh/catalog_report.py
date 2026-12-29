@@ -108,9 +108,7 @@ def main(set_site: Callable[[object], None]):
     )
     args = parser.parse_args()
     try:
-        config = settings(args.config)
-        if "environment" in config:
-            set_site(config["environment"])
+        config = settings(args.config, set_site)
         checks = _checks(config)
         if args.dataset is not None and args.dataset not in checks:
             raise LookupError

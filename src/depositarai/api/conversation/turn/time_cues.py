@@ -19,6 +19,7 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     stated_range_parts,
 )
 from depositarai.api.conversation.dates.civil_dates import (
+    _RANGE_LINK,
     date_edit_text,
     stated_month_ranges,
 )
@@ -155,9 +156,16 @@ def _joined(first: Operand, between: str, last: Operand):
     if not (first.values and last.values):
         return False
     starts = [date_bounds(item.values[0])[0] for item in (first, last)]
-    # "2015 report on back pain, 2019" does not go back.
-    back = starts[0] > starts[1] and BACK_LINK.fullmatch(between)
-    return bool(RANGE_LINK.fullmatch(between) or back)
+    expanded = [item.values[0] != item.values[1] for item in (first, last)]
+    # A descending year and quarter can have separate exclusion roles.
+    if starts[0] > starts[1] and not all(expanded):
+        # "2015 report on back pain, 2019" does not go back.
+        return bool(
+            RANGE_LINK.fullmatch(between) or BACK_LINK.fullmatch(between)
+        )
+    # The civil range reader sees only the year of a quarter or a half-year.
+    linked = any(expanded) and _RANGE_LINK.fullmatch(between)
+    return bool(linked or RANGE_LINK.fullmatch(between))
 
 
 def _envelope(dates: Sequence[Operand]):

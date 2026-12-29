@@ -319,7 +319,8 @@ changes nothing, and you can do it at any time when the refresh isn't running:
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --preflight
 ```
 
-Before that, set the [names in the commands](../operations.md#names-in-the-commands). **It passed if**
+Before that, set the [names in the commands](../operations.md#names-in-the-commands). The command
+takes the site and the cluster from the settings file. **It passed if**
 the output says `"status": "ready"`. With `blocked`, `findings` names the certificate.
 
 Under `kubeconfig`, `days_left` counts whole days until the certificate or token expires.
@@ -350,7 +351,7 @@ issuer and for the same user. Set `REFRESH_KUBECONFIG` to the path in [the setti
 3. [Check the user and its rights](#rights-in-the-cluster) again and repeat `--preflight`.
    The user must be the same. Read `days_left` to see when to renew again.
 
-If the refresh is off, this check fails, because its settings are missing. Then [see what is
+With `refresh_disabled`, your settings turn the refresh off. Then [see what is
 running](recovery.md#see-what-is-running), and search on the site instead.
 
 ## Make room on the disk
@@ -487,9 +488,10 @@ make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
 ```
 
 The refresh writes the file at its end, without the withdrawn datasets. If nothing has changed since
-the last night, the file stays as it is, and nobody has to download it again. Before the site offers
-a new file, the refresh opens it with the previous version of the search program, because people may
-still use that one.
+the last night, the file stays as it is, and nobody has to download it again. With the refresh off,
+it stays too, and a command that [withdraws a dataset](withdraw-a-dataset.md) renews it. Before the
+site offers a new file, the refresh opens it with the previous version of the search program,
+because people may still use that one.
 
 If writing or this test fails, the refresh still counts as done, the log says
 `k3s_refresh_catalog_file_failed`, and the address answers 404. The hourly check writes the file

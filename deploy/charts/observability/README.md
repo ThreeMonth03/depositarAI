@@ -89,7 +89,9 @@ characters. For another kind of storage, set `storageClassName`.
 ## Change a setting
 
 Write it into the file with your settings. This gets the images, and then updates the monitoring: its
-Pods start again, and the site goes on. The first file turns on what a new version has added:
+Pods start again, and the site goes on. The first file turns on what a new version has added. For the
+[small version](../../../docs/guide/operations/monitoring.md), write `values-metrics.yaml` in its
+place, because `values-observability.yaml` starts to collect logs:
 
 ```sh
 options=(deploy/charts/observability --namespace "$OBS_NAMESPACE"

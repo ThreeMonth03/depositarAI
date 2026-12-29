@@ -101,7 +101,7 @@ agents mcp maps https://maps.example.org/mcp "Example Maps"
 <a id="try-it"></a>
 ## 試用
 
-需要[安裝網站](install.md#get-the-code-and-the-tools)頁面中的程式碼和工具，不需要運作中的網站。每次開啟新的終端機時，請先輸入：
+只需要程式碼，不需要運作中的網站。Python 可以使用[安裝網站](install.md#get-the-code-and-the-tools)頁面中的工具；如果已有[開發用的 Python 環境](../development.md#set-up-the-python-checkout)（英文），也可以直接使用。每次開啟新的終端機時，請先輸入：
 
 ```sh
 export PATH=~/depositarai-tools/tools/bin:$PATH
@@ -110,7 +110,7 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 
 | 指令 | 作用 |
 | --- | --- |
-| `agents check extensions.yaml` | 檢查設定和你的類別。資料夾中若有 `flow.yaml`，也會檢查你的[搜尋步驟](../reading-the-code.zh-TW.md#add-a-step-of-your-own)。 |
+| `agents check extensions.yaml` | 檢查設定、同一資料夾中的檔案和你的類別。資料夾中若有 `flow.yaml`，也會檢查你的[搜尋步驟](../reading-the-code.zh-TW.md#add-a-step-of-your-own)。 |
 | `agents tool extensions.yaml convert '{"length": 3, "unit": "foot"}'` | 使用一個工具，顯示模型讀到的內容。`page:` 之後是訪客看到的內容。 |
 | `agents ask extensions.yaml "3 feet in metres?"` | 以你的模型服務回答一則訊息 |
 | `agents choose extensions.yaml messages.yaml` | 統計模型選對代理的次數。`messages.yaml` 為每個代理列出一組訊息，另有一組屬於 `search`。 |
@@ -238,4 +238,4 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由你的 `Agent` 子類別拒絕：若它的 `answer` 引發 `ValueError`，訊息會交給搜尋。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
 
-<!-- English: 4e722fe05e8a -->
+<!-- English: a78a29cf46b2 -->

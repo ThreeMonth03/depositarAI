@@ -33,20 +33,6 @@ def _accepts_overview(event: Mapping[str, Any], update: Mapping[str, Any]):
     )
 
 
-def _complete(
-    manifest: Mapping[str, Any], events: list[dict[str, Any]]
-) -> bool:
-    """Require the same nonempty, uninterrupted evidence at seal and export."""
-    actual = [event["turn"] for event in events]
-    return (
-        bool(actual)
-        and actual == manifest["turns"]
-        and actual == list(range(1, len(actual) + 1))
-        and not manifest["gaps"]
-        and all(event["capture"]["complete"] for event in events)
-    )
-
-
 # Remove after 2027-03-31: rollback needs the original manifest to
 # prune at expires_at rather than a full lifetime after the last write.
 def _manifest_bytes(manifest: dict[str, Any]):
@@ -93,11 +79,11 @@ class TraceStore:
         manifest = files.read_manifest(fd, identifier, self.limits.max_turns)
         if manifest["expires_at"] <= self.clock():
             raise ValueError("trace_expired")
-        if ".unsealed.json" in owned:
+        if files.UNSEALED in owned:
             marker = strict_json(
                 private_io.read_file(
                     fd,
-                    ".unsealed.json",
+                    files.UNSEALED,
                     mode=0o600,
                     max_bytes=files.MANIFEST_BYTES,
                 )
@@ -120,10 +106,10 @@ class TraceStore:
         manifest: Mapping[str, Any],
         owned: Mapping[str, os.stat_result],
     ):
-        if ".unsealed.json" not in owned:
+        if files.UNSEALED not in owned:
             private_io.write_json(
                 fd,
-                ".unsealed.json",
+                files.UNSEALED,
                 self._marker(manifest),
                 max_bytes=files.MANIFEST_BYTES,
             )
@@ -162,7 +148,7 @@ class TraceStore:
             with files.child(root, identifier, create=True) as fd:
                 private_io.write_file(
                     fd,
-                    "manifest.json",
+                    files.MANIFEST,
                     raw,
                     max_bytes=files.MANIFEST_BYTES,
                 )
@@ -225,18 +211,21 @@ class TraceStore:
             self._unseal(fd, manifest, owned)
             private_io.write_file(
                 fd,
-                f"turn-{event['turn']:03d}.json",
+                files.event_name(event["turn"]),
                 raw,
                 max_bytes=self.limits.max_event_bytes,
             )
-            private_io.write_file(
-                fd,
-                "manifest.json",
-                encoded,
-                replace=True,
-                max_bytes=files.MANIFEST_BYTES,
-            )
+            self._replace_manifest(fd, encoded)
         return "captured"
+
+    def _replace_manifest(self, fd: int, encoded: bytes):
+        private_io.write_file(
+            fd,
+            files.MANIFEST,
+            encoded,
+            replace=True,
+            max_bytes=files.MANIFEST_BYTES,
+        )
 
     def _capacity(
         self,
@@ -245,12 +234,12 @@ class TraceStore:
         manifest: Mapping[str, Any],
         *,
         size: int,
-        replaced: str = "manifest.json",
+        replaced: str = files.MANIFEST,
         total: int | None = None,
     ):
         """Count net growth, including the marker for a reopened record."""
         delta = size - owned[replaced].st_size
-        if ".unsealed.json" not in owned:
+        if files.UNSEALED not in owned:
             delta += len(private_io.canonical(self._marker(manifest)))
         session_bytes = sum(info.st_size for info in owned.values())
         if session_bytes + delta > self.limits.max_session_bytes:
@@ -288,7 +277,7 @@ class TraceStore:
         update: Mapping[str, Any],
         allowed: Callable[[], bool],
     ):
-        name = f"turn-{update['turn']:03d}.json"
+        name = files.event_name(update["turn"])
         if (
             manifest["writer_id"] != self.generation
             or update["turn"] not in manifest["turns"]
@@ -335,10 +324,8 @@ class TraceStore:
                     raise ValueError("trace_writer_generation_changed")
                 gaps = {row["turn"]: row for row in manifest["gaps"]}
                 # Clamp direct store writes before validating the manifest.
-                gaps[min(turn, 100)] = {
-                    "turn": min(turn, 100),
-                    "status": status,
-                }
+                turn = min(turn, MAXIMA["max_turns"])
+                gaps[turn] = {"turn": turn, "status": status}
                 updated = dict(
                     manifest,
                     sealed=False,
@@ -353,20 +340,14 @@ class TraceStore:
                 ):
                     raise ValueError("trace_gap_capacity")
                 self._unseal(fd, manifest, owned)
-                private_io.write_file(
-                    fd,
-                    "manifest.json",
-                    encoded,
-                    replace=True,
-                    max_bytes=files.MANIFEST_BYTES,
-                )
+                self._replace_manifest(fd, encoded)
 
     def _events(
         self, fd: int, identifier: str, owned: Mapping[str, os.stat_result]
     ):
         events = []
         for name in sorted(owned):
-            if name in {"manifest.json", ".unsealed.json"}:
+            if name in {files.MANIFEST, files.UNSEALED}:
                 continue
             events.append(self._event_file(fd, identifier, name))
         return events
@@ -376,9 +357,8 @@ class TraceStore:
             fd, name, mode=0o600, max_bytes=self.limits.max_event_bytes
         )
         event = validate_event(strict_json(raw))
-        if (
-            event["shared_search_id"] != identifier
-            or name != f"turn-{event['turn']:03d}.json"
+        if event["shared_search_id"] != identifier or name != files.event_name(
+            event["turn"]
         ):
             raise ValueError("trace_event_identity_invalid")
         return event
@@ -391,8 +371,8 @@ class TraceStore:
             events = self._events(fd, identifier, owned)
             complete = (
                 manifest["sealed"]
-                and ".unsealed.json" not in owned
-                and _complete(manifest, events)
+                and files.UNSEALED not in owned
+                and files.complete(manifest, events)
             )
             return {
                 "trace_version": 1,
@@ -408,25 +388,21 @@ class TraceStore:
         with self._root() as root, files.child(root, identifier) as fd:
             manifest, owned = self._read(fd, identifier)
             events = self._events(fd, identifier, owned)
-            if manifest["writer_id"] != self.generation or not _complete(
+            if manifest["writer_id"] != self.generation or not files.complete(
                 manifest, events
             ):
                 return False
             if not allowed():
                 return False
-            private_io.write_file(
-                fd,
-                "manifest.json",
-                _manifest_bytes(dict(manifest, sealed=True)),
-                replace=True,
-                max_bytes=files.MANIFEST_BYTES,
+            self._replace_manifest(
+                fd, _manifest_bytes(dict(manifest, sealed=True))
             )
             if not allowed():
                 return False
             # This final publication starts only while the caller's fence is
             # admitted. An already-entered unlink cannot be cancelled.
-            if ".unsealed.json" in owned:
-                os.unlink(".unsealed.json", dir_fd=fd)
+            if files.UNSEALED in owned:
+                os.unlink(files.UNSEALED, dir_fd=fd)
                 os.fsync(fd)
         return True
 

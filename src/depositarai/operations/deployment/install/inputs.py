@@ -36,6 +36,11 @@ EMBEDDING = (
     "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/"
     "6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf"
 )
+# What the first installation needs on the disk of the site, with the
+# embedding model and the images. A local answer model comes on top.
+SITE_BYTES = 60_000_000_000
+EMBEDDING_BYTES = 400_000_000
+ANSWER_BYTES = 14_000_000_000
 LISTS = {
     "withdrawals": "withdrawals",
     "notice": "notice",
@@ -339,12 +344,24 @@ def lists(namespace: str, installed: Mapping[str, Any]):
     return names, missing
 
 
+def _answer_bytes(folder: Path, roles: Mapping[str, Mapping[str, Any]]):
+    from . import models
+
+    if models.local_answer(roles) and not (folder / "models/api").exists():
+        return ANSWER_BYTES
+    return 0
+
+
 def required_install_bytes(
     folder: Path, roles: Mapping[str, Mapping[str, Any]]
 ):
     """Include the answer download if it has not started yet."""
-    from . import models
+    return SITE_BYTES + _answer_bytes(folder, roles)
 
-    if models.local_answer(roles) and not (folder / "models/api").exists():
-        return 74_000_000_000
-    return 60_000_000_000
+
+def bytes_before_images(folder: Path, roles: Mapping[str, Mapping[str, Any]]):
+    """Count the models that the installation downloads before the images."""
+    size = _answer_bytes(folder, roles)
+    if not (folder / "models/embedding").exists():
+        size += EMBEDDING_BYTES
+    return size

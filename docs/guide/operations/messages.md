@@ -18,7 +18,7 @@ line [`turn`](../reference/logs.md#fields-of-turn).
 
 | The page says | Why | What to look at |
 | --- | --- | --- |
-| We didn’t search, because this didn’t look like a question about data.<br>這次沒有搜尋，因為這看起來不像在找資料。 | The [subject check](../reference/questions.md#when-a-message-is-refused) saw no question about data. The log has `off_topic`. | It is sometimes wrong. The button below the message searches anyway. After a list, there is no button, so choose **New search** first. |
+| We didn’t search, because this didn’t look like a question about data.<br>這次沒有搜尋，因為這看起來不像在找資料。 | The [subject check](../reference/questions.md#when-a-message-is-refused) saw no question about data. The log has `off_topic` as `reason`, and `out_of_scope` as `scope_outcome`. | It is sometimes wrong. The button below the message searches anyway. After a list, there is no button, so choose **New search** first. |
 | We didn’t search, because the site can’t help with this request.<br>這次沒有搜尋，因為網站無法處理這個要求。 | The check found a private person, harm or a secret. The log has `unsafe`. | Other words can help. Five such refusals in three minutes [block the browser](alarms.md#public-entry-abuse-signal) for ten minutes. |
 | No results<br>沒有找到資料<br>No confirmed matches.<br>沒有確認符合條件的資料集 | Nothing fits the words and the filters, or the descriptions don't say whether it does. | `applied_conditions` has the filters. If one dataset is missing, [ask the site](#a-dataset-doesnt-appear). |
 | Only the search for words worked this time<br>這次只能比對你輸入的字詞<br>Only the words you typed were compared.<br>這次只比對了你輸入的詞 | The search by meaning failed, so `warnings` has `vector_recall_unavailable`. | See whether the Pods of the embedding model and the index [are ready](../operations.md#is-the-site-well). If they are, they may only have been busy. If it happens again, read their logs. |
@@ -61,11 +61,11 @@ as_refresh python3 -I -B scripts/depositarai.py explain-search "$REFRESH_CONFIG"
 Then type the question on one line and press Enter, so that it doesn't get into the history of the
 shell. `--dataset` takes the name in the address of the dataset, its ID or its exact title.
 
-The first line is the answer. If the dataset fell out of the search, the lines below it follow each
-form of the question on its own: the original words, their translation and the synonyms. They name
-the words that the search looked for, the ones that the record also has, and the rank by words and
-by meaning. The first 20 of each list go into a joined list of up to 40, and the reranker sorts that
-one.
+The first line after your question is the answer. If the dataset fell out of the search, the lines
+below it follow each form of the question on its own: the original words, their translation and the
+synonyms. They name the words that the search looked for, the ones that the record also has, and the
+rank by words and by meaning. The first 20 of each list go into a joined list of up to 40, and the
+reranker sorts that one.
 
 | Answer | What to do |
 | --- | --- |
@@ -90,8 +90,9 @@ one.
 `Plain search` or `Reranking failed` before an answer means that a model was missing or busy, so the
 order can differ at another time.
 
-The search takes a place in the queue like that of a visitor, and [your models](models.md) get the
-question. It opens no conversation, keeps no record and counts against no quota.
+The search takes a place in the queue like that of a visitor. If none is free, it says `The site is
+busy. Try again later.` [Your models](models.md) get the question. It opens no conversation, keeps
+no record and counts against no quota.
 
 ## Ask for help
 
@@ -182,7 +183,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `…: the commands set this. Delete it from your settings.` | Remove the named setting from your file. For `nameOverride`, the site keeps the label that selects its running Pods. |
 | `the site needs a namespace of its own` | [Set the names](install.md#set-the-names) with another namespace than `default`. |
 | `… must be empty, or made for this namespace and cluster` | The folder has other files, or belongs to another site. Only the folder `models` may be there before. If it is the folder of this site, and only Kubernetes is new, [say so](#the-folder-of-a-site-on-a-new-kubernetes). |
-| `… is a link`, `agents.folder: use files without links` | The command writes only into real folders. Move the files to the place of the link. If your models are on another disk, mount it at the folder `models` instead. Links deeper in `models` stay as they are, but the site can follow them only inside this folder. |
+| `… is a link` | Copy the files to the place of the link. The command doesn't follow it. If your models are on another disk, mount it at the folder `models` instead. Links deeper in `models` stay as they are, but the site can follow them only inside this folder. |
 | `the cluster must be this one machine` | Start the command on the machine that runs Kubernetes. The site needs a cluster with one machine. |
 | `invalid secret …`, `secret changed during read` | Somebody changed this password, or others can read the file. Put the old file back, with the mode 0600. |
 | `product_source_…` | The site runs only published code. `git status` in `~/depositarAI` shows what is different. |
@@ -234,13 +235,13 @@ ended](release.md#how-it-ended). This table explains the error above it.
 | `has not published …`, `didn't sign …` | `main` hasn't built all images of this commit, or not yet. | After a `git pull`, try again in an hour. Otherwise, take a commit whose run of `Container image security` is green, or run it again for this one. It builds and signs what is missing. |
 | `Can't find the published images` with another reason | The machine doesn't reach `ghcr.io`. | Look at its network, and try again. |
 | `This checkout has local changes`, `Check out a commit of origin/main first` | The site runs only the published code of `main`. | `git status` shows what is different. |
-| `The site folder is locked` | Another program works on the site, for example the hourly check, which can take 21 minutes. | Try again when it has ended. To shut visitors out now, [show the maintenance page](release.md#show-the-maintenance-page). |
+| `The site folder is locked` | Another program works on the site, for example the hourly check, which can take 21 minutes. | Try again when it has ended. To shut visitors out now, [show the maintenance page](open-to-visitors.md#shut-visitors-out-at-once). |
 | `site changed` | These settings name another CKAN site than the one whose catalog runs. | Put back the part `site`, or [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `Check the index dictionary` | The files with the lists of words aren't those of this version. | [Copy them](release.md#the-index-dictionary). |
 | `inputs.entryMode` | The ConfigMap with the switch of the entry is missing, can't be changed, or has a word in it that the entry doesn't know. | Compare its name. Its key `open` must say `normal` or `tightened`. |
 | `Image filesystem usage` | The disk with the images is too full. With 12 GB more, it must still be below 80%. | [Make room](recovery.md#the-disk-with-the-images). |
 | `timed out waiting`, `context deadline exceeded` | Helm ran out of time. A Pod may still be starting. | `kubectl --namespace "$SITE_NAMESPACE" get pods` shows which one. If it is `Pending`, the machine has too little CPU or memory for `requests` in your settings. Otherwise, look at its log. |
-| `This host has a refresh timer` | The nightly refresh runs on this machine, so the release must know its folder. | Give the [refresh root](release.md#the-steps) to the release. |
+| `This host has a refresh timer`, `Pass the refresh root` | If the nightly refresh runs on this machine, the release must know its folder. | Give the [refresh root](release.md#the-steps) to the release. Without a refresh, use [the script](release.md#without-a-refresh). |
 | `Helm can't read the installed values` | Helm couldn't read the release. | Check the cluster and your access to the namespace. |
 | `Helm rejected the settings` | Helm couldn't render the combined settings and gave no recognised cause. | Check the YAML syntax, the release options and the chart version. Run `install --check` on your file to check it separately. |
 | The timer, the service or the lock of the refresh | The refresh is on or still runs. Or the hourly check for withdrawn datasets has the lock: it starts at five past and can take 21 minutes. | Turn the timer off, wait until both have ended, and start again. |

@@ -281,8 +281,8 @@ There is no summary at all if no dataset is relevant, if the model takes longer 
 | When a period or a format fits | [predicates.py] | Build a new catalog. |
 | How the lists are joined | [pipeline.py] | [Measure the results](quality.md). |
 | What counts as relevant | [relevance.py] | Measure the results. A new version of the reranker needs new limits. |
-| In which order the cards stand | `ordered_rows` in [ranking.py], then `as_shown` in [website turn.py] | `make test TESTS="tests/api/retrieval tests/website_backend/test_website.py"` |
-| What the summary says | [ask.py], [sentences.py] | `make test TESTS=tests/api/conversation/test_overview.py`, then read real summaries. |
+| In which order the cards stand | `ordered_rows` in [ranking.py], then `as_shown` in [website turn.py] | `make test TESTS="tests/api/retrieval tests/website_backend/turn/test_card_order.py"` |
+| What the summary says | [ask.py], [sentences.py] | `make test TESTS=tests/api/conversation/overview`, then read real summaries. |
 
 [relevance.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/relevance.py
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py

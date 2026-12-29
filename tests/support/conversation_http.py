@@ -18,6 +18,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     browse_bundle,
 )
+from tests.support.private_files import private_text
 
 CLOCK = {"reference_time": "2026-09-18T01:00:00Z", "timezone": "Asia/Taipei"}
 
@@ -59,9 +60,7 @@ class ConversationHTTPCase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        key = Path(self.temp.name) / "key"
-        key.write_text(KEY + "\n")
-        key.chmod(0o600)
+        key = private_text(Path(self.temp.name) / "key", KEY + "\n")
         self.settings = Settings(
             "a" * 40, "b" * 64, Path("/catalog"), key, True, 20
         )

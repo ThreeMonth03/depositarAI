@@ -6,13 +6,15 @@ from hypothesis import strategies as st
 
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
-from tests.api.conversation.test_overview import (
+from tests.support.overview_fixtures import (
     ExplanationCase,
+    conditions,
     dataset,
+    document,
+    draft,
     shown,
     text,
 )
-from tests.support.overview_fixtures import conditions, document, draft
 
 
 def _kept(source: str, claim: str):

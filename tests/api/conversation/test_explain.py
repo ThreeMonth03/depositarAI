@@ -37,6 +37,7 @@ from depositarai.api.shared.stages import (
 )
 from depositarai.reranker.contract import rank_scores
 from tests.support.dataset_fixtures import KEY, ConversationFixture, in_memory
+from tests.support.private_files import private_text
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
     _record,
@@ -75,9 +76,7 @@ def site(monkeypatch, built, tmp_path):
             start=lambda: target(*args)
         ),
     )
-    key = tmp_path / "key"
-    key.write_text(KEY)
-    key.chmod(0o600)
+    key = private_text(tmp_path / "key", KEY)
     settings = Settings(
         "a" * 40,
         built.manifest_sha256,

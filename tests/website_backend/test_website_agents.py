@@ -28,7 +28,7 @@ from depositarai.website_backend.sessions import (
     encode_session,
 )
 from depositarai.website_backend.settings import WebSettings
-from tests.api.conversation.agents.test_answer import Echo, Site, use
+from tests.api.conversation.fixtures.agents import Echo, Site, use
 from tests.api.conversation.test_conversation_backend import OurModel, dispatch
 from tests.support.asgi_client import ASGITestClient
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream

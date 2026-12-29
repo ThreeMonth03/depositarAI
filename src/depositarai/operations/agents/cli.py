@@ -64,6 +64,7 @@ from depositarai.api.shared.mcp import McpError
 from depositarai.api.shared.model_service import read_key
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.extension import List, Table, Text
+from depositarai.operations.shared.agent_files import add_settings, read_files
 from depositarai.operations.shared.check_models import NO_CATALOG, Models
 from depositarai.transport.http import is_address
 
@@ -440,12 +441,34 @@ def _as_on_the_site():
         sys.modules.update(before)
 
 
+@contextmanager
+def _what_install_refuses():
+    """Show a file that can't go to the site like a wrong setting."""
+    try:
+        yield
+    except (OSError, ValueError) as error:
+        raise SettingsError(str(error)) from None
+
+
+def _site_settings(file: Path):
+    """Read the settings, and check the folder before its code can run."""
+    with _what_install_refuses():
+        files = read_files(file.parent)
+    settings = checked_settings(read_yaml(file, dict))
+    with _what_install_refuses():
+        add_settings(files, file.read_bytes())
+    return settings
+
+
 def _run(options: argparse.Namespace):
     if options.command == "mcp":
         return print_tools(
             options.name, options.address, options.provider, options.at
         )
-    settings = checked_settings(read_yaml(options.file, dict))
+    if options.command == "check":
+        settings = _site_settings(options.file)
+    else:
+        settings = checked_settings(read_yaml(options.file, dict))
     _move(settings.services, options.at)
     with operator_diagnostics():
         extensions = with_invented_datasets(

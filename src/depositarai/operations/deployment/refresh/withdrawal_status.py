@@ -9,6 +9,12 @@ from depositarai.serialization import strict_json
 WAITING = "visibility_waiting"
 
 
+def read_list(data: Mapping[str, str]):
+    """Return the checked list and the exact bytes used by the download."""
+    raw = data[eligibility.FILE_NAME].encode("ascii")
+    return eligibility.parse(raw), raw
+
+
 def encode(listed: eligibility.Withdrawals, waiting: Set[str]):
     # A second copy of the IDs could exceed the ConfigMap limit. Positions
     # refer to the canonical list in this version only.

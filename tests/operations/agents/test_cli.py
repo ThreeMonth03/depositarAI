@@ -1,6 +1,7 @@
 """Try agents and tools in the way that an operator does it."""
 
 import importlib
+import json
 import re
 import shutil
 import sys
@@ -87,6 +88,54 @@ def test_check_names_the_effective_steps_and_agents(folder, run, name):
         )
         assert "flows.yaml" not in shown
         assert "Missing from" not in shown
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda f: f.symlink_to("my_code.py"), "is a link"),
+        (lambda f: f.mkdir(), "can't go to the site"),
+        (lambda f: f.write_bytes(bytes(500_000)), "more than 500000 bytes"),
+    ],
+)
+def test_check_refuses_a_file_that_install_refuses(
+    folder, run, change, reason
+):
+    change(folder / "projects.csv")
+    code, out = run("check")
+    assert code == 1
+    [line] = out.splitlines()
+    assert line.startswith("wrong: ") and reason in line
+
+
+def test_check_looks_at_the_folder_before_it_runs_the_code(folder, run):
+    code = folder / "my_code.py"
+    code.write_text(code.read_text() + "\nprint('loaded')\n")
+    extra = folder / "extra"
+    extra.mkdir()
+    status, out = run("check")
+    assert status == 1
+    assert "loaded" not in out and "extra can't go to the site" in out
+    extra.rmdir()
+    status, out = run("check")
+    assert status == 0 and "loaded" in out
+
+
+@pytest.mark.parametrize("left", [0, -1])
+def test_check_counts_the_settings_twice_as_install_does(folder, run, left):
+    # The site gets them as YAML and as JSON.
+    settings = folder / "extensions.yaml"
+    both = settings.stat().st_size + len(
+        json.dumps(yaml.safe_load(settings.read_bytes()))
+    )
+    others = sum(
+        path.stat().st_size for path in folder.iterdir() if path != settings
+    )
+    data = folder / "data.csv"
+    data.write_bytes(bytes(500_000 - both - others - left))
+    status, out = run("check")
+    assert status == (left < 0), out
+    assert ("more than 500000 bytes" in out) == (left < 0)
 
 
 def test_check_compares_only_the_replaced_list_by_id(folder, run):
@@ -199,12 +248,15 @@ def test_check_shows_the_summary_entry_and_its_reply(folder, run):
     ],
 )
 def test_check_distinguishes_missing_modules_and_imports(
-    folder, run, monkeypatch, module, expected
+    folder, run, monkeypatch, tmp_path_factory, module, expected
 ):
     monkeypatch.delitem(sys.modules, "site_steps", raising=False)
     monkeypatch.delitem(sys.modules, "site_package", raising=False)
-    (folder / "site_package").mkdir()
-    (folder / "site_package/__init__.py").touch()
+    # The site takes no package inside the folder.
+    package = tmp_path_factory.mktemp("packages") / "site_package"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    monkeypatch.syspath_prepend(package.parent)
     (folder / "site_steps.py").write_text("import site_steps_extra\n")
     (folder / "flow.yaml").write_text(
         HOURS_FLOW.replace("hours.Hours", f"{module}.Hours")

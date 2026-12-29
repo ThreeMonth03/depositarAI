@@ -127,8 +127,10 @@ only its word.
 
 ## Try it
 
-You need the code and the tools from [Install the site](install.md#get-the-code-and-the-tools), but no
-running site. In every new shell, enter this first:
+You need the code, but no running site. For Python, take the tools from [Install the
+site](install.md#get-the-code-and-the-tools), or a [Python
+checkout](../development.md#set-up-the-python-checkout) if you have one. In every new shell, enter
+this first:
 
 ```sh
 export PATH=~/depositarai-tools/tools/bin:$PATH
@@ -137,7 +139,7 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 
 | Command | What it does |
 | --- | --- |
-| `agents check extensions.yaml` | Checks the settings, your classes, and your [search steps](../reading-the-code.md#add-a-step-of-your-own) if the folder has a `flow.yaml` |
+| `agents check extensions.yaml` | Checks the settings, the files beside them, your classes, and your [search steps](../reading-the-code.md#add-a-step-of-your-own) if the folder has a `flow.yaml` |
 | `agents tool extensions.yaml convert '{"length": 3, "unit": "foot"}'` | Uses one tool. Shows what the model reads, and after `page:` what a visitor sees. |
 | `agents ask extensions.yaml "3 feet in metres?"` | Answers a message with your model service |
 | `agents choose extensions.yaml messages.yaml` | Counts how often the model chooses the right agent. `messages.yaml` has a list of messages for each agent, and one for `search`. |

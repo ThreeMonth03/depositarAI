@@ -16,7 +16,7 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `operator` | For visitors, give your name and an email address for questions about their data. Add an HTTPS address in `security` for security reports or use the same email address. |
 | `site` | [The CKAN catalog](guide/operations/another-ckan-site.md) to search. Give its settings here or as JSON. Without them the site searches depositar. |
 | `page` | [The title, logo, language and examples](guide/operations/another-ckan-site.md#the-title-the-logo-and-the-examples) that visitors see. |
-| `storage.folder` | A folder on this machine for data and passwords. For a first install it must be empty or contain only the `models` folder with [your model files](../deploy/models/README.md). Keep the folder and the sizes under `storage` afterwards. |
+| `storage.folder` | A folder on this machine for data and passwords. For a first install it must be empty or contain only the `models` folder with [your model files](../deploy/models/README.md). Never change the folder or the sizes under `storage` afterwards. The sizes don't limit the disk, so a new site can leave them out. |
 | `placement` | If you use Kubernetes labels, give their values in `dataNodeLabel` and `gpuNodeLabel`. For named cards, change `gpuRuntimeClass` only if your machine uses a name other than `nvidia`. |
 | `models` | [Where each model runs](guide/operations/models.md). The example uses the answer model for the subject check and skips the reranker and AI summary. |
 | `identity.embeddingManifest` | Leave it empty, and `install` uses the model we chose. The programs accept only the embedding models that they name, so your own model needs [a change of the code](development/MAINTAINING.md#adopt-or-change-a-model). Then give the SHA-256 of its manifest, the file that lists its parts. |
@@ -25,7 +25,7 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `entry.origin`, `entry.proxy` | The HTTPS address visitors open and the settings of the [listener](guide/operations/machine-in-front.md#set-up-the-listener), the program that accepts requests from the machine in front. |
 | `entryPolicy` | For a site with a listener, the [limits on searches and new conversations](guide/reference/limits.md#quotas). Omitted limits use the defaults, which `install --check` then shows. |
 | `images.frontMachineListener` | For a listener, give the full name and digest of the `public-edge` image. The release keeps this version until you change it. |
-| `inputs.catalogDownload` | Set to `cache` with `install` to [offer the catalog as a file](guide/operations/nightly-refresh.md#offer-the-catalog-as-a-file). Leave it empty to hide the download. |
+| `inputs.catalogDownload` | Set to `cache` with `install` to [offer the catalog as a file](guide/operations/nightly-refresh.md#offer-the-catalog-as-a-file). The file appears after the first successful refresh. Leave it empty to hide the download. |
 | `refresh.enabled` | Set to `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night) and hourly check for withdrawn datasets. Without it the site keeps the first day's catalog. For visitors, `install` requires this switch or `refresh.withdrawals: manual` if you remove withdrawn datasets by hand. |
 | `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read). Set `per_night` to 0 to skip files. |
 | `refresh.user` | Only for a separate account, give the Kubernetes user that needs rights to refresh the catalog. |
@@ -33,7 +33,7 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `monitoringKeepsLogs` | What the privacy page says about logs in the monitoring, `false` if it collects none. This changes only the page. [`collectLogs`](../deploy/charts/observability/values.yaml) of the monitoring stops the collection itself. |
 | `logCleanupConfirmed` | Set to `true` once you have tested [daily deletion of old logs](guide/operations/visitor-data.md#set-up-the-deletion). A public entry or full questions in logs require it. |
 | `rawQuestionEvents` | Set to `true` only if you need to keep the original question beside the masked one. |
-| `countryCollector` | To count visits by country, name the namespace and Helm release of the monitoring with the country collector. |
+| `countryCollector` | To count visits by country, name the namespace and Helm release of the monitoring with the country collector. It works only without `entryPolicy.observability_access`. |
 | `sharedSearches` | To [let visitors share searches](guide/operations/visitor-data.md#let-visitors-share-a-search), prepare the folder and check the hourly deletion timer first. |
 | `requests`, `limits` | The CPU and memory that Kubernetes reserves for each part and the most a model may use. The example fits a machine with 16 GB and no cards. |
 | `aiConcurrency` | How many searches and model calls can run at once. Each limit starts at one. |

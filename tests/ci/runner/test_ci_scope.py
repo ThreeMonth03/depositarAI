@@ -55,12 +55,6 @@ class GitFixture:
         self.directory = directory
         self.revision = 0
         self.git("init", "-q")
-        for relative in (
-            "web/App.tsx",
-            "src/depositarai/shared.py",
-            "docs/guide.md",
-        ):
-            self.edit(relative)
 
     def git(self, *arguments: str) -> str:
         return (
@@ -157,6 +151,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         for path in ("", "/docs/a", "docs/../a", "docs/a\n"):
             self.assertEqual(self.scope.required_jobs([path]), self.scope.JOBS)
         self.assertEqual(
+            {"docs"}, self.scope.required_jobs(["docs/guide/a b"])
+        )
+        self.assertEqual(
             self.scope.required_jobs(["mkdocs/sub.yml"]), {"private-website"}
         )
 
@@ -216,47 +213,16 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="depositar-ci-paths-") as raw:
             directory = Path(raw)
 
-            def git(*arguments):
-                return (
-                    subprocess.check_output(
-                        [
-                            "git",
-                            "-c",
-                            "commit.gpgsign=false",
-                            "-c",
-                            "core.hooksPath=/dev/null",
-                            *arguments,
-                        ],
-                        cwd=directory,
-                        stderr=subprocess.DEVNULL,
-                    )
-                    .decode()
-                    .strip()
-                )
-
-            def commit():
-                git("add", "--all")
-                git(
-                    "-c",
-                    "user.name=CI Test",
-                    "-c",
-                    "user.email=ci@example.invalid",
-                    "commit",
-                    "-qm",
-                    "fixture",
-                )
-                return git("rev-parse", "HEAD")
-
-            git("init", "-q")
+            fixture = GitFixture(directory)
             (directory / "web").mkdir()
             (directory / "src/depositarai/http_server").mkdir(parents=True)
             (directory / "web/App.tsx").write_text("old frontend\n")
             (directory / "src/depositarai/http_server/shared.py").write_text(
                 "shared dependency\n"
             )
-            base = commit()
+            base = fixture.commit()
             (directory / "web/App.tsx").write_text("new frontend\n")
-            head = commit()
+            head = fixture.commit()
             environment = {
                 "GITHUB_EVENT_NAME": "pull_request",
                 "CI_BASE_SHA": base,
@@ -270,7 +236,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             (directory / "src/depositarai/http_server/shared.py").rename(
                 directory / "docs/guide/moved.md"
             )
-            environment["CI_HEAD_SHA"] = commit()
+            environment["CI_HEAD_SHA"] = fixture.commit()
             # Treating a rename as just its destination would miss removed
             # code.
             self.assertEqual(
@@ -280,7 +246,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             (directory / "docs/guide/moved.md").write_text(
                 "later documentation edit\n"
             )
-            environment["CI_HEAD_SHA"] = commit()
+            environment["CI_HEAD_SHA"] = fixture.commit()
             # Looking only at HEAD~1 would now miss the earlier shared removal.
             self.assertEqual(
                 self.scope.JOBS,
@@ -351,6 +317,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             prefix="depositar-ci-fixture-"
         ) as raw:
             fixture = GitFixture(Path(raw))
+            fixture.edit(
+                "web/App.tsx", "src/depositarai/shared.py", "docs/guide.md"
+            )
             for event, paths, expected in (
                 ("pull_request", ["docs/guide.md"], set()),
                 (
@@ -383,6 +352,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             prefix="depositar-ci-base-kind-"
         ) as raw:
             fixture = GitFixture(Path(raw))
+            fixture.edit(
+                "web/App.tsx", "src/depositarai/shared.py", "docs/guide.md"
+            )
             base = fixture.commit()
             fixture.edit("docs/guide.md")
             head = fixture.commit()

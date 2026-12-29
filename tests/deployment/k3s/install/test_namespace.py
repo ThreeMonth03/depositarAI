@@ -1,3 +1,5 @@
+"""One folder and one namespace belong to one site, and to nobody else."""
+
 import shutil
 from unittest.mock import patch
 
@@ -5,11 +7,11 @@ import pytest
 
 from depositarai.operations.deployment.install import namespace, run
 from depositarai.operations.deployment.refresh.record import FOLDER_LABEL
+from depositarai.operations.shared import kubernetes_yaml
+from tests.deployment.k3s.chart.render import validate
+from tests.support.private_files import private_text
 
-from . import test_run
-from .test_run import installed, invoke, refused, space
-
-file, folder, machine = test_run.file, test_run.folder, test_run.machine
+from .stand_in_machine import as_new, installed, invoke, refused, render, space
 
 
 @pytest.mark.parametrize(
@@ -66,8 +68,7 @@ def test_two_folders_never_get_one_namespace(machine, file, exists):
 def test_one_folder_serves_one_site(machine, folder, file):
     installed(file)
     files = {path: path.stat().st_mtime_ns for path in folder.rglob("*")}
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     machine.objects["namespace", "depositarai-shadow"] = space()
     reason = f"{folder} must be empty, or made for this namespace"
     with (
@@ -83,6 +84,15 @@ def test_one_folder_serves_one_site(machine, folder, file):
     assert files == {
         path: path.stat().st_mtime_ns for path in folder.rglob("*")
     }
+
+
+def test_a_stopped_claim_leaves_a_mark_before_writing_to_the_cluster(tmp_path):
+    def stop(*args):
+        assert (tmp_path / "mark").read_text() == "new"
+        raise RuntimeError
+
+    with patch.object(namespace, "_store", stop), pytest.raises(RuntimeError):
+        namespace._claim(tmp_path, "label", None, "new")
 
 
 def test_a_new_cluster_gets_the_old_passwords(machine, folder, file):
@@ -106,9 +116,10 @@ def test_a_new_folder_takes_a_namespace_only_if_the_person_says_so(
     """After a repair, the namespace still has the Secrets of the old site."""
     machine.objects["secret", "password-of-the-old-site"] = {}
     assert "has things of others" in refused(file, machine)
-    (folder / "mark").write_text("new")
-    (folder / "mark").chmod(0o600)
+    private_text(folder / "mark", "new")
     installed(file)
+    labels = machine.objects["namespace", "depositarai"]["metadata"]["labels"]
+    assert (folder / "mark").read_text() == labels[FOLDER_LABEL]
     assert ("secret", "password-of-the-old-site") in machine.objects
 
 
@@ -116,8 +127,7 @@ def test_a_lost_folder_is_not_made_again(machine, folder, file):
     installed(file)
     shutil.rmtree(folder)
     folder.mkdir(mode=0o700)
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     assert "must be empty, or made for this" in refused(file, machine)
     assert not list(folder.iterdir())
 
@@ -130,8 +140,7 @@ def test_the_first_folder_is_empty(machine, folder, file):
     shutil.rmtree(folder)
     folder.mkdir(mode=0o700)
     (folder / "letter.txt").touch()
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     assert "must be empty" in refused(file, machine)
 
 
@@ -140,8 +149,7 @@ def test_a_link_in_the_folder_is_refused(
     machine, folder, file, tmp_path, name
 ):
     installed(file)
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     theirs = tmp_path / "theirs"
     theirs.mkdir(mode=0o700)
     shutil.rmtree(folder / name)
@@ -155,3 +163,24 @@ def test_install_disables_default_account_tokens(machine, file):
     account["automountServiceAccountToken"] = True
     installed(file)
     assert account["automountServiceAccountToken"] is False
+
+
+@pytest.mark.parametrize("name", ["library", "2027", "on"])
+def test_a_site_can_have_any_namespace(machine, file, tmp_path, name):
+    installed(file)
+    for _, made, _ in machine.releases:
+        text = render(tmp_path, made, file, name)
+        assert validate(text).returncode == 0
+        for row in kubernetes_yaml.objects(text):
+            assert row["metadata"].get("namespace", name) == name
+            claim = row.get("spec", {}).get("claimRef", {})
+            assert claim.get("namespace", name) == name
+        # The names of the volumes count in the whole cluster.
+        assert f"name: {name}-index" in text
+        assert "namespace: depositarai" not in text
+
+
+def test_the_namespace_is_never_default(machine, folder, file):
+    with patch.object(run, "NAMESPACE", "default"):
+        assert "a namespace of its own" in refused(file, machine)
+    assert not list(folder.iterdir()) and not machine.programs

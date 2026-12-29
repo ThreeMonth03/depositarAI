@@ -1,0 +1,303 @@
+"""The preview shows what an installation would do, and changes nothing."""
+
+import json
+import shutil
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+import yaml
+
+from depositarai import model_policy
+from depositarai.catalog import embedding
+from depositarai.operations.deployment.install import inputs, run
+from depositarai.operations.deployment.release.retired_settings import RENAMES
+from tests.deployment.k3s.chart.render import (
+    CHART,
+    KUBERNETES_VERSION,
+)
+
+from .stand_in_machine import (
+    EXAMPLE,
+    invoke,
+    visitor_settings,
+)
+
+
+def test_preview_shows_the_names_that_visitors_read(machine, file):
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "title Open Data Search." in out
+    assert "Open Data (開放資料) at https://ckan.example.org." in out
+    assert "names nobody as the operator" in out
+
+    values = yaml.safe_load(file.read_text())
+    values["site"]["name"] = {"zh": "Library", "en": "Library"}
+    values["operator"] = {"name": "Example Library", "email": "a@example.org"}
+    file.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "searches Library at" in out
+    assert "names Example Library, a@example.org." in out
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_preview_says_that_a_private_site_still_names_addresses(
+    machine, file, on
+):
+    values = yaml.safe_load(file.read_text())
+    values["entryPolicy"] = {"observability_access": on}
+    file.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert ("the logs contain IP addresses" in out) == on
+
+
+def test_preview_names_both_disks(machine, file, folder, monkeypatch):
+    values = yaml.safe_load(file.read_text())
+    values["models"] = {
+        "answer": {"device": "0"},
+        "scope": {"use": "answer"},
+        "reranker": {"device": "1"},
+    }
+    file.write_text(yaml.safe_dump(values))
+    store = folder.parent / "k3s"
+    monkeypatch.setenv("K3S_IMAGE_STORE", str(store))
+    _, out, _ = invoke(file, "--check")
+    assert f"74 GB free for {folder}." in out
+    assert f"12 GB for {store}." in out
+    assert "This folder can't be measured here. Install Kubernetes" in out
+    assert "same disk" not in out
+
+    # The missing models come to this disk before the images.
+    store.mkdir()
+    _, out, _ = invoke(file, "--check")
+    assert "The images come to the same disk." in out
+    (folder / "models/embedding").mkdir(parents=True)
+    invoke(file, "--check")
+    (folder / "models/api").mkdir()
+    invoke(file, "--check")
+    measured = [w[-2] for w in machine.programs if "preview" in w]
+    assert measured == [
+        "--beside=0",
+        "--beside=14400000000",
+        "--beside=14000000000",
+        "--beside=0",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("model", "size"),
+    [
+        (embedding.MODEL, inputs.EMBEDDING_BYTES),
+        (model_policy.ANSWER_MODEL, inputs.ANSWER_BYTES),
+    ],
+)
+def test_the_preview_counts_a_model_with_at_least_its_pinned_size(model, size):
+    name, tag = model.split(":")
+    pins = CHART.parents[1] / f"models/ollama/{name}/{tag}.json"
+    pinned = json.loads(pins.read_text())
+    parts = [pinned["config"], *pinned["layers"]]
+    assert 0.7 * size < sum(part["size"] for part in parts) < size
+
+
+@pytest.mark.parametrize("operator", [None, {"name": None, "email": None}])
+def test_preview_works_without_an_operator(machine, file, operator):
+    values = yaml.safe_load(file.read_text())
+    values["operator"] = operator
+    file.write_text(yaml.safe_dump(values))
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert '"Data and privacy" names nobody as the operator.' in out
+
+
+def test_preview_asks_for_the_folder_that_is_missing(
+    machine, file, folder, monkeypatch
+):
+    folder.rmdir()
+    monkeypatch.setattr(shutil, "disk_usage", Mock(side_effect=OSError))
+    _, out, _ = invoke(file, "--check")
+    assert f"60 GB free for {folder}.\nThis folder can't be measured" in out
+
+
+def test_preview_names_the_inaccessible_site_folder(
+    machine, refresh_config, monkeypatch
+):
+    values = yaml.safe_load(refresh_config.read_text())
+    values["models"] = {
+        "answer": {"device": "0"},
+        "scope": {"use": "answer"},
+        "reranker": {"device": "1"},
+    }
+    del values["requests"]
+    refresh_config.write_text(yaml.safe_dump(values))
+    folder = Path(values["storage"]["folder"])
+    original = Path.exists
+
+    def exists(path, **options):
+        if path == folder / "models/api":
+            raise PermissionError(13, "Permission denied", str(path))
+        return original(path, **options)
+
+    monkeypatch.setattr(Path, "exists", exists)
+    code, _, err = invoke(refresh_config, "--check")
+    assert code == 1
+    assert f"Cannot open the site folder {folder}" in err
+    assert "Errno" not in err
+
+
+def test_preview_includes_default_requests_for_local_models(
+    machine, refresh_config
+):
+    values = yaml.safe_load(refresh_config.read_text())
+    values["models"] = {
+        "answer": {"device": "0"},
+        "scope": {"use": "answer"},
+        "reranker": {"device": "1"},
+    }
+    del values["requests"]
+    refresh_config.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(refresh_config, "--check")
+    assert (code, err) == (0, "")
+    assert "7000 mCPU, 56064 MiB" in out
+    assert "9100 mCPU, 58624 MiB" in out
+
+
+def test_preview_counts_only_the_pods_that_run(machine, refresh_config):
+    values = yaml.safe_load(refresh_config.read_text())
+    values["refresh"]["files"] = {"per_night": 0}
+    values["requests"]["web"]["memory"] = "512Mi"
+    refresh_config.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(refresh_config, "--check")
+    assert (code, err) == (0, "")
+    assert "1850 mCPU, 5760 MiB" in out
+    assert "2350 mCPU, 6784 MiB" in out
+    assert "60.00 GB free" in out
+    assert "This machine has" in out
+
+
+def test_preview_shows_each_window_and_emergency_limits(machine, file):
+    values = visitor_settings(file, "Turn on the entry")
+    values["entryPolicy"].update(
+        quota_per_guest=30,
+        quota_guest_window_seconds=1800,
+        session_window_seconds=7200,
+    )
+    file.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "30 / 1800 s" in out and "60 / 3600 s" in out
+    assert "1000 / 7200 s" in out and "200 / 7200 s" in out
+
+
+@pytest.mark.parametrize("directory", [False, True])
+def test_check_renders_both_manifests_without_touching_the_site(
+    machine, file, directory
+):
+    before = file.read_bytes()
+    status, out, err = invoke(file.parent if directory else file, "--check")
+    assert (status, err) == (0, "")
+    assert "Only this machine can open it" in out
+    assert "Example Ltd." in out
+    assert "Each question goes in full to Example Ltd." in out.splitlines()
+    assert "no AI summary" in out and "Without the reranker" in out
+    assert "Nothing updates the catalog" in out
+    assert "5504 MiB" in out and "60 GB" in out
+    assert "12 GB" in out and "80%" in out
+    assert "Search steps" in out and "Lists:" not in out
+    assert "including unused flows" in out and "summary (built-in)" in out
+    assert "monitoring keeps no logs" in out
+    assert "model-key" not in out and "models.example" not in out
+    assert file.read_bytes() == before
+    assert not machine.asked and not machine.changes
+    assert not machine.copy.called
+    assert all(
+        "template" in words or "preview" in words for words in machine.programs
+    )
+    renders = [words for words in machine.programs if str(CHART) in words]
+    assert len(renders) == 2
+    for words in renders:
+        assert words[words.index("--kube-version") + 1] == KUBERNETES_VERSION
+
+
+def test_check_the_shipped_site(machine):
+    status, out, err = invoke(EXAMPLE, "--check")
+    assert (status, err) == (0, "")
+    assert "Open Data (開放資料) at https://ckan.example.org." in out
+    assert "Example Ltd." in out and "asks for data" in out
+    assert "Example Ltd.." not in out
+    assert "updated every night" in out and "every hour" in out
+    assert "monitoring keeps no logs" in out
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_check_who_receives_the_question(machine, file, shared):
+    values = yaml.safe_load(file.read_text())
+    values["monitoringKeepsLogs"] = True
+    values.pop("site")
+    values["models"] = {
+        "scope": {"use": "answer"} if shared else values["models"]["answer"]
+    }
+    file.write_text(yaml.safe_dump(values))
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert "searches depositar at https://data.depositar.io." in out
+    assert "Each question goes in full to your answer model." in out
+    assert ("Example Ltd." in out) is not shared
+    check = (
+        "checks whether it asks for data" if shared else "checks the subject"
+    )
+    assert check in out and "reranker" not in out
+    assert "monitoring keeps logs" in out
+    assert "The AI summary comes from your answer model." in out
+
+
+def test_check_uses_the_final_web_and_api_settings(machine, file, monkeypatch):
+    render_phase = run._render
+    rendered = {
+        "WEB_ANSWER_PROVIDER": "Rendered service",
+        "SEARCH_API_SCOPE_USE": "",
+    }
+
+    def changed(values, made):
+        rows = render_phase(values, made)
+        for row in rows:
+            if row["kind"] == "Deployment":
+                [container] = row["spec"]["template"]["spec"]["containers"]
+                for entry in container["env"]:
+                    if entry["name"] in rendered:
+                        entry["value"] = rendered[entry["name"]]
+        return rows
+
+    monkeypatch.setattr(run, "_render", changed)
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert "Rendered service" in out and "Example Ltd." in out
+
+
+def test_check_needs_helm_even_without_a_cluster(machine, file, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    status, _, err = invoke(file, "--check")
+    assert status == 1 and "k3s-release-tools.sh" in err
+    assert not machine.programs
+
+
+def test_check_names_every_replacement_in_the_previous_release(machine, file):
+    # Include release-owned keys. The check must name their replacements
+    # before it refuses them in an install file.
+    values = yaml.safe_load(file.read_text())
+    values["site"]["title"] = values["page"].pop("title")
+    values["monitoring"] = values.pop("monitoringKeepsLogs")
+    for old, new in RENAMES.items():
+        target = values
+        *parts, key = old.split(".")
+        for part in parts:
+            target = target.setdefault(part, {})
+        target.setdefault(key, True if new is None else "")
+    file.write_text(yaml.safe_dump(values))
+    code, _, err = invoke(file, "--check")
+    assert code == 1 and "Delete it from your settings" in err
+    for old, new in RENAMES.items():
+        action = f"use {new}" if new else "remove"
+        assert err.splitlines().count(f"{old}: {action} by 2027-03-31.") == 1
+    assert not machine.changes and not machine.asked

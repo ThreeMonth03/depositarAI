@@ -37,6 +37,7 @@ from tests.support.dataset_fixtures import (
     in_memory,
     report,
 )
+from tests.support.private_files import private_text
 
 # A crowded search may use the subject model alone.
 GPU = {
@@ -668,9 +669,7 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        key = Path(temporary.name) / "key"
-        key.write_text(KEY + "\n")
-        key.chmod(0o600)
+        key = private_text(Path(temporary.name) / "key", KEY + "\n")
         self.backend = ConversationFixture()
         self.line = FairQueue(waiting=0)
         config = settings(key)

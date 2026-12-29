@@ -189,6 +189,10 @@ _NEXT_STEPS = {
         f"(see {_PAGE}#it-has-paused)."
     ),
     "k3s_visibility_blocked": f"{_STOPPED} {_LOOK_UP}",
+    "refresh_disabled": (
+        "The settings turn the refresh off. To check what runs, see "
+        "docs/guide/operations/recovery.md#see-what-is-running."
+    ),
     "catalog_rejected": (
         "Check the source and serving catalog. When safe, run "
         "k3s-refresh CONFIG --resume "

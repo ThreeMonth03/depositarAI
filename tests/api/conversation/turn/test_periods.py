@@ -2,11 +2,13 @@
 
 import pytest
 
+from depositarai.api.conversation.catalog_records import Resource
 from depositarai.api.conversation.dates.calendar import calendar_text
 from depositarai.api.conversation.dates.civil_dates import (
     stated_civil_periods,
     stated_date_literals,
 )
+from depositarai.api.conversation.execute.periods import _resource_interval
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import (
@@ -70,18 +72,95 @@ def test_civil_period(query, phrase, first, last):
     [
         ("2021年4月到6月", "2021-04", "2021-06"),
         ("2021-04至6月", "2021-04", "2021-06"),
+        ("2021/4至6月", "2021-04", "2021-06"),
+        ("2020/1/1至3月31日", "2020-01-01", "2020-03-31"),
         ("2021年4月1日到6月3日", "2021-04-01", "2021-06-03"),
         ("2021年4月2日到6月", "2021-04-02", "2021-06"),
         ("2021年4月30日到4月30日", "2021-04-30", "2021-04-30"),
+        ("2020年1月1日至2日", "2020-01-01", "2020-01-02"),
+        ("2020/01/01至2日", "2020-01-01", "2020-01-02"),
+        ("2020-01-01至2日", "2020-01-01", "2020-01-02"),
+        ("2020-2-1至2日", "2020-02-01", "2020-02-02"),
+        ("2020年1月1日～2日", "2020-01-01", "2020-01-02"),
+        ("民國109年1月1日-31日", "2020-01-01", "2020-01-31"),
+        ("2020年1月1號到2號", "2020-01-01", "2020-01-02"),
     ],
 )
 def test_shared_year_months_give_the_same_coverage_as_the_search(
     query, first, last
 ):
+    check_period(query, query.replace("～", "~"), (first, last))
+    check_file_period(query, first, last)
+
+
+@pytest.mark.parametrize(
+    ("query", "first", "last"),
+    [
+        ("2020年下半年到2020年上半年", "2020-01", "2020-12"),
+        ("2020 Q4 to 2020 Q2", "2020-04", "2020-12"),
+        ("2020 Q4 - 2020 Q2", "2020-04", "2020-12"),
+    ],
+)
+def test_descending_expanded_periods(query, first, last):
     check_period(query, query, (first, last))
-    assert stated_civil_periods(query) == {
-        (date_bounds(first)[0], date_bounds(last)[1])
-    }
+
+
+@pytest.mark.parametrize(
+    ("query", "first", "last"),
+    [
+        ("2019年底到2020年上半年", "2019", "2020-06"),
+        ("2019年初到2020年第1季", "2019", "2020-03"),
+    ],
+)
+def test_a_range_can_name_a_part_of_a_year_at_each_end(query, first, last):
+    check_period(query, query, (first, last))
+
+
+@pytest.mark.parametrize(
+    "query", ["2020年5月1日-5號測站的水質", "2020年5月1日到4號公園的水質"]
+)
+def test_the_number_of_a_station_is_no_day(query):
+    check_period(query, "2020年5月1日", ("2020-05-01", "2020-05-01"))
+
+
+@pytest.mark.parametrize(
+    ("query", "first", "last"),
+    [
+        ("2019 Q4 to 2020 Q1", "2019-10", "2020-03"),
+        ("2020年上半年至2021年下半年", "2020-01", "2021-12"),
+        ("2020 Q4 to 2020 Q2", "2020-04", "2020-12"),
+        ("2020年下半年到2020年上半年", "2020-01", "2020-12"),
+    ],
+)
+def test_file_coverage_joins_expanded_periods(query, first, last):
+    check_period(query, query, (first, last))
+    check_file_period(query, first, last)
+
+
+def check_file_period(query, first, last):
+    row = Resource(
+        name="rain.csv",
+        format="CSV",
+        link=None,
+        has_file_url=False,
+        description=f"涵蓋期間：{query}",
+        created="",
+        modified="",
+        size=None,
+        version_date=None,
+        version_tag=None,
+        family="rain",
+    )
+    interval, source, _ = _resource_interval(row)
+    assert source == "description"
+    assert interval.compile() == (date_bounds(first)[0], date_bounds(last)[1])
+
+
+def test_invalid_shared_day_leaves_the_first_date_readable():
+    query = "找2020年1月1日至十十日的雨量"
+    day = "2020-01-01"
+    check_period(query, "2020年1月1日", (day, day))
+    assert stated_civil_periods(query) == {date_bounds(day)[:2]}
 
 
 @pytest.mark.parametrize("ending", range(1, 32))

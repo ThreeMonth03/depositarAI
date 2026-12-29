@@ -26,6 +26,7 @@ PROGRAMS = [
     *SOURCE.glob("operations/deployment/install/*.py"),
     *SOURCE.glob("operations/catalog/*.py"),
     SOURCE / "operations/deployment/opensearch_tls.py",
+    SOURCE / "operations/shared/agent_files.py",
     SOURCE / "operations/shared/source_identity.py",
     SOURCE / "operations/shared/openssl.py",
     SOURCE / "private_io.py",

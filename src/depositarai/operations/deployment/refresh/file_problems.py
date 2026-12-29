@@ -128,14 +128,18 @@ def _problems(package: dict[str, Any], tried: Mapping[str, Any]):
             yield cause, publisher, row
 
 
-def settings(path: Path):
+def settings(path: Path, set_site: Callable[[object], None]):
     path = path.absolute()
     with private_io.opened_directory(path.parent) as fd:
-        return strict_json(
+        config = strict_json(
             private_io.read_file(
                 fd, path.name, mode=0o600, max_bytes=record.MAX_BYTES
             )
         )
+
+    if "environment" in config:
+        set_site(config["environment"])
+    return config
 
 
 @contextmanager
@@ -271,9 +275,7 @@ def main(set_site: Callable[[object], None]):
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args()
     try:
-        config = settings(args.config)
-        if "environment" in config:
-            set_site(config["environment"])
+        config = settings(args.config, set_site)
         report = _report(config, args.cause)
     except READ_ERRORS as error:
         return failed(

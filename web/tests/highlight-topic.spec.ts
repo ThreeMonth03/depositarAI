@@ -2,6 +2,15 @@ import { expect, test } from "@playwright/test";
 
 import { makeTopicHighlighter } from "../src/highlight-topic";
 
+test("a hidden occurrence leaves the visible one available", () => {
+  const match = makeTopicHighlighter("water");
+  const text = "ＷＡＴＥＲ, water";
+  expect(match(text, ({ start }) => start > 0)).toEqual({
+    start: 7,
+    end: 12,
+  });
+});
+
 test("a topic marks one literal span in the original text", () => {
   const examples = [
     ["台北", "𠀀臺北市", "臺北"],

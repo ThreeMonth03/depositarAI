@@ -9,7 +9,7 @@ export PATH=~/depositarai-tools/tools/bin:/var/lib/depositarai-release/tools/bin
 python3 scripts/depositarai.py site
 ```
 
-指令會列出網站目前的版本和資料集目錄、上次更新的結果、下次更新的時間、公開入口是否開放，以及其他指令需要的名稱。第一行會說明應閱讀手冊的哪些部分：以 `install` 安裝的網站，或以 `make release` 發行的網站。如果同一個叢集有兩個網站，請加上 `--namespace` 和 `--release`。所有時間都是 UTC。這個指令不會檢查[前置機器](operations/machine-in-front.md)（英文）。
+指令會列出網站目前的版本和資料集目錄、上次更新的結果、下次更新的時間、公開入口是否開放，以及其他指令需要的名稱。第一行會說明應閱讀手冊的哪些部分：以 `install` 安裝的網站，或以 `make release` 發行的網站。如果同一個叢集有兩個網站，請加上 `--namespace` 和 `--release`。`Kubeconfig` 是指令用來連線到叢集的檔案。如果你的網站在另一個叢集，請將 `KUBECONFIG` 設為該叢集的檔案，再執行一次。所有時間都是 UTC。這個指令不會檢查[前置機器](operations/machine-in-front.md)（英文）。
 
 如果每晚更新的設定顯示為 `unknown`，請在 `site` 之後加上設定檔的路徑。如果更新已暫停，請依照 `Reason` 查看[處理方式](operations/nightly-refresh.md#it-has-paused)（英文）。最後幾行說明[網站的哪些部分可以使用](operations/messages.md#what-works-now)（英文）。
 
@@ -148,7 +148,7 @@ OBS_NAMESPACE=   # 監控所在的命名空間，查詢指令為 helm list --all
 OBS_RELEASE=     # 監控的發行名稱，使用相同的指令查詢
 ```
 
-請先向其他維運人員確認 `SITE_LEASE` 使用哪一個檔案，並記在大家都找得到的地方。使用不同的檔案時，兩個人可能同時取得站台鎖。下列指令會建立這個檔案，如果檔案已經存在則不做任何事：`[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
+所有維運人員的 `SITE_LEASE` 必須是同一個檔案，否則兩個人可能同時取得站台鎖。`site` 會顯示這台主機上是否有慣用的檔案。如果沒有，請詢問其他人使用哪一個。**如果聯絡不到任何人，就不要變更任何內容。** 只有[顯示維護頁](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）不需要站台鎖。新網站請建立一次這個檔案：`[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
 
 第二段指令不需要修改。`COMMIT` 是網站目前執行的版本。`as_refresh` 會以執行每晚更新的帳號，在這個版本的資料夾中執行指令：
 
@@ -164,11 +164,13 @@ as_refresh() {
 }
 ```
 
-<a id="on-the-machine-in-front"></a>在前置機器上，只需要設定 `EDGE_TLS_VM_DIR`，也就是執行中的 proxy 所使用的資料夾。網站檢查的設定檔中有這個路徑，請自行輸入：
+<a id="on-the-machine-in-front"></a>在前置機器上，只需要設定 `EDGE_TLS_VM_DIR`，也就是執行中的 proxy 所使用的資料夾。Docker 可以查出這個路徑，請自行輸入：
 
 ```sh
-grep ^EDGE_TLS_VM_DIR= ~/.config/depositarai/heartbeat-website.env
-EDGE_TLS_VM_DIR=    # 等號之後的路徑
+docker inspect --format \
+  '{{range .Mounts}}{{if eq .Destination "/run/edge-tls"}}{{.Source}}{{end}}{{end}}' \
+  "$(docker ps --quiet --filter name=depositar-office-edge)"
+EDGE_TLS_VM_DIR=    # 上一個指令顯示的路徑
 ```
 
 `KUBECONFIG` 的檔案由 k3s 產生，只有 root 能讀取。首次使用和每次更新 k3s 後，請為你的帳號複製一份。如果你的家目錄位於網路儲存空間，請改用主機磁碟上的資料夾：
@@ -238,13 +240,13 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ## 退回舊版
 
-如果訪客看到的內容有誤，請先顯示維護頁。如果只有摘要有誤，請改為執行 `python3 scripts/depositarai.py entry summaries-on-request`，搜尋就能繼續使用。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須等到每晚更新結束。
+如果訪客看到的內容有誤，請先[顯示維護頁](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）。如果只有摘要有誤，請改為執行 `python3 scripts/depositarai.py entry summaries-on-request`。搜尋可以繼續使用，但訪客按下按鈕後仍會看到摘要。摘要恢復正常之後，請以 `summaries-automatic` 換回原本的方式。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須等到每晚更新結束。
 
 如果網站是以 `install` 安裝的，請[以 `install` 退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）。其他網站則從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。兩者都會說明如何查出前一個版本的 commit，並重新安裝該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
 
 ## 立即移除某個資料集
 
-只要執行一個指令並指定資料集的名稱，就能[將它移出搜尋](operations/withdraw-a-dataset.md)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。如果這段時間內不能讓人看到這個資料集，請先[顯示維護頁](operations/release.md#show-the-maintenance-page)。
+**如果情況緊急，** 請先[停止對外服務](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）。接著執行一個指令，就能[將資料集移出搜尋](operations/withdraw-a-dataset.md)（英文），約一分鐘後生效。指令需要資料集的名稱，也就是它在來源網站的網址的最後一段。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。
 
 如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。不過，如果其他程式正在使用同一個鎖，檢查就會略過這一次，檢查也可能失敗。因此遇到重要的資料集時，請自行搜尋確認。如果仍找得到，就使用上述指令。未啟用每晚更新的網站也能使用這個指令。這類網站沒有每小時的檢查，因此所有不應出現的資料集都須由你自行移除。
 
@@ -350,4 +352,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: 9098b727e21e -->
+<!-- English: abb4d8049231 -->

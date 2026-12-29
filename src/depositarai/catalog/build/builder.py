@@ -11,6 +11,7 @@ from depositarai.catalog import layout, metadata
 from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.codec import EmbeddingIdentity
 from depositarai.catalog.presentation import repeated_descriptions
+from depositarai.catalog.provenance import source_has_resources
 
 from . import codec, identity, normalize, policy, snapshot, storage
 
@@ -92,6 +93,13 @@ def _normalize_records(
             counters,
             sealed=resource_context_is_sealed,
         )
+        if not source_has_resources(
+            raw_record.get("resources") or (),
+            [entry["context"] for entry in enrichment],
+        ):
+            raise policy.BundleError(
+                "resource context does not match its dataset resource"
+            )
         metadata.fill_gaps(
             raw_record,
             corpus,
@@ -214,9 +222,7 @@ def build_bundle(
         storage._write_plain(
             staging_descriptor, layout.MANIFEST_NAME, manifest_bytes
         )
-        storage._fsync_directory(staging_descriptor)
-        os.fchmod(staging_descriptor, 0o500)
-        storage._fsync_directory(staging_descriptor)
+        storage.seal_directory(staging_descriptor)
         # Re-hash every sealed artifact immediately before publication.  This
         # catches accidental same-UID mutation after the manifest descriptors
         # were constructed instead of publishing a self-inconsistent bundle.
@@ -249,7 +255,7 @@ def build_bundle(
         else:
             created = True
         staging_name = None
-        storage._fsync_directory(root_descriptor)
+        os.fsync(root_descriptor)
 
         return {
             "bundle_id": manifest["bundle_id"],

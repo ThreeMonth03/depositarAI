@@ -4,24 +4,13 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from functools import partial
 from pathlib import Path
 
 from depositarai.operations.metadata_sync import sync as syncer
-from tests.metadata_sync.fixtures import keyset_page
+from tests.support import ckan
 
-
-def dataset(number=1, **changes):
-    return {
-        "id": f"00000000-0000-4000-8000-{number:012d}",
-        "name": f"dataset-{number}",
-        "title": f"Dataset {number}",
-        "private": False,
-        "state": "active",
-        "type": "dataset",
-        "notes": "Public dataset metadata",
-        "resources": [],
-        **changes,
-    }
+dataset = partial(ckan.dataset, notes="Public dataset metadata")
 
 
 class SyncFixture(unittest.TestCase):
@@ -38,7 +27,7 @@ class SyncFixture(unittest.TestCase):
 
     def fetch(self, after_id, rows, deadline):
         self.calls.append((after_id, rows, deadline))
-        return keyset_page(self.rows, after_id, rows)
+        return ckan.keyset_page(self.rows, after_id, rows)
 
     def sync(self, **options):
         return syncer.sync(self.cache, fetch=self.fetch, **options)

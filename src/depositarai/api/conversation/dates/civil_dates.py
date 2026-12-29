@@ -187,6 +187,9 @@ _SHARED_YEAR_MONTH = re.compile(
     rf"\s*(?:到|至|~|〜|–|—)\s*(?P<month>{_NUMBER})\s*月"
     rf"(?:\s*(?P<day>{_NUMBER})\s*[日號号])?"
 )
+_SHARED_MONTH_DAY = re.compile(
+    rf"\s*(?:到|至|~|～|〜|–|—|-)\s*(?P<day>{_NUMBER})\s*[日號号]"
+)
 _YEAR_TEXT = rf"(?:{_ERA}\s*)?{_NUMBER}\s*年"
 _LUNAR_MONTH = rf"(?:(?:閏|闰)\s*)?(?:正|冬|臘|腊|{_NUMBER})\s*月"
 _LUNAR_DAY = (
@@ -253,8 +256,8 @@ def _duration(query: str, match: re.Match[str]):
 def _date_end(query: str, match: re.Match[str]):
     # In 2024年1月至3月,2025年 the 3月 already belongs to 2024.
     at = match.end()
-    if match["month"] or "-" in (match["iso"] or ""):
-        end = _SHARED_YEAR_MONTH.match(query, at)
+    if match["month"] or _dated_iso(match):
+        end = _shared_end(query, match)
     elif match["year"] and not match["leading_month"]:
         end = _COMPACT_MONTH_RANGE.match(query, at)
     else:
@@ -319,7 +322,8 @@ def _unmarked_year(match: re.Match[str]):
 
 
 def _dated_iso(match: re.Match[str]):
-    return "-" in match["iso"] or "/" in match["iso"]
+    value = match["iso"] or ""
+    return "-" in value or "/" in value
 
 
 def _short_year_value(query: str, match: re.Match[str]):
@@ -589,14 +593,34 @@ def _month_bounds(year: int, first: int, last: int):
     return start, end
 
 
-def _shared_month_range(query: str, match: re.Match[str], year: int):
-    """Use the written year for an end month that shares the start year."""
+def _shared_end(query: str, match: re.Match[str]):
+    """Find an end that leaves out the year, or the year and the month."""
     end = _SHARED_YEAR_MONTH.match(query, match.end())
+    iso = match["iso"] or ""
+    has_day = match["day"] or iso.count("-") == 2 or iso.count("/") == 2
+    if end is None and has_day:
+        end = _SHARED_MONTH_DAY.match(query, match.end())
+        # 5月1日-5號測站 names station 5, and 5月1號到5號 a range.
+        if end and end[0][-1] in "號号" and match[0][-1] not in "號号":
+            return None
+    return end
+
+
+def _shared_end_value(match: re.Match[str], end: re.Match[str], year: int):
+    if end.re is _SHARED_YEAR_MONTH:
+        return _civil_value(end, year)
+    month = _civil_value(match, year).rsplit("-", 1)[0]
+    return f"{month}-{number(end['day']):02d}"
+
+
+def _shared_month_range(query: str, match: re.Match[str], year: int):
+    """Use the written year and month for an end that leaves them out."""
+    end = _shared_end(query, match)
     if not end:
         return None
     try:
         start, _, precision = date_bounds(_civil_value(match, year))
-        last = date_bounds(_civil_value(end, year))[1]
+        last = date_bounds(_shared_end_value(match, end, year))[1]
     except ValueError:
         return None
     if precision in {"month", "day"} and start <= last:
@@ -618,11 +642,13 @@ def _period_bounds(
     query: str,
     first: re.Match[str],
     last: re.Match[str],
-    years: Mapping[tuple[int, int], int],
+    dates: Mapping[tuple[int, int], tuple[int, int]],
 ):
-    if first.span() in years and last.span() in years:
-        _, (low, _) = _civil_period(query, first, years[first.span()])
-        _, (_, high) = _civil_period(query, last, years[last.span()])
+    if first.span() in dates and last.span() in dates:
+        low, first_end = dates[first.span()]
+        last_start, high = dates[last.span()]
+        if high < low:
+            return last_start, first_end
         return low, high
     start = _range_endpoint(query, first, last)
     end = _range_endpoint(query, last, first)
@@ -633,25 +659,30 @@ def _period_bounds(
 
 def stated_civil_periods(query: str):
     """Read explicit civil dates and periods as ordinal bounds."""
-    dates = stated_years(query)
-    years = {match.span(): year for match, year in dates}
-    periods, endpoints = set(), set()
-    for first, last in _range_pairs(query):
+    years = stated_years(query)
+    dates = {}
+    ends = {}
+    for match, year in years:
         try:
-            bounds = _period_bounds(query, first, last, years)
+            span, bounds = _civil_period(query, match, year)
+        except ValueError:
+            continue
+        dates[match.span()] = bounds
+        ends[match.span()] = span[1]
+
+    periods, endpoints = set(), set()
+    for first, last in _linked_date_pairs(query, _RANGE_LINK, ends):
+        try:
+            bounds = _period_bounds(query, first, last, dates)
         except ValueError:
             continue
         if bounds is not None:
             periods.add(bounds)
             endpoints.update((first.span(), last.span()))
-    for match, year in dates:
-        if match.span() in endpoints:
-            continue
-        try:
-            bounds = _civil_period(query, match, year)[1]
+    for match, year in years:
+        if match.span() in dates and match.span() not in endpoints:
+            bounds = dates[match.span()]
             periods.add(_shared_month_range(query, match, year) or bounds)
-        except ValueError:
-            continue
     return periods
 
 
@@ -680,11 +711,12 @@ def stated_date_literals(query: str):
             yield _civil_period(query, match, year)
         except ValueError:
             continue
-        if (match["month"] or "-" in (match["iso"] or "")) and (
-            end := _SHARED_YEAR_MONTH.match(query, match.end())
+        if (match["month"] or _dated_iso(match)) and (
+            end := _shared_end(query, match)
         ):
             try:
-                yield end.span(), date_bounds(_civil_value(end, year))[:2]
+                value = _shared_end_value(match, end, year)
+                yield end.span(), date_bounds(value)[:2]
             except ValueError:
                 continue
 
@@ -705,10 +737,15 @@ def _range_pairs(query: str):
     return _linked_date_pairs(query, _RANGE_LINK)
 
 
-def _linked_date_pairs(query: str, connector: re.Pattern[str]):
+def _linked_date_pairs(
+    query: str,
+    connector: re.Pattern[str],
+    ends: Mapping[tuple[int, int], int] | None = None,
+):
     matches = _date_matches(query)
     for first, second in zip(matches, matches[1:]):
-        if connector.fullmatch(query, first.end(), second.start()):
+        end = ends.get(first.span(), first.end()) if ends else first.end()
+        if connector.fullmatch(query, end, second.start()):
             yield first, second
 
 

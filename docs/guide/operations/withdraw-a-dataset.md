@@ -4,6 +4,11 @@ If a dataset is no longer public, the hourly check takes it out of the search by
 for one that must go now, or that you don't want to show. It also works when the [nightly
 refresh](nightly-refresh.md) is off, and it needs neither the site lease nor the maintenance page.
 
+**If every minute counts,** first [shut visitors
+out](open-to-visitors.md#shut-visitors-out-at-once), because you may have to wait for up to 21
+minutes when another program has the lock. Without a machine in front, [close the way
+in](../operations.md#on-a-site-from-install).
+
 1. [Set the names in the commands](../operations.md#names-in-the-commands). `REFRESH_CONFIG` is the
    [settings file of the refresh](nightly-refresh.md#check-it-without-running-it). The command takes
    the site and the cluster from this file.
@@ -15,15 +20,13 @@ refresh](nightly-refresh.md) is off, and it needs neither the site lease nor the
 
 3. It must print `"status": "withdrawn"` with the name and the ID. Write down both and your reason.
    After a minute, [ask the site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is out
-   of the search if** the answer says `Withdrawn`. Before you tell anybody that it is gone, look at
+   of the search if** the answer says `Withdrawn`. If you have shut visitors out, let them in again
+   only then. Before you tell anybody that it is gone, look at
    [where it still is](#where-it-still-is). With `failed`, [find the cause](#if-it-cant-be-taken-out).
 
 With `skipped`, another program has the lock of the refresh, so try again when it has ended. The
 hourly check needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC. If you hold this lock
-yourself for a repair, let go of it. If the dataset can't stay visible that long, [show the
-maintenance page](release.md#show-the-maintenance-page) meanwhile, and open the public address to see
-that it is on. Don't use `entry close` here, because it needs the same lock. Without a machine in
-front, [close the way in](../operations.md#on-a-site-from-install).
+yourself for a repair, let go of it.
 
 The dataset stays out until you bring it back, with `remove --dataset-id` and its ID in place of
 `add --dataset-name` and its name. That doesn't ask the source, so look there first.
@@ -36,8 +39,8 @@ replaced. If its old text may be shown again, `withdrawals … remove` ends the 
 ## If it can't be taken out
 
 Expect that visitors can still find the dataset, except with `withdrawal_already_manual`. **If you
-can't repair the cause at once, [show the maintenance
-page](release.md#show-the-maintenance-page) until it is repaired.**
+can't repair the cause at once, [shut visitors out](open-to-visitors.md#shut-visitors-out-at-once)
+until it is repaired.**
 
 | `reason` | What to do |
 | --- | --- |

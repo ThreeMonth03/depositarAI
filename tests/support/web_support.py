@@ -18,6 +18,24 @@ SETTINGS = WebSettings(
     Path("/unused"),
     "a" * 40,
 )
+EDGE_KEY = "d" * 64
+ALICE, BOB = "a" * 64, "b" * 64
+NETWORK = "192.0.2.0/24"
+
+
+def public_headers(
+    origin=ORIGIN, *, kind="guest", subject=ALICE, mode="anonymous"
+):
+    return {
+        "Origin": origin,
+        "X-Depositar-Subject": subject,
+        "X-Depositar-Edge-Key": EDGE_KEY,
+        "X-Depositar-Principal-Kind": kind,
+        "X-Depositar-Access-Mode": mode,
+        "X-Depositar-Turn-Limit": "10",
+        "X-Depositar-Window-Seconds": "86400",
+        "X-Depositar-Client-Network": NETWORK,
+    }
 
 
 class BrowserTurnResponse(TurnResponse):

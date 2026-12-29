@@ -404,6 +404,11 @@ class Sessions:
     ``owner_capacity`` and each capped source network ``network_capacity``,
     so identities from one place cannot take every session. A new session of
     an owner with too many ends the oldest idle one.
+
+    A question holds its session until it ends. That needs no lease here: its
+    own time limit ends it, and the session can't outlive this process. In
+    Redis, a session outlives the process of its question. So there, another
+    question may take it after ``TURN_LEASE_SECONDS``.
     """
 
     has_persistent_trace_allowances = False
@@ -556,12 +561,13 @@ class Sessions:
         return session
 
     def check_turn(self, session: Session, version: int):
-        if session.busy:
-            raise SessionError(429, "session_busy")
+        # A question for an earlier version can't run after a wait either.
         if version != session.version:
             raise SessionError(409, "session_changed")
         if session.version >= self.max_turns:
             raise SessionError(410, "turn_limit")
+        if session.busy:
+            raise SessionError(429, "session_busy")
 
     def client_key(self, session: Session, *, owner: str | None = None):
         """Return the API admission key: one per public owner, else session.

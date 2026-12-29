@@ -494,12 +494,11 @@ class ConversationHTTPFixture:
 
         from depositarai.api.conversation.app import create_app
         from tests.support.asgi_client import ASGITestClient
+        from tests.support.private_files import private_text
 
         temporary = tempfile.TemporaryDirectory()
         parent.addCleanup(temporary.cleanup)
-        self.key_file = Path(temporary.name) / "key"
-        self.key_file.write_text(KEY + "\n")
-        self.key_file.chmod(0o600)
+        self.key_file = private_text(Path(temporary.name) / "key", KEY + "\n")
         self.settings = Settings(
             "a" * 40,
             "b" * 64,

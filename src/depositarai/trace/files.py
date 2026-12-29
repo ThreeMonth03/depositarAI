@@ -16,6 +16,8 @@ from .limits import MAXIMA
 
 SESSION_ID = re.compile(r"[0-9a-f]{32}")
 EVENT_NAME = re.compile(r"turn-([0-9]{3})\.json")
+MANIFEST = "manifest.json"
+UNSEALED = ".unsealed.json"
 MANIFEST_BYTES = 65536
 _GAP_STATUSES = {
     "oversize",
@@ -29,8 +31,12 @@ _GAP_STATUSES = {
 }
 
 
-def valid_gap_turn(value: object) -> bool:
-    return type(value) is int and 1 <= value <= 100
+def event_name(turn: int) -> str:
+    return f"turn-{turn:03d}.json"
+
+
+def valid_turn(value: object) -> bool:
+    return type(value) is int and 1 <= value <= MAXIMA["max_turns"]
 
 
 def is_gap_status(value: object) -> bool:
@@ -103,7 +109,7 @@ def read_manifest(
     fd: int, identifier: str, maximum: int = MAXIMA["max_turns"]
 ):
     raw = private_io.read_file(
-        fd, "manifest.json", mode=0o600, max_bytes=MANIFEST_BYTES
+        fd, MANIFEST, mode=0o600, max_bytes=MANIFEST_BYTES
     )
     value = TraceManifest.model_validate(strict_json(raw)).model_dump()
     if (
@@ -116,34 +122,48 @@ def read_manifest(
     return value
 
 
+def complete(
+    manifest: Mapping[str, Any], events: list[dict[str, Any]]
+) -> bool:
+    """Require the same nonempty, uninterrupted evidence at seal and export."""
+    actual = [event["turn"] for event in events]
+    return (
+        bool(actual)
+        and actual == manifest["turns"]
+        and actual == list(range(1, len(actual) + 1))
+        and not manifest["gaps"]
+        and all(event["capture"]["complete"] for event in events)
+    )
+
+
 def _turns(value: list[int], maximum: int):
     if (
         type(value) is not list
         or len(value) > maximum
-        or any(type(turn) is not int or not 1 <= turn <= 100 for turn in value)
+        or any(not valid_turn(turn) for turn in value)
         or value != sorted(set(value))
     ):
         raise ValueError("trace_manifest_turns_invalid")
 
 
 def _gaps(value: Sequence[Mapping[str, Any]]):
-    if type(value) is not list or len(value) > 100:
+    if type(value) is not list or len(value) > MAXIMA["max_turns"]:
         raise ValueError("trace_manifest_gaps_invalid")
     for gap in value:
         if (
             type(gap) is not dict
             or set(gap) != {"turn", "status"}
-            or not valid_gap_turn(gap["turn"])
+            or not valid_turn(gap["turn"])
             or not is_gap_status(gap["status"])
         ):
             raise ValueError("trace_manifest_gap_invalid")
 
 
 def _record_bytes(name: str, event_bytes: int):
-    if name in {"manifest.json", ".unsealed.json"}:
+    if name in {MANIFEST, UNSEALED}:
         return MANIFEST_BYTES
     match = EVENT_NAME.fullmatch(name)
-    if match is not None and 1 <= int(match[1]) <= 100:
+    if match is not None and valid_turn(int(match[1])):
         return event_bytes
     raise ValueError("trace_directory_unowned")
 
@@ -169,6 +189,12 @@ def _staging_alias(
     return next(iter(aliases), None)
 
 
+def _verify_file(fd: int, name: str, expected: os.stat_result):
+    actual = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    if private_io.identity(actual) != private_io.identity(expected):
+        raise ValueError("trace_file_changed")
+
+
 def _discard_staging(
     fd: int,
     name: str,
@@ -177,13 +203,9 @@ def _discard_staging(
     alias: str | None,
     event_bytes: int,
 ):
-    actual = os.stat(name, dir_fd=fd, follow_symlinks=False)
-    if private_io.identity(actual) != private_io.identity(expected):
-        raise ValueError("trace_file_changed")
+    _verify_file(fd, name, expected)
     if alias is not None:
-        linked = os.stat(alias, dir_fd=fd, follow_symlinks=False)
-        if private_io.identity(linked) != private_io.identity(expected):
-            raise ValueError("trace_file_changed")
+        _verify_file(fd, alias, expected)
     os.unlink(name, dir_fd=fd)
     os.fsync(fd)
     if alias is not None:
@@ -247,14 +269,10 @@ def remove_session(
         if private_io.directory_identity(os.fstat(fd)) != expected_directory:
             raise ValueError("trace_directory_changed")
         for name, expected in files.items():
-            actual = os.stat(name, dir_fd=fd, follow_symlinks=False)
-            if private_io.identity(actual) != private_io.identity(expected):
-                raise ValueError("trace_file_changed")
-        for name in sorted(files, key=lambda entry: entry == "manifest.json"):
+            _verify_file(fd, name, expected)
+        for name in sorted(files, key=lambda entry: entry == MANIFEST):
             expected = files[name]
-            actual = os.stat(name, dir_fd=fd, follow_symlinks=False)
-            if private_io.identity(actual) != private_io.identity(expected):
-                raise ValueError("trace_file_changed")
+            _verify_file(fd, name, expected)
             os.unlink(name, dir_fd=fd)
         os.fsync(fd)
         named = os.stat(identifier, dir_fd=root, follow_symlinks=False)

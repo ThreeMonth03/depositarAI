@@ -5,7 +5,7 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { timeEdit } from "../src/result-conditions";
+import { timeEdit, wholeUnits } from "../src/result-conditions";
 import { privateAccess } from "./access-fixture";
 import { ask } from "./ask";
 import { sendAccess } from "./fixture-replies";
@@ -148,6 +148,11 @@ test("year ranges, mixed precision and open endpoints retain their meaning", asy
   }
   await ask(page, "取消時間限制");
   await expect(retained(page)).toHaveText("目前保留：河川水質 · CSV");
+});
+
+test("a catalog period retains the four digits of an early year", () => {
+  expect(wholeUnits("0999-01-01", "0999-12-31")).toEqual(["0999", "0999"]);
+  expect(wholeUnits("0999-2", "0999-02-28")).toEqual(["0999-02", "0999-02"]);
 });
 
 test("a chosen day stays exact beside an open end or a whole year", () => {

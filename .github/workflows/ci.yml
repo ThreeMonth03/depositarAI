@@ -126,22 +126,24 @@ jobs:
       fail-fast: false
       matrix:
         suite: [core-host, core-host-api, core-host-contracts, k3s-install]
+    env:
+      SUITE: ${{ matrix.suite }}
     steps:
       - *checkout
       - *packages
       - name: Run the tests of this suite
         shell: bash scripts/ci/runner/run-as-ci-user.sh python-coverage {0}
         env:
-          SUITE: ${{ matrix.suite }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
           HYPOTHESIS_PROFILE: ${{ github.event_name == 'schedule' && 'random' || 'fixed' }}
         run: bash scripts/ci/ci.sh "$SUITE"
-      - name: Upload Python coverage data
+      - &upload-coverage
+        name: Upload Python coverage data
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: python-coverage-${{ matrix.suite }}
+          name: python-coverage-${{ env.SUITE }}
           path: ${{ runner.temp }}/python-coverage
           if-no-files-found: error
           overwrite: true
@@ -157,6 +159,8 @@ jobs:
     permissions: *ci-image-read
     container: *ci-image
     timeout-minutes: 12
+    env:
+      SUITE: k3s-offline
     steps:
       - &require-needs
         name: Require the jobs before this check
@@ -171,15 +175,7 @@ jobs:
         env:
           CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
         run: bash scripts/ci/ci.sh k3s-offline
-      - name: Upload Python coverage data
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: python-coverage-${{ github.job }}
-          path: ${{ runner.temp }}/python-coverage
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 7
+      - *upload-coverage
 
   observability-offline:
     needs: [main-mode, prepare-ci-image]

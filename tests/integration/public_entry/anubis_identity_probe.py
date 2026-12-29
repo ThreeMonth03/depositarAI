@@ -1,183 +1,43 @@
 """Exercise the disposable entry. Cookie values stay in this process."""
 
 import errno
-import gzip
 import json
 import os
 import re
-import socket
-import ssl
 import sys
 import time
-from contextlib import ExitStack, closing, contextmanager
-from email.utils import parsedate_to_datetime
+from contextlib import closing
 from http.client import HTTPConnection
-from http.cookies import SimpleCookie
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import urlsplit
 
 from front_proxy_probe import (
-    TLSConnection,
     assert_local_error,
     assert_response_policy,
 )
+from probes import audit, client
+from probes.client import (
+    PASS_NAME,
+    PASS_PATH,
+    _cookie_header,
+    _issue_challenge,
+    _native_cookie,
+    _read_document,
+    _request,
+    _response_cookies,
+    _solve,
+)
 from public_entry_fixture import (
-    BROWSER_HEADERS,
     ORIGIN,
-    _challenge_proof,
     _read_challenge,
 )
 
-PASS_NAME = re.compile(r"techaro\.lol-anubis-auth-[0-9a-f]{8}\Z")
 GUEST_NAME = "__Host-depositar-guest"
-PROXY_TLS = False
-SPOOFED_ID = "0123456789abcdef" * 2
-AUDIT_QUERY = "synthetic_audit_query"
-AUDIT_AGENT = BROWSER_HEADERS["User-Agent"] + " synthetic-audit-agent"
-AUDIT_PATH = "/synthetic-audit-path"
-AUDIT_IP = "192.0.2.73"
-AUDIT_COOKIE = "synthetic-audit-cookie"
-PASS_PATH = "/.within.website/x/cmd/anubis/api/pass-challenge?"
 API_ROUTES = (
     ("GET", "/api/access"),
     ("POST", "/api/session"),
     ("POST", "/api/turn"),
 )
-
-
-def _request(
-    method,
-    path,
-    *,
-    cookie=None,
-    source="client-a",
-    extra=None,
-    payload=None,
-    timeout=None,
-):
-    connection = _connection(source, timeout=timeout)
-    headers = {
-        "Host": urlsplit(ORIGIN).netloc,
-        "Origin": ORIGIN,
-        "Accept-Encoding": "gzip",
-        **BROWSER_HEADERS,
-        "User-Agent": BROWSER_HEADERS["User-Agent"]
-        + " public-entry-contract-fixture",
-        "Connection": "close",
-    }
-    if cookie:
-        headers["Cookie"] = cookie
-    body = None
-    if method == "POST":
-        headers["Content-Type"] = "application/json"
-        body = json.dumps(payload or {})
-    headers.update(extra or {})
-    connection.request(method, path, body=body, headers=headers)
-    return connection.getresponse()
-
-
-def _read_document(response):
-    document = response.read()
-    if response.getheader("Content-Encoding") == "gzip":
-        return gzip.decompress(document)
-    return document
-
-
-def _connection(source, *, timeout=None):
-    if PROXY_TLS:
-        return TLSConnection(
-            source + "-office",
-            8443,
-            name=urlsplit(ORIGIN).hostname,
-            context=ssl.create_default_context(cafile="/office-ca.crt"),
-            timeout=timeout or 5,
-        )
-    return HTTPConnection(source + "-edge", 8080, timeout=timeout or 10)
-
-
-def _response_cookies(response):
-    cookies = SimpleCookie()
-    for value in response.headers.get_all("Set-Cookie", []):
-        cookies.load(value)
-    return cookies
-
-
-def _cookie_header(cookie):
-    return f"{cookie.key}={cookie.coded_value}"
-
-
-def _issue_challenge(source, extra=None):
-    # Reuse the bounded proof-of-work client from the HTTPS Compose fixture.
-    challenge_cookie = None
-
-    def fetch(url):
-        nonlocal challenge_cookie
-        response = _request(
-            "GET", url.removeprefix(ORIGIN), source=source, extra=extra
-        )
-        issued = _response_cookies(response)
-        challenge_cookie = "; ".join(
-            _cookie_header(cookie)
-            for cookie in issued.values()
-            if cookie.value
-        )
-        return response
-
-    data, difficulty = _read_challenge(fetch)
-    return _challenge_proof(data, difficulty), challenge_cookie
-
-
-def _solve(
-    lifetime_seconds, *, source="client-a", extra=None, has_max_age=True
-):
-    query, challenge_cookie = _issue_challenge(source, extra)
-    return _redeem(
-        query,
-        challenge_cookie,
-        lifetime_seconds,
-        source=source,
-        extra=extra,
-        has_max_age=has_max_age,
-    )
-
-
-def _redeem(
-    query,
-    challenge_cookie,
-    lifetime_seconds,
-    *,
-    source="client-a",
-    extra=None,
-    has_max_age=True,
-):
-    with _request(
-        "GET",
-        PASS_PATH + query,
-        cookie=challenge_cookie,
-        source=source,
-        extra=extra,
-    ) as response:
-        response.read()
-        assert response.status == 302, ("solve status", response.status)
-        if PROXY_TLS:
-            assert_response_policy(response.headers, hsts=True, challenge=True)
-        cookies = _response_cookies(response)
-        passes = [
-            item for name, item in cookies.items() if PASS_NAME.fullmatch(name)
-        ]
-        assert len(passes) == 1, "expected one suffixed Anubis pass"
-        cookie = passes[0]
-        expiry = parsedate_to_datetime(cookie["expires"])
-        issued = parsedate_to_datetime(response.headers["Date"])
-    assert cookie["secure"] and cookie["httponly"], "pass flags"
-    assert cookie["samesite"].lower() == "lax", "pass SameSite"
-    assert cookie["path"] == "/" and not cookie["domain"], "pass scope"
-    max_age = str(lifetime_seconds) if has_max_age else ""
-    assert cookie["max-age"] == max_age, "pass Max-Age"
-    assert abs((expiry - issued).total_seconds() - lifetime_seconds) <= 2, (
-        "pass lifetime"
-    )
-    return cookie, expiry.timestamp()
 
 
 def _admitted(method, path, cookie, *, issues_guest=True, source="client-a"):
@@ -323,18 +183,6 @@ def _expiry(lifetime_seconds):
     _denied("expired pass", header)
 
 
-def _native_cookie(source):
-    os.umask(0o077)
-    suffix = "-office-anubis" if PROXY_TLS else "-anubis"
-    path = Path("/tmp") / (source + suffix)
-    if path.exists():
-        return path.read_text()
-    item, _ = _solve(24 * 3600, source=source)
-    cookie = _cookie_header(item)
-    path.write_text(cookie)
-    return cookie
-
-
 def _reject_unverified_challenge():
     with _request(
         "GET", "/api/access", extra={"X-Depositar-Challenge": "YQ.Yg"}
@@ -449,7 +297,7 @@ def _native_turn(source, expected):
         **browser,
     ) as turn:
         assert turn.status == expected, ("native turn", turn.status)
-        if PROXY_TLS:
+        if client.PROXY_TLS:
             assert_response_policy(turn.headers, hsts=True)
         result = json.load(turn)
         if expected == 429:
@@ -568,90 +416,6 @@ def _proxy_local_denial_and_limit():
     _proxy_expensive_limit(source="client-a", before_limit=403)
 
 
-def _audit_id(response):
-    ids = response.headers.get_all("X-Request-ID")
-    assert ids and len(ids) == 1 and re.fullmatch("[0-9a-f]{32}", ids[0]), (
-        "expected one valid response ID"
-    )
-    assert ids[0] != SPOOFED_ID, "client selected the response ID"
-    return ids[0]
-
-
-def _audit_request(method, path, expected, *, extra=None, **options):
-    headers = {
-        "User-Agent": AUDIT_AGENT,
-        "X-Request-ID": SPOOFED_ID,
-        "X-Real-IP": AUDIT_IP,
-        "X-Forwarded-For": AUDIT_IP,
-        **(extra or {}),
-    }
-    with _request(method, path, extra=headers, **options) as response:
-        assert response.status == expected, ("audit status", response.status)
-        for scope in ("Global", "Network"):
-            assert f"X-{scope}-RateLimit-Remaining" not in response.headers
-        return _audit_id(response), response.read()
-
-
-def _audit_proof_request(
-    query, cookie, status, *, pass_issued=False, extra=None
-):
-    with _request(
-        "GET", PASS_PATH + query, cookie=cookie, extra=extra
-    ) as response:
-        if status == 429:
-            error = json.load(response)["error"]
-            assert error["code"] == "rate_limited", error
-            delay = error["retry_after_seconds"]
-            assert 550 < delay <= 600, delay
-            assert response.headers.get_all("Retry-After") == [str(delay)]
-        else:
-            response.read()
-        assert response.status == status, ("proof status", response.status)
-        passed = any(
-            PASS_NAME.fullmatch(name) and item.value
-            for name, item in _response_cookies(response).items()
-        )
-        assert passed == pass_issued, "pass_cookie"
-        return _audit_id(response)
-
-
-def _invalid_proof(query):
-    invalid = dict(parse_qsl(query))
-    digest = invalid["response"]
-    invalid["response"] = digest[:-1] + ("1" if digest[-1] == "0" else "0")
-    return urlencode(invalid)
-
-
-def _audit_proofs():
-    query, cookie = _issue_challenge("client-a")
-    ids = {
-        "challenge_rejected": _audit_proof_request(
-            _invalid_proof(query), cookie, 403
-        ),
-        "challenge_retry": _audit_proof_request(query, None, 302),
-        "challenge_passed": _audit_proof_request(
-            query, cookie, 302, pass_issued=True
-        ),
-    }
-    for measurement in (False, True):
-        extra = {"X-Fixture-IPv6": "1"} if measurement else None
-        query, cookie = _issue_challenge("client-a", extra)
-        for _ in range(12):
-            _audit_proof_request(
-                _invalid_proof(query), cookie, 403, extra=extra
-            )
-        if measurement:
-            _audit_proof_request(
-                query, cookie, 302, pass_issued=True, extra=extra
-            )
-        else:
-            _audit_proof_request(query, cookie, 429)
-            _solve(
-                24 * 3600
-            )  # A fresh challenge works over the same proxy path.
-    print(json.dumps(ids))
-
-
 def _saturation():
     cookie = _native_cookie("client-a")
     extra = {"X-Fixture-Saturated": "1"}
@@ -666,7 +430,7 @@ def _saturation():
             "GET", "/api/access", cookie=cookie, extra=extra
         ) as response:
             assert response.status == 429, response.status
-            rejected.append(_audit_id(response))
+            rejected.append(audit._audit_id(response))
             error = json.load(response)["error"]
             assert error == {"code": "rate_limited", "retry_after_seconds": 5}
     _admitted("GET", "/api/access", cookie)
@@ -691,131 +455,6 @@ def _version_transition(action, has_max_age):
         item, _ = _solve(lifetime, has_max_age=has_max_age)
         _admitted("GET", "/api/access", _cookie_header(item))
         state.unlink()
-
-
-def _search_session(source):
-    cookie = _native_cookie(source)
-    _, response = _audit_request(
-        "POST", "/api/session", 200, cookie=cookie, source=source
-    )
-    return cookie, json.loads(response)["token"]
-
-
-def _audit_turn(cookie, token, version, expected, *, source="client-a"):
-    return _audit_request(
-        "POST",
-        "/api/turn",
-        expected,
-        extra={"Authorization": "Bearer " + token, "x-request-id": "9" * 32},
-        cookie=cookie,
-        source=source,
-        payload={"query": AUDIT_QUERY, "version": version},
-    )
-
-
-def _audit_turns():
-    cookie, token = _search_session("client-a")
-    Path("/audit-secrets.json").write_text(
-        json.dumps(
-            {
-                "pass_cookie": cookie.split("=", 1)[1],
-                "search_token": token,
-            }
-        )
-    )
-    turn, _ = _audit_turn(cookie, token, 0, 200)
-    with _held_connections("conversation-api", 16):
-        unavailable, _ = _audit_turn(cookie, token, 1, 503)
-    return turn, unavailable
-
-
-def _audit_rate_limit():
-    for _ in range(35):
-        with _request("GET", "/healthz", source="client-b") as response:
-            if response.status == 429:
-                assert json.load(response)["error"]["code"] == "rate_limited"
-                return _audit_id(response)
-            assert response.status == 200, response.status
-            response.read()
-    raise AssertionError("APISIX did not rate limit the health route")
-
-
-def _audit_apisix_rejections():
-    source = "client-b"
-    cookie, token = _search_session(source)
-    for version in (0, 1):
-        _audit_turn(cookie, token, version, 200, source=source)
-    quota, body = _audit_turn(cookie, token, 2, 429, source=source)
-    assert json.loads(body)["error"]["code"] == "guest_quota_exceeded"
-    print(json.dumps({"quota": quota, "rate_limit": _audit_rate_limit()}))
-
-
-def _audit_rollback_turn(source):
-    cookie, token = _search_session(source)
-    turn, body = _audit_turn(cookie, token, 0, 200, source=source)
-    assert json.loads(body)["version"] == 1, "search turn committed"
-    print(turn)
-
-
-@contextmanager
-def _held_connections(peer, count):
-    with ExitStack() as held:
-        for _ in range(count):
-            connection = held.enter_context(
-                socket.create_connection((peer, 8000), timeout=2)
-            )
-            connection.sendall(b"GET /healthz HTTP/1.1\r\n")
-        # Give Uvicorn time to register the fixture connections.
-        time.sleep(0.1)
-        yield
-
-
-def _proxy_audit():
-    issued, _ = _audit_request("GET", "/verify", 403)
-    denied, _ = _audit_request(
-        "GET",
-        AUDIT_PATH + "?query=" + AUDIT_QUERY,
-        404,
-        cookie="fixture=" + AUDIT_COOKIE,
-        extra={
-            "Authorization": "Bearer " + AUDIT_COOKIE,
-            "X-Fixture-IPv6": "1",
-        },
-    )
-    gated, _ = _audit_request("POST", "/api/turn", 403)
-    turn, api_overload = _audit_turns()
-    with _held_connections("release-a", 32):
-        overload, body = _audit_request("GET", "/healthz", 502)
-        assert json.loads(body) == {"error": {"code": "bad_gateway"}}
-    print(
-        json.dumps(
-            {
-                "issued": issued,
-                "denied": denied,
-                "gated": gated,
-                "turn": turn,
-                "website_overload": overload,
-                "api_overload": api_overload,
-            }
-        )
-    )
-
-
-def _direct_audit():
-    edge, _ = _audit_request("GET", "/healthz", 200)
-    with closing(HTTPConnection("release-a", 8000, timeout=4)) as peer:
-        peer.request(
-            "GET",
-            "/_depositar_public/v1/auth",
-            headers={
-                "Host": urlsplit(ORIGIN).netloc,
-                "X-Request-ID": SPOOFED_ID,
-            },
-        )
-        with peer.getresponse() as response:
-            assert response.status == 401, response.status
-            direct = _audit_id(response)
-    print(json.dumps([edge, direct]))
 
 
 def _proxy_maintenance_limit():
@@ -1003,70 +642,60 @@ def _expect_protocol_mismatch(path, cookie, deadline):
     )
 
 
+def _invalid_proof_probe():
+    query, cookie = _issue_challenge("client-a")
+    audit._audit_proof_request(audit._invalid_proof(query), cookie, 403)
+
+
+def _binding_probe():
+    _binding()
+    print("cookie and binding passed")
+
+
+def _expiry_probe(seconds):
+    _expiry(int(seconds))
+    print("expiry passed")
+
+
+def main():
+    command, *args = sys.argv[1:]
+    client.PROXY_TLS = command == "office" or command.startswith("office-")
+    actions = {
+        "binding": _binding_probe,
+        "saturation": _saturation,
+        "version-transition": lambda action, age: _version_transition(
+            action, age == "1"
+        ),
+        "adaptive-before-restart": _adaptive_before_restart,
+        "adaptive-after-restart": _adaptive_after_restart,
+        "native": _native_turn,
+        "office": _native_turn,
+        "office-policy": _proxy_policy,
+        "office-local-denial-and-limit": _proxy_local_denial_and_limit,
+        "office-audit": audit._proxy_audit,
+        "office-audit-invalid-proof": _invalid_proof_probe,
+        "office-audit-proofs": audit._audit_proofs,
+        "office-audit-apisix": audit._audit_apisix_rejections,
+        "office-audit-rollback": audit._audit_rollback_turn,
+        "direct-audit": audit._direct_audit,
+        "office-maintenance-limit": _proxy_maintenance_limit,
+        "office-unavailable": _proxy_unavailable,
+        "office-without-browser-check": _proxy_without_browser_check,
+        "office-long-turn": _long_proxy_turn,
+        "office-guest-access": _proxy_guest_access,
+        "native-trace": _native_trace,
+        "mtls-keepalive": _mtls_keepalive,
+        "isolated": _isolated,
+        "incompatible": _incompatible,
+        "unverified-challenge": _reject_unverified_challenge,
+        "expiry": _expiry_probe,
+    }
+    if command in {"native", "office", "office-unavailable"}:
+        args[1] = int(args[1])
+    elif command == "office-guest-access":
+        args = list(map(int, args))
+    actions[command](*args)
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "binding":
-        _binding()
-        print("cookie and binding passed")
-    elif sys.argv[1] == "saturation":
-        _saturation()
-    elif sys.argv[1] == "version-transition":
-        _version_transition(sys.argv[2], sys.argv[3] == "1")
-    elif sys.argv[1] == "adaptive-before-restart":
-        _adaptive_before_restart()
-    elif sys.argv[1] == "adaptive-after-restart":
-        _adaptive_after_restart()
-    elif sys.argv[1] in {"native", "office"}:
-        PROXY_TLS = sys.argv[1] == "office"
-        _native_turn(sys.argv[2], int(sys.argv[3]))
-    elif sys.argv[1] == "office-policy":
-        PROXY_TLS = True
-        _proxy_policy()
-    elif sys.argv[1] == "office-local-denial-and-limit":
-        PROXY_TLS = True
-        _proxy_local_denial_and_limit()
-    elif sys.argv[1] == "office-audit":
-        PROXY_TLS = True
-        _proxy_audit()
-    elif sys.argv[1] == "office-audit-invalid-proof":
-        PROXY_TLS = True
-        query, cookie = _issue_challenge("client-a")
-        _audit_proof_request(_invalid_proof(query), cookie, 403)
-    elif sys.argv[1] == "office-audit-proofs":
-        PROXY_TLS = True
-        _audit_proofs()
-    elif sys.argv[1] == "office-audit-apisix":
-        PROXY_TLS = True
-        _audit_apisix_rejections()
-    elif sys.argv[1] == "office-audit-rollback":
-        PROXY_TLS = True
-        _audit_rollback_turn(sys.argv[2])
-    elif sys.argv[1] == "direct-audit":
-        _direct_audit()
-    elif sys.argv[1] == "office-maintenance-limit":
-        PROXY_TLS = True
-        _proxy_maintenance_limit()
-    elif sys.argv[1] == "office-unavailable":
-        PROXY_TLS = True
-        _proxy_unavailable(sys.argv[2], int(sys.argv[3]), sys.argv[4])
-    elif sys.argv[1] == "office-without-browser-check":
-        PROXY_TLS = True
-        _proxy_without_browser_check()
-    elif sys.argv[1] == "office-long-turn":
-        PROXY_TLS = True
-        _long_proxy_turn()
-    elif sys.argv[1] == "office-guest-access":
-        PROXY_TLS = True
-        _proxy_guest_access(*map(int, sys.argv[2:]))
-    elif sys.argv[1] == "native-trace":
-        _native_trace(sys.argv[2])
-    elif sys.argv[1] == "mtls-keepalive":
-        _mtls_keepalive()
-    elif sys.argv[1] == "isolated":
-        _isolated(sys.argv[2], sys.argv[3])
-    elif sys.argv[1] == "incompatible":
-        _incompatible()
-    elif sys.argv[1] == "unverified-challenge":
-        _reject_unverified_challenge()
-    else:
-        _expiry(int(sys.argv[2]))
-        print("expiry passed")
+    main()

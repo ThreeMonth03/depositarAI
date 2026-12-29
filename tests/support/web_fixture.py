@@ -48,6 +48,7 @@ from tests.support.language_fixture import (
     language_bundle,
     language_report,
 )
+from tests.support.private_files import private_text
 
 
 @cache
@@ -55,10 +56,7 @@ def key():
     """Write the API key into a folder that only this user can open."""
     folder = Path(tempfile.mkdtemp())
     atexit.register(shutil.rmtree, folder)
-    path = folder / "test-api-key"
-    path.write_text(KEY + "\n")
-    path.chmod(0o600)
-    return path
+    return private_text(folder / "test-api-key", KEY + "\n")
 
 
 @cache

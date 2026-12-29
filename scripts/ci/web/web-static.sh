@@ -11,7 +11,7 @@ CI_TEST_SUITE=web-lint NODE_OPTIONS="${NODE_OPTIONS:-} $reporters" npm --prefix 
 bash scripts/ci/web/web-contract.sh --check
 PYTHONPATH=src python3 -B -c '
 import json
-from tests.website_backend.test_shared_sessions import previous_turn
+from tests.website_backend.shared_sessions.fixtures import previous_turn
 print(json.dumps(previous_turn()))
 ' | (cd web && node contract.test.js)
 npm --prefix web run test:typecheck

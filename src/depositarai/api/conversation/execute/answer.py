@@ -25,8 +25,7 @@ FIRST_PAGE_CARDS = 10
 
 async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
     if not (
-        turn.settings.literal_search
-        or turn.crowded
+        turn.crowded
         or reply.status == "degraded"
         or reply.answer
         or (reply.reason == "catalog_count" and reply.search is None)
@@ -44,7 +43,11 @@ async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
 
 
 async def _finish_page(turn: TurnContext, reply: TurnResponse):
-    if isinstance(turn.request, TurnRequest) and not reply.is_catalog_count:
+    if (
+        not turn.settings.literal_search
+        and isinstance(turn.request, TurnRequest)
+        and not reply.is_catalog_count
+    ):
         reply = _with_file_notice(turn.request, reply)
         with suppress(TimeoutError):
             async with asyncio.timeout(turn.deadline - time.monotonic()):
@@ -55,7 +58,7 @@ async def _finish_page(turn: TurnContext, reply: TurnResponse):
     if reply.status != "ok" or found is None:
         return reply
     # A list without a subject stays in the order of its dates.
-    if found.ranking == "catalog-selection":
+    if turn.settings.literal_search or found.ranking == "catalog-selection":
         search = card_order.order_as_shown(found, turn.shown_ids)
         reply = reply.model_copy(update={"search": search})
     else:

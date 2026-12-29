@@ -260,10 +260,7 @@ def publish(
     )
     value = previous
     metadata = configmap["metadata"]
-    patch = [
-        {"op": "test", "path": "/metadata/" + field, "value": metadata[field]}
-        for field in ("uid", "resourceVersion")
-    ]
+    patch = refresh_cluster.guarded_patch(metadata, [], fence=False)
     if changed:
         raw = eligibility.encode(previous.version + 1, datasets)
         value = eligibility.parse(raw)
@@ -501,9 +498,7 @@ def run(
         routed = routed_inputs(cluster, config, fd, command=command)
         progress.stage = "change_list"
         configmap = cluster.get("configmap", routed.name)
-        previous = eligibility.parse(
-            configmap["data"][eligibility.FILE_NAME].encode("ascii")
-        )
+        previous, _ = withdrawal_status.read_list(configmap["data"])
         if command == LIST:
             return _list(previous, configmap["data"])
         progress.stage = "read_catalog"

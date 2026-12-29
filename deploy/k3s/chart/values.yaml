@@ -1,6 +1,7 @@
 # What you choose
 # Edit your copy of my-site/site.yaml. Run install --check on that file.
-# Helm alone needs a prepared release with images, inputs and a node.
+# It renders this chart with examples for all that the commands fill in.
+# helm template alone stops without them. It also needs --kube-version 1.36.0.
 # Apply a change with install or make release, because these also write the
 # files that the web servers read. With helm upgrade alone, a change of
 # page, operator.security, entry or entryPolicy does nothing, or only half:
@@ -34,10 +35,11 @@ site:
 # another catalog, title defaults to its English name and language to zh-TW.
 page: {}
 
-# Where the site keeps its data and passwords. Set the folder and the
-# sizes, in Mi or Gi, before the first installation and keep them. Later,
-# install refuses another folder and Kubernetes another size. The sizes
-# do not limit disk use on the host.
+# Where the site keeps its data and passwords. Set the folder before the
+# first installation and keep it, because install later refuses another.
+# With install, the sizes reserve and limit nothing on the disk, so leave
+# them out. Your own volumes may need others, in Mi or Gi. Kubernetes
+# refuses a change later.
 storage:
   # Give install a folder on this machine. A final slash is optional.
   # For a first install it must be empty or contain only the models folder.
@@ -189,6 +191,8 @@ entry:
 # Use /24 or narrower for IPv4 and /64 or narrower for IPv6.
 # Set observability_access to true only if you need to log visitors'
 # network addresses. By default the list is empty and logging is off.
+# The privacy page follows this setting without a listener too. Keep it
+# on after you close the entry, until the monitoring has deleted its logs.
 entryPolicy: {}
 
 # For a listener, set frontMachineListener to the full name and digest
@@ -203,9 +207,10 @@ images: {}
 # Give only names here, never passwords.
 inputs:
   # Leave empty to hide the download. To offer the catalog as a file,
-  # turn on the nightly refresh and write cache, the volume claim that
-  # install makes. The file appears after a successful refresh. Without
-  # install, name a claim that exists, because the chart cannot check it.
+  # write cache, the volume claim that install makes. The file appears
+  # after the first successful refresh. With the refresh off, it stays as
+  # it is, and a command that withdraws a dataset renews it. Without
+  # install, name a claim that exists, because the chart can't check it.
   catalogDownload: ""
   modelCache: ""  # Set by install.
   catalogBundle: ""  # Set by install.
@@ -280,8 +285,9 @@ logCleanupConfirmed: false
 rawQuestionEvents: false
 
 # To count visits by country, turn on collectCountry in monitoring
-# and give both names here. This needs the public entry. Leave both
-# empty to skip it.
+# and give both names here. This needs the public entry and no
+# entryPolicy.observability_access. Leave both empty to skip it.
+# Empty both and release the site before you remove the monitoring.
 countryCollector:
   namespace: ""  # The Kubernetes namespace of the monitoring.
   release: ""  # Its Helm release name.
@@ -333,7 +339,8 @@ aiConcurrency:
 
 # To restart a running Deployment, give its name a new string, for
 # example {web: restart-1}. Use frontMachineListener for the listener,
-# as in images. Leave empty for no restart.
+# as in images. Keep the string afterwards, because a change or its
+# removal restarts the program again.
 restartNonce: {}
 
 # What the commands fill in

@@ -22,6 +22,7 @@ from depositarai.catalog.policy import (
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
     inferred_region_text,
+    label_order,
 )
 
 from . import policy
@@ -322,7 +323,7 @@ def _display_formats(
                 )
             )
         },
-        key=lambda label: (label.casefold(), label),
+        key=label_order,
     )
 
 

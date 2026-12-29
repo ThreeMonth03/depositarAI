@@ -82,7 +82,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (refusal) (increase(depositar_turns_total{outcome=\"rejected\"}[1h]))",
+          "expr": "sum by (refusal) ((increase(depositar_turns_total{outcome=\"rejected\"}[1h]) or 0 * first_over_time(depositar_turns_total{outcome=\"rejected\"}[1h])) + (first_over_time(depositar_turns_total{outcome=\"rejected\"}[1h]) unless depositar_turns_total{outcome=\"rejected\"} offset 1h or 0 * first_over_time(depositar_turns_total{outcome=\"rejected\"}[1h])))",
           "legendFormat": "{{refusal}}",
           "datasource": {
             "type": "prometheus",
@@ -282,7 +282,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum by (action) (increase(depositar_interactions_total[1h])) - (sum by (action) (increase(depositar_feedback_replaced_total[1h])) or 0 * sum by (action) (increase(depositar_interactions_total[1h])))) or -sum by (action) (increase(depositar_feedback_replaced_total[1h]))",
+          "expr": "(sum by (action) ((increase(depositar_interactions_total[1h]) or 0 * first_over_time(depositar_interactions_total[1h])) + (first_over_time(depositar_interactions_total[1h]) unless depositar_interactions_total offset 1h or 0 * first_over_time(depositar_interactions_total[1h]))) - (sum by (action) ((increase(depositar_feedback_replaced_total[1h]) or 0 * first_over_time(depositar_feedback_replaced_total[1h])) + (first_over_time(depositar_feedback_replaced_total[1h]) unless depositar_feedback_replaced_total offset 1h or 0 * first_over_time(depositar_feedback_replaced_total[1h]))) or 0 * sum by (action) ((increase(depositar_interactions_total[1h]) or 0 * first_over_time(depositar_interactions_total[1h])) + (first_over_time(depositar_interactions_total[1h]) unless depositar_interactions_total offset 1h or 0 * first_over_time(depositar_interactions_total[1h]))))) or -sum by (action) ((increase(depositar_feedback_replaced_total[1h]) or 0 * first_over_time(depositar_feedback_replaced_total[1h])) + (first_over_time(depositar_feedback_replaced_total[1h]) unless depositar_feedback_replaced_total offset 1h or 0 * first_over_time(depositar_feedback_replaced_total[1h])))",
           "legendFormat": "{{action}}",
           "datasource": {
             "type": "prometheus",

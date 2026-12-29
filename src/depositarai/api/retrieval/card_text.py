@@ -12,6 +12,8 @@ from depositarai.catalog.resources import (
     MAX_COLUMNS,
     MAX_INDEX_TEXT_CHARS,
     MAX_RESOURCE_NAME_CHARS,
+    MAX_ROW_CHARS,
+    resource_text,
 )
 from depositarai.catalog.search_terms import (
     catalog_comparison_key,
@@ -154,11 +156,14 @@ def _one_row(description: str) -> str:
         part = part.strip()
         if not _ROW_SENTENCE.fullmatch(part):
             continue
+        try:
+            resource_text(part, MAX_ROW_CHARS, required=True)
+        except ValueError:
+            return ""
         if (
             sentence
             or _ROW_UNCERTAIN.search(part)
-            or len(part) > MAX_SUMMARY_CHARS
-            or _display_text(part, MAX_SUMMARY_CHARS) != part
+            or _display_text(part, MAX_ROW_CHARS) != part
         ):
             return ""
         sentence = part

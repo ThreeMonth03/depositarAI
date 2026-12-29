@@ -13,8 +13,8 @@ from depositarai.catalog.build.builder import build_bundle
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.conditions.predicates import FormatName
 from depositarai.operations.deployment.refresh.export import write_copy
-
-from .test_export import SKILL
+from tests.support.catalog_export import SKILL
+from tests.support.ckan import public_record
 
 
 def file(name: str, kind: str = "", **fields: str):
@@ -112,16 +112,11 @@ def choices(tmp_path_factory: pytest.TempPathFactory):
     """Let both choose from the same records, each named by what it has."""
     root = tmp_path_factory.mktemp("choices")
     packages = [
-        {
-            "id": f"00000000-0000-4000-8000-{number:012d}",
-            "name": f"rain-{number}",
-            "title": "rain",
-            "type": "dataset",
-            "private": False,
-            "state": "active",
-            "metadata_modified": "2026-01-01",
-            **fields,
-        }
+        public_record(
+            number,
+            name=f"rain-{number}",
+        )
+        | {"title": "rain", "metadata_modified": "2026-01-01", **fields}
         for number, fields in enumerate(DATASETS.values())
     ]
     source = root / "source.jsonl"

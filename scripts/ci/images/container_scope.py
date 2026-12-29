@@ -43,7 +43,10 @@ FULL_SCAN_PATHS = {
 } - PYTHON_LOCK_PATHS
 # The scan job of the extractor image also runs the tests of its client. They
 # start the image with the command, user and limits of the chart.
-EXTRACTOR_TESTS = "tests/integration/documents/test_extractor.py"
+EXTRACTOR_TESTS = {
+    "tests/integration/documents/test_extractor.py",
+    "tests/integration/documents/test_extractor_service.py",
+}
 
 
 def matches(pattern, path):
@@ -78,7 +81,7 @@ def extractor_test_paths():
         str(container_inventory.CHART),
         "scripts/ci/images/collect-extractor-jars.sh",
         *imported_files(
-            EXTRACTOR_TESTS, "scripts/ci/runner/unittest_proof.py"
+            *EXTRACTOR_TESTS, "scripts/ci/runner/unittest_proof.py"
         ),
     }
 
@@ -132,7 +135,7 @@ def main():
     checkout = Path.cwd()
     missing = sorted(
         path
-        for path in FULL_SCAN_PATHS | PYTHON_LOCK_PATHS | {EXTRACTOR_TESTS}
+        for path in FULL_SCAN_PATHS | PYTHON_LOCK_PATHS | EXTRACTOR_TESTS
         if not (checkout / path).is_file()
     )
     if missing:

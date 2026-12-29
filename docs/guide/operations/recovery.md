@@ -55,7 +55,8 @@ the refresh works](../operations.md#what-runs-when):
 1. [Compare what is running](#see-what-is-running) with what you saved. If you moved the searches to
    another catalog on purpose, or built the site again, leave this out: the next step checks it.
 2. Let go of the lock, and [check the refresh](nightly-refresh.md#check-it-without-running-it). This
-   passes only if the searches go to the right catalog, and exactly one API answers them.
+   passes only if the searches go to the right catalog, and exactly one API answers them. Without a
+   refresh, the [first commands below](#see-what-is-running) must show exactly one API with `true`.
 3. Take the maintenance page off, and search at once. If there are no results, show the page again.
 4. [Read the check](alarms.md#read-both-checks) of the machine in front. It must say `ok`.
 5. Turn on the timer of the refresh, unless it was off before the repair, and give back the lease
@@ -169,11 +170,11 @@ This can take 20 minutes. `status` and `reason` in the result say how you go on:
 
 | Result | What to do |
 | --- | --- |
-| `incomplete` with `slot_pending` | Go on. This is the normal result here. The source was asked about every dataset. |
+| `incomplete` with `slot_pending` | Go on, also with the exit code 1. This is the normal result here. The source was asked about every dataset. |
 | `incomplete` with `datasets_left` | There wasn't enough time for all datasets. Run the command again. |
 | `anomaly` | So many datasets are missing that the command took none of them out. [Look at the source, and accept the change](nightly-refresh.md#accept-a-large-change) if they are really gone. Then run the command again. If the source is wrong, wait until it is repaired. |
 | `skipped` | Another program has the lock. Wait for it, and run the command again. |
-| `failed` | If the source doesn't answer (`withdrawal_source_unavailable`), go on, because the hourly check asks it again. Otherwise, [repair the cause](withdraw-a-dataset.md#if-it-cant-be-taken-out), and run the command again. |
+| `failed` | If the source doesn't answer (`withdrawal_source_unavailable`), go back first. The check after that asks it again. With another `reason`, [repair the cause](withdraw-a-dataset.md#if-it-cant-be-taken-out), and run the command again. |
 
 Then go back:
 
@@ -183,7 +184,18 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 It moves the searches back to the old catalog and checks that it answers. **It worked if** it prints
 `rolled_back`, or `nothing_pending` when you run it once more. Otherwise, read `stage` and
-`exception`, repair the cause, and run it again. Then there are two ways to go on:
+`exception`, repair the cause, and run it again.
+
+<a id="ask-the-source-again"></a>**Before you open the site, ask the source once more** about the
+datasets of this catalog:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
+```
+
+**Go on only if** it prints `checked`. If the source doesn't answer, leave the site closed, and run
+the check again later. The table above explains `datasets_left`, `anomaly`, `skipped` and other
+faults. After an interrupted refresh, there are then two ways to go on:
 
 - **The machine has restarted:** leave the page on, and go on with step 5 of [After a restart of the
   machine](#after-a-restart-of-the-machine).
@@ -246,10 +258,11 @@ Keep the running version checked out. Let go of the refresh lock, because the co
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
 ```
 
-It checks the old catalog and its index, starts its search API if that is off, and moves the searches
-to it. Datasets that you or the hourly check have taken out stay out. **It worked if** it prints
-`restored` or `already_restored`. If you are also changing the program, continue with the
-older version now. Keep the page and both timers as they are.
+It checks the old catalog and its index, starts its search API if that is off, and moves the
+searches to it. Datasets that you or the hourly check have taken out stay out. **It worked if** it
+prints `restored` or `already_restored`. Then [ask the source](#ask-the-source-again), and open the
+site only after `checked`. If you are also changing the program, continue with the older version
+now. Keep the page and both timers as they are.
 
 **Until a night after a release ends with `refreshed`**, the site still searches the old
 catalog. If the previous slot belongs to another release, the command changes nothing and
@@ -289,11 +302,12 @@ change](release.md#see-what-would-change), and don't import images, because all 
 disk.
 
 1. This finds the disk with the images, and prints how full it is and how many bytes are missing. If
-    the node has all images of the version already, write `check` in place of `reserve`, which leaves
-    out the 12 GB. If it can't measure the disk, put `sudo` in front of `python3`:
+    the node has all images of the version already, write `check` in place of `reserve`, which
+    leaves out the 12 GB. If it can't measure the disk, put `sudo` in front of `python3`. In the
+    same shell, `install` and a release measure this disk too:
 
     ```sh
-    K3S_IMAGE_STORE=$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)
+    export K3S_IMAGE_STORE="$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)"
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 

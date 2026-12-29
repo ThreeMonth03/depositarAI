@@ -16,12 +16,12 @@ from depositarai.api.shared.admission import FairQueue, ScoreCacheSessionKey
 from depositarai.api.shared.backend_contract import before_deadline
 from depositarai.catalog import embedding
 from depositarai.reranker.contract import MODEL_REVISION
-from tests.api.retrieval.fixtures.search import ids
-from tests.api.retrieval.test_choice_search import (
+from tests.api.retrieval.fixtures.choices import (
     MAP,
     IndexServer,
     SealedSearch,
 )
+from tests.api.retrieval.fixtures.search import ids
 from tests.support.dataset_fixtures import (
     formats,
     ranked_with_digests,
@@ -210,7 +210,7 @@ class SearchWorkTests(SealedSearch):
         first = self.runner.run(search(request, "test", self.session))
         self.assertEqual("applied", first["rerank_status"])
         with patch(
-            "tests.api.retrieval.test_choice_search.rank_scores",
+            "tests.api.retrieval.fixtures.choices.rank_scores",
             side_effect=ranked_with_digests,
         ):
             changed = RetrievalRequest(query="rain", query_zh="水質")

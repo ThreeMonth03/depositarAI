@@ -100,16 +100,31 @@ change many datasets at once, and then the refresh can stop and keep the old cat
 
 ## Go back to the version before
 
-Find the copy that you made [before the new version](#keep-what-runs-now). This shows the commit of
-each copy, the newest first:
+[Set the names](install.md#set-the-names). Helm knows which version ran before. This prints the
+number, state, time and commit of each:
+
+```sh
+helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq -r '.[] | "\(.revision) \(.status) \(.updated)"' |
+  while read -r revision state updated; do
+    commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
+      --revision "$revision" --output json </dev/null | jq -r .sourceRevision)
+    echo "$revision $state $updated $commit"
+  done
+```
+
+The version that runs is `deployed`. From there, go up to the first line that says `superseded` and
+has another commit. This is the commit from before. Now find the copy that you made [before the new
+version](#keep-what-runs-now). This shows the commit of each copy, the newest first:
 
 ```sh
 ls -t ~/my-site-before.*/commit | xargs grep -H .
 ```
 
-`git -C ~/depositarAI rev-parse HEAD` prints the commit of the new version. `backup` is the newest
-folder with another one. If there is none, [take the settings from
-Helm](#no-copy-of-the-settings) before you go on:
+`backup` is the newest folder with the commit from before. If there is none, [take the settings from
+Helm](#no-copy-of-the-settings). If Helm knows no earlier version, because a [certificate had
+ended](#renew-the-certificates), take the newest folder with another commit than the version that
+runs:
 
 ```sh
 backup=    # the folder, without /commit
@@ -145,7 +160,8 @@ backup=    # the folder, without /commit
       the old version and its settings in step 5.
     - A refresh has switched since, and the new catalog is wrong or the old version can't read
       it. [Restore the previous catalog](recovery.md#restore-the-previous-catalog) now. Continue
-      only after `restored` or `already_restored`. If that copy is gone, rebuild in step 5.
+      only after `restored` or `already_restored`, and open the site only after `checked`. If that
+      copy is gone, rebuild in step 5.
 
 4. Copy the settings from before, and set `refresh: {enabled: false}` in the copy so that the
    timers stay off.
@@ -184,25 +200,12 @@ longer public, so [do it yourself](withdraw-a-dataset.md) if you hear of one. Wh
 corrected version, [check the serving catalog](recovery.md#see-what-is-running), and [get
 the new version](#get-a-new-version) with your usual settings. That turns the timers on again.
 
-<a id="no-copy-of-the-settings"></a>**If you have no copy of the settings,** Helm still knows the
-last versions. This prints the number, state, time and commit of each:
-
-```sh
-helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq -r '.[] | "\(.revision) \(.status) \(.updated)"' |
-  while read -r revision state updated; do
-    commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
-      --revision "$revision" --output json </dev/null | jq -r .sourceRevision)
-    echo "$revision $state $updated $commit"
-  done
-```
-
-The version that runs is `deployed`. From there, go up to the first line that says `superseded` and
-has another commit. This is the commit from before, and the number at its start is the revision.
-`helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --revision` with this number shows
-the settings of that time. Make a copy of your folder, and change its `site.yaml` to these settings.
-Take only what you know from your own file. For a listener, keep `images.frontMachineListener`. Leave
-out the other images and `sourceRevision`. The present logo and agents stay:
+<a id="no-copy-of-the-settings"></a>**If you have no copy of the settings,** Helm still has them.
+`helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --revision` with the number of the
+version from before shows them. Make a copy of your folder, and change its `site.yaml` to these
+settings. Take only what you know from your own file. For a listener, keep
+`images.frontMachineListener`. Leave out the other images and `sourceRevision`. The present logo and
+agents stay:
 
 ```sh
 good_commit=    # the commit from before
