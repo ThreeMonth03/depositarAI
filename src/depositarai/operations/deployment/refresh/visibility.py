@@ -260,10 +260,7 @@ def publish(
     )
     value = previous
     metadata = configmap["metadata"]
-    patch = [
-        {"op": "test", "path": "/metadata/" + field, "value": metadata[field]}
-        for field in ("uid", "resourceVersion")
-    ]
+    patch = refresh_cluster.guarded_patch(metadata, [], fence=False)
     if changed:
         raw = eligibility.encode(previous.version + 1, datasets)
         value = eligibility.parse(raw)
