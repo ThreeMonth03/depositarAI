@@ -795,6 +795,8 @@ class RetrievalResultTests(unittest.TestCase):
         card = found.cards()[0]
         self.assertEqual(card["language"], row["language"])
         self.assertEqual(card["presentation"], row["presentation"])
+        with self.assertRaises(ResultError):
+            results.validate_result({**row, "language": "English"})
         for years in ([1949], [2100], [1950, 1950]):
             with self.subTest(years=years), self.assertRaises(ResultError):
                 row["presentation"] = {"filename_years": years}

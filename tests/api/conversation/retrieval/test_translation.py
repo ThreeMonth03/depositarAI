@@ -28,6 +28,20 @@ from tests.support.recall_fixture import RecordingIndex
 
 
 class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_new_subject_cannot_shorten_a_column_name(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        backend = ConversationFixture()
+        engine = ConversationEngine(backend.retrieval_settings, backend)
+        backend.plan = {**PLAN, "topic": "PM2"}
+        backend.retrieval = report("PM2", count=1)
+        row = backend.retrieval["results"][0]
+        row["resource_context"] = [
+            csv_context(row["url"], IDS[0], "air.csv", ["PM2", "PM2.5"])
+        ]
+        reply = await engine.turn(TurnRequest(query="PM2.5"), "test")
+        [file] = reply.search.cards[0].resource_context
+        self.assertEqual([1], file.matching_columns)
+
     async def test_csv_only_keeps_the_columns_of_the_current_topic(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         backend = ConversationFixture()

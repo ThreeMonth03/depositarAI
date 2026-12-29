@@ -5,11 +5,11 @@ import asyncio
 from depositarai.api.conversation import cues
 from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.schemas import RetrievalRequest
-from tests.api.retrieval.fixtures.choices import SealedSearch
+from tests.api.retrieval.fixtures.choices import SuggestionCase
 from tests.support.dataset_fixtures import formats
 
 
-class AlternativeTests(SealedSearch):
+class AlternativeTests(SuggestionCase):
     def test_punctuation_between_han_characters_survives_worker_checks(self):
         self.publish({"river": {"title": "河川水質"}})
         for query, translation in (("水-質", None), ("water", "水-質")):
@@ -55,6 +55,22 @@ class AlternativeTests(SealedSearch):
             )
         )
         self.assertEqual(["city"], reply["alternatives"]["publisher"])
+
+    def test_extra_words_do_not_shorten_the_list_of_other_publishers(self):
+        self.publish(
+            {
+                "one": {"title": "Typhoons"},
+                "two": {
+                    "title": "Typhoons",
+                    "organization": {"title": "Bay", "id": "b", "name": "b"},
+                },
+            }
+        )
+        reply = self.search(
+            {"topic": "typhoons", "publisher": formats(["Bay"])},
+            retrieval_text={"query": "typhoons", "search_words": "wind"},
+        )
+        self.assertEqual(["研究室"], reply["alternatives"]["publisher"])
 
     def test_a_second_publisher_costs_no_further_index_request(self):
         def dataset(name, title):

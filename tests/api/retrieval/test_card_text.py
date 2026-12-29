@@ -434,6 +434,13 @@ class CardTextTests(CardPresentationFixture):
         self.document["notes"] = "發布者描述的測站資料"
         self.assertNotIn("summary", self.presentation())
 
+    def test_columns_at_the_limit_still_supply_a_summary(self):
+        columns = [str(i).zfill(64) for i in range(32)]
+        self.document["resource_context"][0]["columns"] = columns
+        summary = self.presentation()["summary"]
+        self.assertEqual("archived_extract", summary["source"])
+        self.assertEqual("、".join(columns)[:317] + "...", summary["text"])
+
     def test_processing_steps_with_a_description_or_a_fallback(self):
         self.document["notes"] = "河口測站的逐月觀測資料"
         self.assertNotIn("process_step", self.presentation())
@@ -503,6 +510,9 @@ class CardTextTests(CardPresentationFixture):
                 self.assertEqual(expected, _display_text(raw, len(raw)))
 
     def test_summary_respects_limits_before_redaction(self):
+        for size, shown in ((320, "水" * 320), (321, "水" * 317 + "...")):
+            self.metadata["remarks"] = "水" * size
+            self.assertEqual(shown, self.presentation()["summary"]["text"])
         limit = STRING_LIMITS["remarks"]
         self.metadata.update(remarks="校正。 " * (limit // 4))
         self.assertEqual(limit, len(self.metadata["remarks"]))

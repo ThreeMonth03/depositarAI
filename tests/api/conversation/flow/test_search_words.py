@@ -10,6 +10,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.shared.stages import capture_stages
 from tests.api.conversation.fixtures.agents import SETTINGS
 from tests.support.dataset_fixtures import (
     ConversationFixture,
@@ -34,7 +35,9 @@ def test_search_words_with_a_preferred_place(monkeypatch):
         }
     )
     engine = ConversationEngine(SETTINGS, backend)
-    reply = asyncio.run(engine.turn(request, "test"))
+    with capture_stages(True) as trace:
+        reply = asyncio.run(engine.turn(request, "test"))
+    assert trace.planning["Commit"]["outcomes"]["place"] == ["rank_only"]
     (payload,) = [p for op, p, _ in backend.calls if op == "retrieve"]
     assert payload["query"] == "雲林 水質"
     assert payload["alternates"] == [
@@ -47,6 +50,55 @@ def test_search_words_with_a_preferred_place(monkeypatch):
     assert words["your_words"] == "水質"
     assert words["translation"] == "water quality"
     assert words["also_looked_for"] == ["WQ", "W Q"]
+
+
+def test_a_repeat_keeps_the_sites_extra_words_once(monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    request = ConditionEditRequest.model_validate(
+        {
+            "state": {"topic": "水質"},
+            "edit": {"op": "repeat"},
+            "retrieval_text": {
+                "query": "水質",
+                "query_en": ["water quality"],
+                "search_words": "鹽度",
+            },
+        }
+    )
+    engine = ConversationEngine(SETTINGS, ConversationFixture())
+    reply = asyncio.run(engine.turn(request, "test"))
+    assert reply.state.topic == "水質"
+    assert reply.ranking_query == "水質 鹽度"
+    assert reply.search_words.also_looked_for == ["鹽度"]
+
+
+def test_a_place_choice_that_changes_the_topic_drops_old_words(monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    request = ConditionEditRequest(
+        state={
+            "topic": "嘉義 水質",
+            "place_choices": {
+                "嘉義": {
+                    "topic": "水質",
+                    "areas": ["prefer:10010", "prefer:10020"],
+                }
+            },
+        },
+        edit={
+            "op": "add",
+            "value": {
+                "group": "place_choice",
+                "name": "嘉義",
+                "code": "10010",
+            },
+        },
+        retrieval_text={"query": "嘉義 水質", "search_words": "鹽度"},
+    )
+    engine = ConversationEngine(SETTINGS, ConversationFixture())
+    reply = asyncio.run(engine.turn(request, "test"))
+    assert reply.state.topic == "水質"
+    assert reply.retrieval_text.search_words is None
+    assert "鹽度" not in reply.ranking_query
 
 
 @pytest.mark.parametrize(
@@ -70,6 +122,7 @@ def test_search_words_distinguish_no_other_form_from_failure(
     words = reply.model_dump()["search_words"]
     assert words["translation"] is None
     assert words["translation_unavailable"] is failed
+    assert ("translation_unavailable" in reply.warning_codes) is failed
     assert ("conversation_translation_failed" in caplog.text) is failed
     assert "conversation_translate" in reply.timing_ms
 
