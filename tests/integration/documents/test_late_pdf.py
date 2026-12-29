@@ -4,7 +4,7 @@ import re
 
 from depositarai.operations.documents import extractor
 from depositarai.serialization import strict_json
-from tests.integration.documents.test_extractor import (
+from tests.integration.documents.fixtures import (
     SOURCE,
     TITLE,
     compile_parser,

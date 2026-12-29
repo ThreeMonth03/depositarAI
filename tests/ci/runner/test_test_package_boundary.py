@@ -26,7 +26,10 @@ BARE_MODULE = re.compile(
 # Each tuple permits one reference to that module in that file.
 EXCEPTIONS = {
     # The extractor test runs with unittest beside its image build.
-    "scripts/ci/jobs.toml": ("tests.integration.documents.test_extractor",),
+    "scripts/ci/jobs.toml": (
+        "tests.integration.documents.test_extractor",
+        "tests.integration.documents.test_extractor_service",
+    ),
     # These tests run with unittest inside the built API image.
     "scripts/ci/images/check-api-image.sh": (
         "tests.deployment.edge_tls.test_runtime_tls_defaults",

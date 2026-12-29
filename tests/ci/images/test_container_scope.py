@@ -82,6 +82,14 @@ class ScopeTests(unittest.TestCase):
             ("deploy/docker/opensearch/.dockerignore", {"opensearch-search"}),
             ("deploy/docker/extractor/log4j2.xml", {"resource-extractor"}),
             (
+                "tests/integration/documents/test_extractor_service.py",
+                {"resource-extractor"},
+            ),
+            (
+                "tests/integration/documents/fixtures.py",
+                {"resource-extractor"},
+            ),
+            (
                 "tests/integration/documents/test_extractor.py",
                 {"resource-extractor"},
             ),

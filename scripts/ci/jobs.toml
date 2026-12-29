@@ -275,11 +275,14 @@ scope = "built_images"
 command = "bash scripts/ci/images/build-scan-image.sh"
 
 [jobs.scan-extractor]
-suites = ["unittest/tests.integration.documents.test_extractor"]
+suites = [
+  "unittest/tests.integration.documents.test_extractor",
+  "unittest/tests.integration.documents.test_extractor_service",
+]
 # The parser tests run both in core-host and against the scanned image.
 container_only = [
-  "unittest/tests.integration.documents.test_extractor.LeftProcessTests",
-  "unittest/tests.integration.documents.test_extractor.ServiceTests",
+  "unittest/tests.integration.documents.test_extractor_service.LeftProcessTests",
+  "unittest/tests.integration.documents.test_extractor_service.ServiceTests",
 ]
 workflow = "container-images"
 job = "scan"
@@ -290,7 +293,7 @@ scope = "extractor_image"
 command = '''
 bash scripts/ci/images/collect-extractor-jars.sh
 image=$(< "$RUNNER_TEMP/image.id")
-DEPOSITAR_TEST_EXTRACTOR_IMAGE=$image python3 -B -m scripts.ci.runner.unittest_proof tests.integration.documents.test_extractor
+DEPOSITAR_TEST_EXTRACTOR_IMAGE=$image python3 -B -m scripts.ci.runner.unittest_proof tests.integration.documents.test_extractor tests.integration.documents.test_extractor_service
 '''
 
 [jobs.scan]

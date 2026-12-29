@@ -16,7 +16,7 @@ import pytest
 from conftest import docker_suites
 from depositarai.operations.shared.paths import repository_root
 from scripts.ci.runner import ci_image_run, ci_job
-from tests.integration.documents import test_extractor
+from tests.integration.documents import fixtures
 
 ROOT = repository_root()
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -265,27 +265,36 @@ def test_every_test_file_belongs_to_one_job(checkout):
 
 def test_only_the_parser_runs_without_the_scanned_image(checkout):
     path = "tests/integration/documents/test_extractor.py"
-    classes = ("ExtractorRuntimeTests", "LeftProcessTests", "ServiceTests")
-    source = "import unittest\n" + "".join(
-        f"class {name}(unittest.TestCase):\n    def test_probe(self): pass\n"
-        for name in classes
-    )
-    write_test(checkout, path, source)
+    service = "tests/integration/documents/test_extractor_service.py"
+    classes = {
+        path: ("ExtractorRuntimeTests",),
+        service: ("LeftProcessTests", "ServiceTests"),
+    }
+    for file, names in classes.items():
+        source = "import unittest\n" + "".join(
+            f"class {name}(unittest.TestCase):\n"
+            "    def test_probe(self): pass\n"
+            for name in names
+        )
+        write_test(checkout, file, source)
     result = run(checkout, "core-host", "--collect-only")
     assert result.returncode == 0, result.stdout + result.stderr
     assert [line for line in result.stdout.splitlines() if "::" in line] == [
         f"{path}::ExtractorRuntimeTests::test_probe"
     ]
 
-    # The scan runs the whole module with unittest, including the parser.
+    # The image job runs both the parser and service suites.
     job = JOBS["scan-extractor"]
-    (suite,) = job["suites"]
-    module = suite.removeprefix("unittest/")
-    assert module in job["command"]
-    loaded = unittest.defaultTestLoader.loadTestsFromName(module)
-    assert {type(test).__name__ for group in loaded for test in group} == set(
-        classes
-    )
+    modules = [suite.removeprefix("unittest/") for suite in job["suites"]]
+    assert modules == [
+        file.removesuffix(".py").replace("/", ".") for file in classes
+    ]
+    assert job["command"].split()[-len(modules) :] == modules
+    for module, names in zip(modules, classes.values(), strict=True):
+        loaded = unittest.defaultTestLoader.loadTestsFromName(module)
+        assert {
+            type(test).__name__ for group in loaded for test in group
+        } == set(names)
 
 
 def test_a_missing_compiler_fails_ci(monkeypatch, tmp_path):
@@ -293,10 +302,10 @@ def test_a_missing_compiler_fails_ci(monkeypatch, tmp_path):
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("CI_ENV", raising=False)
     with pytest.raises(unittest.SkipTest, match="javac"):
-        test_extractor.compile_parser(tmp_path)
+        fixtures.compile_parser(tmp_path)
     monkeypatch.setenv("CI", "true")
     with pytest.raises(AssertionError, match="javac"):
-        test_extractor.compile_parser(tmp_path)
+        fixtures.compile_parser(tmp_path)
 
 
 @pytest.mark.parametrize(
