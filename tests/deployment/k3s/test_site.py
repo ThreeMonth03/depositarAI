@@ -538,6 +538,11 @@ def test_site_names_the_file_that_led_it_to_the_cluster(
     site.extra = True
     assert cli.main(["site"]) == 1
     assert f"Kubeconfig {site.kubeconfig}\n" in capsys.readouterr().out
+    # The name matters most when this cluster doesn't answer.
+    site.denied = True
+    result = report(capsys, code=1)
+    assert result["kubeconfig"] == site.kubeconfig
+    assert result["hint"].startswith("Cannot read the cluster.")
 
 
 def test_two_sites_require_selection(site, capsys):

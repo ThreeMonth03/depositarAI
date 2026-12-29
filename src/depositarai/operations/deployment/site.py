@@ -655,11 +655,12 @@ def main(argv: Sequence[str] | None = None):
         report = {"hint": str(error)}
     except ERRORS:
         report = {
+            "kubeconfig": os.environ.get("KUBECONFIG"),
             "hint": (
                 "Cannot read the cluster. See whether k3s runs: "
                 "sudo systemctl status k3s\n"
                 f"If it does, try {CLUSTER_HINT}"
-            )
+            ),
         }
     if args.json:
         print(json.dumps(report, ensure_ascii=False))
