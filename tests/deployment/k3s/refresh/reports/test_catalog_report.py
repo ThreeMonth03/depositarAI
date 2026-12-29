@@ -26,7 +26,7 @@ from tests.website_backend.test_dataset_page import entries
 from .test_file_problems import ReportFixture, save
 
 
-class CatalogReport(ReportFixture):
+class CatalogFixture(ReportFixture):
     command = "catalog-report"
 
     def setUp(self):
@@ -40,9 +40,11 @@ class CatalogReport(ReportFixture):
         source = self.root / "input.jsonl"
         source.write_text("".join(json.dumps(row) + "\n" for row in rows))
         built = build_bundle(source, self.cache, resource_context=files)
-        self.active = self.catalog_identity(built)
+        self.active = {**self.catalog_identity(built), "slot": "first"}
         save(self.config, {"root": str(self.root), "seed": self.active})
 
+
+class CatalogReport(CatalogFixture):
     def page(self, identifier):
         settings = Settings(
             "a" * 40,
@@ -142,6 +144,7 @@ class CatalogReport(ReportFixture):
             self.report("--dataset", identifier, code=1)
         for options in (
             ("--csv", "--dataset", dataset()["id"]),
+            ("--csv", "--advertising"),
             ("--publisher", "x"),
         ):
             with self.assertRaises(SystemExit):

@@ -41,6 +41,15 @@ PAUSE_SECONDS = 5 * 60
 LOAD_SECONDS = 120
 
 
+def is_loaded(client: AnswerModelClient, digest: str):
+    """Say whether this model is on the cards now."""
+    ollama = cast("ModelTransport", client.transport)
+    # It refuses this address, so this goes to Ollama directly.
+    request = HTTPRequest("GET", ollama.origin + "/api/ps", ())
+    loaded = ollama.transport.send(request, timeout=5, max_bytes=65536)
+    return bool(resident_model(strict_json(loaded.body), client.model, digest))
+
+
 def ask(
     client: AnswerModelClient,
     prompt: str,
@@ -51,11 +60,7 @@ def ask(
 ):
     """Ask once without reasoning. An incomplete reply counts as empty."""
     time.sleep(GAP_SECONDS)
-    ollama = cast("ModelTransport", client.transport)
-    # It refuses this address, so this goes to Ollama directly.
-    request = HTTPRequest("GET", ollama.origin + "/api/ps", ())
-    loaded = ollama.transport.send(request, timeout=5, max_bytes=65536)
-    if resident_model(strict_json(loaded.body), MODEL, MODEL_SHA) is None:
+    if not is_loaded(client, MODEL_SHA):
         time.sleep(PAUSE_SECONDS)
         # Loaded by the question itself, Gemma would keep a visitor waiting
         # for longer than CHECK_TIMEOUT_S in scope.py.
@@ -80,28 +85,28 @@ def _load(client: AnswerModelClient, model: str):
         raise ValueError(f"Ollama can't load {model}")
 
 
-def _ollama(config: Mapping[str, Any]):
-    """Return the way to the model, or why there is nothing to do."""
+def site_api(config: Mapping[str, Any]):
+    """Return the cluster, and the container of the API in use."""
     with active_catalog(config) as (_, active, _):
         slot = active["slot"]
     cluster = Cluster(config, time.monotonic() + 60)
     spec = cluster.get("deployment", name(slot))["spec"]["template"]["spec"]
-    [api, *_] = spec["containers"]
-    if all(mount["name"] != "found-facts" for mount in api["volumeMounts"]):
-        return "Nothing to do: inputs.foundFacts is empty."
+    return cluster, spec["containers"][0]
+
+
+def connect(cluster: Cluster, api: Mapping[str, Any], *model: str):
+    """Return the client for this name and digest, or why there is none."""
     # The chart sets one of these if no model for answers is on a card here.
     names = ("ANSWER_ADDRESS", "ANSWER_CPU", "LITERAL_SEARCH")
-    if {f"SEARCH_API_{n}" for n in names} & {
-        row["name"] for row in api["env"]
-    }:
-        return "Nothing to do: no answer model runs on a card of this machine."
+    given = {row["name"] for row in api["env"]}
+    if any(f"SEARCH_API_{key}" in given for key in names):
+        return "no answer model runs on a card of this machine"
     service = ModelService(f"http://{cluster.peer('answer-model')}:11434")
     ollama = ModelTransport("answer", keep_alive=-1, service=service)
     try:
-        return AnswerModelClient(ollama, MODEL, MODEL_SHA)
+        return AnswerModelClient(ollama, *model)
     except ValueError:
-        needed = f"the site's Ollama needs {MODEL}"
-        return f"Nothing to do: {needed}. See the handbook."
+        return f"the site's Ollama needs {model[0]}. See the handbook"
 
 
 def _night(config: Mapping[str, Any]):
@@ -110,9 +115,12 @@ def _night(config: Mapping[str, Any]):
 
     file, limit = found_facts.ANSWERS_FILE, found_facts.MAX_ANSWERS_BYTES
     end = time.monotonic() + MAX_SECONDS
-    client = _ollama(config)
+    cluster, api = site_api(config)
+    if all(mount["name"] != "found-facts" for mount in api["volumeMounts"]):
+        return "Nothing to do: inputs.foundFacts is empty."
+    client = connect(cluster, api, MODEL, MODEL_SHA)
     if isinstance(client, str):
-        return client
+        return f"Nothing to do: {client}."
     asker = partial(ask, client, max_tokens=MAX_TOKENS)
     bundle, checks = checked_catalog(config)
     asked = (found_facts.question(bundle, *row) for row in checks.items())

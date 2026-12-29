@@ -277,6 +277,44 @@ shape, for example. You can tell the publisher about it.
 [A link from your CKAN site](another-ckan-site.md#a-link-from-your-ckan-site) shows the publishers
 the way to the page.
 
+### Find uploads that may be advertising
+
+With `--advertising`, the same command lists groups of uploads, and the language model of the site
+says what it thinks of each one:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py catalog-report "$REFRESH_CONFIG" --advertising
+```
+
+For example:
+
+```text
+Maybe advertising: loans.example, 3 datasets, no organisation, 2026-10-29 to 2026-11-02
+  https://data.example.org/dataset/loan-rates  Loan rates by city
+  https://data.example.org/dataset/loan-tips  Ten tips for a cheap loan
+  https://data.example.org/dataset/loan-survey  Survey on loans 2026
+Looks ordinary: river.example, 5 datasets, River Lab, 2026-03-01 to 2026-03-20
+```
+
+| Word | What it means |
+| --- | --- |
+| **Maybe advertising** | The uploads seem to bring visitors to a business. The model can be wrong, so look at the datasets before you [withdraw one](withdraw-a-dataset.md). |
+| **Looks ordinary** | They seem to share data, and the website is their source or their project. This can be wrong too, so look at a group that you don't expect. |
+| **No answer** | The model wasn't asked, or its reply was unusable. Look at the datasets yourself. If all groups say so, check the Pod `answer-model`. |
+
+A group has at least three datasets of one organisation, or of none, that were created within 30
+days and whose texts contain a link (`https://…`) to the same website. **An empty list proves
+nothing:** links in files, and addresses without `http://` or `https://`, aren't read. The addresses
+of the files don't count either, and uploads that link to several websites can stand in several
+groups.
+
+**Run it when few people search:** each question holds the model for about three seconds. The command
+asks only gpt-oss 20B, because we have tested no other model for this, and only while it is on the
+cards of this machine. Otherwise the first line says why there is no answer, for example while [AI
+looks for missing entries](#let-ai-look-for-missing-entries).
+
+The list is only for you. No page of the site calls a dataset advertising.
+
 ### Let AI look for missing entries
 
 Often a publisher leaves an entry empty, but describes the same thing elsewhere in the record. If you
@@ -337,13 +375,13 @@ unit=depositarai-k3s-find-facts.service
 sudo journalctl --since "1 day ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-**During this time, a search can take longer.** Ollama keeps only one of the two models on the cards,
-so the answer model must first come back. This took about 11 seconds on our two cards. If Gemma is
-reading a record at that moment, the search waits for that too, up to 15 seconds more. In rare cases,
-the model changes twice within one search. The check of each message waits for up to 30 seconds, so
-the site doesn't miss a call for help because of this. After a search, the program waits for five
-minutes before it goes on. At its end, it loads the answer model again, also after an error or if you
-stop it.
+**During this time, a search can take longer.** Ollama keeps only one of the two models on the
+cards, so the answer model must first come back. This took about 11 seconds on our two cards. If
+Gemma is reading a record at that moment, the search waits for that too, up to 15 seconds more. In
+rare cases, the model changes twice within one search. The check of each message waits for up to 30
+seconds, so it also works during such a change. After a search, the program waits for five minutes
+before it goes on. At its end, it loads the answer model again, also after an error or if you stop
+it.
 
 **Do you want to release at this time?** Then stop the program first. It keeps the answers that it has:
 

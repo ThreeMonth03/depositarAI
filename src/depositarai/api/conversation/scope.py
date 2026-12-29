@@ -17,7 +17,7 @@ from .wire.types import TurnRequest
 
 # Both checks of a message wait so long for a model. At night, the answer model
 # can need 26 s to come back: 15 for a question of find_facts.py, 11 to load.
-# If they gave up before, a call for help could become a search.
+# The checks must still be waiting then.
 CHECK_TIMEOUT_S = 30
 # The classifier learns how a question about data is handled: it becomes a
 # search for datasets that may hold the answer.

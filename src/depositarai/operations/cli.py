@@ -23,7 +23,7 @@ MODULES = {
     ),
     "catalog-report": (
         "depositarai.operations.deployment.refresh.catalog_report",
-        "show how complete the descriptions in the catalog are",
+        "show how complete descriptions are, or list possible advertising",
     ),
     "check-search-quality": (
         "depositarai.operations.evaluation.quality",

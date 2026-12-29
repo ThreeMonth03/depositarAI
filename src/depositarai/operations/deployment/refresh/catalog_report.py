@@ -107,10 +107,17 @@ def main(set_site: Callable[[object], None]):
     options.add_argument(
         "--csv", action="store_true", help="one row per entry"
     )
+    options.add_argument(
+        "--advertising", action="store_true", help="list possible advertising"
+    )
     args = parser.parse_args()
     try:
         config = settings(args.config, set_site)
-        _, checks = checked_catalog(config)
+        bundle, checks = checked_catalog(config)
+        if args.advertising:
+            from . import upload_groups  # It binds the site, too.
+
+            return upload_groups.show(config, bundle, checks)
         if args.dataset is not None and args.dataset not in checks:
             raise LookupError
     except (*READ_ERRORS, HTTPException, SubprocessError) as error:
