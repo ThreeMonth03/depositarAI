@@ -482,11 +482,14 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   await page.goto("/");
   await expect(page).toHaveTitle("depositar AI");
   await expect(
-    page.getByRole("link", { name: "depositar AI 首頁" }),
+    page.getByRole("heading", { level: 1, name: "depositar AI" }),
   ).toBeVisible();
   await expect(page.getByText("私有試用", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/搜尋紀錄的保存期限/)).toBeHidden();
   await ask(page, "找 2025 年的氣候資料");
+  await expect(
+    page.getByRole("link", { name: "depositar AI 首頁" }),
+  ).toBeVisible();
   await page.locator(".more-results-toggle").click();
   await expect(page.locator(".unknown").first()).toBeVisible();
   const sourceScope = page.locator(
@@ -594,12 +597,8 @@ test("search artwork is bundled locally and loads under the existing CSP", async
       externalRequests.push(entry.url());
   });
   await page.goto("/");
-  const brand = page
-    .getByRole("banner")
-    .getByRole("link", { name: "depositar AI 首頁" });
-  await expect(
-    page.getByRole("heading", { level: 1 }).getByText("AI", { exact: true }),
-  ).toHaveText("AI");
+  const brand = page.getByRole("heading", { level: 1 });
+  await expect(brand.getByText("AI", { exact: true })).toHaveText("AI");
   const logo = brand.locator("img");
   await expect(logo).toBeVisible();
   await expect(logo).toHaveAttribute("alt", "");

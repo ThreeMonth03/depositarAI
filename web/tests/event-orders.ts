@@ -536,13 +536,13 @@ export async function tryOrders(options: Options) {
     }
 
     function press(button: HTMLButtonElement, name: string) {
-      const isReset = button.className === "reset";
+      const isReset = button.classList.contains("reset");
       const current = inBox();
       for (const question of questions) endBefore(question, name, isReset);
       if (name === retry && lastSent) expectPost(lastSent);
       if (button.closest(".agent-choice")) {
         if (current) current.toAgent = !current.toAgent;
-      } else if (button.className === "switch-question") left = undefined;
+      } else if (button.classList.contains("switch-question")) left = undefined;
       button.click();
     }
 

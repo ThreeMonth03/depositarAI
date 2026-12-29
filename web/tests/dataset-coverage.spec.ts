@@ -196,7 +196,6 @@ test("a period the title names is marked as coming from the title", async ({
   await page.goto("/");
   await ask(page, query);
   const cards = page.locator(".results").last().locator(".result-card");
-  await page.locator(".more-results-toggle").press("Enter");
   for (const [card, period] of [
     [cards.first(), "2025 年（取自標題）"],
     [cards.last(), "2025 年"],

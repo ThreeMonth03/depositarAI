@@ -71,7 +71,7 @@ for (const [locale, labels] of Object.entries({
     kind: "Some features are off",
     more: "More",
     less: "Less",
-    dismiss: "Dismiss announcement",
+    dismiss: "Close announcement",
     toggle: "Switch to Chinese, 中文",
     notice: englishNotice,
   },

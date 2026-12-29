@@ -457,7 +457,8 @@ async function verifyHomeBrand(page: Page, height: number) {
   await verifyBrand(heading);
   const subtitle = page.getByText("用一句話，在 depositar 找公開的研究資料");
   await expect(subtitle).toBeVisible();
-  await expect(brandLink(page.getByRole("banner"))).toBeVisible();
+  // The page shows its name once.
+  await expect(brandLink(page)).toHaveCount(0);
   const logo = heading.locator("img");
   await expect(logo).toBeVisible();
   await expect
@@ -578,6 +579,7 @@ async function verifyHeader(page: Page, hasConversation = false) {
   await expect(link).toHaveCSS("text-decoration-line", "underline");
   await verifyColorContrast(page);
   await page.mouse.move(0, 0);
+  if (!hasConversation) return;
   await help.press("Shift+Tab");
   const brand = brandLink(banner);
   await expect(brand).toBeFocused();

@@ -377,8 +377,6 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.keyboard.press("Tab");
   await expectFocusMark(page.getByRole("link", { name: "跳到搜尋框" }));
   await page.keyboard.press("Tab");
-  await expectFocusMark(page.getByRole("link", { name: "depositar AI 首頁" }));
-  await page.keyboard.press("Tab");
   const help = page
     .getByRole("banner")
     .getByRole("link", { name: "使用說明", exact: true });
@@ -697,7 +695,6 @@ test("recording disclosure returns focus on Escape", async ({ page }) => {
   const disclosure = page.locator(".trace-choice");
   const trigger = disclosure.locator("summary");
   await expect(trigger).toBeVisible();
-  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expectFocusMark(trigger);

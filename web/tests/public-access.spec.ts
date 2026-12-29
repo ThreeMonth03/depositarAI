@@ -809,7 +809,9 @@ for (const [code, message] of [
     ).toHaveCount(0);
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     const results = page.locator(".results").last();
-    await expect(results.getByText("主題：河川水質")).toBeVisible();
+    await expect(
+      page.locator(".message.user").getByText("河川水質"),
+    ).toBeVisible();
     const conditions = results.getByRole("group", { name: "這次的搜尋條件" });
     await expect(conditions.getByText("至少列有 CSV")).toBeVisible();
     expect(turns).toHaveLength(2);

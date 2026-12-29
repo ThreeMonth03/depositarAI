@@ -709,6 +709,10 @@ test("a cut description opens as far as the site has it", async ({ page }) => {
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   expect(await lines()).toBeGreaterThan(4);
   await expect(text).toHaveText(snippet);
+  // At the top, the page can't scroll back to follow the button.
+  await toggle.evaluate((node) => {
+    node.scrollIntoView({ block: "center" });
+  });
   const { y } = (await toggle.boundingBox())!;
   await toggle.press("Enter");
   await expect(card.locator(".card-details")).toBeHidden();
