@@ -106,6 +106,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | 工作 | 臺灣時間 | UTC | 內容 |
 | --- | --- | --- | --- |
 | 每晚更新 | 3:30–4:48 | 19:30–20:48 | 取得新的資料集目錄，約在臺灣時間 4:40 將搜尋切換過去。 |
+| AI 尋找缺少的項目 | 4:55–7:15 | 20:55–23:15 | [開啟這項功能](operations/nightly-refresh.md#let-ai-look-for-missing-entries)（英文）後才會執行。這段時間的搜尋可能比較慢。 |
 | 每小時的檢查 | 每小時的第 5 分鐘 | 相同 | 將已經不公開的資料集移出搜尋，最多需要 21 分鐘。 |
 | 外部檢查 | 每五分鐘 | 相同 | 前置機器檢查網站能否開啟，主機檢查每晚更新的結果、憑證效期和磁碟空間。 |
 | 刪除舊的紀錄 | 每天午夜，以主機的時鐘為準 | 相同 | 刪除[容器的舊紀錄](operations/visitor-data.md#what-is-kept-and-for-how-long)。 |
@@ -353,4 +354,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: cd2d373e6696 -->
+<!-- English: 86af9cfd3680 -->

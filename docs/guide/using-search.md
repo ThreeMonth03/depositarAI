@@ -96,7 +96,8 @@ program counts the points by fixed rules, without an AI model:
 | 0 | The entry is missing, and the program found nothing. |
 
 If AI found a sentence about a missing entry elsewhere in the record, the page shows it, but the
-score stays the same.
+score stays the same. Not every site has this. The sentence stands in the record word for word, but AI
+may have misunderstood it.
 
 The ten entries are the description, the keywords, the period, the place, the language, the data
 type, the method, the licence, the file format and the publisher. Some of them have a rule of their

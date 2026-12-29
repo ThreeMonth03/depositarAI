@@ -138,16 +138,19 @@ running=    # the commit of the line with "deployed"
 1. [Take the site lease and show the maintenance page](release.md#show-the-maintenance-page).
    Without a machine in front, [stop the way in](../operations.md#on-a-site-from-install)
    instead of showing the page.
-2. Stop both timers, because an older version could bring back a catalog that you have rejected.
+2. Stop the timers, because an older version could bring back a catalog that you have rejected.
    A site with `refresh: {enabled: false}` has no timers, so skip this step there.
 
     ```sh
-    systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer
-    systemctl --user is-active depositarai-k3s-{refresh,visibility}.service
+    for name in refresh visibility find-facts; do
+      systemctl --user disable --now "depositarai-k3s-$name.timer"
+    done
+    systemctl --user stop depositarai-k3s-find-facts.service
+    systemctl --user is-active depositarai-k3s-{refresh,visibility,find-facts}.service
     ```
 
-    Repeat the second command until it prints `inactive` or `failed` twice. `activating` means that
-    one of them still works.
+    An older site has no `find-facts`, so errors about it don't matter. Repeat the last command until
+    it prints `inactive` or `failed` three times. `activating` means that one of them still works.
 
 3. **Choose the catalog while the new program still runs.**
 
@@ -200,7 +203,7 @@ front](machine-in-front.md#change-the-settings-of-the-machine-in-front) for the 
 `nginx.conf.before` back and load it.
 If you showed a maintenance page, [take it off](release.md#take-the-page-off). Otherwise,
 open the way in again. Give back the lease with `exec 8<&-`.
-Leave both timers off until you have a corrected version. Nothing takes datasets out of the search then that are no
+Leave the timers off until you have a corrected version. Nothing takes datasets out of the search then that are no
 longer public, so [do it yourself](withdraw-a-dataset.md) if you hear of one. When there is a
 corrected version, [check the serving catalog](recovery.md#see-what-is-running), and [get
 the new version](#get-a-new-version) with your usual settings. That turns the timers on again.
@@ -305,7 +308,7 @@ rm -f ~/model-key.txt
 
 To remove Kubernetes too, run `k3s-uninstall.sh`.
 
-**A site from `make release`** has no `mark`. There, turn off both timers as the account of the
+**A site from `make release`** has no `mark`. There, turn off all timers as the account of the
 refresh, uninstall the release with `helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"`,
 and [delete each claim, volume and folder](visitor-data.md#take-a-part-away-for-good).
 

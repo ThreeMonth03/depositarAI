@@ -26,6 +26,7 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `entryPolicy` | For a site with a listener, the [limits on searches and new conversations](guide/reference/limits.md#quotas). Omitted limits use the defaults, which `install --check` then shows. |
 | `images.frontMachineListener` | For a listener, give the full name and digest of the `public-edge` image. The release keeps this version until you change it. |
 | `inputs.catalogDownload` | Set to `cache` with `install` to [offer the catalog as a file](guide/operations/nightly-refresh.md#offer-the-catalog-as-a-file). The file appears after the first successful refresh. Leave it empty to hide the download. |
+| `inputs.foundFacts` | Set to `cache` with `install` to [let AI look for missing entries](guide/operations/nightly-refresh.md#let-ai-look-for-missing-entries) of the descriptions every night. This needs one more model. Leave it empty to turn it off. |
 | `refresh.enabled` | Set to `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night) and hourly check for withdrawn datasets. Without it the site keeps the first day's catalog. For visitors, `install` requires this switch or `refresh.withdrawals: manual` if you remove withdrawn datasets by hand. |
 | `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read). Set `per_night` to 0 to skip files. |
 | `refresh.user` | Only for a separate account, give the Kubernetes user that needs rights to refresh the catalog. |
