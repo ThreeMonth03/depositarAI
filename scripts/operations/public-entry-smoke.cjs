@@ -161,8 +161,7 @@ async function openResult(page, entry) {
 /** Follow a source of the AI summary. A site can also have no summary. */
 async function openSummarySource(page) {
   await page
-    .locator('.overview-preview[data-absent="false"] .overview-status')
-    .filter({ hasNot: page.locator(".overview-retry") })
+    .locator('.overview-preview[data-loading="true"]')
     .waitFor({ state: "hidden", timeout: summaryTimeout });
   const source = page.locator("a.overview-cite").first();
   if (!(await source.isVisible())) return false;

@@ -318,7 +318,12 @@ export function OverviewPanel({
           </h3>
           <span className="overview-note">{m.overviewWarning}</span>
         </div>
-        <div id={bodyId} className="overview-preview" data-expanded={expanded}>
+        <div
+          id={bodyId}
+          className="overview-preview"
+          data-expanded={expanded}
+          data-loading={overview.state === "loading"}
+        >
           {overview.state === "ready" ? (
             <SummaryText
               {...sources}
