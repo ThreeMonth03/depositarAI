@@ -23,6 +23,18 @@ class ResourceContextTests(unittest.TestCase):
     def test_empty_metadata_only(self):
         self.assertEqual([], resources.validate_resource_context([]))
 
+    def test_only_inactive_files_leave_the_public_snapshot(self):
+        active = {"id": "first"}
+        deleted = {"id": "second", "state": "deleted"}
+        package = {"resources": [active, deleted, None]}
+        self.assertEqual(
+            [active, None], metadata.public_package(package)["resources"]
+        )
+        # The metadata validator must still see malformed inputs.
+        self.assertEqual(
+            {"resources": "bad"}, metadata.public_package({"resources": "bad"})
+        )
+
     def test_source_links_have_one_canonical_local_landing_shape(self):
         good = "https://data.depositar.io/dataset/%E6%B0%B4%E8%B3%AA"
         self.assertEqual(

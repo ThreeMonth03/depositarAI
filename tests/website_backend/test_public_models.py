@@ -184,6 +184,12 @@ class PublicModelTests(unittest.TestCase):
         self.assertEqual([offers[1]], shown)
         self.assertEqual(offers, saved.result["search"]["filter_suggestions"])
 
+        # Without a catalog version, nobody knows if the count still holds.
+        saved.result = {"catalog_count": True}
+        with patch.object(api, "catalog_snapshot", return_value=None):
+            read = session_status(request, store, trace, api)
+            self.assertEqual(committed, asyncio.run(read).data)
+
     def test_only_a_whole_lowercase_digest_gets_a_data_version(self):
         key = "1" * 64
         digest = "a9" * 32

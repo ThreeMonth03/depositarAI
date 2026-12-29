@@ -6,7 +6,10 @@ from pathlib import Path
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
-from depositarai.api.conversation.wire.turn_plan import TurnPlan
+from depositarai.api.conversation.wire.turn_plan import (
+    CatalogTurnPlan,
+    TurnPlan,
+)
 from depositarai.api.conversation.wire.turn_replies import (
     TRACE_ONLY,
     TurnResponse,
@@ -134,6 +137,14 @@ class SessionTests(unittest.TestCase):
         _commit_catalog_turn(session, reply, "New question")
         self.assertEqual(session.record_question, "New question")
         self.assertEqual(session.version, 1)
+        reply.plan = CatalogTurnPlan(
+            action="ask_about_identified_record",
+            record_rank=1,
+            continue_record_question=True,
+        )
+        _commit_catalog_turn(session, reply, "And the date?")
+        self.assertEqual(session.record_question, "New question")
+        self.assertEqual(session.version, 2)
 
     def test_unique_tokens_and_isolation(self):
         store = Sessions()

@@ -85,7 +85,7 @@ def test_redis_only_resumes_the_search_for_its_owner():
         record.last_attempt = record.snapshot_id = "d" * 32
         raw = encode_session(record, shared=True)
         row = [raw, None, b"0:" + b"c" * 32 + b":", 100, 100, b"0"]
-        replies = [row] * 4 + [None, row]
+        replies = [row] * 4 + [None, row, row]
         with patch.object(store, "_script", side_effect=replies):
             restored = await store.read("token", owner)
             assert restored.history[0].state.topic == "Rain"
@@ -94,6 +94,13 @@ def test_redis_only_resumes_the_search_for_its_owner():
                     await store.read("token", other)
             _, status, _ = await store.reconcile("token", owner, 1, ["c" * 32])
             assert status == "not_admitted"
+            # While the next turn runs, nobody saves this reply any more.
+            row[1] = b"e" * 32
+            with patch.object(store, "_read_snapshot", return_value=None):
+                _, status, reply = await store.reconcile(
+                    "token", owner, 0, ["d" * 32]
+                )
+            assert status == "committed" and reply is None
             row[1] = b"d" * 32
             with patch.object(store, "_read_snapshot", return_value=None):
                 with pytest.raises(SessionError, match="busy"):

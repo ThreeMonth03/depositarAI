@@ -15,6 +15,7 @@ from depositarai.catalog.build import (
 )
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
+from depositarai.catalog.language import infer_language
 from depositarai.conditions.predicates import condition_fields
 from depositarai.conditions.query import classify_parts
 from tests.support.catalog_bundle import UUID_1, BundleFixture, _dataset
@@ -340,10 +341,22 @@ class CatalogBundleTests(BundleFixture):
         self.assertNotIn("inferred_language", corpus)
         self.assertEqual(["jpn"], corpus["language"])
 
+    def test_one_english_passage_makes_a_chinese_text_ambiguous(self):
+        han = "河川水位逐月紀錄" * 25
+        english = "water is in the river and two lakes"
+        self.assertEqual("zho", infer_language(han, "", ()))
+        self.assertIsNone(infer_language(han, english, ()))
+        self.assertIsNone(infer_language(english, han, ()))
+
     def test_resource_acronyms_and_short_han_do_not_infer_language(self):
         for title, labels in (
             ("GIS API", ["UAV GPS DEM", "CSV PNG PDF"]),
             ("調査報告", ["調査報告 01", "調査報告 02"]),
+            (
+                "water is in the river and lakes",
+                ["Water is in the river and lakes"],
+            ),
+            ("water", ["is in the river and lakes"] * 2),
             ("調査報告 https://example.test", ["調査報告 01"]),
             ("調査報告", ["調査結果の参考資料", "調査結果の一覧"]),
         ):
