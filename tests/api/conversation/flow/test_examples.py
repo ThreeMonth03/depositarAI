@@ -17,7 +17,7 @@ import yaml
 
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
-from depositarai.website_backend.turn import _overview_query
+from depositarai.website_backend.overview import overview_query
 from tests.support.dataset_fixtures import in_memory
 from tests.support.handbook import commands_under
 from tests.support.site_flow import search, site_engine, summarize
@@ -172,7 +172,7 @@ def test_the_website_gives_the_typed_question_to_the_summary(
     site.backend.plan = {"kind": "new_search", "topic": "water quality"}
     question, reply = search(site, "WQ-7")
     assert (question, reply.status) == ("water quality monitoring", "ok")
-    assert _overview_query(reply, "WQ-7") == "WQ-7"
+    assert overview_query(reply, "WQ-7") == "WQ-7"
 
 
 @pytest.fixture

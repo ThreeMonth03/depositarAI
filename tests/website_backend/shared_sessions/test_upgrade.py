@@ -12,6 +12,7 @@ import httpx
 
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import FairQueue
+from depositarai.website_backend.overview import queue_overview
 from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.session_limits import SNAPSHOT_TTL_SECONDS
@@ -19,7 +20,6 @@ from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import Session
 from depositarai.website_backend.sessions import encode_session as _encode
 from depositarai.website_backend.trace import SearchTrace
-from depositarai.website_backend.turn import queue_overview
 from tests.support.web_support import SETTINGS, FakeUpstream
 
 from .fixtures import Upstream, previous_release

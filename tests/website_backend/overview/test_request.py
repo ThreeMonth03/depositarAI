@@ -5,8 +5,9 @@ from pathlib import Path
 
 from depositarai.api.retrieval.schemas import Conditions
 from depositarai.api.shared.config import Settings
+from depositarai.website_backend.overview import overview_request
 from depositarai.website_backend.sessions import Session
-from depositarai.website_backend.turn import _commit_results, _overview_request
+from depositarai.website_backend.turn import _commit_results
 from tests.website_backend.search_replies import full_search_reply
 
 from .fixtures import ScoredFixture
@@ -16,7 +17,7 @@ def test_a_follow_up_sends_the_applied_area_with_the_topic():
     search = full_search_reply().search
     assert search is not None
     search.applied_conditions = Conditions(place="near:65000100")
-    request = _overview_request(search, "水質", "淡水區附近").model_dump()
+    request = overview_request(search, "水質", "淡水區附近").model_dump()
     assert request["query"] == "水質"
     assert request["place"] == "near:65000100"
 

@@ -3,18 +3,16 @@
 import asyncio
 from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager, nullcontext
-from functools import partial
 from typing import Any, ClassVar
 
 from django.http import HttpResponse, HttpResponseBase
 from django.urls import path, re_path
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import TypeAdapter, ValidationError
 from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from depositarai import site
-from depositarai.api.conversation.wire.public_replies import OverviewLanguage
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import (
@@ -25,11 +23,9 @@ from depositarai.api.shared.admission import (
     ConcurrencyLimit,
     FairQueue,
 )
-from depositarai.api.shared.schemas import StrictModel
 from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.app_events import (
     AppEventSink,
-    OverviewEvent,
     TurnEvent,
     configured_events,
     observe_turn,
@@ -64,6 +60,12 @@ from .interactions import (
     interaction_proofs,
     record_interaction,
 )
+from .overview import (
+    OVERVIEW_WAIT_SECONDS,
+    OVERVIEW_WAITING,
+    UserOverview,
+    request_overview,
+)
 from .public_reply import (
     SUMMARY_HEADER,
     browser_turn,
@@ -71,9 +73,9 @@ from .public_reply import (
     filter_headers,
     public_reply,
 )
-from .session_limits import MAX_QUESTIONS
 from .session_status import (
     add_turn_metadata,
+    admission_keys,
     change_session,
     has_catalog_total,
     read_attempt,
@@ -91,19 +93,9 @@ from .settings import WebSettings
 from .site_notice import public_notice
 from .stores import capture_store, session_store
 from .trace import SearchTrace, open_shared_session, utc_now
-from .turn import queue_overview, send_turn_and_update_session
+from .turn import send_turn_and_update_session
 from .upstream import Upstream, turn_budget
 from .user_turn import UserConditionTurn, UserTurn, upstream_turn, user_turn
-
-
-class UserOverview(StrictModel):
-    version: int = Field(ge=1, le=MAX_QUESTIONS)
-    locale: OverviewLanguage | None = None
-    manual: bool = False
-
-    def suppressed(self, request: Request):
-        return not self.manual and request.scope["state"]["summary_on_request"]
-
 
 # The API's waiting line is the only queue. This cap only keeps open turn
 # requests well below the API server's 16 connections; with room for every
@@ -264,15 +256,6 @@ def _event_result(event: TurnEvent, response: WebsiteResponse):
         event.reason = response.data["error"]["code"]
 
 
-def _admission_keys(request: Request, session: Session, sessions: Sessions):
-    # Both backends use the ordinary store's keying for verified requests.
-    state = request.scope["state"]
-    return {
-        "client": sessions.client_key(session, owner=state["owner"]),
-        "network": sessions.network_key(state["access"].network),
-    }
-
-
 async def _turn(
     payload: UserTurn | UserConditionTurn,
     request: Request,
@@ -326,7 +309,7 @@ async def _turn(
                     context,
                     score_session=sessions.score_session(session),
                     event=event,
-                    **_admission_keys(request, session, admission),
+                    **admission_keys(request, session, admission),
                 )
                 count_snapshot = None
                 if (
@@ -594,13 +577,6 @@ def _refund_proof(request: Request):
     return scope["state"]["edge_identity"].refund_proof(scope["headers"])
 
 
-# Overviews wait briefly in a fair line with one place per owner and per
-# source network, so one network cannot keep the only overview running. The
-# wait and the overview call together stay within the proxies' timeouts.
-OVERVIEW_WAITING = 4
-OVERVIEW_WAIT_SECONDS = 15
-
-
 def catalog_view(settings: WebSettings):
     class CatalogView(APIView):
         http_method_names: ClassVar[list[str]] = ["get", "head"]
@@ -639,44 +615,6 @@ def _trace_policy_view(
             return Response({**policy, **value, **site.PUBLIC})
 
     return TracePolicyView
-
-
-async def _request_overview(
-    request: Request,
-    session: Session,
-    payload: UserOverview,
-    upstream: Upstream,
-    line: FairQueue,
-    trace: SearchTrace,
-    store: Sessions,
-    admission: Sessions,
-    events: AppEventSink | None,
-):
-    event = OverviewEvent(
-        request.scope["state"]["request_id"],
-        store.event_session_id(session),
-        payload.version,
-    )
-    try:
-        return await queue_overview(
-            session,
-            payload.version,
-            upstream,
-            line,
-            event,
-            latest=partial(
-                store.read,
-                session_token(request),
-                request.scope["state"]["owner"],
-            ),
-            trace=trace,
-            locale=payload.locale,
-            include_fields=current_page(request),
-            **_admission_keys(request, session, admission),
-        )
-    finally:
-        if events is not None:
-            events.submit(event)
 
 
 def create_app(
@@ -761,7 +699,7 @@ def create_app(
                 request.scope["state"]["owner"],
                 payload.version,
             ) as session:
-                return await _request_overview(
+                return await request_overview(
                     request,
                     session,
                     payload,

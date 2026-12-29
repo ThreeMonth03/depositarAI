@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, Mock
 
 from depositarai.http_server.app_events import OverviewEvent
 from depositarai.http_server.settings import configure
+from depositarai.website_backend.overview import queue_overview
 from depositarai.website_backend.sessions import Session
-from depositarai.website_backend.turn import queue_overview
 
 
 class PendingOverviewFixture(unittest.IsolatedAsyncioTestCase):

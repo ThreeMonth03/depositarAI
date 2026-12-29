@@ -241,3 +241,12 @@ async def session_status(
         reply.revision,
         operator=request.scope["state"].get("operator", False),
     )
+
+
+def admission_keys(request: Request, session: Session, sessions: Sessions):
+    # Both backends use the ordinary store's keying for verified requests.
+    state = request.scope["state"]
+    return {
+        "client": sessions.client_key(session, owner=state["owner"]),
+        "network": sessions.network_key(state["access"].network),
+    }

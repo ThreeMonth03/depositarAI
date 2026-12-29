@@ -32,8 +32,9 @@ from depositarai.operations.deployment.refresh import (
 )
 from depositarai.operations.shared.paths import repository_root
 from depositarai.site import BUILT_IN
-from depositarai.website_backend.app import OVERVIEW_WAIT_SECONDS, create_app
+from depositarai.website_backend.app import create_app
 from depositarai.website_backend.boundary import MAX_BODY_BYTES
+from depositarai.website_backend.overview import OVERVIEW_WAIT_SECONDS
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.redis_sessions import TURN_LEASE_SECONDS
 from depositarai.website_backend.upstream import (

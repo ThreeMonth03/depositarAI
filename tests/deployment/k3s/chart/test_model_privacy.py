@@ -25,7 +25,10 @@ from depositarai.catalog import embedding
 from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.reranker.contract import rank_scores
 from depositarai.transport.http import HTTPRequest, HTTPResponse
-from depositarai.website_backend.turn import _overview_query, _overview_request
+from depositarai.website_backend.overview import (
+    overview_query,
+    overview_request,
+)
 from depositarai.website_backend.visitor_data import (
     read_features,
     read_services,
@@ -229,8 +232,8 @@ def conversation(settings: Settings, models: Models):
 
 
 def summarize(models, result, question):
-    summary = _overview_request(
-        result.search, _overview_query(result, question), question
+    summary = overview_request(
+        result.search, overview_query(result, question), question
     )
     reply = {"datasets": [{"source": 1, "match": "yes", "contains": DATASET}]}
     models.dispatch("conversation_overview", summary.model_dump(), reply)
