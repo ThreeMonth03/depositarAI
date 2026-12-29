@@ -28,7 +28,7 @@ import { CoverageTimeline } from "./coverage-timeline";
 import { DownloadShare } from "./download-share";
 import type { RestoreAction } from "./earlier-results";
 import { FindableGroup } from "./findable-group";
-import { FoldoutLabel } from "./foldout-label";
+import { Caret, FoldoutLabel } from "./foldout-label";
 import { makeTopicHighlighter } from "./highlight-topic";
 import { localize, useMessages } from "./locale";
 import { RelaxConditions } from "./relax-conditions";
@@ -73,9 +73,7 @@ function MoreResults({
         }}
       >
         {m.showMore}
-        <span className="disclosure-caret" aria-hidden="true">
-          ▾
-        </span>
+        <Caret />
       </button>
       <FindableGroup
         id={region}

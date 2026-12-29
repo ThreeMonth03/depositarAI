@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import type { SiteNotice } from "./api/endpoints";
 import { useClipped } from "./clipped";
+import { Caret } from "./foldout-label";
 import { useLocale, useMessages } from "./locale";
 import { BusyNotice } from "./search-progress";
 
@@ -170,9 +171,7 @@ export function SiteNoticeBanner({
             onClick={() => setExpanded(!expanded)}
           >
             {expanded ? messages.noticeLess : messages.noticeMore}
-            <span className="disclosure-caret" aria-hidden="true">
-              ▾
-            </span>
+            <Caret />
           </button>
         )}
         <button

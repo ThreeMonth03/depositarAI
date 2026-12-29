@@ -19,6 +19,7 @@ import { CopyText } from "./copy-link";
 import { HelpNote, helpPlace } from "./crisis-lines";
 import { isEnter } from "./enter-key";
 import { examplesFor, getSiteAddress, localize, useMessages } from "./locale";
+import { OutsideLink } from "./outside-link";
 import { takeLinkedQuestion } from "./search/question-link";
 import {
   MAX_QUERY_LENGTH,
@@ -551,14 +552,9 @@ function NoticeActions(
                 labelByHand={m.copyQuestionByHand}
               />
             )}
-            <a
-              className="text-action"
-              href={getSiteAddress()}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {m.openSourceCatalog} <span aria-hidden="true">↗</span>
-            </a>
+            <OutsideLink className="text-action" href={getSiteAddress()}>
+              {m.openSourceCatalog}
+            </OutsideLink>
           </>
         )}
       </div>

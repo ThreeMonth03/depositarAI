@@ -4,9 +4,11 @@ import { conditionFields, safeDatasetUrl } from "./api/endpoints";
 import { fileTitle } from "./card-facts";
 import type { SubmitEdit } from "./condition-editor";
 import { type RestoreAction, UndoChange } from "./earlier-results";
+import { FoldoutLabel } from "./foldout-label";
 import type { PlaceChoice } from "./generated/public-types";
 import { getMessages, useMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
+import { OutsideLink } from "./outside-link";
 import { ResourceLanding } from "./result-cards";
 import {
   conditionChanges,
@@ -268,12 +270,7 @@ function AboutResult({
     >
       {caption && <p className="condition-caption">{caption}</p>}
       <details className="diagnostics">
-        <summary className="text-action">
-          {m.aboutResults}
-          <span className="disclosure-caret" aria-hidden="true">
-            ▾
-          </span>
-        </summary>
+        <FoldoutLabel>{m.aboutResults}</FoldoutLabel>
         <div className="result-details">
           {unknown ? (
             <>
@@ -398,14 +395,9 @@ function ReplyNotice({
       <p className="turn-notice">
         {m.fileVersion(date)}{" "}
         {href ? (
-          <a
-            className="text-action"
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {title} <span aria-hidden="true">↗</span>
-          </a>
+          <OutsideLink className="text-action" href={href}>
+            {title}
+          </OutsideLink>
         ) : (
           title
         )}

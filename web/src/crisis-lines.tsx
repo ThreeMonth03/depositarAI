@@ -1,6 +1,7 @@
 import { inDistress } from "./api/turn";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import { OutsideLink } from "./outside-link";
 import { type SearchMessage, searchState } from "./search/messages";
 
 const HOURS_1980 =
@@ -109,13 +110,7 @@ export function HelpLines() {
               {hours && (
                 <>
                   {" "}
-                  <a
-                    href={HOURS_1980}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {hours} <span aria-hidden="true">↗</span>
-                  </a>
+                  <OutsideLink href={HOURS_1980}>{hours}</OutsideLink>
                 </>
               )}
             </span>

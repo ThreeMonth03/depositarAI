@@ -1,5 +1,6 @@
 import type { Access, TurnResult } from "./api/endpoints";
 import { useLocale, useMessages } from "./locale";
+import { OutsideLink } from "./outside-link";
 
 type Answer = NonNullable<TurnResult["answer"]>;
 
@@ -69,14 +70,9 @@ function ToolResult({ display }: { display: Answer["displays"][number] }) {
         {display.items.map(({ text, note, url }, index) => (
           <li key={index}>
             {url ? (
-              <a
-                className="text-action"
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {text} <span aria-hidden="true">↗</span>
-              </a>
+              <OutsideLink className="text-action" href={url}>
+                {text}
+              </OutsideLink>
             ) : (
               text
             )}

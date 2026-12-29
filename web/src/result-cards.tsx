@@ -30,10 +30,12 @@ import {
 } from "./card-facts";
 import { matchingHeadings } from "./csv-preview-text";
 import { FindableGroup } from "./findable-group";
+import { Caret } from "./foldout-label";
 import type { PublicFilterExample } from "./generated/public-types";
 import type { TopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import { OutsideLink } from "./outside-link";
 import type { AppliedConditions } from "./result-conditions";
 import { coverageLabel, gapSentence, unknownFields } from "./result-conditions";
 import { keepInPlace } from "./search-position";
@@ -223,15 +225,13 @@ function CardNotes({ card }: { card: Card }) {
           {href && (
             <>
               {" "}
-              <a
+              <OutsideLink
                 className="text-action"
                 href={href}
-                target="_blank"
-                rel="noopener noreferrer"
                 aria-label={m.publisherPageOf(card.organization_title)}
               >
-                {m.publisherPage} <span aria-hidden="true">↗</span>
-              </a>
+                {m.publisherPage}
+              </OutsideLink>
             </>
           )}
         </p>
@@ -580,9 +580,7 @@ export function ResultCard({
           }}
         >
           {m.cardDetails}
-          <span className="disclosure-caret" aria-hidden="true">
-            ▾
-          </span>
+          <Caret />
         </button>
         <FindableGroup
           id={details}

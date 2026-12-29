@@ -1,6 +1,8 @@
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { useEffect } from "react";
 
+import { Caret } from "./foldout-label";
+
 /** Close a panel and give the focus back to the button that opened it. */
 export function closePanel(panel: HTMLDetailsElement | null) {
   if (!panel) return;
@@ -68,9 +70,7 @@ export function PopupPanel({
         }}
       >
         {label}
-        <span className="disclosure-caret" aria-hidden="true">
-          ▾
-        </span>
+        <Caret />
       </summary>
       {children}
     </details>

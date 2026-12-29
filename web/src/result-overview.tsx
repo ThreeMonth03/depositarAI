@@ -5,6 +5,7 @@ import type { Card, OverviewSentence } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
 import { useClipped } from "./clipped";
 import { matchingHeadings } from "./csv-preview-text";
+import { Caret } from "./foldout-label";
 import type { CsvResourceContext } from "./generated/public-types";
 import { citationStart } from "./graphemes";
 import { localize, useLocale, useMessages } from "./locale";
@@ -241,9 +242,7 @@ function SummaryFooter({
           }}
         >
           {expanded ? m.overviewCollapse : m.overviewExpand}
-          <span className="disclosure-caret" aria-hidden="true">
-            ▾
-          </span>
+          <Caret />
         </button>
       )}
       <AnswerFeedback asks={false} />
