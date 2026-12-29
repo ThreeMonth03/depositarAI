@@ -10,7 +10,7 @@ import threading
 import time
 from http.client import InvalidURL
 from http.server import BaseHTTPRequestHandler
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -31,6 +31,7 @@ from tests.support.private_files import private_text
 
 from .stand_in_reader import (
     ROBOTS,
+    TOO_SLOW_FOR_VERSION_4,
     KilledError,
     PendingExtractionFixture,
     file_entry,
@@ -436,6 +437,33 @@ class ThreeTriesTests(PendingExtractionFixture):
         self.assertEqual({}, self.tried())
 
 
+def test_a_damaged_attempt_cannot_count_as_a_read(tmp_path):
+    key, entry = next(iter(TOO_SLOW_FOR_VERSION_4.items()))
+    old = {**entry}
+    del old["reader_version"]
+    private_text(
+        tmp_path / pending_extraction.MEMORY,
+        json.dumps({"tried": {key: old}}),
+    )
+    with private_io.opened_directory(tmp_path) as fd:
+        assert pending_extraction.read_memory(fd)["tried"] == {key: old}
+    for change in ({"reader_version": 0}, {"reason": "unknown"}):
+        raw = json.dumps({"tried": {key: {**entry, **change}}})
+        private_text(tmp_path / pending_extraction.MEMORY, raw)
+        with private_io.opened_directory(tmp_path) as fd:
+            with pytest.raises(ValueError):
+                pending_extraction.read_memory(fd)
+
+
+def test_a_broken_file_step_reports_its_own_failure(tmp_path):
+    step = pending_extraction.PendingExtraction(
+        Mock(), pending_extraction.Limits(), tmp_path, "a" * 64
+    )
+    with patch.object(step, "_read", side_effect=RuntimeError):
+        result = step((tmp_path, Mock()), {}, {}, float("inf"))
+    assert result["stopped_by"] == "step_failed"
+
+
 def test_unchanged_attempts_need_no_final_write(tmp_path):
     memory = pending_extraction._memory
     path = tmp_path / pending_extraction.MEMORY
@@ -589,6 +617,31 @@ class NextNightTests(PendingExtractionFixture):
         self.night(13)
         self.assertEqual(scan["url"], self.requests[1][0])
         self.assertEqual(1, self.tried()[scan["id"]]["attempts"])
+
+
+def test_the_reader_uses_the_live_pod_and_bounds_its_health_check():
+    cluster = Mock()
+    cluster.get.return_value = {
+        "items": [
+            {"metadata": {"deletionTimestamp": "old"}},
+            {
+                "metadata": {},
+                "spec": {"containers": [{"image": "reader@sha256:abc"}]},
+                "status": {"podIP": "192.0.2.12"},
+            },
+        ]
+    }
+    pod = reader.Reader(cluster)
+    pod.wait()
+    assert pod.image == "sha256:abc"
+    assert pod.address == f"http://192.0.2.12:{reader.PORT}"
+    assert cluster.call.call_args.kwargs["kubectl_timeout_margin"] == 5
+    with (
+        patch.object(reader.time, "monotonic", return_value=10),
+        patch.object(pod, "_ask", return_value=b"{}") as ask,
+    ):
+        assert pod.answers()
+        ask.assert_called_once_with("/healthz", 15, 100)
 
 
 def test_a_failed_download_still_stops_the_reader(monkeypatch, tmp_path):

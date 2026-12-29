@@ -39,6 +39,7 @@ class GoodNightTests(PendingExtractionFixture):
             data, "hidden", names, csv_read=facts, rows_observed=2
         )
         self.night()
+        self.assertFalse(self.tried()[table["id"]]["guessed"])
         self.add_files(file_entry(2))
         self.answer = self.read_file
         self.night(16)
@@ -65,6 +66,7 @@ class GoodNightTests(PendingExtractionFixture):
     def test_a_new_file_is_in_the_catalog_after_the_next_refresh(self):
         pdf, table = file_entry(1), file_entry(2, format="CSV")
         self.add_files(pdf, table)
+        self.contents[pdf["url"]] += b"\0"
         self.contents[table["url"]] = "測站,水溫\nA,21\n".encode("cp950")
         self.answer = lambda raw: (
             report_of(raw, "這份檔案談<b>水溫</b>。\x07 Mail: a@example.org")
@@ -119,7 +121,10 @@ class GoodNightTests(PendingExtractionFixture):
             self.assertEqual(
                 file_turns.READER_VERSION, entry["reader_version"]
             )
-        self.assertEqual("cp950", self.tried()[table["id"]]["encoding"])
+        tried = self.tried()
+        self.assertEqual("cp950", tried[table["id"]]["encoding"])
+        self.assertTrue(tried[table["id"]]["guessed"])
+        self.assertFalse(tried[pdf["id"]]["guessed"])
 
     def test_the_source_gets_its_pause_and_one_request_at_a_time(self):
         self.add_files(file_entry(1), file_entry(2))
@@ -129,6 +134,16 @@ class GoodNightTests(PendingExtractionFixture):
         urls, times = zip(*self.requests)
         self.assertEqual(ROBOTS, urls[0])
         self.assertEqual([10, 25, 25], self.pauses(started, times))
+
+    def test_a_utf16_bom_makes_the_encoding_certain(self):
+        table = file_entry(1, format="CSV")
+        self.add_files(table)
+        self.contents[table["url"]] = "site,level\nA,1".encode("utf-16")
+        self.answer = lambda raw: report_of(raw, columns=["site", "level"])
+        self.night()
+        entry = self.tried()[table["id"]]
+        self.assertEqual("utf-16", entry["encoding"])
+        self.assertFalse(entry["guessed"])
 
     def pauses(self, started, times):
         return [
@@ -148,6 +163,25 @@ class GoodNightTests(PendingExtractionFixture):
 def test_encodings_of_csv_files(content, encoding):
     assert pending_extraction._encoding(content, "CSV") == encoding
     assert pending_extraction._encoding(content, "PDF") == "utf-8"
+
+
+def test_an_empty_truncated_csv_is_not_a_pdf_timeout():
+    answer = report_of(
+        b"",
+        status="empty_text",
+        detected_mime="text/csv",
+        rows_observed=0,
+        text_truncated=True,
+    )
+    assert pending_extraction._entry(
+        answer,
+        "a" * 64,
+        answer["input_sha256"],
+        file_entry(1, format="CSV"),
+        "dataset",
+        "b" * 64,
+        {},
+    ) == ("empty", None)
 
 
 def test_only_the_beginning_decides_the_encoding():
