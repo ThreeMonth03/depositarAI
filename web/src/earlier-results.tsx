@@ -107,7 +107,7 @@ export function ViewResults({
   return (
     <button
       type="button"
-      className="jump-link"
+      className="text-action jump-link"
       onClick={(event) => {
         const target = event.currentTarget
           .closest(".transcript")

@@ -38,6 +38,7 @@
   font-size: var(--text-base);
   overflow-wrap: anywhere;
   text-align: start;
+  text-decoration: none;
 }
 
 .show-more-results:hover:not(:disabled),
@@ -55,17 +56,9 @@
 .text-action {
   padding: 0;
   border: 0;
-  color: var(--accent);
   background: none;
   font-size: var(--text-base);
   text-align: start;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.18em;
-}
-
-.text-action:is(:hover, :active):not(:disabled, [aria-disabled="true"]) {
-  text-decoration-thickness: 2px;
 }
 
 summary:is(.pill, .text-action) {
@@ -78,4 +71,5 @@ summary:is(.pill, .text-action) {
 ) {
   color: var(--muted);
   cursor: default;
+  text-decoration: none;
 }

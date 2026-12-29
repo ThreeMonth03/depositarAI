@@ -80,7 +80,7 @@ function ResultNavigation({ view }: { view: ResultView }) {
   return (
     <>
       {view.summaryLink && (
-        <a className="jump-link" href={view.summaryLink.href}>
+        <a className="text-action jump-link" href={view.summaryLink.href}>
           {m.goToOverview}
         </a>
       )}

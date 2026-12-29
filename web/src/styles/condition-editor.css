@@ -69,10 +69,12 @@
   margin-inline-end: calc(-1 * var(--space-2));
 }
 
-.condition-control
-  button:is(:hover, :active, [aria-expanded="true"]):not(:disabled) {
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
+.condition-control button:is(:hover, :active):not(:disabled) {
+  color: var(--accent);
+}
+
+.condition-control:has(> [aria-expanded="true"]) {
+  border-color: var(--accent);
 }
 
 .condition-control button:disabled {
