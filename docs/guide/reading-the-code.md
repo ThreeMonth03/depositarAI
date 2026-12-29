@@ -466,7 +466,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | What you see | Look here first | Tests |
 | --- | --- | --- |
 | Above the results, another year, place or format than the visitor wrote | `read_mentions` in [mentions.py] | `tests/api/conversation/turn` |
-| The right condition, but it replaced another one or was left out | `apply_roles` in [apply.py], then the prompt in [ask.py] | `tests/api/conversation/turn` |
+| The right condition, but it replaced another one or was left out | `apply_roles` in [apply.py], then the prompt in [prompts.py] | `tests/api/conversation/turn` |
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
 | A normal question was refused | Check both votes in `JudgeMessage` in [message.py] and the plan in [planning.py]. A failed plan can restore a refusal. | `tests/api/conversation/test_second_opinion.py` |
 | A dataset is missing | [Ask the site](operations/messages.md#a-dataset-doesnt-appear) where the dataset falls out. Then check `_retrieve_with_embedding` in [pipeline.py] and `render_cards` in [cards.py]. | `tests/api/retrieval` |
@@ -647,6 +647,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
 [second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
+[prompts.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/prompts.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
 [test_vectors.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/refresh/test_vectors.py

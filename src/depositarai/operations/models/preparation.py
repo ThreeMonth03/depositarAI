@@ -117,12 +117,12 @@ def checked_file(
     return before.st_size
 
 
-def verified_bytes(path: Path, expected: str, *, max_bytes: int = 128 * 1024):
+def verified_bytes(path: Path, expected: str):
     """Return the same bounded bytes which passed descriptor and hash
     checks.
     """
     size = path.lstat().st_size
-    if not 1 <= size <= max_bytes:
+    if not 1 <= size <= 128 * 1024:
         raise ValueError("verified file size is invalid")
     output = io.BytesIO()
     checked_file(path, expected, size, output=output)

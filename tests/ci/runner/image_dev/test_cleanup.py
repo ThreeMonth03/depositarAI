@@ -10,17 +10,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from depositarai.operations.shared.paths import repository_root
 from scripts.ci.runner import (
     ci_image_dev,
 )
-
-ROOT = repository_root()
-# Start above zero and exceed the lane limit, as a host's CI slice can.
-CPUS = list(range(4, 12))
-
-
-pytestmark = pytest.mark.usefixtures("all_cpus")
 
 
 def test_only_runs_of_last_week_are_removed(tmp_path, monkeypatch):

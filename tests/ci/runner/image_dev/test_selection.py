@@ -19,11 +19,6 @@ from scripts.ci.runner import (
 from .fixtures import commit
 
 ROOT = repository_root()
-# Start above zero and exceed the lane limit, as a host's CI slice can.
-CPUS = list(range(4, 12))
-
-
-pytestmark = pytest.mark.usefixtures("all_cpus")
 
 
 @pytest.fixture(scope="module")
@@ -193,6 +188,7 @@ def test_docs_scope_step(checkout, scope_paths, event, path, expected):
             "CI_BASE_SHA": base,
             "CI_HEAD_SHA": head,
             "GITHUB_EVENT_NAME": event,
+            "GITHUB_JOB": "docs",
             "GITHUB_OUTPUT": str(output),
         },
         check=True,

@@ -57,7 +57,7 @@ class TraceStore:
         self.generation = uuid.uuid4().hex
 
     def _root(self):
-        return files.locked_root(self.root, MAXIMA["max_sessions"])
+        return files.locked_root(self.root)
 
     def _manifest(self, identifier: str):
         now = self.clock()
@@ -115,15 +115,13 @@ class TraceStore:
             )
 
     def _usage(self, root: int):
-        total, count = 0, 0
-        for identifier in files.names(root, MAXIMA["max_sessions"] + 1):
-            if identifier == ".trace.lock":
-                continue
+        total = 0
+        sessions = files.sessions(root)
+        for identifier in sessions:
             with files.child(root, identifier) as fd:
                 owned = files.recover_and_inventory(fd)
                 total += sum(info.st_size for info in owned.values())
-            count += 1
-        return total, count
+        return total, len(sessions)
 
     def _ensure(self, root: int, identifier: str, *, first: bool):
         try:
@@ -411,11 +409,7 @@ class TraceStore:
             identifiers = [files.session_id(identifier)]
         else:
             with self._root() as root:
-                identifiers = sorted(
-                    name
-                    for name in files.names(root, MAXIMA["max_sessions"] + 1)
-                    if name != ".trace.lock"
-                )
+                identifiers = sorted(files.sessions(root))
         rows = []
         skipped = 0
         for name in identifiers:
@@ -476,15 +470,13 @@ class TraceStore:
     def prune(self):
         removed = skipped = 0
         with (
-            files.locked_root(
-                self.root, self.limits.max_sessions, verify_names=False
-            ) as root,
+            files.locked_root(self.root, verify_names=False) as root,
             os.scandir(root) as entries,
         ):
             # The admission cap must not block recovery of an oversized root.
             for entry in entries:
                 name = entry.name
-                if name == ".trace.lock":
+                if name == files.LOCK:
                     continue
                 try:
                     removed += self._remove(root, name, expired_only=True)

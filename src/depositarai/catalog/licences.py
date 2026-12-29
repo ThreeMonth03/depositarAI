@@ -5,8 +5,31 @@ from collections.abc import Mapping
 from typing import Any
 
 from .choices import CHOICES, Text
+from .policy import catalog_label
 
 LICENCE = next(choice for choice in CHOICES if choice.name == "licence")
+
+_CC_NAMES = {
+    "cc-by": "Attribution",
+    "cc-by-sa": "Attribution[ -]Share-?Alike",
+    "cc-by-nc-sa": "Attribution[ -]Non-?Commercial[ -]Share-?Alike",
+}
+# A country of up to two words, but no further condition such as "NoDerivs".
+_CC_PORT = r"(?: (?!non|nod|share)[a-z]+){0,2}"
+
+
+def _edition(value: str, title: str):
+    """Keep an edition only when the full title agrees with the ID."""
+    if value not in _CC_NAMES or not catalog_label(title):
+        return False
+    short = LICENCE.value_labels[value].en.replace(" ", "[ -]")
+    long = f"Creative Commons {_CC_NAMES[value]}"
+    return re.fullmatch(
+        rf"(?:{short} \d+\.\d+(?: International)?"
+        rf"|{long} \d+\.\d+{_CC_PORT})",
+        title,
+        re.I,
+    )
 
 
 def card_licence(
@@ -28,12 +51,8 @@ def card_licence(
     title = document["license_title"]
     if value in LICENCE.value_labels:
         # CKAN's CC BY IDs name the family, but the title can name an edition.
-        if value.startswith("cc-by"):
-            label = LICENCE.value_labels[value].en.replace(" ", "[ -]")
-            if re.fullmatch(
-                rf"{label} \d+\.\d+(?: International)?", title, re.I
-            ):
-                return {"text": title}
+        if _edition(value, title):
+            return {"text": title}
         return {"id": value}
     return {"text": title or value}
 

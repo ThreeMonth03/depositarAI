@@ -444,10 +444,12 @@ def test_a_test_never_changes_the_repository_of_a_git_hook(
     other = tmp_path_factory.mktemp("other")
     subprocess.run(["git", "init", "-q", other], check=True)
     write_test(checkout, "tests/ci/test_commit.py", COMMIT)
+    # This account signs its commits, but nobody can enter the password.
+    signing = checkout / "signing"
+    signing.write_text("[commit]\ngpgsign = true\n[gpg]\nprogram = false\n")
     environment = {
         **os.environ,
-        **dict.fromkeys(("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"), "Fixture"),
-        **dict.fromkeys(("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"), "f@x"),
+        "GIT_CONFIG_GLOBAL": str(signing),
         "GIT_DIR": f"{other}/.git",
         "GIT_COMMON_DIR": f"{other}/.git",
         "GIT_INDEX_FILE": f"{other}/.git/index",

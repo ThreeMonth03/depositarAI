@@ -172,9 +172,6 @@ def render(
         entry["antibot-nginx.conf"] = enable_country_observations(
             entry["antibot-nginx.conf"], country_collector
         )
-    gateway = gateway_config.render_cluster_gateway(
-        tls.certificate_serial(policy.tls_directory / "public-entry.pem")
-    )
     return {
         "officeOriginSettings": {
             "nginx.conf": origin.decode("utf-8"),
@@ -183,7 +180,17 @@ def render(
             ),
         },
         "entrySettings": entry,
-        "gatewaySettings": {"active.conf": gateway},
+        **render_inner(policy.tls_directory / "public-entry.pem"),
+    }
+
+
+def render_inner(certificate: Path | str):
+    """Render what a site without a machine in front needs too."""
+    serial = tls.certificate_serial(certificate)
+    return {
+        "gatewaySettings": {
+            "active.conf": gateway_config.render_cluster_gateway(serial)
+        },
         "sessionsSettings": {
             "start.sh": session_redis_config.START,
             "redis.conf": session_redis_config.CONFIG,

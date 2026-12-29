@@ -339,12 +339,13 @@ jobs:
       - *require-needs
       - *checkout
       - *tool-versions
-      - name: Select affected specialist gate
+      - &scope
+        name: Select affected specialist gate
         id: scope
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 -B -m scripts.ci.runner.changed_scope docs >> "$GITHUB_OUTPUT"
+        run: python3 -B -m scripts.ci.runner.changed_scope "$GITHUB_JOB" >> "$GITHUB_OUTPUT"
       - name: Set up documentation Python
         if: steps.scope.outputs.run != 'false'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -392,12 +393,7 @@ jobs:
       attempt: ${{ steps.website.outputs.attempt }}
     steps:
       - *checkout
-      - name: Select affected specialist gate
-        id: scope
-        env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 -B -m scripts.ci.runner.changed_scope private-website >> "$GITHUB_OUTPUT"
+      - *scope
       - name: Configure the Docker Hub pull mirror
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install/install-registry-mirror.sh "$RUNNER_TEMP"
@@ -497,12 +493,7 @@ jobs:
     steps:
       - *checkout
       - *packages
-      - name: Select affected specialist gate
-        id: scope
-        env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 -B -m scripts.ci.runner.changed_scope website-browser >> "$GITHUB_OUTPUT"
+      - *scope
       - name: Install the npm packages of the website
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install/install-npm.sh web

@@ -68,9 +68,8 @@ def test_the_signature_of_an_image_stays_and_goes_with_it():
 
 def test_recipes_cover_each_commit_since_the_oldest_release(tmp_path):
     def git(*arguments):
-        identity = ("-c", "user.name=a", "-c", "user.email=a@example.test")
         return subprocess.run(
-            ["git", *identity, *arguments],
+            ["git", *arguments],
             cwd=tmp_path,
             check=True,
             capture_output=True,

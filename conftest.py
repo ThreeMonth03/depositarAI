@@ -49,6 +49,16 @@ for name in (
 ):
     os.environ.pop(name, None)
 
+# Tests commit under this name. The Git settings of the account don't count. It
+# can sign its commits, for example.
+os.environ.update(
+    GIT_CONFIG_GLOBAL="/dev/null",
+    GIT_AUTHOR_NAME="Test",
+    GIT_AUTHOR_EMAIL="test@example.test",
+    GIT_COMMITTER_NAME="Test",
+    GIT_COMMITTER_EMAIL="test@example.test",
+)
+
 # No test may reach the internet. A sync that has lost its stand-in would
 # download the whole catalog of a real site.
 NO_INTERNET = Path(__file__).with_name("tests") / "support/no_internet"

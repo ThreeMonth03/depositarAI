@@ -24,7 +24,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
-from depositarai.api.conversation.turn.ask import COUNTS, PROMPT
+from depositarai.api.conversation.turn.prompts import COUNTS, PROMPT
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.conditions.query import is_area_preference

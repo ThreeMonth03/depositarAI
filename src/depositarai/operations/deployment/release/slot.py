@@ -21,6 +21,7 @@ from depositarai.operations.deployment.release.commands import (
     template_version,
 )
 from depositarai.operations.deployment.release.preflight import (
+    api_selector,
     release_workloads,
 )
 
@@ -54,7 +55,7 @@ class SlotSync(ReleaseCommands):
         if _slot(previous) == self.slot:
             _require(not self.resume, "incumbent Helm status")
             _require(
-                _api_selector(old) == self.route_selector(),
+                api_selector(old) == self.route_selector(),
                 "incumbent Service selector",
             )
             return previous
@@ -136,15 +137,6 @@ class SlotSync(ReleaseCommands):
         return release_workloads(output.decode(), self.namespace)
 
 
-def _api_selector(workloads: Sequence[Mapping[str, Any]]):
-    [service] = [
-        row
-        for row in workloads
-        if row["kind"] == "Service" and row["metadata"]["name"] == API
-    ]
-    return service["spec"]["selector"]
-
-
 def _slot(release: Mapping[str, Any]):
     return stored_slot(release.get("config") or {})
 
@@ -168,11 +160,11 @@ def _check_sync_diff(
     after: Sequence[Mapping[str, Any]],
     selector: Mapping[str, str],
 ):
-    _require(_api_selector(after) == selector, "slot-sync Service selector")
+    _require(api_selector(after) == selector, "slot-sync Service selector")
     # Compare every resource, including Secrets, with only the slot and seed
     # replicas masked. Helm hooks are disabled for this revision.
     before, after = deepcopy(before), deepcopy(after)
     for rows in (before, after):
-        _api_selector(rows).pop(SLOT, None)
+        api_selector(rows).pop(SLOT, None)
         _deployments(rows)[API]["spec"].pop("replicas", None)
     _require(before == after, "slot-sync render diff")

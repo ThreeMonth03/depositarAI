@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr
+from functools import partial
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -279,19 +280,7 @@ class ScopeTests(unittest.TestCase):
     def test_pr_checkout_classifies_both_paths_of_a_rename(self):
         with tempfile.TemporaryDirectory() as temp:
             repo = Path(temp)
-
-            def git(*args):
-                return container_scope.git(
-                    repo,
-                    "-c",
-                    "user.name=Test",
-                    "-c",
-                    "user.email=test@example.test",
-                    "-c",
-                    "commit.gpgSign=false",
-                    *args,
-                )
-
+            git = partial(container_scope.git, repo)
             git("init", "--initial-branch=base")
             old = repo / "web/src/main.tsx"
             old.parent.mkdir(parents=True)

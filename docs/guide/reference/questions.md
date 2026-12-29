@@ -330,7 +330,7 @@ and only what is surely refused is left out of the results.
 | You want to | Change | Test |
 | --- | --- | --- |
 | Read a phrase that isn't found | The readers in [turn] and [dates]. Don't add a list of words for one sentence, because a notice is enough for it. | `make test TESTS=tests/api/conversation/turn` |
-| Correct a role that the model gets wrong | The description of this role in [ask.py], not `apply_roles` | The replay below |
+| Correct a role that the model gets wrong | The description of this role in [prompts.py], not `apply_roles` | The replay below |
 | Add another word for a licence, a format, a period or another value | The file with its name in [words], in the folder of the language. Comments in `words/en` say what each file does. | `make test TESTS=tests/api/conversation/turn` |
 | Name a licence that isn't there yet | `_LICENCE_LABELS` in [choices.py], then its words as above | The same |
 | Change what a role does | `apply_roles` in [apply.py] | `make test TESTS=tests/api/conversation` |
@@ -341,7 +341,7 @@ with the real one, and compare how many end with the right search:
 
 [turn]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation/turn
 [dates]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation/dates
-[ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
+[prompts.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/prompts.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [words]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/words
 [choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py

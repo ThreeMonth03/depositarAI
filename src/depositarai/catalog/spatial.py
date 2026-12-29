@@ -148,13 +148,10 @@ def dataset_extent(
     publisher_codes: Sequence[str] | None = None,
 ):
     """Return the legacy extent and flag invalid publisher geometry."""
-    if raw_spatial is not None and raw_spatial != "":
-        if extent := _publisher_extent(raw_spatial, publisher_codes, Work()):
-            return extent, False
-        return UNKNOWN, True
-    if codes := region_codes(regions):
-        return {"provenance": "inferred_region", "codes": codes}, False
-    return UNKNOWN, False
+    if raw_spatial not in (None, ""):
+        extent = _publisher_extent(raw_spatial, publisher_codes, Work())
+        return extent or UNKNOWN, extent is None
+    return places_extent((), regions), False
 
 
 def _bbox_coordinates(raw: Mapping[str, Any]):
@@ -216,16 +213,13 @@ def catalog_extent(
 ):
     """Return the shape of the publisher, or the box if there is no shape."""
     raw = source.get("spatial")
+    given = raw not in (None, "")
     work = Work()
-    extent = (
-        _publisher_extent(raw, shape_codes, work)
-        if raw is not None and raw != ""
-        else None
-    )
+    extent = _publisher_extent(raw, shape_codes, work) if given else None
     if work.exhausted and on_budget_fallback is not None:
         on_budget_fallback()
     issues = []
-    if extent is None and raw is not None and raw != "":
+    if given and extent is None:
         issues.append("invalid_geometry")
     try:
         box = _bbox_coordinates(source)

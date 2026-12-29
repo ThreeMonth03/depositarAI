@@ -17,11 +17,6 @@ from scripts.ci.runner import (
 )
 
 ROOT = repository_root()
-# Start above zero and exceed the lane limit, as a host's CI slice can.
-CPUS = list(range(4, 12))
-
-
-pytestmark = pytest.mark.usefixtures("all_cpus")
 
 
 @pytest.mark.parametrize(

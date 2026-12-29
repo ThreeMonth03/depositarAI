@@ -59,18 +59,7 @@ def _run(root: Path, args: Sequence[str], **kwargs: Any):
 
 
 def _git(root: Path, *args: str):
-    return _run(
-        root,
-        [
-            "git",
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@depositarai.test",
-            *args,
-        ],
-        check=True,
-    ).stdout.strip()
+    return _run(root, ["git", *args], check=True).stdout.strip()
 
 
 def _commit(root: Path, message: str):

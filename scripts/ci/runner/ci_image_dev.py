@@ -42,7 +42,6 @@ COVERAGE_LANE = "python-coverage"
 LANE_DURATIONS = Path("scripts/ci/runner/lane-durations.json")
 CI_HOME = "/tmp/home"
 CONTAINER_ENV = {"HOME": CI_HOME, "TMPDIR": "/tmp", "UV_OFFLINE": "1"}
-CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
 EVENTS = ("pull_request", "push", "schedule", "workflow_dispatch")
 NEEDS_DOCKER = "needs Docker; set CI_DEV_DOCKER=1 to run it on this machine"
 RUN_LABEL = f"depositarai-ci-run={os.getpid()}"
@@ -493,7 +492,8 @@ def pull_signed(image_tag: str, cache: Path) -> bool:
     digest = image_registry.published("ci", image_tag.split(":", 1)[1])
     if digest is None:
         return False
-    reference = f"{CI_REGISTRY}@{digest}"
+    package = image_registry.package("ci")
+    reference = f"{image_registry.HOST}/{package}@{digest}"
     platform = ("--platform", "linux/amd64")
     for command in (
         ["docker", "pull", *platform, reference],

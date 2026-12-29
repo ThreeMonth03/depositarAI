@@ -18,6 +18,7 @@ SESSION_ID = re.compile(r"[0-9a-f]{32}")
 EVENT_NAME = re.compile(r"turn-([0-9]{3})\.json")
 MANIFEST = "manifest.json"
 UNSEALED = ".unsealed.json"
+LOCK = ".trace.lock"
 MANIFEST_BYTES = 65536
 _GAP_STATUSES = {
     "oversize",
@@ -73,13 +74,18 @@ def regular(
         raise ValueError("trace_file_unsafe")
 
 
+def sessions(root: int):
+    found = names(root, MAXIMA["max_sessions"] + 1)
+    return [name for name in found if name != LOCK]
+
+
 @contextmanager
-def locked_root(path: str | Path, maximum: int, *, verify_names: bool = True):
+def locked_root(path: str | Path, *, verify_names: bool = True):
     with (
         private_io.opened_directory(Path(path), create=True) as root,
         private_io.lock_file(
             root,
-            ".trace.lock",
+            LOCK,
             busy=BlockingIOError("trace_lock_busy"),
             unsafe=ValueError("trace_lock_unsafe"),
             changed=ValueError("trace_lock_changed"),
@@ -87,9 +93,8 @@ def locked_root(path: str | Path, maximum: int, *, verify_names: bool = True):
     ):
         private_io.verify_directory(root, path)
         if verify_names:
-            for name in names(root, maximum + 1):
-                if name != ".trace.lock":
-                    session_id(name)
+            for name in sessions(root):
+                session_id(name)
         yield root
         private_io.verify_directory(root, path)
 
