@@ -18,6 +18,7 @@ from depositarai.transport.version import (
     COUNT_SELECTION_VERSION,
     FORMAT_MATCH_VERSION,
     OLDEST_VERSION,
+    OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
     PLACE_RELATION_VERSION,
     REMOVAL_OFFERS_VERSION,
@@ -44,6 +45,11 @@ def reader_version(headers: Mapping[str, str]):
     ):
         return int(version)
     return CITATION_VERSION
+
+
+def _without_publishers(search: dict[str, Any]):
+    for card in search.get("cards", ()):
+        card.pop("organization_id", None)
 
 
 def _downgrade_offers(search: dict[str, Any], version: int):
@@ -78,9 +84,20 @@ def _downgrade_selection(data: dict[str, Any], version: int):
         downgrade_count(data)
 
 
-def downgrade_turn(data: dict[str, Any], version: int):
-    _downgrade_selection(data, version)
+def downgrade_overview(data: dict[str, Any], headers: Mapping[str, str]):
+    if reader_version(headers) < OVERVIEW_FIELDS_VERSION:
+        data.pop("output_language", None)
+        for sentence in data["sentences"]:
+            sentence.pop("field", None)
+            sentence.pop("resource_id", None)
+
+
+def downgrade_turn(data: dict[str, Any], headers: Mapping[str, str]):
+    version = reader_version(headers)
     search = data.get("search") or {}
+    if headers.get(OVERVIEW_PUBLISHER_HEADER) != "1":
+        _without_publishers(search)
+    _downgrade_selection(data, version)
     _downgrade_offers(search, version)
     if version < RESULT_NOTE_VERSION:
         data.pop("result_note", None)

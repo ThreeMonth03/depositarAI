@@ -80,7 +80,6 @@ from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
     COUNT_PAGE_VERSION,
     FOUND_FACTS_VERSION,
-    OVERVIEW_FIELDS_VERSION,
 )
 
 from .conversation_backend import ConversationBackend
@@ -95,7 +94,7 @@ from .wire.condition_edits import (
 )
 from .wire.notice_codes import notice_details
 from .wire.older_websites import (
-    OVERVIEW_PUBLISHER_HEADER,
+    downgrade_overview,
     downgrade_turn,
     reader_version,
 )
@@ -422,12 +421,7 @@ def _respond(
             data["notice_details"] = details
         data = _turn_response_data(value, data, headers)
     else:
-        version = reader_version(headers)
-        if version < OVERVIEW_FIELDS_VERSION:
-            data.pop("output_language", None)
-            for sentence in data["sentences"]:
-                sentence.pop("field", None)
-                sentence.pop("resource_id", None)
+        downgrade_overview(data, headers)
     status = 503 if value.status == "unavailable" else 200
     response = Response(data, status=status, headers=retry_headers(status))
     if (
@@ -504,10 +498,7 @@ class Turn(PrivateView):
 def _turn_response_data(
     value: TurnResponse, data: dict[str, Any], headers: Mapping[str, str]
 ):
-    if headers.get(OVERVIEW_PUBLISHER_HEADER) != "1" and data["search"]:
-        for card in data["search"]["cards"]:
-            card.pop("organization_id", None)
-    downgrade_turn(data, reader_version(headers))
+    downgrade_turn(data, headers)
     fit_turn_facets(data)
     replay = value.search._rerank_replay if value.search else None
     if replay is not None and len(canonical_json(replay)) <= MAX_REPLAY_BYTES:
