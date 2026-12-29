@@ -173,6 +173,7 @@ def _disk(values: Mapping[str, Any]):
     folder = Path(values["storage"]["folder"])
     try:
         required = inputs.required_install_bytes(folder, values["models"])
+        beside = inputs.bytes_before_images(folder, values["models"])
     except PermissionError:
         raise ValueError(
             f"Cannot open the site folder {folder}. Check your permissions."
@@ -189,11 +190,10 @@ def _disk(values: Mapping[str, Any]):
     else:
         lines.append(f"Its disk has {available / 10**9:.2f} GB free.")
     store = Path(inputs.image_store())
-    beside = 0
     if _same_disk(folder, store):
         lines.append("The images come to the same disk.")
-        # The answer model arrives before the images.
-        beside = required - inputs.SITE_BYTES
+    else:
+        beside = 0
     command = [
         sys.executable,
         "-I",

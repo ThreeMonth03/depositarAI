@@ -29,6 +29,7 @@ import yaml
 from depositarai import eligibility, model_policy, private_io
 from depositarai.api import check_model_service
 from depositarai.api.shared.model_service import ModelService
+from depositarai.catalog import embedding
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.catalog.build_index import COMPLETION
@@ -977,15 +978,36 @@ def test_preview_names_both_disks(machine, file, folder, monkeypatch):
     assert "This folder can't be measured here. Install Kubernetes" in out
     assert "same disk" not in out
 
-    # The answer model comes to this disk before the images.
+    # The missing models come to this disk before the images.
     store.mkdir()
     _, out, _ = invoke(file, "--check")
     assert "The images come to the same disk." in out
-    measured = [w for w in machine.programs if "preview" in w]
-    assert [w[-2] for w in measured] == [
+    (folder / "models/embedding").mkdir(parents=True)
+    invoke(file, "--check")
+    (folder / "models/api").mkdir()
+    invoke(file, "--check")
+    measured = [w[-2] for w in machine.programs if "preview" in w]
+    assert measured == [
         "--beside=0",
-        f"--beside={14 * 10**9}",
+        "--beside=14400000000",
+        "--beside=14000000000",
+        "--beside=0",
     ]
+
+
+@pytest.mark.parametrize(
+    ("model", "size"),
+    [
+        (embedding.MODEL, inputs.EMBEDDING_BYTES),
+        (model_policy.ANSWER_MODEL, inputs.ANSWER_BYTES),
+    ],
+)
+def test_the_preview_counts_a_model_with_at_least_its_pinned_size(model, size):
+    name, tag = model.split(":")
+    pins = CHART.parents[1] / f"models/ollama/{name}/{tag}.json"
+    pinned = json.loads(pins.read_text())
+    parts = [pinned["config"], *pinned["layers"]]
+    assert 0.7 * size < sum(part["size"] for part in parts) < size
 
 
 def test_preview_asks_for_the_folder_that_is_missing(
