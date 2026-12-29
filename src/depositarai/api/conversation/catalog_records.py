@@ -26,7 +26,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import dated_versions
-from depositarai.catalog.formats import file_urls
+from depositarai.catalog.formats import display_format, file_urls
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
 from depositarai.catalog.search_terms import (
     search_terms,
@@ -170,9 +170,12 @@ def _catalog_rows(settings: Settings, identifiers: Iterable[str]):
 
 
 def _project(
-    document: Mapping[str, Any], entries: Sequence[Mapping[str, Any]]
+    document: Mapping[str, Any],
+    metadata: Mapping[str, Any],
+    evidence: Sequence[Mapping[str, Any]],
 ):
-    url = document["url"]
+    """Read the files of a dataset, with the formats that its card shows."""
+    url, entries = document["url"], metadata["resources"]
     legacy = {
         link: day.isoformat()
         for day, _, _, link in dated_versions(
@@ -187,7 +190,10 @@ def _project(
             ),
         )
     }
-    return tuple(_resource(url, row, legacy) for row in entries)
+    return tuple(
+        _resource(url, {**row, "format": display_format(found)}, legacy)
+        for row, found in zip(entries, evidence, strict=True)
+    )
 
 
 def asks_licence(question: str):
@@ -210,7 +216,8 @@ def evidence(
     for document, metadata, conditions in _catalog_rows(
         settings, (identifier,)
     ):
-        rows = _project(document, metadata["resources"])
+        read = conditions["resource_evidence"]
+        rows = _project(document, metadata, read)
         interval = period.compile() if period else None
         ordered = _rank_resources(
             document, metadata, rows, search_terms(question), interval
@@ -223,7 +230,7 @@ def evidence(
                 metadata,
                 topic=question,
                 wanted_formats=stated_formats(question),
-                evidence=conditions.get("resource_evidence", ()),
+                evidence=read,
                 interval=interval,
             ),
             entries["licence"].text if asks_licence(question) else None,
@@ -342,8 +349,8 @@ def resource_links(
     ):
         if not metadata["resources"]:
             continue
-        rows = _project(document, metadata["resources"])
         evidence = conditions["resource_evidence"]
+        rows = _project(document, metadata, evidence)
         allowed = {
             index
             for index, (row, entry) in enumerate(

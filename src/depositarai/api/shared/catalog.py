@@ -18,7 +18,11 @@ from typing import Any, NamedTuple
 from depositarai import eligibility
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
-from depositarai.catalog.formats import EXTENSION_FORMATS, decode_upload
+from depositarai.catalog.formats import (
+    EXTENSION_FORMATS,
+    decode_upload,
+    display_format,
+)
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.catalog.manifest import verified_rows
 from depositarai.catalog.presentation import public_key
@@ -211,14 +215,18 @@ def _file_index(bundle: CatalogBundle):
             _stored_filename(file),
             FileOwner(
                 identifier,
-                (file,)
+                ({**file, "format": display_format(evidence) or ""},)
                 if isinstance(file["id"], str)
                 and CKAN_UUID.fullmatch(file["id"].lower())
                 else (),
             ),
         )
         for identifier, row in bundle.display.items()
-        for file in row["resources"]
+        for file, evidence in zip(
+            row["resources"],
+            bundle.condition_metadata[identifier]["resource_evidence"],
+            strict=True,
+        )
     )
     # Labels reserve their keys even when they have too many owners.
     return MappingProxyType(

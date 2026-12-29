@@ -44,6 +44,15 @@ YEARS = ("2020", "2021")
 FILES = ("CSV", "PDF")
 # The catalog has one dataset for each of these.
 DATASETS = tuple(product(SUBJECTS, YEARS, FILES))
+# What nobody says about the file of a dataset.
+FILE_TEXTS = (
+    "created",
+    "description",
+    "file_name",
+    "last_modified",
+    "upload_segment",
+    "url",
+)
 SHORT_LIST = 2
 
 
@@ -97,7 +106,7 @@ class SmallCatalog(ConversationFixture):
     def __init__(self):
         super().__init__()
         self.retrieve.side_effect = self.find
-        documents, metadata = [], {}
+        documents, metadata, display = [], {}, {}
         rows = report(None, len(DATASETS))["results"]
         for row, (subject, year, file) in zip(rows, DATASETS, strict=True):
             row |= {"title": f"{subject}觀測站 {year} {file}", "notes": ""}
@@ -109,10 +118,17 @@ class SmallCatalog(ConversationFixture):
                 "resource_evidence": [resource("data", file)],
                 "resource_names": [],
             }
-        display = {"resources": [], "process_step": "", "citation": {}}
-        files = dict.fromkeys(metadata, display)
+            display[row["dataset_id"]] = {
+                "resources": [
+                    dict.fromkeys(FILE_TEXTS, "")
+                    | {"id": None, "name": "data", "format": file}
+                    | {"size": None, "alternate_urls": ()}
+                ],
+                "process_step": "",
+                "citation": {},
+            }
         self.bundle = CatalogBundle(
-            "a" * 64, "b" * 64, tuple(documents), {}, metadata, display=files
+            "a" * 64, "b" * 64, tuple(documents), {}, metadata, display=display
         )
         self.datasets = dict(zip(metadata, DATASETS, strict=True))
         self.withdrawn: set[str] = set()

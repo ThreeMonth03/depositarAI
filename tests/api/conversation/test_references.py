@@ -134,6 +134,20 @@ class FileReferenceTests(SealedSearch):
             [(link.name, link.url) for link in card.matched_resources],
         )
 
+    def test_a_download_link_uses_the_format_of_its_card(self):
+        file = self.upload("shore.pdf") | {"mimetype": "application/pdf"}
+        self.publish({"east": {"resources": [file]}})
+        [document] = self.engine.search.facets.bundle.documents
+        card = SimpleNamespace(
+            dataset_id=document["dataset_id"],
+            url=document["url"],
+            resource_context=[],
+        )
+        catalog_records.link_stored_files(self.settings, [card], "shore.pdf")
+        [link] = card.matched_resources
+        self.assertEqual(("PDF",), document["resource_formats"])
+        self.assertEqual("PDF", link.format)
+
     def test_download_name_updates_only_the_matching_preview(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         file = self.upload("Tide%25202021%252Ecsv", "")

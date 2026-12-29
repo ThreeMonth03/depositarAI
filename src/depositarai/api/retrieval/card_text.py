@@ -245,7 +245,10 @@ def first_format_match(
     for entry, file in zip(metadata.get("resource_evidence", ()), files):
         if wanted.isdisjoint(resource_formats(entry)[0]):
             continue
-        if reason := format_reason(entry):
+        reason = format_reason(entry)
+        # A link that ends in .xlsx fits XLSX, but "read as CSV" explains only
+        # a search for CSV.
+        if reason and not wanted.isdisjoint(reason.values()):
             name = _display_text(
                 file.get("file_name") or file["name"],
                 DISPLAY_STRING_LIMITS["resource_name"],
