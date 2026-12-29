@@ -415,7 +415,7 @@ in [version.py] lists the numbers that work. To change a field:
 4. Save the new form once. In the [Python checkout](../development.md#set-up-the-python-checkout),
    run `PYTHONPATH=src:. python -B scripts/ci/source/freeze_contract.py`. It writes a file to
    `tests/website_backend/schemas`, which nobody changes afterwards.
-   `make test TESTS=tests/website_backend/test_private_contract.py` compares the replies with
+   `make test TESTS=tests/website_backend/private_contract` compares the replies with
    every number that works.
 5. Run `make format`, which writes the types for the page again.
 

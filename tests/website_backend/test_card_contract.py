@@ -4,8 +4,8 @@ import pytest
 
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 
+from .private_contract.fixtures import _sent, _validate
 from .search_replies import full_search_reply
-from .test_private_contract import _sent, _validate
 
 
 @pytest.mark.parametrize("presentation", [None, {"filename_years": [2020]}])
