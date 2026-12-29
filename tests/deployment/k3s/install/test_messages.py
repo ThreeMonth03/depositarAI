@@ -281,7 +281,13 @@ def test_the_page_and_the_table_for_visitors_have_the_same_messages():
     ]
     page = ROOT / "web/src"
     texts = [
-        (page / f"locale-{locale}.ts").read_text()
+        "\n".join(
+            path.read_text()
+            for path in chain(
+                [page / f"locale-{locale}.ts"],
+                (page / f"locale-{locale}").glob("*.ts"),
+            )
+        )
         for locale in ("en", "zh-tw")
     ]
     for sentence in sentences:

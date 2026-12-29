@@ -41,16 +41,13 @@
     }
   },
   "src/locale-en.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 19
+      "count": 8
     }
   },
   "src/locale-zh-tw.ts": {
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 24
+      "count": 11
     }
   },
   "src/locale.ts": {
