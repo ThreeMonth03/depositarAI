@@ -11,15 +11,8 @@ from depositarai.api.conversation.message import MessageReading
 from depositarai.api.conversation.planning import catalog_kinds, count_scope
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
-    COUNTS,
-    DOUBTED,
-    EARLIER,
     EVERY_DATASET,
-    OPEN_QUESTION,
-    PROMPT,
     REPLACE,
-    SECOND_TRY,
-    WHICH_LIST,
     Before,
     Reading,
     Reply,
@@ -33,6 +26,15 @@ from depositarai.api.conversation.turn.ask import (
 )
 from depositarai.api.conversation.turn.mention_parts import numbered
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.prompts import (
+    COUNTS,
+    DOUBTED,
+    EARLIER,
+    OPEN_QUESTION,
+    PROMPT,
+    SECOND_TRY,
+    WHICH_LIST,
+)
 from depositarai.api.conversation.turn.roles import (
     COUNT_KINDS,
     KINDS,
