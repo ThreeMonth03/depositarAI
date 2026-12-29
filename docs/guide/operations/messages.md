@@ -32,7 +32,7 @@ line [`turn`](../reference/logs.md#fields-of-turn).
 | You’ve reached the search limit<br>的搜尋次數已用完<br>has reached its shared search limit.<br>The limit for new searches has been reached.<br>新搜尋的次數已達上限 | A quota for searches is used up. It starts again when its own window ends. | [Which one it was](#a-quota-is-used-up) |
 | Too many searches are open at the moment.<br>目前開啟的搜尋太多 | The store of the conversations has no room for a new one. | [How long they stay open](../reference/limits.md#open-conversations) |
 | We couldn’t verify your search conversation.<br>搜尋對話暫時無法確認 | The website can't reach this store. | The Pod `session-redis-0` |
-| Search is unavailable for now.<br>搜尋服務暫時無法使用<br>Search is down for maintenance.<br>搜尋服務維護中 | The entry is closed. | [Why it is closed](alarms.md#why-is-the-maintenance-page-on) |
+| Search is unavailable for now.<br>搜尋服務暫時無法使用<br>Search is down for maintenance.<br>搜尋服務維護中 | The entry is closed, or the machine in front shows the maintenance page. | [Which of the two, and why](alarms.md#why-is-the-maintenance-page-on) |
 | Browser verification couldn’t finish.<br>無法完成瀏覽器驗證<br>The site is being updated, or it isn’t set up correctly.<br>網站正在更新，或設定有誤<br>The site couldn’t accept this search.<br>網站無法接受這次搜尋 | A part in front of the website refused the request. For the last one, the visitor came by an address that isn't in `entry.origin`, or not through the machine in front. | The code [below](#the-entry-answers-with-an-error) |
 
 After these messages, visitors can go on without you:

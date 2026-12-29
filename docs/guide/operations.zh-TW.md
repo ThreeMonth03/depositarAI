@@ -9,7 +9,7 @@ export PATH=~/depositarai-tools/tools/bin:/var/lib/depositarai-release/tools/bin
 python3 scripts/depositarai.py site
 ```
 
-指令會列出網站目前的版本和資料集目錄、上次更新的結果、下次更新的時間、公開入口是否開放，以及其他指令需要的名稱。第一行會說明應閱讀手冊的哪些部分：以 `install` 安裝的網站，或以 `make release` 發行的網站。如果同一個叢集有兩個網站，請加上 `--namespace` 和 `--release`。`Kubeconfig` 是指令用來連線到叢集的檔案。如果你的網站在另一個叢集，請將 `KUBECONFIG` 設為該叢集的檔案，再執行一次。所有時間都是 UTC。這個指令不會檢查[前置機器](operations/machine-in-front.md)（英文）。
+指令會列出網站目前的版本和資料集目錄、上次更新的結果、下次更新的時間、公開入口是否開放，以及其他指令需要的名稱。第一行會說明應閱讀手冊的哪些部分：以 `install` 安裝的網站，或以 `make release` 發行的網站。如果同一個叢集有兩個網站，請加上 `--namespace` 和 `--release`。`Kubeconfig` 是指令用來連線到叢集的檔案。**執行其他指令之前，請先以 `export` 將 `KUBECONFIG` 設為這個檔案，** `kubectl` 和 `helm` 才會連線到同一個叢集。如果你的網站在另一個叢集，請改設為該叢集的檔案，再執行一次。所有時間都是 UTC。這個指令不會檢查[前置機器](operations/machine-in-front.md)（英文）。
 
 如果每晚更新的設定顯示為 `unknown`，請在 `site` 之後加上設定檔的路徑。如果更新已暫停，請依照 `Reason` 查看[處理方式](operations/nightly-refresh.md#it-has-paused)（英文）。最後幾行說明[網站的哪些部分可以使用](operations/messages.md#what-works-now)（英文）。
 
@@ -61,8 +61,9 @@ python3 scripts/depositarai.py site
 請開啟網站並搜尋一次，這是最可靠的檢查。接著執行下列兩個指令：
 
 ```sh
+export SITE_NAMESPACE=    # site 輸出中的 Namespace
 cat /var/lib/depositarai-refresh-status/last-run.json
-kubectl --namespace "$SITE_NAMESPACE" get pods
+kubectl --namespace "${SITE_NAMESPACE:?}" get pods
 ```
 
 - 第一個指令顯示最近一次每晚更新的結果，說明見下一節。
@@ -70,7 +71,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 
 如果所有 Pod 都已就緒，搜尋卻仍然失敗，請[追蹤那一次請求](operations/alarms.zh-TW.md#follow-one-request)。如果可以搜尋但花費的時間太長，請[找出時間花在哪裡](operations/alarms.zh-TW.md#if-one-search-was-slow)。如果只有某個資料集沒有出現，請[查詢原因](operations/messages.md#a-dataset-doesnt-appear)。
 
-除非另有說明，本頁的指令都在主機上執行。請使用你自己的帳號，並先切換到程式碼的資料夾。`SITE_NAMESPACE` 的意思見[指令中的名稱](#names-in-the-commands)。
+除非另有說明，本頁的指令都在主機上執行。請使用你自己的帳號，並先切換到程式碼的資料夾。這些指令使用的其他名稱見[指令中的名稱](#names-in-the-commands)。
 
 <a id="did-the-nightly-refresh-work"></a>
 
@@ -116,7 +117,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | 1:45–3:25 | 17:45–19:25 | 發行新版或更新 k3s。之後可能需要退回舊版，如此一來，當晚就不會執行每晚更新。[退回舊版](#go-back)本身則不受此限。 |
 | 3:25–4:48 | 19:25–20:48 | 發行、修復或測試。 |
 
-**如果訪客在臺灣時間 3:25 到 4:48 之間看到有誤的內容，** 請顯示維護頁，並等到每晚更新結束。其他時間則可以立即[退回舊版](#go-back)或進行修復。兩者都會先停用每晚更新的排程，因此進行期間不會開始每晚更新。
+**如果訪客在臺灣時間 3:25 到 4:48 之間看到有誤的內容，** 請顯示維護頁，並等到每晚更新結束。其他時間則可以立即[退回舊版](#go-back)或進行修復。這兩項工作都需要由你先停用每晚更新的排程，進行期間才不會開始每晚更新。
 
 如果在每小時的檢查期間開始發行，發行會自動停止，並顯示與鎖有關的訊息。檢查結束後，再重新執行即可。
 
@@ -138,7 +139,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ```sh
 export PATH=/var/lib/depositarai-release/tools/bin:$PATH    # Helm 和 Python 的位置
-export KUBECONFIG=~/.kube/depositarai    # kubectl 和 helm 連線到叢集時使用的檔案
+export KUBECONFIG=~/.kube/depositarai    # 必須是 site 顯示的 Kubeconfig
 export SITE_NAMESPACE=  # site 輸出中的 Namespace
 export HELM_RELEASE=    # Release
 export REFRESH_ROOT=    # 每晚更新的帳號之後的 Folder
@@ -150,17 +151,17 @@ OBS_RELEASE=     # 監控的發行名稱，使用相同的指令查詢
 
 所有維運人員的 `SITE_LEASE` 必須是同一個檔案，否則兩個人可能同時取得站台鎖。`site` 會顯示這台主機上是否有慣用的檔案。如果沒有，請詢問其他人使用哪一個。**如果聯絡不到任何人，就不要變更任何內容。** 只有[顯示維護頁](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）不需要站台鎖。新網站請建立一次這個檔案：`[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
 
-第二段指令不需要修改。`COMMIT` 是網站目前執行的版本。`as_refresh` 會以執行每晚更新的帳號，在這個版本的資料夾中執行指令：
+第二段指令不需要修改。`COMMIT` 是網站目前執行的版本，由 Helm 提供，因此 `site` 顯示 `unknown` 時也能取得。`as_refresh` 會以執行每晚更新的帳號，在這個版本的資料夾中執行指令。如果沒有版本，它就會停止：
 
 ```sh
 SITE="$HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT"
 COMMIT=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq -r .sourceRevision)
+  jq -r '.sourceRevision // empty')
 as_refresh() {
   sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c '
     cd /var/lib/depositarai-release/"$0" &&
     export PATH=/var/lib/depositarai-release/tools/bin:/usr/local/bin:/usr/bin &&
-    PYTHONPATH=src XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "$COMMIT" "$@"
+    PYTHONPATH=src XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "${COMMIT:?}" "$@"
 }
 ```
 
@@ -352,4 +353,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: db859086ede3 -->
+<!-- English: cd2d373e6696 -->

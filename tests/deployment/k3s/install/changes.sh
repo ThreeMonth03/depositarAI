@@ -17,11 +17,14 @@ go_back() { # The version before runs on the same data, and then the new one aga
   cp -a "$HOME/my-site" "$backup/site"
   echo "$before" > "$backup/commit"
   settings origin/main
-  follow 'Go back to the version before' update-the-site.md | grep "/commit:$before$"
+  running=$(follow 'Go back to the version before' update-the-site.md |
+    sed -n 's/^[0-9]* deployed .* //p')
+  [[ $running == "$(git -C "$HOME/depositarAI" rev-parse HEAD)" ]]
+  follow 'Go back to the version before' update-the-site.md 2 | grep "/commit $before$"
   # The test knows the folder, and this site has no timers to stop.
-  follow 'Go back to the version before' update-the-site.md 4
-  follow 'Go back to the version before' update-the-site.md 5
-  follow 'Go back to the version before' update-the-site.md 6
+  for block in 5 6 7; do
+    follow 'Go back to the version before' update-the-site.md "$block"
+  done
   runs "$before"
   search 路燈 before
   follow 'Keep what runs now' update-the-site.md

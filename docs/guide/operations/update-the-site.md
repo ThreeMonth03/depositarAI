@@ -108,26 +108,31 @@ helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
   jq -r '.[] | "\(.revision) \(.status) \(.updated)"' |
   while read -r revision state updated; do
     commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
-      --revision "$revision" --output json </dev/null | jq -r .sourceRevision)
-    echo "$revision $state $updated $commit"
+      --revision "$revision" --output json </dev/null | jq -r '.sourceRevision // empty')
+    echo "$revision $state $updated ${commit:-unknown}"
   done
 ```
 
 The version that runs is `deployed`. From there, go up to the first line that says `superseded` and
-has another commit. This is the commit from before. Now find the copy that you made [before the new
-version](#keep-what-runs-now). This shows the commit of each copy, the newest first:
+has another commit. This is the commit from before. If a line on the way ends with `unknown`, Helm
+couldn't read it, so type the command again before you choose. Now find the copy that you made
+[before the new version](#keep-what-runs-now). This shows the time and the commit of each copy, the
+newest first:
 
 ```sh
-ls -t ~/my-site-before.*/commit | xargs grep -H .
+for copy in $(ls -t ~/my-site-before.*/commit); do
+  echo "$(date -ur "$copy" '+%F %R') $copy $(cat "$copy")"
+done
 ```
 
 `backup` is the newest folder with the commit from before. If there is none, [take the settings from
 Helm](#no-copy-of-the-settings). If Helm knows no earlier version, because a [certificate had
 ended](#renew-the-certificates), take the newest folder with another commit than the version that
-runs:
+runs, and check that the site was still good at that time:
 
 ```sh
-backup=    # the folder, without /commit
+backup=     # the folder, without /commit
+running=    # the commit of the line with "deployed"
 ```
 
 1. [Take the site lease and show the maintenance page](release.md#show-the-maintenance-page).
@@ -150,7 +155,7 @@ backup=    # the folder, without /commit
     lines with the same number at the end:
 
     ```sh
-    git -C ~/depositarAI grep '^RECIPE_VERSION' "$(cat "${backup:?}/commit")" HEAD \
+    git -C ~/depositarAI grep '^RECIPE_VERSION' "$(cat "${backup:?}/commit")" "${running:?}" \
       -- src/depositarai/catalog/build/identity.py
     ```
 
@@ -186,8 +191,8 @@ backup=    # the folder, without /commit
       python3 scripts/depositarai.py install "${work:?}/site/site.yaml"
     ```
 
-**It worked if** the last lines say `Site: reachable (web and web-nginx ready)`, and a search gives
-results.
+**It worked if** the last lines say `Site: reachable (web and web-nginx ready)`, and the search that
+was wrong gives good results.
 A visitor whose open search has a count may have to start again, because the old version can't read
 such a search from the new one.
 If you changed the [machine in
@@ -266,7 +271,8 @@ If only `install` fails, repair the cause and start it alone again. After any ot
 of them again.
 
 The list of the datasets that you have [taken out by hand](withdraw-a-dataset.md) is
-kept, so these stay out.
+kept, so these stay out. The commands also work after a first `install` that you have stopped. They
+leave out what isn't there yet.
 
 ## Remove the site
 

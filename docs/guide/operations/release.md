@@ -204,7 +204,7 @@ This turns the timer on without a new release, and sets `COMMIT` to the version 
 
 ```sh
 COMMIT=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq -r .sourceRevision)
+  jq -r '.sourceRevision // empty')
 as_refresh systemctl --user enable --now depositarai-k3s-refresh.timer
 ```
 
@@ -234,7 +234,9 @@ hand](release-by-hand.md#go-back-by-hand), because that also brings back the set
 
 **Is it the program, a setting or the catalog?**
 
-- Bad since the release: it is the program, and you are right here.
+- Bad since the release: it is the program, and you are right here. If a setting has changed with it,
+  [change that back](#change-a-setting) first, because the older version gets the settings of today.
+  Step 3 shows how you compare them.
 - Bad since you changed a setting: [change it back](#change-a-setting) with the version that runs
   now. An older version may not bring it to the search API.
 - Good after the release, and bad since the nightly refresh: it is the catalog, so [leave
@@ -271,13 +273,14 @@ once.
       jq -r '.[] | "\(.revision) \(.status) \(.updated)"' |
       while read -r revision state updated; do
         commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
-          --revision "$revision" --output json </dev/null | jq -r .sourceRevision)
-        echo "$revision $state $updated $commit"
+          --revision "$revision" --output json </dev/null | jq -r '.sourceRevision // empty')
+        echo "$revision $state $updated ${commit:-unknown}"
       done
     ```
 
     The version that runs is `deployed`. From there, go up to the first line that says `superseded`
-    and has another commit. This is the version before. Keep its commit:
+    and has another commit. This is the version before. If a line on the way ends with `unknown`, Helm
+    couldn't read it, so type the command again before you choose. Keep the commit:
 
     ```sh
     GOOD_COMMIT=    # the commit at the end of that line

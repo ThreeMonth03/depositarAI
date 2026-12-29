@@ -29,10 +29,10 @@
 
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
-    as_refresh systemctl --user is-active depositarai-k3s-refresh.service
+    as_refresh systemctl --user is-active depositarai-k3s-refresh.{timer,service}
     ```
 
-    等到第二個指令顯示 `inactive` 或 `failed`，再繼續下一步。
+    重複執行第二個指令，直到兩行都顯示 `inactive` 或 `failed`。如果第一行一直是 `active`，代表排程仍未停用，請查看第一個指令的訊息，不要繼續下一步。
 
 6. <a id="hold-the-lock"></a>在另一個視窗持有每晚更新的鎖，直到按下 Ctrl+C 為止。它與站台鎖不同，用來避免每晚更新在修復期間執行：
 
@@ -40,7 +40,7 @@
     sudo flock --exclusive --nonblock "$REFRESH_ROOT" sleep infinity
     ```
 
-    如果這個指令立即結束，代表其他程式正在使用這個鎖。通常是每小時的檢查，它從每小時的第 5 分鐘開始，最多需要 21 分鐘。等待它結束，不要為了避開這個鎖而刪除任何檔案。發行新版，以及 `install`、`k3s-refresh` 和 `withdrawals` 指令，都會自行取得這個鎖，因此執行之前須先按 Ctrl+C 釋放。
+    如果這個指令立即結束，而且沒有顯示訊息，代表其他程式正在使用這個鎖。通常是每小時的檢查，它從每小時的第 5 分鐘開始，最多需要 21 分鐘。等待它結束，不要為了避開這個鎖而刪除任何檔案。發行新版，以及 `install`、`k3s-refresh` 和 `withdrawals` 指令，都會自行取得這個鎖，因此執行之前須先按 Ctrl+C 釋放。
 
 <a id="when-you-are-done"></a>
 
@@ -244,7 +244,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 發行新版需要空間存放映像：再加入 12 GB 之後，磁碟的使用量仍須低於 80%。使用量達到 85% 時，Kubernetes 會自行刪除沒有 Pod 使用的映像，直到降回 80%。退回舊版時需要這些映像，屆時就必須重新下載。可用空間低於 5% 時，Kubernetes 還會停止 Pod。因此請先清出空間。在那之前，不要發行、退回舊版、[查看變更的內容](release.md#see-what-would-change)或匯入映像，因為這些工作都會占用這個磁碟。
 
-1. 這些指令會找出存放映像的磁碟，並顯示它的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果無法測量磁碟，請在 `python3` 前面加上 `sudo`。之後在同一個 shell 執行 `install` 或發行新版，也會測量這個磁碟：
+1. 這些指令會找出存放映像的磁碟，並顯示它的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果無法測量磁碟，請在 `python3` 前面加上 `sudo`。之後在同一個 shell 執行 `install` 或發行新版，也會測量這個磁碟。如果映像有專用的磁碟，請[在每個 shell 設定 `K3S_IMAGE_STORE`](release.md#what-the-host-needs)（英文）：
 
     ```sh
     export K3S_IMAGE_STORE="$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)"
@@ -379,4 +379,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 0d1b0a3b4daf -->
+<!-- English: 1a9462d2cadb -->

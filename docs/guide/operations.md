@@ -20,9 +20,10 @@ It prints the version and the catalog that the site uses now, how the last refre
 next one starts, whether the public entry is open, and the names that the other commands need. Its
 first line says which parts of this handbook are for you: those for `install`, or those for releases
 with `make release`. If the cluster has two sites, add `--namespace` and `--release`. `Kubeconfig`
-is the file that led the command to the cluster. If your site is in another cluster, set
-`KUBECONFIG` to its file, and start again. All times are in UTC. The command doesn't look at the
-[machine in front](operations/machine-in-front.md).
+is the file that led the command to the cluster. **Export this file as `KUBECONFIG` before you type
+another command,** so that `kubectl` and `helm` read the same cluster. If your site is in another
+cluster, export the file of that one, and start again. All times are in UTC. The command doesn't
+look at the [machine in front](operations/machine-in-front.md).
 
 If it says `unknown` for the settings of the refresh, give their path after `site`. If the refresh has
 paused, `Reason` leads you to [what to do](operations/nightly-refresh.md#it-has-paused). The last
@@ -72,8 +73,9 @@ Some names of programs, files and alarms are older than the words above:
 Open the site and search for something. No other check says as much. Then look at these two:
 
 ```sh
+export SITE_NAMESPACE=    # "Namespace" in the output of site
 cat /var/lib/depositarai-refresh-status/last-run.json
-kubectl --namespace "$SITE_NAMESPACE" get pods
+kubectl --namespace "${SITE_NAMESPACE:?}" get pods
 ```
 
 - The first command shows how the last refresh ended. The next section explains it.
@@ -86,8 +88,8 @@ time goes](operations/alarms.md#if-one-search-was-slow). If only one dataset is 
 site why](operations/messages.md#a-dataset-doesnt-appear).
 
 If nothing else is said, run the commands on this page on the host with your own account,
-in a checkout of the code. [Names in the commands](#names-in-the-commands) says what
-`SITE_NAMESPACE` is.
+in a checkout of the code. [Names in the commands](#names-in-the-commands) has the other names that
+they use.
 
 ## Did the nightly refresh work?
 
@@ -138,8 +140,8 @@ At these times, leave the site alone:
 | 19:25–20:48 | 3:25–4:48 | Release, repair or test anything |
 
 **If visitors see something wrong from 19:25 to 20:48 UTC,** show the maintenance page and wait
-until the refresh has ended. At any other time, [go back](#go-back) or repair the site at once. Both
-turn the timer of the refresh off first, so no refresh starts while you work.
+until the refresh has ended. At any other time, [go back](#go-back) or repair the site at once. In
+both, you turn the timer of the refresh off yourself, so that no refresh starts while you work.
 
 If a release starts while the hourly check works, it stops with a message about the lock. Try it
 again when the check has ended.
@@ -165,7 +167,7 @@ your own, so that you only have to paste it. `site` prints most of the values:
 
 ```sh
 export PATH=/var/lib/depositarai-release/tools/bin:$PATH    # finds Helm and Python
-export KUBECONFIG=~/.kube/depositarai    # lets kubectl and helm into the cluster
+export KUBECONFIG=~/.kube/depositarai    # must be the "Kubeconfig" that site prints
 export SITE_NAMESPACE=  # "Namespace" in the output of site
 export HELM_RELEASE=    # "Release"
 export REFRESH_ROOT=    # "Folder", after the account of the refresh
@@ -183,18 +185,19 @@ the file once: `[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LE
 `REFRESH_ROOT` yourself. Don't copy it from the settings of the refresh, because your shell would
 run what is in that file.
 
-The second block is always the same. `COMMIT` is the version that the site runs now. `as_refresh`
-runs a command in the checkout of this version, with the account of the refresh:
+The second block is always the same. `COMMIT` is the version that the site runs now. It comes from
+Helm, so you get it also while `site` says `unknown`. `as_refresh` runs a command in the checkout of
+this version, with the account of the refresh. Without a version, it stops:
 
 ```sh
 SITE="$HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT"
 COMMIT=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq -r .sourceRevision)
+  jq -r '.sourceRevision // empty')
 as_refresh() {
   sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c '
     cd /var/lib/depositarai-release/"$0" &&
     export PATH=/var/lib/depositarai-release/tools/bin:/usr/local/bin:/usr/bin &&
-    PYTHONPATH=src XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "$COMMIT" "$@"
+    PYTHONPATH=src XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "${COMMIT:?}" "$@"
 }
 ```
 

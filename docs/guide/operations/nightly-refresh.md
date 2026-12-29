@@ -321,7 +321,9 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 Before that, set the [names in the commands](../operations.md#names-in-the-commands). The command
 takes the site and the cluster from the settings file. **It passed if**
-the output says `"status": "ready"`. With `blocked`, `findings` names the certificate.
+the output says `"status": "ready"`. With `blocked`, `findings` names the certificate. With
+`skipped`, another program has the lock of the refresh, perhaps your own [second window of a
+repair](recovery.md#hold-the-lock).
 
 Under `kubeconfig`, `days_left` counts whole days until the certificate or token expires.
 [Look up the code](alarms.md#depositar-refresh-certificate). The scheduled check needs

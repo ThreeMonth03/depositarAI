@@ -378,20 +378,21 @@ class RunbookTests(unittest.TestCase):
                 copy.mkdir()
                 note = copy / "commit"
                 note.write_text(f"{commits[-1]}\n")
-                os.utime(note, (number, number))
+                minutes = (number - 5) * 60
+                os.utime(note, (minutes, minutes))
             old, new = commits
             backup = f"{home}/my-site-before.3"
             self.assertEqual(
                 [
-                    f"{home}/my-site-before.2/commit:{new}",
-                    f"{backup}/commit:{old}",
+                    f"1970-01-01 00:02 {home}/my-site-before.2/commit {new}",
+                    f"1970-01-01 00:01 {backup}/commit {old}",
                 ],
                 bash(commands_under("update-the-site.md", title, block=2)),
             )
             for command, names in (
                 (
                     commands_under("update-the-site.md", title, block=5),
-                    {"backup": backup},
+                    {"backup": backup, "running": new},
                 ),
                 (
                     commands_under("release.md", "Go back", block=4),
@@ -400,6 +401,44 @@ class RunbookTests(unittest.TestCase):
             ):
                 numbers = [line[-1] for line in bash(command, **names)]
                 self.assertEqual(["6", "7"], numbers)
+
+    def test_a_version_that_helm_cannot_read_is_never_a_commit(self):
+        commit = "a" * 40
+
+        def output(commands):
+            stubs = read_fixture("unreadable_versions.sh")
+            return subprocess.run(
+                ["bash", "-c", stubs + commands],
+                env=os.environ | {"COMMIT_OF_THE_SITE": commit},
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            ).stdout.splitlines()
+
+        for page, title, block in (
+            ("update-the-site.md", "Go back to the version before", 1),
+            ("release.md", "Go back", 2),
+        ):
+            with self.subTest(page=page):
+                self.assertEqual(
+                    [
+                        "1 superseded a unknown",
+                        "2 superseded b unknown",
+                        f"3 deployed c {commit}",
+                    ],
+                    output(commands_under(page, title, block=block)),
+                )
+        for page, title in (
+            ("../operations.md", "Names in the commands"),
+            ("../operations.zh-TW.md", "指令中的名稱"),
+        ):
+            names = commands_under(page, title, block=2)
+            with self.subTest(page=page):
+                shell = f"\n{names}\nas_refresh date"
+                started = output(f"HELM_RELEASE=site{shell}")
+                self.assertTrue(started[-1].endswith(f" {commit} date"))
+                self.assertEqual([], output(f"HELM_RELEASE=broken{shell}"))
 
     def test_rollback_restores_a_catalog_before_switching_code(self):
         for suffix, title in (
