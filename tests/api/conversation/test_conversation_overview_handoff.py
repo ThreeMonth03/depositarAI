@@ -16,12 +16,12 @@ from depositarai.api.shared import answer_model
 from depositarai.api.shared.config import Settings
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY, PLAN, in_memory
+from tests.support.model_requests import OurModel
 from tests.support.private_files import private_text
 from tests.support.projection import make_bundle
 
 from .fixtures.quotes import PONDS, entry, projected_backend
 from .fixtures.records import about_dataset
-from .test_conversation_backend import OurModel
 
 TITLE = "北溪水質調查"
 FACT = "每週採集紫藻孢子"

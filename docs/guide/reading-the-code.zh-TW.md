@@ -64,7 +64,7 @@ PYTHONPATH=src python -m depositarai.api.conversation.show_flow docs/guide/flow.
 流程圖畫出所有可能的路線，但一則訊息只會走其中一條。以下測試會印出兩則訊息實際經過的步驟：
 
 ```sh
-make test TESTS=tests/api/conversation/test_flow.py::test_message_paths
+make test TESTS=tests/api/conversation/flow/test_handbook.py::test_message_paths
 ```
 
 ```text
@@ -564,4 +564,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: 66c4b91f28e3 -->
+<!-- English: 90c5648f670d -->

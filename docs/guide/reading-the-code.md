@@ -90,7 +90,7 @@ The picture shows every possible way. One message takes only one of them. This t
 of two messages:
 
 ```sh
-make test TESTS=tests/api/conversation/test_flow.py::test_message_paths
+make test TESTS=tests/api/conversation/flow/test_handbook.py::test_message_paths
 ```
 
 ```text

@@ -254,7 +254,7 @@ with `@reproduce_failure`. Put this line above the test to repeat it. To look fo
 your Python environment:
 
 ```sh
-HYPOTHESIS_PROFILE=random python -m pytest tests/api/conversation/turn/test_apply.py
+HYPOTHESIS_PROFILE=random python -m pytest tests/api/conversation/turn/apply/test_properties.py
 ```
 
 Tests must run at least 80% of the changed Python lines. Only lines that can run count, without
