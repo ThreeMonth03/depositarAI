@@ -29,11 +29,9 @@ from depositarai.operations.deployment.release.commands import (
     _template,
 )
 from depositarai.operations.deployment.release.preflight import (
+    api_selector,
     read_release_workloads,
     release_workloads,
-)
-from depositarai.operations.deployment.release.slot import (
-    _api_selector,
 )
 from depositarai.operations.deployment.release.verify import (
     VERSION_SECONDS,
@@ -312,7 +310,7 @@ class Release(Rollout):
         )
         if self.slot:
             _require(
-                _api_selector(workloads) == self.route_selector(),
+                api_selector(workloads) == self.route_selector(),
                 "planned Service selector",
             )
             _require(

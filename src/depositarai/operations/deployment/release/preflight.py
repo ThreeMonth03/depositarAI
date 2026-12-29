@@ -449,18 +449,14 @@ def _refresh_slot_matches(
     root: Path,
     get_resource: Callable[[str, str], Mapping[str, Any]],
 ):
-    api, label = refresh_record.API, refresh_record.SLOT
     try:
         state = _refresh_record(root)
         slot = refresh_record.committed_slot(state)
-        [candidate] = [
-            row
-            for row in workloads
-            if row["kind"] == "Service" and row["metadata"]["name"] == api
-        ]
-        if slot is None or candidate["spec"]["selector"][label] != slot:
+        rendered = api_selector(workloads)[refresh_record.SLOT]
+        if slot is None or rendered != slot:
             return False
-        refresh_record.require_current(state, get_resource("service", api))
+        service = get_resource("service", refresh_record.API)
+        refresh_record.require_current(state, service)
     except (
         AttributeError,
         KeyError,
@@ -547,6 +543,17 @@ def release_workloads(manifest: str | bytes, namespace: str):
     ):
         raise ValueError("k3s_tls_release_input_invalid")
     return workloads
+
+
+def api_selector(workloads: Sequence[Mapping[str, Any]]):
+    """Return the labels that the search API's Service selects."""
+    [service] = [
+        row
+        for row in workloads
+        if row["kind"] == "Service"
+        and row["metadata"]["name"] == refresh_record.API
+    ]
+    return service["spec"]["selector"]
 
 
 def storage_preflight(args: argparse.Namespace):
