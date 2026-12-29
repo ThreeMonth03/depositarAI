@@ -26,12 +26,10 @@ from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval import index
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import FacetLabels
+from depositarai.api.retrieval.relevance import CALIBRATED_RELEVANCE_FLOOR
 from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
-from depositarai.api.retrieval.schemas import (
-    CALIBRATED_RELEVANCE_FLOOR,
-    RetrievalResponse,
-)
+from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.retrieval.search_run import SearchRun
 from depositarai.api.shared import catalog
 from depositarai.api.shared.admission import (

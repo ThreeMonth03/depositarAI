@@ -10,7 +10,7 @@ from statistics import fmean
 from typing import Any
 
 from depositarai.api.retrieval.card_fields import separate_copies
-from depositarai.api.retrieval.schemas import relevance_cutoff
+from depositarai.api.retrieval.relevance import relevance_cutoff
 
 from .contract import (
     UNRESOLVED,

@@ -313,7 +313,7 @@ class Reranker:
             )
             if scores is not None:
                 # Host tools also import retrieval helpers without Pydantic.
-                from .schemas import relevance_cutoff
+                from .relevance import relevance_cutoff
 
                 cutoff = relevance_cutoff(max(scores))
                 result["_scores"] = {

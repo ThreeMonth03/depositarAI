@@ -13,6 +13,7 @@ from depositarai.api.conversation.wire.turn_plan import (
 )
 from depositarai.api.conversation.wire.turn_replies import without_search
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.retrieval.relevance import valid_relevance_prefix
 from depositarai.api.retrieval.schemas import (
     CardConditionStatus,
     ConditionCounts,
@@ -25,7 +26,6 @@ from depositarai.api.retrieval.schemas import (
     RerankStatus,
     SearchStatus,
     TemporalCoverage,
-    valid_relevance_prefix,
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages

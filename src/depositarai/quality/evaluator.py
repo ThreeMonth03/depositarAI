@@ -14,7 +14,6 @@ from depositarai.api.retrieval.card_fields import (
 )
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.formats import format_labels
-from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import (
     classify_parts,
@@ -39,7 +38,7 @@ from .contract import (
     unresolved_counts,
     validate_cases,
 )
-from .topic import matches_concepts
+from .topic import text_count, topic_issues
 
 # The quality report does not assess the full stage rankings. Per-card
 # reranker scores are listed as missing unless every captured card has one.
@@ -174,66 +173,6 @@ def check_card(
         "temporal_coverage": coverage,
         "condition_status": source_status,
     }
-
-
-def _checked_topic(
-    state: Mapping[str, Any], status: str | None, expected: Mapping[str, Any]
-):
-    topic = state.get("topic")
-    browse = state.get("browse", False)
-    if (
-        topic is None
-        or not bounded_text(topic, MAX_QUERY_CHARS)
-        or type(browse) is not bool
-        or (browse and topic)
-        or (status == "ok" and not topic and not browse)
-    ):
-        return None, ["topic_missing"]
-    if "topic_concepts" in expected and not matches_concepts(
-        topic, expected["topic_concepts"]
-    ):
-        return topic, ["topic_mismatch"]
-    return topic, []
-
-
-def _text_count(result: Mapping[str, Any]):
-    return (
-        result.get("reason") == "catalog_count"
-        and result.get("search") is None
-    )
-
-
-def _topic_issues(
-    result: Mapping[str, Any],
-    state: Mapping[str, Any],
-    status: str | None,
-    expected: Mapping[str, Any],
-    previous_state: Mapping[str, Any] | None,
-):
-    """Check the declared outcome and continuity of the topic."""
-    issues = []
-    expected_status = expected.get("status", "ok")
-    if status != expected_status:
-        issues.append("status_mismatch")
-    if result.get("reason") != expected.get("reason", "none"):
-        issues.append("reason_mismatch")
-    if _text_count(result):
-        status = None
-    topic, problems = _checked_topic(state, status, expected)
-    issues.extend(problems)
-    previous = previous_state or {}
-    previous_topic = previous.get("topic")
-    if expected["retain_topic"] and (
-        previous_topic is None or topic != previous_topic
-    ):
-        issues.append("topic_not_retained")
-    if expected.get("topic_changed") and (
-        previous_topic is None
-        or topic == previous_topic
-        or (not previous_topic and not previous.get("browse"))
-    ):
-        issues.append("topic_not_changed")
-    return issues, topic
 
 
 def _state_condition_issues(
@@ -467,10 +406,10 @@ def check_turn(
     )
     if result.get("reason") == "catalog_count":
         report["reason"] = "catalog_count"
-    topic_issues, topic = _topic_issues(
+    found, topic = topic_issues(
         result, state, status, expected, previous_state
     )
-    issues.extend(topic_issues)
+    issues.extend(found)
     if type(reply.get("version")) is not int or reply["version"] != number:
         issues.append("session_version_mismatch")
     issues.extend(_state_condition_issues(state, status, expected_normalized))
@@ -484,7 +423,7 @@ def check_turn(
     if report["status"] in {
         "clarification_required",
         "rejected",
-    } or _text_count(result):
+    } or text_count(result):
         issues.extend(
             _non_search_issues(turn, result, state, topic, previous_state)
         )

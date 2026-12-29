@@ -9,7 +9,7 @@ from hashlib import sha256
 from math import log2
 from pathlib import Path
 
-from depositarai.api.retrieval.schemas import relevance_cutoff
+from depositarai.api.retrieval.relevance import relevance_cutoff
 from depositarai.operations.evaluation import quality
 from depositarai.quality.comparison import compare
 from tests.quality.fixtures import capture, plan_for, turn

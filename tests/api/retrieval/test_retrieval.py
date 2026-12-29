@@ -31,6 +31,7 @@ from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.ranking import ordered_rows, ranking_calls
+from depositarai.api.retrieval.relevance import relevance_cutoff
 from depositarai.api.retrieval.rerank import rank_when_free
 from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
@@ -38,7 +39,6 @@ from depositarai.api.retrieval.schemas import (
     Conditions,
     RetrievalRequest,
     RetrievalResponse,
-    relevance_cutoff,
 )
 from depositarai.api.retrieval.search_run import SearchRun
 from depositarai.api.shared.admission import ScoreCacheSessionKey

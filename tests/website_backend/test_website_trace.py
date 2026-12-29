@@ -44,7 +44,7 @@ from depositarai.api.conversation.wire.types import (
     ShownRecord,
     TurnRequest,
 )
-from depositarai.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
+from depositarai.api.retrieval.relevance import CALIBRATED_RELEVANCE_FLOOR
 from depositarai.api.shared.admission import (
     MAX_REPLAY_BYTES,
     RERANK_REPLAY_FIELD,

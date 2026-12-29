@@ -45,6 +45,7 @@
 !src/depositarai/api/conversation/wire/*.py
 !src/depositarai/api/retrieval/__init__.py
 !src/depositarai/api/retrieval/card_fields.py
+!src/depositarai/api/retrieval/relevance.py
 !src/depositarai/api/retrieval/schemas.py
 !src/depositarai/api/shared/__init__.py
 !src/depositarai/api/shared/admission.py
