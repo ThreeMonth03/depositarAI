@@ -29,7 +29,11 @@ from depositarai.api.shared.backend_contract import (
     CallDeadline,
     current_deadline,
 )
-from depositarai.api.shared.stages import current_trace, stage_status
+from depositarai.api.shared.stages import (
+    current_explanation,
+    current_trace,
+    stage_status,
+)
 from depositarai.catalog.query import AREA_RESERVE
 
 LOGGER = logging.getLogger(__name__)
@@ -334,7 +338,7 @@ def _fuse_recall(
             getattr(client, "area_ids", None),
             reserve_unknown=getattr(client, "map_area", False),
             exact_ids=found.get("exact", ()),
-            explanation=trace.explanation if trace else None,
+            explanation=current_explanation(),
         )
     if trace is not None:
         trace.fused(fused)

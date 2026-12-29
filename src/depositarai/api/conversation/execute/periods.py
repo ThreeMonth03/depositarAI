@@ -56,7 +56,7 @@ from depositarai.api.shared.catalog import (
 )
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
-from depositarai.api.shared.stages import current_trace
+from depositarai.api.shared.stages import current_explanation
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.errors import BundleError, ProtocolError
@@ -679,8 +679,7 @@ def _confirmed(
     rows: list[Mapping[str, Any]],
     kind: str,
 ):
-    trace = current_trace.get()
-    target = trace.explanation if trace else None
+    target = current_explanation()
     for match, doc in candidates:
         key = doc["dataset_id"]
         if target and key == target.dataset_id:

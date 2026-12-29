@@ -480,6 +480,7 @@ def send_model(
     """Send a request when a slot is free.
 
     :param before: called after the wait. It can still stop the request.
+        Without slots nothing waits, so the check before this call counts.
     :param after: called with the reply before the next call gets the slot.
     """
     slots = current_model_slots.get()

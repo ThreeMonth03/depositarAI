@@ -32,7 +32,11 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_slots import send_model
 from depositarai.api.shared.service_address import service_address
 from depositarai.api.shared.setup_errors import SetupError
-from depositarai.api.shared.stages import RankedHit, current_trace
+from depositarai.api.shared.stages import (
+    RankedHit,
+    current_explanation,
+    current_trace,
+)
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
@@ -365,8 +369,7 @@ class IndexClient:
             exact_urls=self.exact_urls,
             dataset_filter=self.dataset_filter,
         )
-        trace = current_trace.get()
-        explanation = trace.explanation if trace else None
+        explanation = current_explanation()
         if explanation and branch != "exact" and not in_area_only:
             body["size"] = MAX_RETRIEVED
         hits = self._checked_hits(body, conditions)
@@ -498,8 +501,7 @@ def inspect_target(
     queries: Sequence[str] = (),
 ):
     """Check the same sealed metadata even for a prefiltered dataset."""
-    trace = current_trace.get()
-    explanation = trace.explanation if trace else None
+    explanation = current_explanation()
     if explanation is not None:
         key = explanation.dataset_id
         explanation.terms = queries

@@ -136,7 +136,8 @@ class WithdrawnRecallTests(RecallCase):
                 "top_k": 20,
                 "conditions": {},
                 "withdrawn": withdrawn,
-            }
+            },
+            backend.MAX_WORKER_BYTES,
         )
         self.assertLess(len(encoded), backend.MAX_WORKER_BYTES)
         self.assertEqual(

@@ -43,8 +43,8 @@ def before_deadline(expires: float):
 class CallDeadline:
     """Carry one backend call's deadline and cancellation across threads."""
 
-    def __init__(self, timeout: float, *, expires: float | None = None):
-        end = time.monotonic() + timeout if expires is None else expires
+    def __init__(self, timeout: float):
+        end = time.monotonic() + timeout
         self.expires = min(end, parent_deadline.get())
         self.stopped = Event()
         self.cancelled_at = float("inf")

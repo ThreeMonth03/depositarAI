@@ -25,7 +25,11 @@ from depositarai.api.shared.session_cache import (
     SessionCache,
     has_time_left,
 )
-from depositarai.api.shared.stages import current_trace, stage_status
+from depositarai.api.shared.stages import (
+    current_explanation,
+    current_trace,
+    stage_status,
+)
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.reranker.contract import (
     LOCK_WAIT_S,
@@ -298,8 +302,7 @@ class Reranker:
         clock = time.monotonic()
         try:
             texts = ranking_queries(run.request, found.rows)
-            trace = current_trace.get()
-            explanation = trace.explanation if trace else None
+            explanation = current_explanation()
             if explanation is not None:
                 for row, text in zip(found.rows, texts, strict=True):
                     if row["dataset_id"] == explanation.dataset_id:
@@ -328,9 +331,7 @@ class Reranker:
                     if score >= cutoff
                 }
                 result["rerank_relevance_cutoff"] = cutoff
-            found = ValidatedSearch(
-                tuple(found.rows[i] for i in order), found.query_sha256
-            )
+            found = ValidatedSearch(tuple(found.rows[i] for i in order))
             result.update(ranking="nvidia-rerank", rerank_status="applied")
             stage_status("rerank", "executed")
         except (Busy, BackendFailure, ValueError, TypeError) as error:

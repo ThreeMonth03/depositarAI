@@ -121,6 +121,12 @@ def capture_stages(enabled: bool, *, metrics: bool = False):
         current_trace.reset(token)
 
 
+def current_explanation():
+    """Return the dataset that explain-search follows, if it runs."""
+    trace = current_trace.get()
+    return trace.explanation if trace else None
+
+
 def stage_status(name: StageName, status: str):
     trace = current_trace.get()
     if trace is not None:

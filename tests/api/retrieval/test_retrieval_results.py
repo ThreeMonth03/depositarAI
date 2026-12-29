@@ -354,7 +354,7 @@ class RetrievalResultTests(unittest.TestCase):
         cards = found.cards()
         self.assertEqual(len(cards), TOP_K)
         self.assertEqual(
-            found.query_sha256,
+            source["query_sha256"],
             hashlib.sha256(normalize_query(query).encode()).hexdigest(),
         )
         expected = {
