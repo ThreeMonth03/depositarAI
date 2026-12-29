@@ -77,6 +77,8 @@ decade of its period.
   range with 9999. Use exact `publisher`, `licence`, `language` or
   `data_type` values (`--data-type` on the command line). Use canonical
   formats such as CSV.
+- A dataset without a licence ID or a language is uncertain for such a filter.
+  One without a publisher or a data type doesn't match.
 - The year and format filters choose the same datasets as on the site:
   - `period` has the dates as the publisher wrote them, `years` what the
     filter compares. If `period` is empty and `years` isn't, say that the

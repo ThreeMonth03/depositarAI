@@ -256,6 +256,9 @@ def read_catalog():
             item["file_years"] = json.loads(item["file_years"] or "null")
             item["files"] = files[key]
             item["license_id"] = record.get("license_id")
+            # A title such as "Not specified" cannot supply a missing ID.
+            if fold(item["license_id"]) in ("", "notspecified"):
+                item["licence"] = item["license_id"] = None
             for name in ("language", "data_type"):
                 if not labels[key][name] and record.get(name):
                     labels[key][name].append(record[name])
@@ -378,7 +381,7 @@ def dataset_filters(item, query):
         if key == "licence":
             values.append(item["license_id"])
         known = {fold(v) for v in values} - {""}
-        if not known:
+        if not known and key in ("licence", "language"):
             missing.add(key + "_missing")
         elif query[key] not in known:
             return None
@@ -673,6 +676,10 @@ INTEGER = {"type": "integer"}
 YEAR_RANGE = {"type": "array", "items": INTEGER, "minItems": 2, "maxItems": 2}
 FILTERS = {
     **dict.fromkeys((*FIELDS, "format"), STRING),
+    "licence": dict(STRING, description="A dataset without one is uncertain."),
+    "publisher": dict(
+        STRING, description="A dataset without one doesn't match."
+    ),
     "terms": dict(WORDS, description="Any phrase in metadata or files."),
     "columns_any": dict(
         WORDS,
