@@ -8,7 +8,6 @@ from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.http_server.app_events import TurnEvent
 from depositarai.trace.contract import CaptureChoice
 from depositarai.website_backend.app import _capture_problem
-from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.sessions import Session
 from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.turn import send_turn_and_update_session
@@ -35,7 +34,6 @@ class ConsentedWebsiteTests(TraceFixture):
                 upstream,
                 trace,
                 {"reference_time": "2026-01-01T00:00:00Z", "timezone": "UTC"},
-                problem,
                 event=event,
             )
         )

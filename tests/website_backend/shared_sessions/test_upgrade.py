@@ -78,7 +78,6 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
             upstream,
             FairQueue(),
             mock.Mock(),
-            mock.Mock(),
             latest=mock.AsyncMock(return_value=session),
             trace=mock.Mock(),
             locale=None,

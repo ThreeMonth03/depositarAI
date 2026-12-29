@@ -23,7 +23,6 @@ from depositarai.api.shared.config import Settings
 from depositarai.http_server.app_events import TurnEvent
 from depositarai.trace.contract import validate_event
 from depositarai.website_backend.app import create_app
-from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.sessions import Sessions
 from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.turn import send_turn_and_update_session
@@ -208,7 +207,6 @@ class QuestionOrders(unittest.IsolatedAsyncioTestCase):
                     self.upstream,
                     trace,
                     context,
-                    problem,
                     event=result_event,
                 )
                 self.assertEqual(status, response.status_code)

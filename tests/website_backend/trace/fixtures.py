@@ -31,7 +31,6 @@ from depositarai.http_server.app_events import TurnEvent
 from depositarai.trace.limits import TraceLimits
 from depositarai.trace.store import TraceStore
 from depositarai.website_backend.app import create_app
-from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.sessions import TRACE_VISITOR_WINDOW, Sessions
 from depositarai.website_backend.turn import send_turn_and_update_session
 from depositarai.website_backend.upstream import Upstream
@@ -426,7 +425,6 @@ class TraceFixture(unittest.TestCase):
                     self.upstream,
                     trace,
                     context,
-                    problem,
                     event=TurnEvent("request", "session", turn.query),
                 )
             )

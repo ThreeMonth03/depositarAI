@@ -52,7 +52,7 @@ from depositarai.trace.contract import (
 from depositarai.trace.limits import TraceLimits
 from depositarai.trace.worker import TraceSink
 
-from .boundary import WebBoundary, internal_error, problem
+from .boundary import WebBoundary, WebsiteResponse, internal_error, problem
 from .catalog_page import MISSING, catalog_page
 from .dataset_page import dataset_view
 from .identity import (
@@ -91,7 +91,7 @@ from .settings import WebSettings
 from .site_notice import public_notice
 from .stores import capture_store, session_store
 from .trace import SearchTrace, open_shared_session, utc_now
-from .turn import WebsiteResponse, queue_overview, send_turn_and_update_session
+from .turn import queue_overview, send_turn_and_update_session
 from .upstream import Upstream, turn_budget
 from .user_turn import UserConditionTurn, UserTurn, upstream_turn, user_turn
 
@@ -324,7 +324,6 @@ async def _turn(
                     upstream,
                     trace,
                     context,
-                    problem,
                     score_session=sessions.score_session(session),
                     event=event,
                     **_admission_keys(request, session, admission),
@@ -664,7 +663,6 @@ async def _request_overview(
             payload.version,
             upstream,
             line,
-            problem,
             event,
             latest=partial(
                 store.read,

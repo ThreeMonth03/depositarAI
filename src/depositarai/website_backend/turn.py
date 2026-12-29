@@ -36,27 +36,12 @@ from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.app_events import OverviewEvent, TurnEvent
 from depositarai.http_server.request_audit import mark_event
 
+from .boundary import WebsiteResponse, problem, upstream_problem
 from .sessions import Session, SessionError
 from .trace import SearchTrace
 from .upstream import OVERVIEW_BUDGET, Upstream, UpstreamError, turn_budget
 
 _MAX_SOURCES_PER_ORGANIZATION = 2
-
-
-class WebsiteResponse(Response):
-    """Carry a JSON object that the website can enrich before rendering."""
-
-    data: dict[str, Any]
-    charged = False
-
-    def __init__(
-        self,
-        data: dict[str, object],
-        *,
-        status: int = 200,
-        headers: dict[str, str] | None = None,
-    ):
-        super().__init__(data, status=status, headers=headers)
 
 
 def _settle(
@@ -211,24 +196,12 @@ def _overview_request(
     )
 
 
-def _upstream_problem(
-    error: UpstreamError, problem: Callable[..., WebsiteResponse]
-):
-    """Only a 429 lets the browser retry as an unadmitted request."""
-    if error.status == 429:
-        return problem(429, "busy", error.retry_after)
-    if error.status == 422:
-        return problem(422, "invalid_condition_edit")
-    return problem(error.status, "upstream_unavailable")
-
-
 async def send_turn_and_update_session(
     turn: TurnRequest | ConditionEditRequest,
     session: Session,
     upstream: Upstream,
     trace: SearchTrace,
     context: dict[str, str],
-    problem: Callable[..., WebsiteResponse],
     *,
     client: str | None = None,
     network: str | None = None,
@@ -276,7 +249,7 @@ async def send_turn_and_update_session(
         # A charged refusal ran the subject check. Keep its attempt so
         # a lost reply cannot authorize another submission.
         session.upstream_busy = error.status == 429 and not error.charged
-        response = _upstream_problem(error, problem)
+        response = upstream_problem(error)
         response.charged = error.charged
     finally:
         trace.finish(session, snapshot, result, started)
@@ -378,7 +351,6 @@ async def queue_overview(
     version: int,
     upstream: Upstream,
     line: FairQueue,
-    problem: Callable[..., WebsiteResponse],
     event: OverviewEvent,
     *,
     latest: Callable[[], Awaitable[Session]],
@@ -430,7 +402,7 @@ async def queue_overview(
             _restore_overview(session, version, saved)
             return problem(429, "busy", error.retry_after)
         trace.finish_overview(session, link, request, None)
-        return _upstream_problem(error, problem)
+        return upstream_problem(error)
     except asyncio.CancelledError:
         event.outcome = "cancelled"
         if not dispatched:
@@ -441,7 +413,7 @@ async def queue_overview(
         raise
     trace.finish_overview(session, link, request, result)
     return _overview_reply(
-        result, page_rank_by_source, version, problem, event, include_fields
+        result, page_rank_by_source, version, event, include_fields
     )
 
 
@@ -449,7 +421,6 @@ def _overview_reply(
     result: OverviewResponse,
     page_rank_by_source: Sequence[int],
     version: int,
-    problem: Callable[..., WebsiteResponse],
     event: OverviewEvent,
     include_fields: bool,
 ):
