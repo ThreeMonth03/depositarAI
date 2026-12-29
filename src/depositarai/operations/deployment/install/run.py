@@ -41,7 +41,11 @@ from depositarai.operations.deployment.refresh.record import (
     read_record,
     require_current,
 )
-from depositarai.operations.deployment.release import refresh_binding, settings
+from depositarai.operations.deployment.release import (
+    helm_errors,
+    refresh_binding,
+    settings,
+)
 from depositarai.operations.deployment.release.commands import (
     HELM_STATES,
     ReleaseError,
@@ -663,11 +667,7 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
         file /= "site.yaml"
     try:
         if not shutil.which("helm"):
-            print(
-                "Get Helm with bash scripts/operations/k3s-release-tools.sh "
-                "TOOLS_DIR.",
-                file=sys.stderr,
-            )
+            print(helm_errors.GET_HELM, file=sys.stderr)
             raise ReleaseError("helm template failed")
         if options.check:
             with redirect_stdout(sys.stderr):

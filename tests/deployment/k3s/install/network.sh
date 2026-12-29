@@ -50,7 +50,7 @@ show() {
   df -h /
   export KUBECONFIG=$HOME/.kube/config
   local SITE_NAMESPACE=depositarai
-  [[ $step != another_name ]] || SITE_NAMESPACE=library
+  [[ ! $step =~ ^(another_name|nights)$ ]] || SITE_NAMESPACE=library
   kubectl get nodes,pods,pvc,pv --all-namespaces --output wide || true
   kubectl top pods --all-namespaces || true
   kubectl --namespace "$SITE_NAMESPACE" get events --sort-by .lastTimestamp | tail -40 || true

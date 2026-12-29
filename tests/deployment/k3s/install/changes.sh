@@ -61,9 +61,9 @@ remove() { # Nothing of the site stays in the cluster, and its folder is gone.
   never systemctl --user cat depositarai-k3s-refresh.timer
 }
 
-another_name() { # A site can have any name, for example the one of a library.
+library() { # A site can have any name, for example the one of a library.
   export other=library
-  sed --in-place -e 's|/srv/depositarai-new|/srv/library|' \
+  sed --in-place -e 's|/srv/depositarai[-a-z]*|/srv/library|' \
     -e 's|fields: {}|fields: {remarks: extras.update_frequency, language: wrong.path}|' \
     "$HOME/my-site/site.yaml"
   echo 'refresh: {enabled: true, files: {per_night: 3, pause_seconds: 1}}' >> "$HOME/my-site/site.yaml"
@@ -72,6 +72,10 @@ another_name() { # A site can have any name, for example the one of a library.
   names
   follow 'Store the key'
   follow 'Start the installation' | tee "$HOME/another_name.log"
+}
+
+another_name() {
+  library
   # One path of the settings is right, and one leads to nothing.
   grep -E '^remarks: ([0-9]+) of \1 datasets have a value\.$' "$HOME/another_name.log"
   grep -E '^WARNING: 0 of [0-9]+ datasets have a value at .wrong\.path' "$HOME/another_name.log"

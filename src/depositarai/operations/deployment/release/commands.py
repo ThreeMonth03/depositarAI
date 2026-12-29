@@ -41,6 +41,9 @@ HELM_STATES = (
     "--uninstalled",
     "--superseded",
 )
+# Helm 4 has a second way of changing objects. It stops at each field that the
+# refresh, a release or an operator has set. So all sites keep the first way.
+CLIENT_SIDE = "--server-side=false"
 WAIT = ("--wait", "--timeout", f"{HELM_WAIT_SECONDS}s", *HELM_HISTORY)
 COMMAND_TIMEOUT_GRACE = 10
 RUN_SECONDS = 35 * 60
@@ -318,6 +321,7 @@ class ReleaseCommands:
             "rollback",
             self.name,
             str(version),
+            CLIENT_SIDE,
             "--wait",
             "--timeout",
             f"{seconds}s",
@@ -342,11 +346,14 @@ class ReleaseCommands:
         )
 
     def status(self, *args: str, timeout: float = 20):
-        return strict_json(
-            self.helm(
-                "status", self.name, "-o", "json", *args, timeout=timeout
-            )
+        """Read what Helm has stored about a revision."""
+        output = self.helm(
+            "status", self.name, "-o", "json", *args, timeout=timeout
         )
+        release = strict_json(output)
+        # Helm 4 adds the live objects, which differ from call to call.
+        release["info"].pop("resources", None)
+        return release
 
     def items(self, resource: str, *filters: str, timeout: float):
         output = self.kube(

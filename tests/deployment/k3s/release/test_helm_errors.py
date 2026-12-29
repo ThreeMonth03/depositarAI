@@ -9,6 +9,7 @@ from depositarai.operations.deployment.release import (
     commands as release_commands,
 )
 from depositarai.operations.deployment.release import helm_errors
+from depositarai.operations.deployment.release.helm_errors import GET_HELM
 from tests.deployment.k3s.chart.render import helm
 
 
@@ -39,6 +40,15 @@ def test_chart_faults_reach_the_operator_without_values():
         ("x509: certificate has expired", "certificate has expired"),
         ("connect: connection refused", "connection refused"),
         ("timed out waiting for the condition", "timed out waiting"),
+        (
+            "UPGRADE FAILED: resource StatefulSet/site/session-redis not "
+            "ready. status: Failed, message: 1 pods have failed",
+            "not ready. status: Failed",
+        ),
+        (
+            "unknown flag: --server-side",
+            f"Helm doesn't know an option of this version. {GET_HELM}",
+        ),
     ],
 )
 def test_upgrade_reports_only_the_fixed_cause(

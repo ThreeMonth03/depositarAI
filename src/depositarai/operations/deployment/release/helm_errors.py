@@ -11,6 +11,9 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
 
 CHART = repository_root() / "deploy/k3s/chart"
+GET_HELM = (
+    "Get Helm with bash scripts/operations/k3s-release-tools.sh TOOLS_DIR."
+)
 
 
 def _names(schema: Any) -> Iterator[str]:
@@ -125,7 +128,13 @@ def helm_cause(detail: str) -> str | None:
         ("connection refused", "connection refused"),
         ("context deadline exceeded", "context deadline exceeded"),
         ("timed out", "timed out waiting"),
+        # A Pod of a StatefulSet keeps crashing. Helm 4 doesn't wait longer.
+        ("not ready. status: failed", "not ready. status: Failed"),
         ("you must be logged in", "You must be logged in to the server"),
+        (
+            "unknown flag",
+            f"Helm doesn't know an option of this version. {GET_HELM}",
+        ),
     ):
         if cause in detail.lower():
             return advice

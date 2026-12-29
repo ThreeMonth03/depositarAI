@@ -29,7 +29,8 @@ from .fixtures import CENSUS, PlanningCase
 
 class PlanningBoundaryTests(PlanningCase):
     def timed_plans(self, first_seconds):
-        now = time.monotonic()
+        # A whole second: with a fraction, a sum at the limit is rounded.
+        now = float(round(time.monotonic()))
         end = now + 30
         clock = SimpleNamespace(monotonic=lambda: now)
         budgets = []

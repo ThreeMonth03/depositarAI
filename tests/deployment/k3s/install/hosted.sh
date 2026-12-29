@@ -62,11 +62,16 @@ source tests/deployment/k3s/install/changes.sh
 source tests/deployment/k3s/install/night.sh
 source tests/deployment/k3s/install/network.sh
 source tests/deployment/k3s/install/monitoring.sh
+source tests/deployment/k3s/install/update.sh
+source tests/deployment/k3s/install/helm.sh
 
 trap '(($? == 0)) || show; pkill -f k3s.install.stand_ins || true' EXIT
-for step in machine stand_ins cut_install cut_vectors cut_upgrade go_on search again \
-  other_site outside by_hand too_late renew go_back lost_index from_nothing \
-  monitoring monitoring_off remove another_name; do
+steps=(machine stand_ins cut_install cut_vectors cut_upgrade go_on search again
+  other_site outside by_hand too_late renew go_back lost_index from_nothing
+  monitoring_before monitoring monitoring_off crash remove another_name)
+[[ ${UPDATE-} != true ]] || steps=(machine stand_ins version_before monitoring_before
+  update monitoring monitoring_off helm_by_hand crash go_back remove nights)
+for step in "${steps[@]}"; do
   echo "::group::$step"
   started=$SECONDS
   ("$step")

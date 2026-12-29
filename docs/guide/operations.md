@@ -221,6 +221,16 @@ mkdir -p ~/.kube
 sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 ```
 
+### The version of Helm
+
+Each version of the site brings the Helm that it was tested with, now Helm 4. The names above find
+it, so don't use another one. **If Helm 3 made your site, you have nothing to do.** Each of the two
+reads what the other has stored, so you can also go back to a version with Helm 3.
+
+Each installation and each release uses `--server-side=false`, because Helm 4 would otherwise stop at
+each field that the refresh or one of you has changed in the cluster. Write it too when you change
+the site with a `helm` command of your own.
+
 ### On a site from install
 
 [Set the names](operations/install.md#set-the-names) has the block for a site that

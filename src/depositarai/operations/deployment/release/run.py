@@ -18,6 +18,7 @@ from depositarai.operations.deployment.refresh.record import (
 from depositarai.operations.deployment.release import refresh_binding
 from depositarai.operations.deployment.release import units as release_units
 from depositarai.operations.deployment.release.commands import (
+    CLIENT_SIDE,
     COMMAND_TIMEOUT_GRACE,
     HELM_COMMAND_SECONDS,
     HELM_WAIT_SECONDS,
@@ -61,12 +62,14 @@ CHART = "deploy/k3s/chart"
 TRANSACTION_FLAGS = {
     "--atomic",
     "--rollback-on-failure",
+    "--server-side",
     "--timeout",
     "--reset-values",
     "--reuse-values",
     "--reset-then-reuse-values",
     "--cleanup-on-fail",
     "--history-max",
+    "--dry-run",
 }
 
 
@@ -343,6 +346,7 @@ class Release(Rollout):
             CHART,
             *options,
             *values_policy,
+            CLIENT_SIDE,
         )
         images = self.preview(command, workloads)
         _require(
@@ -370,9 +374,11 @@ class Release(Rollout):
         self.halfway = True
         self.stop_standbys(live)
         self.failure = "Helm failed"
+        # The rollback of a release needs an earlier one.
+        alone = () if previous else ("--rollback-on-failure",)
         try:
             self.forward(
-                (*command, *WAIT, *(() if previous else ("--atomic",))),
+                (*command, *WAIT, *alone),
                 revision,
                 api_patch,
                 images,

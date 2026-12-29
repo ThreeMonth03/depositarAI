@@ -69,7 +69,7 @@ python3 scripts/depositarai.py install ~/my-site/site.yaml
 
 **The site can stop answering for some minutes,** because a new version may restart every program,
 and the language models take the longest to load. If `install` stops, start it again, or the next
-night has no refresh.
+night has no refresh. The commands also bring [the right Helm](../operations.md#the-version-of-helm).
 
 If visitors use your site, then [write down the settings](visitor-data.md#what-was-in-force). If a
 [machine in front](machine-in-front.md) leads to it, `install` doesn't change that machine. [Make its

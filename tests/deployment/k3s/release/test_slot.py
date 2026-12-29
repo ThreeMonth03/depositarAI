@@ -38,8 +38,15 @@ class SlotTests(ReleaseFixture):
         self.assertIn("release_revision=8", out)
         upgrades = [a for a, _ in fake.calls if a[0] == "upgrade"]
         self.assertEqual(3, len(upgrades))  # preview, slot-sync and release
-        for args in upgrades[1:]:
-            self.assertEqual(commands.WAIT, tuple(args[-len(commands.WAIT) :]))
+        _, sync, last = upgrades
+        self.assertEqual(commands.WAIT, tuple(last[-len(commands.WAIT) :]))
+        chart, values = sync[2], sync[sync.index("-f") + 1]
+        self.assertTrue(chart.endswith("/incumbent"))
+        options = (
+            f"--reset-values --no-hooks --server-side=false -f {values} "
+            "--wait --timeout 300s --history-max 10"
+        )
+        self.assertEqual(["upgrade", "fixture", chart, *options.split()], sync)
 
     def test_interrupted_slot_sync_rolls_forward(self):
         for mode in ("resume-failed", "resume-pending"):
@@ -105,13 +112,16 @@ class SlotTests(ReleaseFixture):
                 _, err = self.refused_release("resume-failed", promoted=True)
                 self.assertIn("incumbent Helm status", err)
 
-    def test_a_revision_change_during_render_refuses_slot_sync(self):
-        def change(fake):
-            fake.current = {**fake.current, "version": 7}
+    def test_a_release_that_changes_during_render_refuses_slot_sync(self):
+        for other in ({"version": 7}, {"config": {}}):
 
-        self.change_after("render", change)
-        _, err = self.refused_release("helm-first", promoted=True)
-        self.assertIn("slot-sync incumbent revision", err)
+            def change(fake, other=other):
+                fake.current = {**fake.current, **other}
+
+            with self.subTest(other=other):
+                self.change_after("render", change)
+                _, err = self.refused_release("helm-first", promoted=True)
+                self.assertIn("slot-sync incumbent revision", err)
 
     def test_the_slot_sync_needs_its_own_time_reserve(self):
         def change(fake):

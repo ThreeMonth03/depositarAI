@@ -271,7 +271,7 @@ line, move the logic to a place where it can.
 | `main-push.yml` | `main` | Publishes the CI image |
 | `handbook.yml` | `main`, when the handbook changed | [Publishes the handbook](HANDBOOK.md#publish-the-handbook) |
 | `issue-reports.yml` | After each run on `main` | Updates the Issue about failing checks |
-| `install.yml` | Every Wednesday, or when you start it | [Installs a site](../guide/operations/install.md) on an empty machine, with the commands of the page |
+| `install.yml` | Every Wednesday, or when you start it | [Installs a site](../guide/operations/install.md) on an empty machine, with the commands of the page. With `gh workflow run install.yml -f update=true`, it installs the version before first, updates it, and goes back |
 | `old-images.yml` | Every Monday | Lists [images that nobody needs](OUR_SITE.md#old-images-in-the-registry) |
 
 A draft starts nothing. A new push cancels the run of the push before it, except on `main`.
