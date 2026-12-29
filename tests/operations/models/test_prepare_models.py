@@ -19,6 +19,9 @@ from depositarai.operations.models import preparation as models
 
 
 class BlobResponse(io.BytesIO):
+    # The bytes that the server still owes.
+    length = 0
+
     def isclosed(self):
         return self.closed
 
@@ -252,6 +255,20 @@ class ModelFetchTests(unittest.TestCase):
         )
         self.assertEqual(sleep.call_count, 2)
         self.assertEqual(list((self.stage / "blobs").iterdir()), [])
+
+    def test_a_download_that_ends_early_starts_again(self):
+        cut = BlobResponse(self.config[:2])
+        cut.length = len(self.config) - 2
+        opener = Mock(
+            side_effect=[
+                blob_response(cut),
+                blob_response(BlobResponse(self.config)),
+                blob_response(BlobResponse(self.weights)),
+            ]
+        )
+        with patch.object(models.time, "sleep"):
+            models.fetch(self.stage, open_blob=opener)
+        self.assertEqual(self.blob_path(self.config).read_bytes(), self.config)
 
     def test_eof_read_crossing_deadline_rejects_complete_blob(self):
         clock = Mock(return_value=0)
