@@ -274,7 +274,7 @@ def infer_regions(title: str, notes: str, *, doubt_landmarks: bool = True):
     doubtful = doubt_landmarks and kinds == {"place"}
     if (doubtful or not derived) and len(explicit) <= 1:
         described, counties, _ = _infer(notes, "notes")
-        if not derived or (described and derived.keys().isdisjoint(described)):
+        if described and derived.keys().isdisjoint(described):
             derived = described
             explicit |= counties
     counties = explicit | {

@@ -66,3 +66,9 @@ class FileYearTests(CardPresentationFixture):
                 result(1, 1), meta, 1, interval=date_bounds(str(year))[:2]
             )
             self.assertEqual([year], card["presentation"]["filename_years"])
+
+    def test_an_older_record_can_lack_the_file_years_field(self):
+        meta = condition_document("2000", "2001")
+        del meta["file_years"]
+        card = catalog_card(result(1, 1), meta, 1)
+        self.assertNotIn("presentation", card)

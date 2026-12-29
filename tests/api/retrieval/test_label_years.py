@@ -104,7 +104,10 @@ def test_the_refresh_sees_what_the_new_recipe_reads(catalog):
     ("version", "years"),
     [(6, [2020, 2023, 2024]), (7, [2020, 2022, 2023, 2024, 2025])],
 )
-def test_a_card_reads_labels_as_its_catalog_does(catalog, version, years):
+@pytest.mark.parametrize("period", [None, {"start": "2022", "end": "2022"}])
+def test_a_card_reads_labels_as_its_catalog_does(
+    catalog, version, years, period
+):
     """2024 comes from the link. A range was on the card before recipe 7."""
     built = catalog(version, start_time="", end_time="")
     [document] = built.bundle.documents
@@ -115,7 +118,9 @@ def test_a_card_reads_labels_as_its_catalog_does(catalog, version, years):
         facts,
         built.bundle.display[key],
         wanted_formats=None,
-        interval=None,
+        interval=(
+            validate_conditions({"time": period})["time"] if period else None
+        ),
     )
     assert card["presentation"]["filename_years"] == years
     assert set(facts["file_years"]) == (
@@ -135,6 +140,10 @@ def test_a_card_reads_labels_as_its_catalog_does(catalog, version, years):
         # A count stays a count, and nothing here says that 110 is a year.
         ("民國111年及100年來", (2022,)),
         ("創校110年及合作109年", ()),
+        ("民國98年,99年", (2009, 2010)),
+        ("民國111年及合作109年", (2022,)),
+        ("民國38年度、39年度", (1950,)),
+        ("民國111年及112年_2019.csv", (2019, 2022, 2023)),
     ],
 )
 def test_a_sure_year_settles_the_year_joined_to_it(label, years):
@@ -152,6 +161,7 @@ def test_a_year_after_the_next_one_is_a_plan():
     # Nothing counts without a date.
     assert filename_years(list(LABELS), "2021-08-01") == (2020, 2022)
     assert filename_years(list(LABELS), None) == ()
+    assert filename_years(["民國111年", "2021.csv"], "unknown") == ()
 
 
 def test_another_site_reads_only_years_of_four_digits(monkeypatch):

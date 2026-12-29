@@ -10,6 +10,7 @@ from datetime import date
 from unittest.mock import patch
 
 from depositarai.catalog import geometry, geometry_limits, spatial
+from depositarai.catalog.formats import format_evidence
 from depositarai.conditions.predicates import (
     condition_fields,
     date_bounds,
@@ -608,6 +609,26 @@ class ResourceEvidenceTests(unittest.TestCase):
         self.assertEqual(
             self.state(formats(exclude=["ZIP"]), zipped), "outside"
         )
+
+    def test_the_mime_type_settles_a_csv_file_with_another_ending(self):
+        # In our catalog, the MIME type of each such file says XLSX.
+        sheet = (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        for ending, mimetype, content, csv in (
+            ("XLSX", sheet, None, "outside"),
+            ("PDF", "application/pdf", None, "outside"),
+            # Without it, both count, even if the site has read a CSV file.
+            ("XLSX", "", None, "match"),
+            ("XLSX", "", "CSV", "match"),
+            ("PDF", "", "CSV", "match"),
+        ):
+            url = upload("levels." + ending.lower())
+            row = {"format": "CSV", "url": url, "mimetype": mimetype}
+            file = format_evidence(row, content)
+            with self.subTest(url=url, mimetype=mimetype, content=content):
+                self.assertEqual(self.state(formats(["CSV"]), file), csv)
+                self.assertEqual(self.state(formats([ending]), file), "match")
 
     def test_web_page_link_resolves_without_a_file_format(self):
         # Synthetic case F: a video page is not a download.

@@ -27,7 +27,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         sheet["mimetype"] = (
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         )
-        self.resources[IDS[1]][:] = [sheet]
+        self.resources[IDS[1]][:] = [sheet, resource(2, "notes", "PDF")]
         for question in (
             "What format is the file of the second dataset?",
             "第二筆的檔案是什麼格式？",
@@ -36,6 +36,12 @@ class CatalogueFollowupTests(CatalogRecordFixture):
             self.assertIn("XLSX", reply.message)
             [link] = reply.catalog_sources
             self.assertEqual("XLSX", link.format)
+
+    async def test_a_reply_refuses_evidence_for_a_missing_file(self):
+        with patch.object(self, "read_files"):
+            self.resources[IDS[0]].pop()
+            reply = await self.turn("What format is the first file?")
+        self.assertEqual("unavailable", reply.status)
 
     async def test_a_picked_card_answers_the_open_question(self):
         """The number or the title of the card changes nothing else."""
@@ -275,6 +281,19 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         reply = await self.turn("測站點位是什麼格式？")
         self.assertIn(
             "摘自檔案說明 — 測站點位 — 供繪製樣站位置。", reply.message
+        )
+
+    async def test_a_disputed_suffix_ranks_its_description_first(self):
+        self.docs[0]["notes"] = ""
+        self.resources[IDS[0]][1].update(
+            url="https://example.test/map.zip",
+            format="SHP",
+            description="Boundaries of the estuary",
+        )
+        reply = await self.turn("What format is the ZIP file?")
+        self.assertLess(
+            reply.message.index("Boundaries of the estuary"),
+            reply.message.index("供繪製樣站位置"),
         )
 
     async def test_answer_labels_fallback_and_keeps_unlinked_resource_text(

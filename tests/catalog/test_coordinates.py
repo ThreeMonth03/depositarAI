@@ -155,6 +155,9 @@ def test_a_search_near_a_place_and_on_the_map_finds_it(build, text):
     _, bundle = build((text, {"title": "護岸工程"}))
     [document] = bundle.documents
     stored = writer.source_fields(bundle, document, "0" * 64)
+    assert stored[spatial.PROVENANCE] == "file_coordinates"
+    assert stored[spatial.TOWNSHIPS] == ["64000090"]
+    assert stored[spatial.FIELD]["type"] == "Point"
     for key, found in (
         ("radius:120.3000000,22.6000000,1.000000", True),
         ("radius:120.3000000,22.6500000,1.000000", False),

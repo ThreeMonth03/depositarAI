@@ -544,6 +544,18 @@ class CatalogVectorVerificationTests(unittest.TestCase):
             self.assertNotIn(forbidden, encoded)
         self.assertEqual(before, (self.client.mapping, self.client.rows))
         self.assert_readonly()
+        for _, path, payload, _ in self.client.calls:
+            if path.endswith("/_search"):
+                self.assertLessEqual(
+                    {
+                        "groups",
+                        "column_words",
+                        spatial.PROVENANCE,
+                        spatial.FIELD,
+                        spatial.TOWNSHIPS,
+                    },
+                    set(payload["_source"]),
+                )
         self.assertEqual(
             ["/" + INDEX + "/_mapping"] * 2,
             [
@@ -715,6 +727,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         for change in (
             lambda source: source.pop(filters.FIELD),
             lambda source: source[filters.FIELD].update(record=1),
+            lambda source: source.update(important_content="other words"),
         ):
             self.client = ProjectionClient(self.bundle)
             change(self.client.rows[0]["_source"])

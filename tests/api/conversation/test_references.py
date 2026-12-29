@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import nullcontext
+from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import quote
@@ -136,7 +137,8 @@ class FileReferenceTests(SealedSearch):
 
     def test_a_download_link_uses_the_format_of_its_card(self):
         file = self.upload("shore.pdf") | {"mimetype": "application/pdf"}
-        self.publish({"east": {"resources": [file]}})
+        other = self.upload("tide.csv", "Water levels")
+        self.publish({"east": {"resources": [file, other]}})
         [document] = self.engine.search.facets.bundle.documents
         card = SimpleNamespace(
             dataset_id=document["dataset_id"],
@@ -145,8 +147,27 @@ class FileReferenceTests(SealedSearch):
         )
         catalog_records.link_stored_files(self.settings, [card], "shore.pdf")
         [link] = card.matched_resources
-        self.assertEqual(("PDF",), document["resource_formats"])
+        self.assertEqual({"CSV", "PDF"}, set(document["resource_formats"]))
         self.assertEqual("PDF", link.format)
+
+    def test_a_download_lookup_refuses_incomplete_format_evidence(self):
+        clear()
+        bundle = self.engine.search.facets.bundle
+        key = self.owners[0]
+        facts = bundle.condition_metadata[key]
+        incomplete = {**facts, "resource_evidence": ()}
+        broken = replace(
+            bundle,
+            condition_metadata={**bundle.condition_metadata, key: incomplete},
+        )
+        with (
+            patch(
+                "depositarai.api.shared.catalog.sealed_bundle",
+                return_value=broken,
+            ),
+            self.assertRaises(ValueError),
+        ):
+            lookups(self.settings)
 
     def test_download_name_updates_only_the_matching_preview(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
