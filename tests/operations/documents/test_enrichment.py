@@ -44,9 +44,7 @@ def another_recipe():
 
 class ResourceEnrichmentTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.cache = self.root / "cache"
         self.cache.mkdir(mode=0o700)
         self.profiles = self.root / "profiles"

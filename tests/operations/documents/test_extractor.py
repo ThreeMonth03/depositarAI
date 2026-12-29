@@ -587,9 +587,10 @@ class OperatorIdentityTests(unittest.TestCase):
 
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.path = Path(self.temporary.name) / "original.csv"
+        self.path = (
+            Path(self.enterContext(tempfile.TemporaryDirectory()))
+            / "original.csv"
+        )
         self.raw = b"station,pH\nA,7.2\n"
         self.path.write_bytes(self.raw)
         self.path.chmod(0o600)
@@ -826,9 +827,7 @@ class BuildIdentityTests(unittest.TestCase):
     )
 
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.directory = self.root / "deploy/docker/extractor"
         for filename in self.recipe_files:
             path = self.root / filename

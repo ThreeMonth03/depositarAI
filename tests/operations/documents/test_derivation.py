@@ -37,9 +37,7 @@ DATASET = "00000000-0000-4000-8000-000000000001"
 
 class DerivationTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.origin = self.root / "origin"
         self.target = self.root / "target"
         self.ids = [

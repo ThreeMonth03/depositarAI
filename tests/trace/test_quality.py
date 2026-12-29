@@ -55,9 +55,7 @@ class ReplayTransport:
 
 class QualityTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.base = Path(temporary.name)
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.bundle, self.manifest = sealed_bundle(self, self.base)
         self.store = TraceStore(self.base / "traces")
         self.store.append(event(manifest=self.manifest))

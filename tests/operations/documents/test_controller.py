@@ -20,9 +20,7 @@ RESOURCE = {"id": "11111111-1111-4111-8111-111111111111", "format": "CSV"}
 
 class DocumentProfileTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.raw = b"pH\n7.2\n"
         self.material = self.root / "input.csv"
         self.material.write_bytes(self.raw)

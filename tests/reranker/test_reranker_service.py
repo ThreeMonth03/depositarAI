@@ -180,9 +180,7 @@ class InferenceSlotTests(unittest.TestCase):
 
 class ModelIdentityTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.directory = Path(temporary.name)
+        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.artifacts = {
             name: ("reviewed fixture: " + name).encode()
             for name in model.MODEL_HASHES

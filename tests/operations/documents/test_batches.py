@@ -32,9 +32,7 @@ IMAGE = {
 
 class BatchTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.state = self.root / "state"
         self.material = self.root / "input.csv"
         self.raw = b"pH\n7.2\n"

@@ -55,9 +55,9 @@ class StalledWrite:
 
 class WorkerTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name) / "traces"
+        self.root = (
+            Path(self.enterContext(tempfile.TemporaryDirectory())) / "traces"
+        )
         self.sink = TraceSink(self.root)
         self.addCleanup(self.sink.close)
 
