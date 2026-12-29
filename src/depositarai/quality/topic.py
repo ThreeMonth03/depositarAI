@@ -60,6 +60,34 @@ def text_count(result: Mapping[str, Any]):
     )
 
 
+def has_count_answer(result: Mapping[str, Any]):
+    """Check the opening total, before any conditions or other notices."""
+    if text_count(result):
+        text = result.get("message")
+        if isinstance(text, str) and text.startswith(
+            (
+                "No dataset matches:",
+                "No confirmed match:",
+                "沒有資料集符合：",
+                "沒有確認符合的資料集：",
+            )
+        ):
+            return True
+    else:
+        notices = result.get("notices")
+        text = result.get("followup_notice")
+        if text is None and isinstance(notices, list) and notices:
+            text = notices[0]
+    return isinstance(text, str) and bool(
+        re.match(
+            r"(?:The catalog has \d[\d,]* datasets\.|"
+            r"\d[\d,]* datasets? match(?:es)?:|"
+            r"目錄共有 \d[\d,]* 筆資料集。|有 \d[\d,]* 筆資料集符合：)",
+            text,
+        )
+    )
+
+
 def topic_issues(
     result: Mapping[str, Any],
     state: Mapping[str, Any],

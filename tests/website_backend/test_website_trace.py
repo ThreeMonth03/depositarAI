@@ -659,7 +659,7 @@ class QuestionOrders(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], self.sink.gaps)
         count, failed, opened = self.sink.events
         self.assertEqual("unavailable", failed["output"]["status"])
-        self.assertEqual("catalog_count", count["output"]["reason"])
+        self.assertEqual("catalog_count_page", count["output"]["reason"])
         self.assertEqual(
             "catalog-selection", count["output"]["search"]["ranking"]
         )

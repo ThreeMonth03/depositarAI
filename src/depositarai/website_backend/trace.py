@@ -18,6 +18,7 @@ from depositarai.http_server.request_audit import mark_event
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
     CAPTURE_STATUSES,
+    COUNT_PAGE_REASON,
     DELETION_STATUSES,
     LEGACY_NOTICE_VERSION,
     PREVIOUS_NOTICE_VERSION,
@@ -91,6 +92,8 @@ def _output(session: Session, result: TurnResponse):
     )
     if result.followup_notice:
         value["notices"].insert(0, result.followup_notice)
+    if result.is_catalog_count and result.search is not None:
+        value["reason"] = COUNT_PAGE_REASON
     return {
         **value,
         "version": session.version,

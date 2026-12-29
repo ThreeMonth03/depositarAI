@@ -36,6 +36,8 @@ from depositarai.reranker.contract import validate_replay
 
 # Records last a week, so an older version needs no reader here.
 TRACE_VERSION = 7
+# Version 7 readers treat "catalog_count" as a reply without a search.
+COUNT_PAGE_REASON = "catalog_count_page"
 # People agree to words, and each record names the version that they read. The
 # words are in web/src/privacy/consent.ts and in the panel of the search page.
 ConsentVersion = Literal["search-trace-v3", "search-trace-v4"]
@@ -312,7 +314,9 @@ class TraceEvent(TraceRecord):
         if not self.input.query and not self._browse_edit(plan):
             raise ValueError("trace_query_missing")
         no_search = without_search(self.output.reason, self.output.search)
-        if self.output.reason == "catalog_count" and self.output.search:
+        if self.output.reason == COUNT_PAGE_REASON or (
+            self.output.reason == "catalog_count" and self.output.search
+        ):
             self._check_count_page()
         if no_search and (
             isinstance(plan, TurnPlan)

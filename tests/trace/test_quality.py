@@ -74,6 +74,34 @@ class QualityTests(unittest.TestCase):
             ),
         )
 
+    def test_count_page_keeps_its_answer_for_evaluation(self):
+        exported = self.store.export(IDENTIFIER)
+        output = exported["events"][0]["output"]
+        output.update(
+            reason="catalog_count_page", notices=["有 1 筆資料集符合：CSV。"]
+        )
+        search = output["search"]
+        search.update(
+            ranking="catalog-selection",
+            rerank_status="not_run",
+            filter_scope="catalog_selection",
+            rerank_replay=None,
+            relevant_count=None,
+        )
+        search["cards"][0]["rerank_score"] = None
+        expected = plan()
+        turns = expected["cases"][0]["turns"]
+        turns[0]["expected"]["reason"] = "catalog_count"
+        for notices, issues in (
+            (output["notices"], []),
+            ([], ["count_answer_missing"]),
+        ):
+            output["notices"] = notices
+            captured = self.convert(exported=exported, expected=expected)
+            result = evaluate(captured)["cases"][0]["turns"][0]
+            self.assertEqual("catalog_count", result["reason"])
+            self.assertEqual(issues, result["issues"])
+
     def test_answer_keys_never_reach_a_request(self):
         def run(name, key, answer):
             captured = self.convert(expected=key)

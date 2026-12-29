@@ -57,10 +57,16 @@ class SearchQualityTests(unittest.TestCase):
         result["search"].update(
             ranking="catalog-selection", rerank_status="not_run"
         )
+        for notices in ([], ["Missing PDF"], ["2020", "5 datasets match."]):
+            result["notices"] = notices
+            self.assertIn("count_answer_missing", self.check(value)["issues"])
+        result["notices"] = ["1 dataset matches: title contains “rain”."]
         self.assertEqual([], self.check(value)["issues"])
         result["reason"] = "none"
         self.assertIn("reason_mismatch", self.check(value)["issues"])
         text = non_search("ok", "catalog_count")
+        self.assertIn("count_answer_missing", self.check(text)["issues"])
+        text["response"]["result"]["message"] = "No dataset matches: rain."
         self.assertEqual([], self.check(text)["issues"])
         self.assertEqual("catalog_count", self.check(text)["reason"])
 

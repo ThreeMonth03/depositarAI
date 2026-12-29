@@ -38,7 +38,7 @@ from .contract import (
     unresolved_counts,
     validate_cases,
 )
-from .topic import text_count, topic_issues
+from .topic import has_count_answer, text_count, topic_issues
 
 # The quality report does not assess the full stage rankings. Per-card
 # reranker scores are listed as missing unless every captured card has one.
@@ -216,16 +216,24 @@ def _non_search_issues(
         issues.append("unexpected_search")
     if turn["source_metadata"]:
         issues.append("unexpected_source_metadata")
+    if (
+        result.get("status") == "ok"
+        and text_count(result)
+        and not has_count_answer(result)
+    ):
+        issues.append("count_answer_missing")
     return issues
 
 
 def _count_issues(result: Mapping[str, Any], search: Mapping[str, Any]):
-    if (
-        result.get("reason") == "catalog_count"
-        and search.get("ranking") != "catalog-selection"
-    ):
-        return ["count_ranking_invalid"]
-    return []
+    if result.get("reason") != "catalog_count":
+        return []
+    issues = []
+    if search.get("ranking") != "catalog-selection":
+        issues.append("count_ranking_invalid")
+    if not has_count_answer(result):
+        issues.append("count_answer_missing")
+    return issues
 
 
 def _search_identities(search: Mapping[str, Any], revision: str | None):
