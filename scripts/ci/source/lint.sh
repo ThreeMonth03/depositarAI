@@ -15,7 +15,6 @@ complexipy --diff "$base" --failed src scripts tests deploy
 # Each Python file has one subject and at most 1,000 lines. These are left. Take
 # out a name when its file is split.
 long=(
-  tests/api/conversation/turn/test_apply.py
   tests/api/conversation/turn/test_ask.py
 )
 found=$(git ls-files -- '*.py' "${long[@]/#/:!}" | xargs wc -l |
