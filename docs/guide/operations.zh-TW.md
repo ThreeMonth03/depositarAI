@@ -68,7 +68,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 - 第一個指令顯示最近一次每晚更新的結果，說明見下一節。
 - 第二個指令列出所有 Pod。`STATUS` 應為 `Running`，`READY` 的兩個數字應相同。已經結束的工作會顯示 `Completed`，屬於正常情形。
 
-如果所有 Pod 都已就緒，搜尋卻仍然失敗，請[追蹤那一次請求](operations/alarms.zh-TW.md#follow-one-request)。如果可以搜尋但花費的時間太長，請[找出時間花在哪裡](operations/alarms.zh-TW.md#if-one-search-was-slow)。
+如果所有 Pod 都已就緒，搜尋卻仍然失敗，請[追蹤那一次請求](operations/alarms.zh-TW.md#follow-one-request)。如果可以搜尋但花費的時間太長，請[找出時間花在哪裡](operations/alarms.zh-TW.md#if-one-search-was-slow)。如果只有某個資料集沒有出現，請[查詢原因](operations/messages.md#a-dataset-doesnt-appear)。
 
 除非另有說明，本頁的指令都在主機上執行。請使用你自己的帳號，並先切換到程式碼的資料夾。`SITE_NAMESPACE` 的意思見[指令中的名稱](#names-in-the-commands)。
 
@@ -352,4 +352,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: abb4d8049231 -->
+<!-- English: db859086ede3 -->

@@ -154,7 +154,8 @@ step. That is why the reranker reads more datasets than it keeps.
 
 If the search by meaning is too slow, the search by words goes on alone. If the
 reranker fails or is too slow, the order of the second step stays. The reply of the
-search API says so in `warnings` and `rerank_status`.
+search API says so in `warnings` and `rerank_status`. If the reranker is turned off, only the
+first `top_k` stay, and the numbers count these.
 
 Without a topic, for example after `PDF` alone, there is nothing to compare. Then the
 datasets that surely fulfil the conditions come first, and in each group those that were

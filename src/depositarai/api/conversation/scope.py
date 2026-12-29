@@ -47,7 +47,8 @@ class Verdict(StrictModel):
 def framed_text(query: str, topic: str = ""):
     """Frame a message for the classifier without shortening it.
 
-    The topic in force tells what a follow-up refines.
+    The topic in force tells what a follow-up refines. A long message
+    leaves room for only the start of it.
     """
     prefix = VALUE_FRAME if cues.is_value_question(query) else ""
     if cues.titled_lookup(query):

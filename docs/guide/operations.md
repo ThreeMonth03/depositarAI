@@ -82,7 +82,8 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 
 If the search fails although all Pods are ready, [follow one
 request](operations/alarms.md#follow-one-request). If it works but takes long, [find out where the
-time goes](operations/alarms.md#if-one-search-was-slow).
+time goes](operations/alarms.md#if-one-search-was-slow). If only one dataset is missing, [ask the
+site why](operations/messages.md#a-dataset-doesnt-appear).
 
 If nothing else is said, run the commands on this page on the host with your own account,
 in a checkout of the code. [Names in the commands](#names-in-the-commands) says what

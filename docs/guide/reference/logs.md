@@ -142,7 +142,7 @@ what the visitor did afterwards, and writes `result_click` and `feedback`.
 | `session_id`, `turn_version` | The conversation, and the number of the answer in it. Nobody can open the conversation with this ID. |
 | `input_kind` | `text`, or `condition_edit` for a change in the condition bar |
 | `question_analysis` | The question, masked |
-| `question_raw` | The question as it was typed, only if you turned it on |
+| `question_raw` | The question as this program received it, only if you turned it on |
 | `status`, `reason` | As in the [API](api.md#what-comes-back). Also `error`, with the code as the reason, and `cancelled`. |
 | `warnings` | Which parts of the search failed: `vector_recall_unavailable`, `rerank_busy`, `rerank_timeout`, `rerank_unavailable`, `translation_unavailable` or `condition_filter_unavailable`. With `conditions_omitted` or `place_exclusion_unapplied`, a filter was left out. Without any of these, an empty list means that nothing was found. `unknown_condition_results_retained` isn't a failure: some descriptions don't say whether they meet a filter. |
 | `stage`, `cause` | Only from the API: [where a search stopped](#why-a-search-failed), and why it had no plan |
