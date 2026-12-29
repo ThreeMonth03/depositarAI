@@ -172,6 +172,8 @@ backup=    # the folder, without /commit
 
 **It worked if** the last lines say `Site: reachable (web and web-nginx ready)`, and a search gives
 results.
+A visitor whose open search has a count may have to start again, because the old version can't read
+such a search from the new one.
 If you changed the [machine in
 front](machine-in-front.md#change-the-settings-of-the-machine-in-front) for the new version, put its
 `nginx.conf.before` back and load it.
