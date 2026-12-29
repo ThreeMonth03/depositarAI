@@ -273,7 +273,3 @@ class NotificationTests(unittest.TestCase):
 
     def test_strict_vendored_schemas(self):
         assert_valid(self, render(*EVERY_RULE, *WITH_SECRET))
-
-
-if __name__ == "__main__":
-    unittest.main()

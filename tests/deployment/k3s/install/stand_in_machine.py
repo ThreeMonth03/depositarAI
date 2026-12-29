@@ -397,8 +397,6 @@ class Machine:
         row = self.objects.get(tuple(what))
         if row is None:
             return b""
-        if output == "jsonpath={.metadata.uid}":
-            return b"service-1"
         if output.startswith("jsonpath={.data."):
             key = output[16:-1].replace(r"\.", ".")
             return row["data"].get(key, "").encode()

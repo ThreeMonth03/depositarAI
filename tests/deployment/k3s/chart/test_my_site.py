@@ -360,10 +360,6 @@ class MySiteTests(unittest.TestCase):
             )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OnlyIndexChartTests(OnlyIndexChart):
     def test_it_starts_only_the_index_and_the_embedding(self):
         result = self.render()

@@ -270,8 +270,6 @@ class FakeCommands:
         return json.loads(Path(args[args.index("-f") + 1]).read_text())
 
     def preview(self):
-        if self.mode.startswith("resume-") and self.current["version"] == 7:
-            return False
         return self.status(
             7, "pending-upgrade", NEW, self.applied, slot=self.render_slot
         )

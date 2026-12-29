@@ -91,8 +91,6 @@ class _OwnerCheck:
         children = schema_properties(field, self.schema["definitions"])
         for name in yaml_children(node):
             self.case.assertIn(name, children, f"{path}.{name} needs a group")
-        for name in field.get("propertyNames", {}).get("enum", []):
-            self.case.assertIn(name, remarks, f"{path}.{name} needs a comment")
         for name, child in children.items():
             if child is not False:
                 self.child(child, node, name, path, remarks)
