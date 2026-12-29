@@ -33,8 +33,7 @@ from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared.paths import repository_root
-
-from .fixtures.release import (
+from tests.deployment.k3s.release.stand_in_commands import (
     BASELINE,
     FORMER_SLOT,
     HOURLY,

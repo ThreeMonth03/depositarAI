@@ -24,7 +24,8 @@ from depositarai.operations.deployment.release import (
 )
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release.slot import stored_slot
-from tests.deployment.k3s.test_capacity import scheduled_pod
+
+from .test_capacity import scheduled_pod
 
 SLOT = "0123456789abcdef"
 FORMER_SLOT = "fedcba9876543210"

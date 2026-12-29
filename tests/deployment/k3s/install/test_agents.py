@@ -23,13 +23,13 @@ from depositarai.operations.deployment.release.run import Release
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 from depositarai.transport.http import ADDRESS
-from tests.deployment.k3s.chart import (
+from tests.deployment.k3s.chart.render import (
     CHART,
     assert_restricted,
     helm,
     validate,
 )
-from tests.deployment.k3s.test_my_site import render as render_chart
+from tests.deployment.k3s.chart.test_my_site import render as render_chart
 
 from . import test_run
 from .test_run import installed, refused, render, replace_key, templates

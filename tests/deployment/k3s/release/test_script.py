@@ -15,7 +15,7 @@ from depositarai.operations.deployment.release import start
 from depositarai.operations.shared.paths import repository_root
 
 SCRIPT = repository_root() / "scripts/operations/k3s-release.sh"
-TOOLS = Path(__file__).with_name("fixtures") / "release_tools.sh"
+TOOLS = Path(__file__).parents[1] / "fixtures/release_tools.sh"
 COMMANDS = (
     "git",
     "helm",

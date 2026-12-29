@@ -8,7 +8,7 @@ from depositarai.operations.shared.paths import repository_root
 DEPLOY = repository_root() / "deploy"
 CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
-FIXTURE = Path(__file__).with_name("values.yaml")
+FIXTURE = Path(__file__).parents[1] / "values.yaml"
 NAMESPACE = "2027"  # A number in YAML, unless a template quotes it
 LISTENER = ("-f", str(FIXTURE.with_name("values-listener.yaml")))
 KUBERNETES_VERSION = "1.36.0"

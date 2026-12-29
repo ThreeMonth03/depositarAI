@@ -14,11 +14,11 @@ from depositarai.website_backend.visitor_data import (
     read_features,
     read_services,
 )
-from tests.deployment.k3s.test_models import SITE, outside, setting
-from tests.deployment.k3s.test_my_site import START
 from tests.deployment.observability.test_chart import render as monitoring
 
-from .chart import CHART, NAMESPACE, helm
+from .render import CHART, NAMESPACE, helm
+from .test_models import SITE, outside, setting
+from .test_my_site import START
 
 OLLAMA = "http://ollama.models.svc:11434/v1"
 SWITCHES = (

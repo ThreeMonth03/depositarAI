@@ -44,9 +44,7 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
 from depositarai.website_backend import site_notice
 from depositarai.website_backend.origin import validate_origin
-from tests.support.handbook import commands_under
-
-from .chart import (
+from tests.deployment.k3s.chart.render import (
     CHART,
     DEPLOY,
     FIXTURE,
@@ -57,6 +55,7 @@ from .chart import (
     helm,
     validate,
 )
+from tests.support.handbook import commands_under
 
 ROOT = repository_root()
 ORIGIN = "https://office.example.test"  # As in FIXTURE

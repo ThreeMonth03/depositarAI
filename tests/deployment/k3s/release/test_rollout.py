@@ -20,10 +20,9 @@ from depositarai.operations.deployment.release import (
 )
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.k3s.test_capacity import scheduled_pod
+from tests.deployment.k3s.chart.render import helm
 
-from .chart import helm
-from .fixtures.release import (
+from .stand_in_commands import (
     BUNDLE,
     MANIFEST,
     NEW,
@@ -38,6 +37,7 @@ from .fixtures.release import (
     service,
     settings,
 )
+from .test_capacity import scheduled_pod
 
 
 class RolloutTests(ReleaseFixture):

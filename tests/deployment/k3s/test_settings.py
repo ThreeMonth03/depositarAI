@@ -29,9 +29,8 @@ from depositarai.operations.deployment.release import helm_errors, settings
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared import openssl
 from scripts.ci.source.catalog_recipe_output import build_sample
-
-from .chart import helm
-from .test_my_site import render
+from tests.deployment.k3s.chart.render import helm
+from tests.deployment.k3s.chart.test_my_site import render
 
 VALUES = {
     "inputs": {

@@ -19,10 +19,11 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations.deployment.refresh import record, visibility
 from depositarai.site import SITE
 from depositarai.website_backend.dataset_page import _Page
-from tests.deployment.k3s.test_file_problems import ReportFixture, save
 from tests.metadata_sync.sync_fixture import dataset
 from tests.support.described_datasets import COMPLETE, FILES, GAPS, RECORDS
 from tests.website_backend.test_dataset_page import entries
+
+from .test_file_problems import ReportFixture, save
 
 
 class CatalogReport(ReportFixture):

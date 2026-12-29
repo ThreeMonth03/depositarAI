@@ -13,22 +13,22 @@ from depositarai.api.shared import model_service
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.setup_errors import SetupError
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.k3s.test_my_site import (
-    containers,
-    environment,
-    pods,
-    render,
-)
 
-from .chart import (
+from .render import (
     GPU_MODELS,
     LISTENER,
     assert_restricted,
     helm,
     validate,
 )
+from .test_my_site import (
+    containers,
+    environment,
+    pods,
+    render,
+)
 
-MODELS = ("-f", str(Path(__file__).with_name("values-models.yaml")))
+MODELS = ("-f", str(Path(__file__).parents[1] / "values-models.yaml"))
 # What is public of the settings of our own installation.
 SITE = (
     *LISTENER,

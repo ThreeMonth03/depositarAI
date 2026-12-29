@@ -10,7 +10,7 @@ import pytest
 from depositarai.operations.shared.paths import repository_root
 
 SCRIPT = repository_root() / "scripts/operations/k3s-release-checkout.sh"
-INTERRUPTED_GIT = Path(__file__).with_name("fixtures") / "interrupted_git.sh"
+INTERRUPTED_GIT = Path(__file__).parents[1] / "fixtures/interrupted_git.sh"
 # These stand-ins only say that something from the commit ran.
 TOOLS = 'echo "tools in $1"\n'
 RELEASE = 'echo "release in ${PWD##*/}: $*"\n'

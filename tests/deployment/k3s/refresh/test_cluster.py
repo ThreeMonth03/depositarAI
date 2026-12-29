@@ -264,7 +264,7 @@ class ClusterCallTests(unittest.TestCase):
         key.chmod(0o600)
         self.pods_path = root / "pods.json"
         kubectl = root / "kubectl"
-        fixture = Path(__file__).with_name("fixtures") / "refresh_kubectl.sh"
+        fixture = Path(__file__).parents[1] / "fixtures/refresh_kubectl.sh"
         shutil.copyfile(fixture, kubectl)
         kubectl.chmod(0o700)
         self.enterContext(patch.dict(os.environ, PATH=f"{root}:{os.defpath}"))

@@ -11,7 +11,7 @@ from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 from depositarai.site import read_site
 
-from .chart import (
+from .render import (
     DEPLOY,
     LISTENER,
     cpu_millicores,
