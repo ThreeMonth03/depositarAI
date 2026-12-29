@@ -3,42 +3,36 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { SiteNotice } from "./api/endpoints";
 import { useClipped } from "./clipped";
 import { Caret } from "./foldout-label";
-import { useLocale, useMessages } from "./locale";
+import { localize, useLocale, useMessages } from "./locale";
+import type { SearchSession } from "./search/session";
 import { BusyNotice } from "./search-progress";
 
+/** What the page says about the check before a visitor can search. */
 export function SearchAccess({
-  status,
-  stop,
-  sendWhenReady,
-  maintenance,
-  phase,
-  interrupted,
-  condition,
-  retryVerification,
-  confirmVerification,
-  cancelVerification,
-  recheck,
+  search,
 }: {
-  status: "checking" | "ready" | "verify" | "unavailable" | "maintenance";
-  stop: (() => void) | null;
-  sendWhenReady: boolean;
-  maintenance: string;
-  phase?: "automatic" | "required" | "storage-unavailable" | "leaving";
-  interrupted: boolean;
-  condition: boolean;
-  retryVerification: () => void;
-  confirmVerification: () => void;
-  cancelVerification: () => void;
-  recheck: () => void;
+  search: Pick<SearchSession, "access" | "sendWhenReady" | "setSendWhenReady">;
 }) {
   const messages = useMessages();
+  const { access, sendWhenReady, setSendWhenReady } = search;
+  const { status, stop, verification } = access;
+  const phase = verification?.phase;
   if (status === "checking") {
     const checking = sendWhenReady
       ? messages.accessWillSend
       : messages.accessChecking;
     return (
       <p className="access-status" role="status">
-        {stop ? <BusyNotice stop={stop} /> : checking}
+        {stop ? (
+          <BusyNotice
+            stop={() => {
+              setSendWhenReady(undefined);
+              stop();
+            }}
+          />
+        ) : (
+          checking
+        )}
       </p>
     );
   }
@@ -49,10 +43,12 @@ export function SearchAccess({
         role="alert"
       >
         <span>
-          {status === "maintenance" ? maintenance : messages.accessUnavailable}
+          {status === "maintenance"
+            ? localize(access.maintenance, messages)
+            : messages.accessUnavailable}
           {sendWhenReady && " " + messages.accessNotSent}
         </span>
-        <button className="pill" onClick={recheck}>
+        <button className="pill" onClick={access.recheck}>
           {messages.accessRecheck}
         </button>
       </div>
@@ -67,10 +63,10 @@ export function SearchAccess({
     return (
       <div className="state-notice error access-unavailable" role="alert">
         <span>{messages.verificationDraftUnavailable}</span>
-        <button className="pill" onClick={confirmVerification}>
+        <button className="pill" onClick={access.confirmVerification}>
           {messages.verificationContinue}
         </button>
-        <button className="text-action" onClick={cancelVerification}>
+        <button className="text-action" onClick={access.cancelVerification}>
           {messages.cancel}
         </button>
       </div>
@@ -79,12 +75,12 @@ export function SearchAccess({
     return (
       <div className="state-notice error access-unavailable" role="alert">
         <span>
-          {condition && messages.verificationConditionsUnchanged}
-          {interrupted
+          {verification?.condition && messages.verificationConditionsUnchanged}
+          {verification?.interrupted
             ? messages.verificationInterrupted
             : messages.verificationFailed}
         </span>
-        <button className="pill" onClick={retryVerification}>
+        <button className="pill" onClick={access.retryVerification}>
           {messages.verificationRetry}
         </button>
       </div>

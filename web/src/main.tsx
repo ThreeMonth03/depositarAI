@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import { type Composer, SearchBox, searchWords } from "./composer";
 import { HelpNote, helpPlace } from "./crisis-lines";
-import { localize, useMessages } from "./locale";
+import { useMessages } from "./locale";
 import { useSearchSession } from "./search/session";
 import { selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
@@ -16,7 +16,6 @@ import {
 import { SearchNotice } from "./search-notice";
 import { progressPhase, SearchProgress } from "./search-progress";
 import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
-import { siteFeaturesOf } from "./site-features";
 import { TraceChoice } from "./trace-choice";
 import { Transcript } from "./transcript";
 
@@ -29,66 +28,38 @@ function SearchApp() {
   const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
     useHelpNavigation();
   const composer = useRef<Composer>(null);
+  const search = useSearchSession(showHelp, () => composer.current?.getText());
   const {
-    sendWhenReady,
-    setSendWhenReady,
     messages,
-    versions,
-    canExportSnapshot,
     isRunning,
-    stopWaiting,
     waiting,
-    deletionWarning,
     trace,
     hasSession,
-    isOwnRecord,
-    countVersion,
-    withdrawTrace,
     notice,
-    checkingReply,
-    checkReply,
-    mustReset,
-    clock,
     epoch,
     access,
-    draft,
     drafting,
     alternate,
-    swap,
-    canKeepText,
-    setFilled,
-    editQuestion,
-    disabled: composerDisabled,
-    retry,
     reset,
-    submit,
-    searchAnyway,
-    searchInstead,
-    agent,
-    setAgent,
-    filterWaiting,
     editConditions,
-    retryOverview,
-    expiring,
-  } = useSearchSession(showHelp, () => composer.current?.getText());
-
+  } = search;
   const { info: accessInfo, verification } = access;
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
   const turns = selectTurns(messages, openResults);
   const words = searchWords(m, accessInfo, turns);
   const focus = useSearchFocus(
+    search,
     composer,
-    draft,
-    epoch,
-    isRunning,
     showHelp,
     turns.latest?.role === "assistant",
-    { alternate, swap },
   );
   const hasConversation = messages.length > 0;
-  const showReset = [hasConversation, sendWhenReady, alternate, isRunning].some(
-    Boolean,
-  );
+  const showReset = [
+    hasConversation,
+    search.sendWhenReady,
+    alternate,
+    isRunning,
+  ].some(Boolean);
   const resetButton = () => (
     <button
       className="primary-action reset"
@@ -117,27 +88,7 @@ function SearchApp() {
 
   function renderAccess() {
     if (notice?.resume && access.status === "unavailable") return null;
-    return (
-      <SearchAccess
-        status={access.status}
-        stop={
-          access.stop &&
-          (() => {
-            setSendWhenReady(undefined);
-            access.stop?.();
-          })
-        }
-        sendWhenReady={!!sendWhenReady}
-        maintenance={localize(access.maintenance, m)}
-        phase={verification?.phase}
-        interrupted={verification?.interrupted ?? false}
-        condition={verification?.condition ?? false}
-        retryVerification={access.retryVerification}
-        confirmVerification={access.confirmVerification}
-        cancelVerification={access.cancelVerification}
-        recheck={access.recheck}
-      />
-    );
+    return <SearchAccess search={search} />;
   }
   const accessNotice = renderAccess();
   const phase = isRunning ? progressPhase(waiting, m) : "";
@@ -149,7 +100,7 @@ function SearchApp() {
       waiting={waiting}
       onStop={() => {
         focus.expectStop();
-        stopWaiting();
+        search.stopWaiting();
       }}
     />
   );
@@ -160,7 +111,7 @@ function SearchApp() {
         <a
           className="skip-search"
           href="#search-input"
-          hidden={composerDisabled && !drafting}
+          hidden={search.disabled && !drafting}
           onClick={(event) => {
             event.preventDefault();
             composer.current?.focus();
@@ -181,10 +132,10 @@ function SearchApp() {
               trace={trace.status}
               error={trace.error ? m[trace.error] : ""}
               hasSession={hasSession}
-              isOwnRecord={isOwnRecord}
-              locked={isRunning || mustReset}
+              isOwnRecord={search.isOwnRecord}
+              locked={isRunning || search.mustReset}
               withdrawing={trace.isWithdrawing}
-              withdraw={withdrawTrace}
+              withdraw={search.withdrawTrace}
             />
           )}
           <a
@@ -224,21 +175,9 @@ function SearchApp() {
         )}
         {notice && help && !help.reply && <HelpNote />}
         <SearchNotice
-          notice={notice}
-          catalogFile={siteFeaturesOf(accessInfo?.trace_policy).catalog_file}
-          canKeepText={canKeepText}
+          search={search}
+          focus={focus}
           resetButton={!showReset && resetButton()}
-          disabled={composerDisabled}
-          deletionWarning={deletionWarning}
-          checkingReply={checkingReply}
-          checkReply={checkReply}
-          restart={focus.restart}
-          retry={focus.retry}
-          onRestart={() => {
-            focus.expectReset();
-            reset(true);
-          }}
-          onRetry={retry}
         />
       </>
     );
@@ -249,34 +188,33 @@ function SearchApp() {
   }
 
   function transcript() {
-    const transcriptDisabled = composerDisabled || filterWaiting;
     return (
       <Transcript
         literal={words.literal}
         operatorEmail={accessInfo?.trace_policy?.operator?.email}
         turns={turns}
         setOpenResults={setOpenResults}
-        versions={versions}
-        countVersion={countVersion}
+        versions={search.versions}
+        countVersion={search.countVersion}
         progress={progress}
         phase={phase}
         helpReply={help?.reply}
         announceHelp={announceHelp()}
         conditionNotice={showConditionAccess ? accessNotice : undefined}
-        disabled={transcriptDisabled}
+        disabled={search.disabled || search.filterWaiting}
         fillQuery={(text, exact, phrase) => {
-          fillQuery(editQuestion(text, exact, phrase));
+          fillQuery(search.editQuestion(text, exact, phrase));
         }}
         editConditions={editConditions}
         editCurrent={(edit, label, onReject) => {
           focus.expectEdit();
           return editConditions(edit, label, onReject);
         }}
-        retryOverview={retryOverview}
-        expiring={expiring}
-        canExportSnapshot={canExportSnapshot}
-        searchInstead={searchInstead}
-        searchAnyway={searchAnyway}
+        retryOverview={search.retryOverview}
+        expiring={search.expiring}
+        canExportSnapshot={search.canExportSnapshot}
+        searchInstead={search.searchInstead}
+        searchAnyway={search.searchAnyway}
       />
     );
   }
@@ -304,20 +242,9 @@ function SearchApp() {
               {transcript()}
               {notices()}
               <SearchBox
-                words={words}
+                search={search}
                 composer={composer}
-                queue={{ sendWhenReady, setSendWhenReady }}
-                drafting={drafting}
-                alternate={alternate}
-                switchText={() => {
-                  fillQuery(swap());
-                }}
-                agents={accessInfo?.agents}
-                agent={agent}
-                setAgent={setAgent}
-                setFilled={setFilled}
-                disabled={composerDisabled}
-                submit={submit}
+                words={words}
                 hasConversation={hasConversation}
                 fillQuery={fillQuery}
               />
@@ -328,7 +255,7 @@ function SearchApp() {
       </div>
       {showHelp && (
         <SearchHelp
-          clock={clock}
+          clock={search.clock}
           access={accessInfo}
           hasSearch={hasConversation}
           returnToSearch={returnToSearch}

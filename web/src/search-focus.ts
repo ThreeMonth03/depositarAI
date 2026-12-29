@@ -6,14 +6,12 @@ import { MAX_QUERY_LENGTH, previousQuestion } from "./search/question-texts";
 import type { SearchSession } from "./search/session";
 
 export function useSearchFocus(
+  search: SearchSession,
   composer: Control,
-  draft: SearchSession["draft"],
-  epoch: number,
-  running: boolean,
   showHelp: boolean,
   replied: boolean,
-  { alternate, swap }: Pick<SearchSession, "alternate" | "swap">,
 ) {
+  const { draft, epoch, isRunning: running, alternate, swap } = search;
   const pending = useRef(false);
   const retry = useRef<HTMLButtonElement>(null);
   const restart = useRef<HTMLButtonElement>(null);

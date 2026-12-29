@@ -26,38 +26,25 @@ export type Composer = {
 
 export type Control = RefObject<Composer | null>;
 
-type Queue = {
-  sendWhenReady: string | undefined;
-  setSendWhenReady: (pending: string | undefined) => void;
-};
-
 function SearchComposer({
+  search,
   control,
-  queue,
   label,
-  disabled,
-  drafting,
   placeholder,
-  setFilled,
-  onSubmit,
 }: {
+  search: SearchSession;
   control: Control;
-  queue: Queue;
   label?: string;
-  disabled: boolean;
-  drafting: SearchSession["drafting"];
   placeholder: string;
-  setFilled: SearchSession["setFilled"];
-  onSubmit: (text: string) => void;
 }) {
   const m = useMessages();
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const [text, showText] = useState<string>();
-  const { sendWhenReady, setSendWhenReady } = queue;
+  const { disabled, drafting, sendWhenReady, setSendWhenReady } = search;
   function setText(value: string) {
     showText(value);
-    setFilled(!!value);
+    search.setFilled(!!value);
   }
   function endComposition() {
     composing.current = false;
@@ -125,7 +112,7 @@ function SearchComposer({
           }
           setText("");
           setSendWhenReady(undefined);
-          onSubmit(visible);
+          void search.submit(visible);
         }}
       >
         <TextareaAutosize
@@ -195,38 +182,22 @@ export function searchWords(
 }
 
 export function SearchBox({
+  search,
   composer,
-  queue,
   words,
-  drafting,
-  alternate,
-  switchText,
-  agents,
-  agent,
-  setAgent,
-  setFilled,
-  disabled,
-  submit,
   hasConversation,
   fillQuery,
 }: {
+  search: SearchSession;
   composer: Control;
-  queue: Queue;
   words: ReturnType<typeof searchWords>;
-  drafting: SearchSession["drafting"];
-  alternate: SearchSession["alternate"];
-  switchText: () => void;
-  agents: Access["agents"];
-  agent?: string;
-  setAgent: SearchSession["setAgent"];
-  setFilled: SearchSession["setFilled"];
-  disabled: boolean;
-  submit: SearchSession["submit"];
   hasConversation: boolean;
   fillQuery: (query: string) => void;
 }) {
   const m = useMessages();
   const titleOf = useAgentTitle();
+  const { access, agent, setAgent, alternate, disabled, drafting } = search;
+  const agents = access.info?.agents;
   const asked = agents?.find(({ name }) => name === agent);
   const { examples, label } = words;
   function prompt() {
@@ -249,21 +220,19 @@ export function SearchBox({
             type="button"
             className="pill switch-question"
             disabled={disabled}
-            onClick={switchText}
+            onClick={() => {
+              fillQuery(search.swap());
+            }}
           >
             {alternate.isDraft ? m.editDraft : m.editPreviousQuestion}
             <span>{alternate.text}</span>
           </button>
         )}
         <SearchComposer
+          search={search}
           control={composer}
-          queue={queue}
           label={label}
-          disabled={disabled}
-          drafting={drafting}
           placeholder={prompt()}
-          setFilled={setFilled}
-          onSubmit={(text) => void submit(text)}
         />
         {agents && (
           <AgentChoice

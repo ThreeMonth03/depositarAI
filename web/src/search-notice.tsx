@@ -1,34 +1,29 @@
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 
 import { CopyText } from "./copy-text";
 import { getSiteAddress, localize, useMessages } from "./locale";
 import { OutsideLink } from "./outside-link";
 import type { SearchSession } from "./search/session";
+import type { useSearchFocus } from "./search-focus";
 import { RetryCountdown, useRetryCountdown } from "./search-progress";
 import { besideSearch } from "./site-chrome";
+import { siteFeaturesOf } from "./site-features";
 
 type NoticeProps = {
-  notice: SearchSession["notice"];
-  catalogFile: boolean;
-  canKeepText: boolean;
+  search: SearchSession;
+  focus: ReturnType<typeof useSearchFocus>;
   resetButton?: ReactNode;
-  disabled: boolean;
-  deletionWarning: boolean;
-  checkingReply: boolean;
-  checkReply: SearchSession["checkReply"];
-  restart: RefObject<HTMLButtonElement | null>;
-  retry: RefObject<HTMLButtonElement | null>;
-  onRestart: () => void;
-  onRetry: () => void;
 };
 
-function busyCatalogLink(props: NoticeProps, label: string) {
-  if (!props.catalogFile || props.checkingReply || !props.notice?.retry?.busy)
+function BusyCatalogLink({ search }: { search: SearchSession }) {
+  const m = useMessages();
+  const { catalog_file } = siteFeaturesOf(search.access.info?.trace_policy);
+  if (!catalog_file || search.checkingReply || !search.notice?.retry?.busy)
     return null;
   return (
     <p>
       <a className="text-action" href="/catalog" {...besideSearch(true)}>
-        {label}
+        {m.busyCatalog}
       </a>
     </p>
   );
@@ -36,8 +31,8 @@ function busyCatalogLink(props: NoticeProps, label: string) {
 
 export function SearchNotice(props: NoticeProps) {
   const m = useMessages();
-  const { notice, deletionWarning } = props;
-  const message = props.checkingReply
+  const { notice, deletionWarning, checkingReply } = props.search;
+  const message = checkingReply
     ? m.reconnectHint
     : notice && localize(notice.message, m);
   const text = [deletionWarning && m.resetUnconfirmed, message]
@@ -47,7 +42,7 @@ export function SearchNotice(props: NoticeProps) {
   return (
     <div className={text ? `state-notice ${tone}` : "sr-only"}>
       <p role="alert">{text}</p>
-      {busyCatalogLink(props, m.busyCatalog)}
+      <BusyCatalogLink search={props.search} />
       {notice && (
         <NoticeActions {...props} notice={notice} key={notice.retry?.until} />
       )}
@@ -55,29 +50,29 @@ export function SearchNotice(props: NoticeProps) {
   );
 }
 
-function ResetActions({
-  notice,
-  canKeepText,
-  resetButton,
-  restart,
-  checkingReply,
-  checkReply,
-  onRestart,
-}: NoticeProps) {
+function ResetActions({ search, focus, resetButton }: NoticeProps) {
+  const { restart } = focus;
   const m = useMessages();
   return (
     <>
       {resetButton}
-      {canKeepText && (
-        <button className="pill" ref={restart} onClick={onRestart}>
+      {search.canKeepText && (
+        <button
+          className="pill"
+          ref={restart}
+          onClick={() => {
+            focus.expectReset();
+            search.reset(true);
+          }}
+        >
           {m.restartKeepQuestion}
         </button>
       )}
-      {notice?.reset?.lookup && (
+      {search.notice?.reset?.lookup && (
         <button
           className="pill"
-          onClick={() => void checkReply()}
-          disabled={checkingReply}
+          onClick={() => void search.checkReply()}
+          disabled={search.checkingReply}
         >
           {m.checkReply}
         </button>
@@ -89,7 +84,8 @@ function ResetActions({
 function NoticeActions(
   props: NoticeProps & { notice: NonNullable<SearchSession["notice"]> },
 ) {
-  const { notice, disabled, retry, onRetry } = props;
+  const { notice, search } = props;
+  const { retry } = props.focus;
   const m = useMessages();
   const until = notice.retry?.until;
   const alternatives = notice.retry?.alternatives;
@@ -101,7 +97,7 @@ function NoticeActions(
       <div className="notice-actions">
         {notice.reset && <ResetActions {...props} />}
         {notice.resume && (
-          <button className="pill" ref={retry} onClick={onRetry}>
+          <button className="pill" ref={retry} onClick={search.retry}>
             {m.retryReload}
           </button>
         )}
@@ -109,8 +105,8 @@ function NoticeActions(
           <button
             className="pill"
             ref={retry}
-            onClick={onRetry}
-            disabled={disabled || waiting}
+            onClick={search.retry}
+            disabled={search.disabled || waiting}
           >
             {m.retrySearch}
           </button>
