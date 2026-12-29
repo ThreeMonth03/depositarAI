@@ -442,6 +442,37 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 )
                 self.assertEqual(notices, result["notices"])
 
+    def test_words_that_make_the_subject_too_long_are_named(self):
+        """Nobody can see from a long subject that the last words are gone."""
+        long = "水鳥 " + "a" * 500
+        added = "冬天飛來的族群數量"
+        for query, back_to, roles, include in (
+            (f"加上{added}", None, {}, None),
+            (f"加上{added}，只要 CSV", None, {"1": "only"}, ["CSV"]),
+            (f"回到水鳥，加上{added}", 1, {}, None),
+        ):
+            plan = {
+                "kind": "refine",
+                "topic": added,
+                "back_to": back_to,
+                "roles": roles,
+            }
+            state = {"topic": "風速" if back_to else long}
+            with self.subTest(query=query):
+                result, _ = self.planned_turn(
+                    query,
+                    plan,
+                    state=state,
+                    earlier_searches=[{"topic": long}],
+                )
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(long, result["state"]["topic"])
+                self.assertEqual(
+                    [f"未套用的條件：{added}。"], result["notices"]
+                )
+                found = result["state"]["formats"]
+                self.assertEqual(include, found and found["include"])
+
     def test_a_month_belongs_to_the_year_of_the_search_that_returns(self):
         wind = {"topic": "風速", "time": {"start": "2024", "end": "2024"}}
         maps = {

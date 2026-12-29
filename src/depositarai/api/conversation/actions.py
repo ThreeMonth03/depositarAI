@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any, ClassVar
 
 from depositarai.api.shared.backend import (
@@ -21,7 +22,7 @@ from .commit import (
 )
 from .context import TurnContext
 from .flow import MessagePiece
-from .notices import place_notices
+from .notices import omitted_notice, place_notices
 from .planning import PlannerDecision
 from .turn.apply import (
     Applied,
@@ -110,6 +111,9 @@ def apply_plan(
     )
     if applied.needs_topic or reply.kind not in SEARCH_KINDS:
         return applied
+    if reply.left_out:
+        notices = *applied.notices, omitted_notice([reply.left_out])
+        applied = replace(applied, notices=notices)
     plan = executed_plan(previous, applied.state, reply.kind)
     omitted = [
         mention.field

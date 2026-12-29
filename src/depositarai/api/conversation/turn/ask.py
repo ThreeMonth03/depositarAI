@@ -3,7 +3,7 @@
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence, Set
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import islice, pairwise
 from os.path import commonprefix
 from typing import Any, Literal
@@ -290,6 +290,8 @@ class Reply:
     reread: bool = False
     # The earlier search that the message returns to. The roles edit it.
     base: SearchState | None = None
+    # New words that would make the subject too long for one search.
+    left_out: str = ""
 
 
 @dataclass(frozen=True)
@@ -512,6 +514,22 @@ def read_reply(
     )
     if not matches_schema(raw, schema):
         raise ValueError("the reply does not match the schema")
+    reply = _decided(raw, query, state, mentions, shown, reading)
+    topic = reply.topic or ""
+    if len(topic) <= MAX_QUERY_CHARS:
+        return reply
+    words = topic[len((reply.base or state).topic) :].strip()
+    return replace(reply, topic=None, left_out=words)
+
+
+def _decided(
+    raw: Mapping[str, Any],
+    query: str,
+    state: SearchState,
+    mentions: tuple[Mention, ...],
+    shown: Titles,
+    reading: Reading,
+) -> Reply:
     kind, topic, roles = raw["kind"], raw["topic"], raw["roles"]
     if raw.get("back_to") and kind in (*_SEARCHES, *COUNT_KINDS):
         base = reading.earlier[raw["back_to"] - 1]
@@ -601,15 +619,13 @@ def _is_foreign(topic: str | None, query: str, subject: str, shown: Titles):
 def _joined(subject: str, topic: str | None):
     """Add the words of a refinement to the subject in force.
 
-    Nothing means that the subject stays. It also stays when both are too
-    long for one search, and a notice then says that nothing has changed.
+    Nothing means that the subject stays.
     """
     if not topic or _has(_words(subject), _words(topic)):
         return None
     if _has(_words(topic), _words(subject)):
         return topic
-    whole = f"{subject} {topic}"
-    return whole if len(whole) <= MAX_QUERY_CHARS else None
+    return f"{subject} {topic}"
 
 
 def _has(words: Sequence[str], part: Sequence[str]):

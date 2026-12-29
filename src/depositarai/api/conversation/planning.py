@@ -144,7 +144,8 @@ def _doubt(
     # The second question asked only for a topic. 謝謝 has none.
     if asked.note == "unchanged" and reply.kind not in SEARCH_KINDS:
         return PlannerRetry.NO_CHANGE
-    changes = reply.kind != "refine" or reply.topic or mentions or reply.base
+    changes = reply.kind != "refine" or reply.topic or mentions
+    changes = changes or reply.base or reply.left_out
     if not changes and says_more(query, state.topic, ()):
         return PlannerRetry.NO_CHANGE
     return ""
