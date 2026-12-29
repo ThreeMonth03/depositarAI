@@ -162,6 +162,23 @@ class StoreTests(unittest.TestCase):
         self.assertEqual("session_limit", self.store.attach_overview(update))
         self.assertTrue(self.store.export(IDENTIFIER)["complete"])
 
+    def test_overview_fits_when_only_the_replaced_turn_grows(self):
+        turn = event()
+        update = overview_update(turn)
+        self.store.append(turn)
+        folder = self.root / IDENTIFIER
+        amended = turn | {"overview": update["overview_update"]}
+        size = len(canonical(amended)) + sum(
+            p.stat().st_size
+            for p in folder.iterdir()
+            if p.name != "turn-001.json"
+        )
+        self.store.limits = replace(
+            TraceLimits(), max_session_bytes=size, max_total_bytes=size
+        )
+        self.assertEqual("captured", self.store.attach_overview(update))
+        self.assertEqual(size, sum(p.stat().st_size for p in folder.iterdir()))
+
     def test_overview_amendment_checks_fence_and_round_trips_once(self):
         turn = event()
         update = overview_update(turn)
