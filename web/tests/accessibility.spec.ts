@@ -541,7 +541,7 @@ test("new results, condition omissions and errors update live semantics once per
   await expect(alert.getByRole("button")).toHaveCount(0);
   expect(await readChanges.jsonValue()).toEqual({
     turns: [
-      "找到 2 筆較相關，另有 3 筆可能相關。",
+      "搜尋完成，2 筆較相關，另有 3 筆可能相關。",
       expect.stringMatching(/^找到|^沒有/),
       "已有新的回覆。",
     ],

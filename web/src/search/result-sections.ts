@@ -157,6 +157,7 @@ export function resultSections(
       unconfirmed,
       weaker.length,
       overlap,
+      Boolean(search.more_relevant),
     ),
     mapArea,
     locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,
@@ -172,11 +173,16 @@ function resultCounts(
   unconfirmed: number,
   weaker: number,
   overlap: number,
+  hasMore: boolean,
 ) {
   const m = getMessages();
   const suffix = resultLabel(shown, relevant, conditioned, unconfirmed);
   const moreCount = unconfirmed + weaker - overlap;
-  const count = `${String(shown.length)} ${suffix}`;
+  // More datasets match the filters than the ones that came with the reply.
+  const count =
+    hasMore && relevant === null
+      ? m.firstResults(shown.length)
+      : `${String(shown.length)} ${suffix}`;
   // Nobody has to unfold the only cards that there are.
   const nothingClose = !shown.length && moreCount > 0;
   return {

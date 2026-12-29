@@ -542,6 +542,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   resultCountGeneral: (() => "筆結果") as ResultSuffix,
   resultCountRelevant: (() => "筆較相關") as ResultSuffix,
   resultCountConfirmed: (() => "筆符合條件") as ResultSuffix,
+  firstResults: (count: number) => `先列出 ${String(count)} 筆`,
   noCloseMatch: (count: number) =>
     `沒有完全符合的，這 ${String(count)} 筆比較接近`,
   closestCount: (count: number) => `${String(count)} 筆比較接近`,
@@ -695,8 +696,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   privacyTitle: "資料與隱私",
   queryLength: (max: number) => `每次請輸入 ${max} 個字以內。`,
   turnComplete: (text: string) => `搜尋已完成。${text}`,
-  turnFound: (label: string) => `找到 ${label}。`,
-  turnListed: (label: string) => `下方列出 ${label}。`,
+  turnFound: (label: string) => `搜尋完成，${label}。`,
   turnConditionsUnapplied: (text: string) => `${text} 新條件尚未套用。`,
   searchAnyway: (query: string) => `仍要搜尋「${query}」`,
   earlierSearchQuestion: (topic: string) =>

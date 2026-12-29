@@ -577,6 +577,8 @@ const en = (site: string, siteTitle: string): Messages => ({
     count === 1 ? "good match" : "good matches",
   resultCountConfirmed: (count: number) =>
     count === 1 ? "matches your filters" : "match your filters",
+  firstResults: (count: number) =>
+    count === 1 ? "First dataset" : `First ${String(count)} datasets`,
   noCloseMatch: (count) =>
     count === 1
       ? "No exact match. This one comes close:"
@@ -769,7 +771,6 @@ const en = (site: string, siteTitle: string): Messages => ({
   queryLength: (max: number) => `Use ${max} characters or fewer.`,
   turnComplete: (text: string) => `Search complete. ${text}`,
   turnFound: (label: string) => `Search complete. ${label}.`,
-  turnListed: (label: string) => `${label} listed below.`,
   turnConditionsUnapplied: (text: string) =>
     `${text} New filters haven’t been applied.`,
   searchAnyway: (query: string) => `Search for “${query}” anyway`,

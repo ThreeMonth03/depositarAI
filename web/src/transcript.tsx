@@ -134,7 +134,7 @@ function searchAnnouncement(
   // It can hold the answer to "how many", of which the cards are a part.
   const note = result.followup_notice;
   const found = note
-    ? `${renderNotice(note, m.notices)} ${m.turnListed(countLabel)}`
+    ? `${renderNotice(note, m.notices)} ${m.sentenceEnd(countLabel)}`
     : m.turnFound(countLabel);
   const count = text ? m.turnComplete(text) : found;
   const omitted = omittedConditionNames(result);

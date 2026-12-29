@@ -621,7 +621,7 @@ test("load more repeats a count with its saved scope", async ({ page }) => {
   await expect(page.locator(".result-card")).toHaveCount(10);
   // The cards are a part of the number, and a screen reader hears both.
   await expect(page.locator(".turn-announcement")).toHaveText(
-    `${notice.text} 下方列出 10 筆符合條件。`,
+    `${notice.text} 先列出 10 筆。`,
   );
   await page.getByRole("button", { name: "看更多結果" }).click();
   await expect(page.locator(".result-card")).toHaveCount(12);

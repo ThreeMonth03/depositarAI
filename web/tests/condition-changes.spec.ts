@@ -31,7 +31,7 @@ const copy = {
     unchanged: "條件沒有變：2015～2020 年、臺南市優先、CSV",
     refused: "請用目前的主題幫我想一個咖啡店名",
     remove: /^移除.*CSV/,
-    announced: /^找到 .+。 新增：CSV。/,
+    announced: /^搜尋完成，.+。 新增：CSV。/,
   },
   en: {
     first: "Find coastal erosion in Tainan, 2015 to 2020, PDF only",
@@ -48,7 +48,7 @@ const copy = {
 const found = "Search complete. 2 good matches, plus 3 that may be related.";
 for (const [locale, expected] of [
   ["en", `${found} Not applied: spreadsheets.`],
-  ["zh-TW", "找到 2 筆較相關，另有 3 筆可能相關。 未套用：試算表。"],
+  ["zh-TW", "搜尋完成，2 筆較相關，另有 3 筆可能相關。 未套用：試算表。"],
 ]) {
   test(`announces a dropped filter with the count (${locale})`, async ({
     page,

@@ -274,7 +274,7 @@ for (const locale of ["zh-TW", "en"] as const) {
     const count =
       locale === "en"
         ? "Search complete. 10 good matches."
-        : "找到 10 筆較相關。";
+        : "搜尋完成，10 筆較相關。";
     await expect(announcement).toHaveText(count);
     await page.route("**/api/turn", (route) =>
       reply(route, results({ cards: sampleCards(20), relevant_count: 10 })),

@@ -733,11 +733,11 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   await expect(latest).toContainText(
     "資料涵蓋與 2025 年 12 月 4 日～2026 年 12 月 4 日重疊",
   );
-  await expect(announcement).toHaveText("找到 1 筆符合條件。");
+  await expect(announcement).toHaveText("搜尋完成，1 筆符合條件。");
   expect(await spoken()).toEqual([
-    "找到 1 筆符合條件。",
+    "搜尋完成，1 筆符合條件。",
     "「最近」指多久？ 新條件尚未套用。",
-    "找到 1 筆符合條件。",
+    "搜尋完成，1 筆符合條件。",
   ]);
   expect(turns.map(({ query }) => query)).toEqual([
     RIVER,
