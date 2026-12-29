@@ -267,7 +267,7 @@ def test_publisher_decision_reaches_retrieval(query, role, field, monkeypatch):
 
 
 def test_count_survives_when_the_combined_filters_cannot_be_saved(monkeypatch):
-    from .test_catalog_counts import BROWSE
+    from .fixtures.catalog_counts import BROWSE
 
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
