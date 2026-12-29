@@ -556,12 +556,13 @@ class Sessions:
         return session
 
     def check_turn(self, session: Session, version: int):
-        if session.busy:
-            raise SessionError(429, "session_busy")
+        # A question for an earlier version can't run after a wait either.
         if version != session.version:
             raise SessionError(409, "session_changed")
         if session.version >= self.max_turns:
             raise SessionError(410, "turn_limit")
+        if session.busy:
+            raise SessionError(429, "session_busy")
 
     def client_key(self, session: Session, *, owner: str | None = None):
         """Return the API admission key: one per public owner, else session.

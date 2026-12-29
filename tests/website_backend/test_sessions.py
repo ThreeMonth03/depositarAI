@@ -172,6 +172,17 @@ class SessionTests(unittest.TestCase):
             store.begin(token, 1)
         self.assertEqual(caught.exception.status, 410)
 
+    def test_an_outdated_question_is_not_told_to_wait(self):
+        store = Sessions()
+        token = store.create()
+        # The first question ended, and the next one runs.
+        store.begin(token, 0).busy = False
+        store.items[token].version = 1
+        store.begin(token, 1)
+        # A second request for the first question arrives late.
+        with self.assertRaisesRegex(SessionError, "session_changed"):
+            store.begin(token, 0)
+
     def test_delete_is_idempotent(self):
         store = Sessions()
         token = store.create()
