@@ -18,6 +18,7 @@
 !src/depositarai/words/*/file_access.toml
 !src/depositarai/words/*/format.toml
 !src/depositarai/words/*/licence.toml
+!src/depositarai/words/*/territories.txt
 !src/depositarai/site.py
 !src/depositarai/private_files.py
 !src/depositarai/query_text.py

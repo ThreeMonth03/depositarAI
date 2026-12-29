@@ -40,6 +40,16 @@ def word_lines(path: Path):
             yield f"{path.parent.name}/{path.name}, line {line}:", text
 
 
+def territories(language: str = "*"):
+    """Yield countries other than Taiwan, and a few cities and continents."""
+    for path in sorted(WORDS.glob(f"{language}/territories.txt")):
+        for source, line in word_lines(path):
+            for name in line.split("|"):
+                if not name.strip():
+                    raise ValueError(f"{source} expected a name between bars")
+                yield name
+
+
 def _values(path: Path, source: str, key: str, allowed: Collection[str]):
     values = tuple(key.split())
     if not values or any(value not in allowed for value in values):

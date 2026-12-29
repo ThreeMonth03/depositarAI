@@ -113,6 +113,29 @@ def test_a_card_and_the_filter_see_the_same_licence():
     ]
 
 
+def test_a_card_names_only_a_known_edition_or_country():
+    name = "Creative Commons Attribution"
+    document = {"license_title": ""}
+    for end, known in {
+        "4.0": True,
+        "4.0 International": True,
+        "3.0 Unported": True,
+        "2.5 Generic": True,
+        "3.0 Taiwan": True,
+        "3.0 United Arab Emirates": True,
+        "3.0 NoDerivs": False,
+        "3.0 France NoDerivs": False,
+        "4.0 with restrictions": False,
+        "4.0 All rights reserved": False,
+        "4.0 Anything Else": False,
+        # The list of the countries has no codes.
+        "2.1 JP": False,
+    }.items():
+        document["license_title"] = title = f"{name} {end}"
+        licence = card_licence(document, {"licence": ["cc-by"]})
+        assert licence == ({"text": title} if known else {"id": "cc-by"})
+
+
 class CardFieldTests(unittest.TestCase):
     def test_a_card_accepts_one_or_two_whole_file_names(self):
         long_name = "水" * 156 + ".csv"
