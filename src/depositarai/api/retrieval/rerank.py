@@ -257,7 +257,11 @@ class Reranker:
                     "passages": [passages[i] for i in group],
                 }
                 order, scores, sent, versions = await self._rank_group(
-                    payload, rank, learned, identity, reuse
+                    payload,
+                    rank,
+                    learned,
+                    identity,
+                    reuse and has_time_left(session),
                 )
                 if record is not None:
                     record(group, payload, sent, versions)

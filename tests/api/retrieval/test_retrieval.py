@@ -1954,6 +1954,26 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual({SESSION.key}, {key[0] for key in cache})
 
+    async def test_session_expires_between_two_ranking_groups(self):
+        rank = self.engine.reranker.rank_passages
+        scope = (SESSION, "catalog")
+        calls = []
+        with patch("depositarai.api.shared.admission.time") as wall:
+            expires = SESSION.expires_at_ms / 1000
+            wall.time.return_value = expires - 1
+
+            async def call(operation, payload, timeout):
+                calls.append(payload["query"])
+                if payload["query"] == "fish":
+                    wall.time.return_value = expires
+                return rank_scores([1])
+
+            await rank(["water"], ["river"], call, float("inf"), scope)
+            await rank(
+                ["fish", "water"], ["lake", "river"], call, float("inf"), scope
+            )
+        self.assertEqual(["water", "fish", "water"], calls)
+
     async def test_an_ended_session_reuses_no_score(self):
         self.backend.retrieval = report("氣候", count=1)
         self.backend.rerank = rank_scores([2.0])
