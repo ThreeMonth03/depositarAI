@@ -119,16 +119,18 @@ def visitor_time(request: TurnRequest):
     return f"{local:%A %Y-%m-%d %H:%M} ({clock['timezone']})"
 
 
+def json_size(value: Any):
+    """Count characters as the agent reads them, including JSON escapes."""
+    return len(json.dumps(value, ensure_ascii=False))
+
+
 def fit_text(text: str, size: int):
     """Cut a text so that it takes at most this many characters as JSON."""
 
-    def cost(value: str):
-        return len(json.dumps(value, ensure_ascii=False))
-
-    if cost(text) <= size:
+    if json_size(text) <= size:
         return text
     width = bisect_right(
-        range(len(text)), size, key=lambda n: cost(text[:n] + "…")
+        range(len(text)), size, key=lambda n: json_size(text[:n] + "…")
     )
     return text[: width - 1] + "…"
 
