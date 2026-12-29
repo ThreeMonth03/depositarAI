@@ -4,6 +4,7 @@ from typing import Any
 
 from depositarai.api.conversation.scope import VALUE_FRAME
 from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.shared.config import Settings
 from tests.support.conversation_http import (
@@ -420,3 +421,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual(
             format_state(["CSV", "PDF"]), value["state"]["formats"]
         )
+
+    def test_a_reply_leaves_out_the_fields_that_it_does_not_use(self):
+        reply = TurnResponse(
+            status="unavailable", message="", state=SearchState(), revision=""
+        )
+        empty = {k for k, v in reply.model_dump().items() if v is None}
+        self.assertEqual({"search", "plan"}, empty)

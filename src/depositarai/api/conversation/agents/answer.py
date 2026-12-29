@@ -13,7 +13,10 @@ from typing import Any, Literal
 
 from depositarai.api.conversation.context import PLAIN_RESERVE_S, TurnContext
 from depositarai.api.conversation.wire.agent_settings import SEARCH
-from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.turn_replies import (
+    MAX_DISPLAYS,
+    TurnResponse,
+)
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend_contract import (
@@ -34,7 +37,6 @@ from depositarai.serialization import compact_json
 
 from .ask import (
     CHOOSE,
-    MAX_DISPLAYS,
     STEP,
     choice_request,
     fit_text,

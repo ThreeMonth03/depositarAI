@@ -2,6 +2,7 @@
 
 from tests.api.retrieval.fixtures.choices import SuggestionCase
 from tests.support.dataset_fixtures import formats
+from tests.support.sealed_catalog_fixture import _record
 
 
 class FilterSuggestionTests(SuggestionCase):
@@ -38,6 +39,32 @@ class FilterSuggestionTests(SuggestionCase):
         (offer,) = self.search(state, top_k=1)["filter_suggestions"]
         self.assertEqual(("time", 1), (offer["group"], offer["count"]))
         self.assertTrue(offer["example"]["url"].endswith("/outside"))
+
+    def test_short_list_offers_only_the_two_largest_gains(self):
+        topic = {"title": "Rain", "start_time": "2022", "end_time": "2022"}
+        file = _record(1, "a")["resources"][0]
+        pdf = {**file, "format": "PDF", "mimetype": "application/pdf"}
+        changes = [
+            {},
+            {"start_time": "2019", "end_time": "2019"},
+            *[{"organization": None}] * 2,
+            *[{"resources": [pdf]}] * 3,
+        ]
+        self.publish(
+            {f"row-{n}": {**topic, **new} for n, new in enumerate(changes)}
+        )
+        state = {
+            "topic": "rain",
+            "publisher": formats(["研究室"]),
+            "time": {"start": "2022", "end": "2022"},
+            "formats": formats(["CSV"]),
+        }
+        search = self.search(state)
+        self.assertEqual(1, len(search["cards"]))
+        self.assertEqual(
+            [("formats_include", 3), ("publisher_include", 2)],
+            [(o["group"], o["count"]) for o in search["filter_suggestions"]],
+        )
 
     def test_short_lists_count_only_new_matches_across_the_catalog(self):
         self.publish(

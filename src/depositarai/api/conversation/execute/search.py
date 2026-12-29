@@ -48,6 +48,7 @@ from depositarai.api.retrieval.conditions import (
     public_conditions,
 )
 from depositarai.api.retrieval.schemas import (
+    SHORT_LIST,
     Conditions,
     RemovalCounts,
     RetrievalRequest,
@@ -336,7 +337,7 @@ async def _suggest_removals(
     text: RetrievalText,
 ):
     if (
-        len(search.cards) > 3
+        len(search.cards) > SHORT_LIST
         or search.applied_conditions is None
         or "filter_suggestions" not in getattr(turn.backend, "operations", ())
     ):

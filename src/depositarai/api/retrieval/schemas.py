@@ -522,19 +522,13 @@ class Card(StrictModel):
     )
     licence: NamedLicence | OwnLicence | None
     file_count: int = Field(ge=0, le=100_000)
-    file_access: Literal["available", "on_request", "none"] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    file_access: Literal["available", "on_request", "none"] | None = OMITTED
     resource_formats: list[str]
     format_match: FormatMatch | None = OMITTED
     metadata_modified: str
     temporal_coverage: TemporalCoverage
-    time_relation: Literal["covers", "inside", "partial"] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    place_relation: PlaceRelation | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    time_relation: Literal["covers", "inside", "partial"] | None = OMITTED
+    place_relation: PlaceRelation | None = OMITTED
     # Empty means a mapped extent with no Taiwanese county names.
     coverage_counties: (
         list[Annotated[str, Field(pattern=r"^[0-9]{5}$")]] | None
@@ -544,23 +538,17 @@ class Card(StrictModel):
         exclude_if=lambda value: value is None,
     )
     # Where we read the location, if the publisher didn't give it.
-    coverage_source: Literal["files", "text"] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    coverage_source: Literal["files", "text"] | None = OMITTED
     notes: list[CardNote] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
-    presentation: dict | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    presentation: dict | None = OMITTED
     language: list[CatalogLabel] = Field(
         default_factory=list,
         max_length=MAX_CARD_LANGUAGES,
         exclude_if=lambda value: not value,
     )
-    inferred_language: InferredLanguage | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    inferred_language: InferredLanguage | None = OMITTED
     resource_context: list[ResourceContext] = Field(max_length=MAX_RESOURCES)
     matched_resources: list[ResourceLink] = Field(
         default_factory=list,
@@ -662,6 +650,9 @@ class PublicFilterExample(StrictModel):
 
 
 MAX_SUGGESTIONS = 4
+# A list with at most this many cards also says which filters to remove.
+SHORT_LIST = 3
+MAX_SHORT_LIST_SUGGESTIONS = 2
 
 
 class FilterExample(PublicFilterExample):
@@ -726,9 +717,7 @@ class RetrievalResponse(StrictModel):
     )
     filter_scope: FilterScope
     condition_counts: ConditionCounts
-    more_relevant: bool | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    more_relevant: bool | None = OMITTED
     # The first cards are the relevant ones, so take cards[:relevant_count].
     # The page shows the others only after a click. The very first may qualify
     # by catalog evidence. None without scores: then the page shows them all.

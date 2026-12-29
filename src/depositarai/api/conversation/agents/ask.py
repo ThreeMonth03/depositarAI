@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from depositarai.api.conversation.second_opinion import MAX_TOKENS
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.agent_settings import SEARCH
+from depositarai.api.conversation.wire.turn_replies import MAX_DISPLAYS
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.answer_model import ask, closed_object
 from depositarai.catalog.query import MAX_QUERY_CHARS
@@ -21,7 +22,6 @@ if TYPE_CHECKING:
 
 CHOOSE = "conversation_choose_agent"
 STEP = "conversation_agent"
-MAX_DISPLAYS = 4
 
 # Measured with eight agents in December 2026. Measure again after a change.
 CHOICE_PROMPT = """\

@@ -4,7 +4,7 @@ import logging
 import time
 from collections.abc import Sequence
 from dataclasses import KW_ONLY, dataclass, field
-from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.admission import (
@@ -22,7 +22,7 @@ from .changes import condition_changes
 from .wire.agent_settings import AgentTitle
 from .wire.condition_edits import ConditionEditRequest
 from .wire.turn_plan import CommittedPlan
-from .wire.turn_replies import AgentAnswer, TurnResponse
+from .wire.turn_replies import AgentAnswer, TurnResponse, TurnStatus
 from .wire.types import InterfaceLocale, TurnRequest
 
 LOGGER = logging.getLogger(__name__)
@@ -222,13 +222,7 @@ class TurnContext(Generic[_Request]):
 
     def response(
         self,
-        status: Literal[
-            "ok",
-            "rejected",
-            "clarification_required",
-            "unavailable",
-            "degraded",
-        ],
+        status: TurnStatus,
         message: str,
         **fields: Any,
     ) -> TurnResponse:
