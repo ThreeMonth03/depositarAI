@@ -24,6 +24,8 @@ from .fixtures import IBIS, replied
         ("the counties with bats, CSV", "bats county", True),
         # Naming the shown subject in the message is the user's own word.
         ("weather in CSV", "weather", True),
+        ("river in CSV", "river gauges", True),
+        ("river in CSV", "river gauges monthly", False),
         ("weather in CSV", "rainfall records", False),
     ],
 )
@@ -43,6 +45,7 @@ def test_a_shown_title_is_no_topic_for_a_similar_subject():
     assert (read.foreign_topic, read.topic) == (True, "找白鯨聲紋")
     for query, topic in (("找鯨群", "鯨魚群"), ("找藍鯨聲紋", "藍鯨聲紋")):
         read = replied(query, IBIS, shown, topic=topic, **reply)
+        assert not read.foreign_topic
         assert read.topic == topic
 
 

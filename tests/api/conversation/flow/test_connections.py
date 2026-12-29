@@ -26,9 +26,16 @@ from .fixtures import rows
     ("name", "change", "error"),
     [
         ("judge", {"class": "unknown.Check"}, "cannot import"),
+        ("judge", {"class": "JudgeMessage"}, "file.Class"),
+        ("judge", {"id": "read"}, "id: already used by row 2"),
+        ("judge", {"next": []}, "mapping of outcomes"),
         ("judge", {"model": "scope"}, "only id"),
         ("judge", {"next": {}}, "next"),
-        ("judge", {"next": {"judged": "agents", "other": "end"}}, "next"),
+        (
+            "judge",
+            {"next": {"judged": "agents", "other": "end"}},
+            "next.*unknown outcome",
+        ),
         (
             "read",
             {"next": {"read": "agents"}},
@@ -37,6 +44,11 @@ from .fixtures import rows
         ("read", {"next": {"read": "read"}}, "must be below"),
         ("read", {"next": {"read": "missing"}}, "no row has"),
         ("read", {"next": {"read": "end"}}, "TurnResponse"),
+        (
+            "judge",
+            {"next": {"judged": "agents", "refused": "missing"}},
+            "next.refused.*end",
+        ),
         ("plan", {"next": {"planned": "apply"}}, "next"),
         ("edit", {"next": {"edited": "end"}}, "TurnResponse"),
     ],
@@ -116,6 +128,12 @@ def test_step_for_the_wrong_list_fails_at_start():
 def test_usual_must_name_an_outcome(monkeypatch):
     monkeypatch.setattr(PlanSearch, "usual", "planed")
     with pytest.raises(SettingsError, match="row 5: .*usual.*planned"):
+        prepare(rows(), MessagePiece)
+
+
+def test_optional_must_be_a_tuple(monkeypatch):
+    monkeypatch.setattr(PlanSearch, "optional", ["count"])
+    with pytest.raises(SettingsError, match="row 5: .*optional.*tuple"):
         prepare(rows(), MessagePiece)
 
 

@@ -206,6 +206,19 @@ def test_a_word_stays_whole_beside_a_chosen_place(topic, left):
     assert topic_text.without_place_name(topic, "大安區") == left
 
 
+def test_the_words_between_two_filters_can_be_the_subject():
+    query = "-PDF birds 2020"
+    applied = run(query, ["exclude", "include"], query, "new_search")
+    assert applied.state.topic == "birds"
+
+
+@pytest.mark.parametrize(
+    ("topic", "found"), [("測站A 水質", True), ("測站A2 水質", False)]
+)
+def test_a_name_is_not_found_in_a_longer_one(topic, found):
+    assert topic_text.named_in("測站A", topic) == found
+
+
 def test_a_place_repeated_behind_a_distance_leaves_the_topic():
     """The first copy takes the distance with it, so the next one moves."""
     topic = "here within 5 km of Hsinchu Hsinchu"

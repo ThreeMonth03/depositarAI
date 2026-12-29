@@ -253,6 +253,7 @@ class PlanningBoundaryTests(PlanningCase):
             ("How many datasets about rice in Tainan?", "eels", "rice"),
             ("有幾張臺南的地圖？", "地圖", "地圖"),
             ("林邊溪在2020年有幾隻吳郭魚？", "吳郭魚", "林邊溪吳郭魚"),
+            ("水鳥在2020年有幾隻白鷺？", "白鷺", "水鳥白鷺"),
         ):
             with self.subTest(query=query, subject=subject):
                 result = self.scripted_turn(
