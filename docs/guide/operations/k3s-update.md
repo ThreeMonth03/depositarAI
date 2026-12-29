@@ -9,12 +9,13 @@ the nightly refresh stop working, and nothing replaces a Pod that fails.
 
 | When | What to do |
 | --- | --- |
-| [The alarm](#the-alarm) says that a certificate ends within 90 days | Update k3s. If you have no time for that, a restart is enough for the certificates. |
+| [The alarm](#the-alarm) says that a certificate ends within 90 days | Update k3s. If you have no time for that, [renew only the certificates](#renew-only-the-certificates). |
 | [k3s](https://github.com/k3s-io/k3s/releases) or [Kubernetes](https://kubernetes.io/releases/patch-releases/) closes a security hole that concerns the site | Update soon. |
 | Kubernetes ends the support for your minor version. For 1.36, this is on June 28, 2027. | [Change to the next minor version](#change-to-the-next-minor-version) before that day. |
 
-Plan an hour. [What runs when](../operations.md#what-runs-when) has the times in which you must not
-start. The Pods go on running while k3s is stopped, but visitors see the maintenance page.
+Plan an hour, most of it for the checks: k3s itself is away for about ten seconds. [What runs
+when](../operations.md#what-runs-when) has the times in which you must not start. The Pods go on
+running while k3s is stopped, but visitors see the maintenance page.
 
 ## Encrypt the Secrets of an existing cluster
 
@@ -34,22 +35,30 @@ and delete the copies of the database from before, because they aren't encrypted
 
 ## 1. Get the new version
 
-Stay in the same minor version and take its newest release, for example `v1.36.8+k3s1` after
-`v1.36.7+k3s1`. Its notes and files are on the
-[page of the releases](https://github.com/k3s-io/k3s/releases). Read the notes, and put the files
-`k3s` and `sha256sum-amd64.txt` into a new folder on the host. In this folder, compare the
-program with the published checksum:
+1. Stay in the same minor version and take its newest release, for example `v1.36.8+k3s1` after
+    `v1.36.7+k3s1`. Read the [notes](https://github.com/k3s-io/k3s/releases) of each release after
+    yours. They link to the changes in Kubernetes: look there for **Urgent Upgrade Notes**.
+2. Make a new folder on a disk of the host, because root often can't read a home folder on network
+    storage:
 
-```sh
-sha256sum --check --ignore-missing sha256sum-amd64.txt
-```
+    ```sh
+    cd "$(mktemp -d /var/tmp/k3s-XXXXXX)" && pwd
+    ```
 
-**Go on only if** it prints `k3s: OK`.
+3. Download `k3s` and `sha256sum-amd64.txt` of this release into the folder, and compare the program
+    with the published checksum:
+
+    ```sh
+    sha256sum --check --ignore-missing sha256sum-amd64.txt
+    ```
+
+    **Go on only if** it prints `k3s: OK`.
 
 ## 2. Prepare the site
 
-1. The [disk with the images](recovery.md#the-disk-with-the-images) must be below 80 %,
-   because k3s also brings new images of its own parts.
+1. The [disk with the images](recovery.md#the-disk-with-the-images) must be below 80 %, because k3s
+   also brings new images of its own parts. They are small, so write `check` in place of `reserve` in
+   the first command there.
 2. Do [all steps before a repair](recovery.md#before-you-repair-something).
 3. Save what runs now, to compare it later:
 
@@ -60,16 +69,16 @@ sha256sum --check --ignore-missing sha256sum-amd64.txt
 
 ## 3. Change the version
 
-Work as root in the folder with the download. These commands first copy the old program and the
-database of k3s into a new folder under `/var/backups`, and print its name. Write the name down: you
-need it to [go back](#go-back), and to delete the folder after a week. It is no backup, because it
-is lost together with the disk. **The copy contains all Secrets of the site,** so only root may read
-it.
+Work as root in the folder with the download: `sudo -s` opens such a shell. These commands first
+copy the old program and the database of k3s into a new folder under `/var/backups`, and print its
+name. Write the name down: you need it to [go back](#go-back), and to delete the folder after a week.
+It is no backup, because it is lost together with the disk. **The copy contains all Secrets of the
+site,** so only root may read it.
 
 ```sh
 K3S_BACKUP=/var/backups/depositarai-k3s-$(date -u +%Y%m%dT%H%M%SZ)
 printf '%s\n' "$K3S_BACKUP"
-mkdir -m 0700 "$K3S_BACKUP" &&
+mkdir -p -m 0700 "$K3S_BACKUP" &&
 cp -a /usr/local/bin/k3s "$K3S_BACKUP" &&
 systemctl stop k3s &&
 cp -a /var/lib/rancher/k3s/server/db "$K3S_BACKUP" &&
@@ -77,27 +86,51 @@ install -m 0755 k3s /usr/local/bin/k3s &&
 systemctl start k3s
 ```
 
-The last command returns when k3s is ready. If it fails, or the one before it,
-[go back](#go-back). If an earlier one fails, k3s hasn't changed yet, and
-`systemctl start k3s` is enough.
+If a command before `install` fails, k3s hasn't changed yet, and `systemctl start k3s` is enough. If
+`install` or the last command fails, [go back](#go-back).
 
-To renew only the certificates, `systemctl restart k3s` is enough. Then do points 2 to 4 of [See that
-it worked](#4-see-that-it-worked).
+**The last command also succeeds if k3s fails some seconds later** and then starts again and again.
+So wait for half a minute, and look at it:
+
+```sh
+sleep 30; systemctl show k3s --property ActiveState,NRestarts
+```
+
+**Go on only if** it prints `ActiveState=active` and `NRestarts=0`. Otherwise, save the reason, and
+[go back](#go-back):
+
+```sh
+journalctl --unit k3s --since -5min |
+  grep -E 'level=fatal|Shutdown request|Failed to start' | tail -n 3
+```
+
+### Renew only the certificates
+
+`systemctl restart k3s` is enough for this, but only in their last 120 days: before that, it renews
+nothing. Then do points 2 to 4 of [See that it worked](#4-see-that-it-worked).
 
 ## 4. See that it worked
 
-1. The commands from step 2 show the new version, and as many CPUs and GPUs as before. After
-   some minutes, all Pods are `Running` and ready. Only those in `kube-system` are new.
+1. The commands from step 2 show the new version, and as many CPUs and GPUs as before. After a minute
+   or two, all Pods are `Running` and ready, and those named `helm-install-` are `Completed`. Only
+   Pods in `kube-system` are new, and no other one has more `RESTARTS` than before.
 2. Look at the certificates as root. Those of the CAs are valid for ten years, and **none of
     the others may have less than 120 days left:**
 
     ```sh
-    k3s certificate check --output table
+    /usr/local/bin/k3s certificate check --output table
     ```
 
-3. **Copy the administrator's kubeconfig again** to every place where you use it, with
-   mode 0600. k3s has put a new certificate into `/etc/rancher/k3s/k3s.yaml`. The old
-   copies stop working when theirs ends, and no alarm looks at them.
+3. **Copy the administrator's kubeconfig again** to every place where you use it. If k3s has renewed
+    the certificates, `/etc/rancher/k3s/k3s.yaml` has a new one too. The old copies stop working when
+    theirs ends, and no alarm looks at them. This renews the one that you use now, with your own
+    account:
+
+    ```bash
+    NEW_KUBECONFIG=$(sudo cat /etc/rancher/k3s/k3s.yaml) &&
+      install -m 0600 /dev/stdin "$KUBECONFIG" <<<"$NEW_KUBECONFIG"
+    ```
+
 4. The refresh has [a kubeconfig of its own](nightly-refresh.md#rights-in-the-cluster), and k3s
     doesn't renew that one either. If this shows a date before your next update, make a new one
     for the same user. If it shows no date, there is no certificate in it. If `install` made your
@@ -115,7 +148,8 @@ it worked](#4-see-that-it-worked).
    them](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-the-models-on-the-gpus).
    Then [finish as after a repair](recovery.md#when-you-are-done).
 6. Look at the refresh the next morning, because it is the first big job on the new version.
-   After a week without trouble, delete the folder under `/var/backups`. Nothing else deletes it.
+   After a week without trouble, delete the folder under `/var/backups` and the one with the
+   download. Nothing else deletes them.
 
 ## Go back
 
@@ -145,7 +179,8 @@ If `cp` is interrupted, run only the last two commands again, because `mv` has d
 **Use the old database only while the maintenance page is still on.** The cluster forgets
 everything since the copy, for example a release or the catalog of the last night.
 
-Then do [step 4](#4-see-that-it-worked) again.
+Then look again whether k3s [stays active](#3-change-the-version), and do
+[step 4](#4-see-that-it-worked).
 
 ## Change to the next minor version
 
@@ -167,7 +202,8 @@ certificate that ends first, and works only if the
 [monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#certificates-of-k3s)
 may read the dates.
 
-- Update k3s, or restart it. This also helps when a certificate has already ended.
+- Update k3s, or [renew only the certificates](#renew-only-the-certificates). This also helps when a
+  certificate has already ended.
 - `NoData` means that nobody watches the dates now. Look at them with the command in
   [step 4](#4-see-that-it-worked).
 - Ten years after the installation, the certificates of the CAs end. A restart doesn't renew
