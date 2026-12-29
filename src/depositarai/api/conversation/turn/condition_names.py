@@ -254,8 +254,9 @@ _LANGUAGE_CODES = {
     )
     for code in INFERRED_LANGUAGES
 }
+_LANGUAGE_WORDS = [item for item in _LANGUAGE_NAMES.items() if item[1]]
 _LANGUAGE_WORD = re.compile(
-    "|".join(word_edges(w, w) for w, codes in _LANGUAGE_NAMES.items() if codes)
+    "|".join(f"({word_edges(word, word)})" for word, _ in _LANGUAGE_WORDS)
     or "(?!)",
     re.I,
 )
@@ -345,7 +346,10 @@ def _standalone_language(query: str):
 def language_words(query: str):
     """Find each language name, which can also belong to the subject."""
     for match in _LANGUAGE_WORD.finditer(query):
-        yield match.span(), _LANGUAGE_NAMES[match[0].lower()]
+        # The pattern also finds Englısh, which is no key of the names.
+        for found, (_, codes) in zip(match.groups(), _LANGUAGE_WORDS):
+            if found:
+                yield match.span(), codes
 
 
 def is_language_name(text: str):

@@ -400,6 +400,12 @@ def test_a_bare_language_is_only_offered(query, expected):
         assert {"include", "topic"} <= {*allowed_roles(item, SearchState())}
 
 
+@pytest.mark.parametrize("name", ["Englİsh", "Englısh", "ENGLISH"])
+def test_a_language_with_another_letter_i_is_the_same_language(name):
+    (item,) = read_mentions(f"{name} lessons")
+    assert (item.text, item.values, item.bare) == (name, ("eng",), True)
+
+
 def test_the_other_conditions_of_a_name_keep_their_numbers():
     found = read_mentions(
         "water and soil in Taipei, 2020, CSV, by Moon Lab, 臺中文化資產",
