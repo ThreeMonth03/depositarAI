@@ -117,6 +117,7 @@ def _fixture_services(root):
             "networks": list(CLIENT_NETWORKS),
             "volumes": [
                 f"{fixtures / 'anubis_identity_probe.py'}:/probe.py:ro",
+                f"{fixtures / 'probes'}:/probes:ro",
                 f"{fixtures / 'front_proxy_probe.py'}:"
                 "/front_proxy_probe.py:ro",
                 f"{solver}:/public_entry_fixture.py:ro",
