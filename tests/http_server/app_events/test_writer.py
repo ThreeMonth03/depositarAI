@@ -4,6 +4,7 @@ import json
 import os
 import unittest
 from io import StringIO
+from queue import ShutDown
 from threading import Event
 from unittest.mock import patch
 
@@ -29,6 +30,20 @@ class BlockedStream(StringIO):
 
 
 class AppEventTests(unittest.TestCase):
+    def test_an_event_is_flushed_before_the_sink_closes(self):
+        output = StringIO()
+        sink = AppEventSink("bff", stream=output)
+        with patch.object(output, "flush") as flush:
+            sink._write(0, EVENT.fields(False))
+            flush.assert_called_once()
+
+    def test_the_queue_closes_when_the_sink_exits(self):
+        sink = AppEventSink("bff", stream=StringIO())
+        with sink.running():
+            sink.submit(EVENT)
+        with self.assertRaises(ShutDown):
+            sink.queue.put_nowait((0, EVENT))
+
     def test_writer_backpressure_drops_without_waiting(self):
         output = BlockedStream()
         sink = AppEventSink("bff", capacity=2, stream=output)
@@ -87,6 +102,7 @@ class AppEventTests(unittest.TestCase):
         sink.queue.shutdown()
         with patch.object(output, "write", fail_once):
             sink._drain()
+        self.assertEqual(0, sink.queue.unfinished_tasks)
         self.assertEqual(len(attempts), 2)
         _, drop = records(output)
         self.assertEqual(drop["queue_drops_total"], 1)

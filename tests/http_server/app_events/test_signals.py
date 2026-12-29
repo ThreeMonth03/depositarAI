@@ -136,6 +136,20 @@ class TurnSignalTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AppEventTests(unittest.TestCase):
+    def test_failed_http_response_sends_no_signal(self):
+        with (
+            patch.object(app_events, "mark_turn_signal") as signal,
+            observe_turn(
+                None,
+                REQUEST_ID,
+                QUESTION,
+                session_id=SESSION_ID,
+                require_session=True,
+            ) as event,
+        ):
+            event.http_status = 503
+        signal.assert_not_called()
+
     def test_an_off_topic_refusal_is_not_an_unsafe_turn(self):
         with (
             patch.object(app_events, "mark_turn_signal") as signal,
