@@ -104,11 +104,6 @@ def check_site(file: Path, *, preview: bool):
         "inputs.catalogDownload must be cache or empty",
     )
     refresh = values["refresh"]
-    _require(
-        refresh["enabled"] or not values["inputs"]["catalogDownload"],
-        "For inputs.catalogDownload, set refresh.enabled to true. "
-        "Only the refresh writes this file.",
-    )
     if refresh["enabled"]:
         reader.limits(refresh)
     elif values["entry"]["proxy"]["enabled"]:

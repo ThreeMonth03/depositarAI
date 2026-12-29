@@ -163,8 +163,8 @@ backup=    # the folder, without /commit
       only after `restored` or `already_restored`, and open the site only after `checked`. If that
       copy is gone, rebuild in step 5.
 
-4. Copy the settings from before. In the copy, set `refresh: {enabled: false}`, so that the timers
-   stay off, and take out `inputs.catalogDownload`, because only the refresh writes this file.
+4. Copy the settings from before, and set `refresh: {enabled: false}` in the copy so that the
+   timers stay off.
    If the listener stays open, look at the settings of the old version. This shows them in your
    checkout: `git show "$(cat "${backup:?}/commit"):deploy/k3s/chart/values.yaml"`
    Only if the `refresh` section there mentions `withdrawals: manual`, add that line

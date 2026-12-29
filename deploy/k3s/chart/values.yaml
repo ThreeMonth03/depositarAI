@@ -207,9 +207,10 @@ images: {}
 # Give only names here, never passwords.
 inputs:
   # Leave empty to hide the download. To offer the catalog as a file,
-  # turn on the nightly refresh and write cache, the volume claim that
-  # install makes. Install refuses cache without the refresh, which writes
-  # the file. By hand, name a claim that exists. The chart can't check it.
+  # write cache, the volume claim that install makes. The file appears
+  # after the first successful refresh. With the refresh off, it stays as
+  # it is, and a command that withdraws a dataset renews it. Without
+  # install, name a claim that exists, because the chart can't check it.
   catalogDownload: ""
   modelCache: ""  # Set by install.
   catalogBundle: ""  # Set by install.

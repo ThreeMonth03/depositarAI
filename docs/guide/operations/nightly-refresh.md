@@ -392,12 +392,10 @@ fails.
 [`install`](install.md#the-refresh-at-night) turns the refresh on with the first installation, as
 the example settings say. The refresh runs as your account, and its root is the folder of the site.
 
-- **Off:** write `refresh: {enabled: false}` into your settings, and take out
-  `inputs.catalogDownload`, because only the refresh writes this file. If visitors can come in, add
-  `withdrawals: manual`. Then start `install`. The site keeps its last catalog, and you can still
-  [withdraw a dataset](withdraw-a-dataset.md) yourself.
-- **On again:** write `refresh: {enabled: true}`, put `inputs.catalogDownload` back if you had it,
-  and start `install`. If the site is from the time
+- **Off:** write `refresh: {enabled: false}` into your settings, and start `install`. If visitors can
+  come in, add `withdrawals: manual`. The site keeps
+  its last catalog, and you can still [withdraw a dataset](withdraw-a-dataset.md) yourself.
+- **On again:** write `refresh: {enabled: true}`, and start `install`. If the site is from the time
   before there was this setting, first type the last two commands of [Install
   Kubernetes](install.md#install-kubernetes).
 
@@ -490,9 +488,10 @@ make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
 ```
 
 The refresh writes the file at its end, without the withdrawn datasets. If nothing has changed since
-the last night, the file stays as it is, and nobody has to download it again. Before the site offers
-a new file, the refresh opens it with the previous version of the search program, because people may
-still use that one.
+the last night, the file stays as it is, and nobody has to download it again. With the refresh off,
+it stays too, and a command that [withdraws a dataset](withdraw-a-dataset.md) renews it. Before the
+site offers a new file, the refresh opens it with the previous version of the search program,
+because people may still use that one.
 
 If writing or this test fails, the refresh still counts as done, the log says
 `k3s_refresh_catalog_file_failed`, and the address answers 404. The hourly check writes the file
