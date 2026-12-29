@@ -3,7 +3,12 @@ import { expect, test } from "@playwright/test";
 
 import type { CatalogField, SearchConditions } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
-import { composerReady, openDetails, searchEnded } from "./ask";
+import {
+  composerReady,
+  openDetails,
+  searchEnded,
+  stopScrollAnchoring,
+} from "./ask";
 import {
   advance,
   conditions,
@@ -512,9 +517,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         try {
           await page.goto("/?lang=en");
           // Prevent scroll anchoring from masking movement at the pointer.
-          await page.addStyleTag({
-            content: "html { overflow-anchor: none; }",
-          });
+          await stopScrollAnchoring(page);
           await search(page);
           await expect(toolbar(page)).toBeVisible();
           await openFilter(page, "Area");

@@ -47,7 +47,6 @@ import { mapCounts, type ResultSections } from "./search/result-sections";
 import type { SearchLink } from "./search/search-link";
 import type { ResultView } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
-import { restoreCard, visibleCard } from "./search-position";
 
 /** The rest of the list. It is folded only below a list that fits. */
 function MoreResults({
@@ -323,25 +322,32 @@ type SummarySpace = {
   children: ReactNode;
 };
 
-// Read the card before React removes the reserved space. A layout effect
-// would already see the shorter panel, even without browser scroll anchoring.
-class KeepCardInPlace extends Component<SummarySpace> {
+const canHover = () => window.matchMedia("(hover: hover)").matches;
+
+// Read the place of the list before React removes the reserved space. A layout
+// effect would already see the shorter panel, even without browser scroll
+// anchoring.
+class KeepListInPlace extends Component<SummarySpace> {
   getSnapshotBeforeUpdate(previous: SummarySpace) {
     const { overview, reserved, panel } = this.props;
     const gone = previous.overview && !overview;
     if (!gone && !(previous.reserved && !reserved)) return null;
     // Let someone who reads the summary, or that there is none, go on there.
-    const place = overview && panel.current?.querySelector(".overview");
-    if (place && place.getBoundingClientRect().bottom > 0) return null;
-    return visibleCard() ?? null;
+    return overview && isRead(panel.current) ? null : this.top();
   }
 
   componentDidUpdate(
     _previous: SummarySpace,
     _state: unknown,
-    position: ReturnType<typeof visibleCard> | null,
+    before: number | null,
   ) {
-    if (position) restoreCard(position);
+    if (before !== null) window.scrollBy(0, this.top() - before);
+  }
+
+  /** The line with the count is the first thing below the summary. */
+  top() {
+    const count = this.props.panel.current?.querySelector(".result-note");
+    return count?.getBoundingClientRect().top ?? 0;
   }
 
   render() {
@@ -349,22 +355,34 @@ class KeepCardInPlace extends Component<SummarySpace> {
   }
 }
 
+/** Whether something else would come under the pointer if the list moved. */
+const isInUse = (list: Element, space: Element) =>
+  // Nobody knows where a finger comes down next.
+  !canHover() || (list.matches(":hover") && !space.matches(":hover"));
+
+/** Whether the summary is on the screen, and nobody uses the list. */
+function isRead(list: Element | null) {
+  const space = list?.querySelector(".overview");
+  if (!list || !space) return false;
+  return space.getBoundingClientRect().bottom > 0 && !isInUse(list, space);
+}
+
 /** How much of the place for the summary is empty below its text. */
-function emptyLines(space: Element) {
+function emptyPlace(space: Element) {
   const text = space.querySelector(".overview-preview");
   const footer = space.querySelector(".overview-footer");
-  if (!text || !footer) return Infinity;
+  if (!text || !footer) return undefined;
   const { paddingBlockEnd } = getComputedStyle(space);
   const end =
     space.getBoundingClientRect().bottom - parseFloat(paddingBlockEnd);
-  const empty = end - footer.getBoundingClientRect().bottom;
+  const height = end - footer.getBoundingClientRect().bottom;
   const line = text.querySelector(".overview-text") ?? text;
-  return empty / parseFloat(getComputedStyle(line).lineHeight);
+  const lines = height / parseFloat(getComputedStyle(line).lineHeight);
+  return { height, lines };
 }
 
 type Wait = (space: Element, list: Element, done: () => void) => () => void;
 
-/** Under a pointer on the list, another card would come. */
 const untilPointerLeaves: Wait = (space, list, done) => {
   list.addEventListener("pointerleave", done);
   space.addEventListener("pointerenter", done);
@@ -374,7 +392,6 @@ const untilPointerLeaves: Wait = (space, list, done) => {
   };
 };
 
-/** Nobody knows where a finger comes down next. */
 const untilOutOfSight: Wait = (space, _list, done) => {
   const sight = new IntersectionObserver(([{ isIntersecting }]) => {
     if (!isIntersecting) done();
@@ -386,13 +403,17 @@ const untilOutOfSight: Wait = (space, _list, done) => {
 };
 
 /** What the rest of this place has to wait for before it goes. */
-function reasonToWait(space: Element, list: Element) {
-  if (window.matchMedia("(hover: hover)").matches)
-    return list.matches(":hover") && !space.matches(":hover")
-      ? untilPointerLeaves
-      : undefined;
+function reasonToWait(
+  space: Element,
+  list: Element,
+  empty: ReturnType<typeof emptyPlace>,
+) {
+  if (!isInUse(list, space)) return undefined;
+  // What is above the list can come down instead.
+  if (empty && window.scrollY >= empty.height) return undefined;
+  if (canHover()) return untilPointerLeaves;
   // An empty place is worse than a list that moves once.
-  return emptyLines(space) < Infinity ? untilOutOfSight : undefined;
+  return empty && untilOutOfSight;
 }
 
 /**
@@ -410,11 +431,12 @@ function useSummarySpace(
     const list = panel.current;
     const space = list?.querySelector(".overview");
     if (loading || !reserved || !list || !space) return undefined;
-    if (emptyLines(space) <= 1.1) return undefined;
+    const empty = emptyPlace(space);
+    if (empty && empty.lines <= 1.1) return undefined;
     const release = () => {
       setReserved(false);
     };
-    const wait = reasonToWait(space, list);
+    const wait = reasonToWait(space, list, empty);
     if (wait) return wait(space, list, release);
     release();
     return undefined;
@@ -763,7 +785,7 @@ export function Results({
   );
   return (
     <div className="results" ref={panel}>
-      <KeepCardInPlace overview={overview} reserved={reserved} panel={panel}>
+      <KeepListInPlace overview={overview} reserved={reserved} panel={panel}>
         <ResultHeader
           anchor={anchor}
           overview={overview}
@@ -776,7 +798,7 @@ export function Results({
           canExportSnapshot={canExportSnapshot}
           expiring={expiring}
         />
-      </KeepCardInPlace>
+      </KeepListInPlace>
       <ResultNotices
         editor={conditionEditor}
         result={result}

@@ -307,12 +307,12 @@ for (const [viewport, size] of Object.entries({
       ).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
 
+      // On the screen, because the page can also scroll to keep them there.
       const positions = () =>
         panel.evaluate((element) =>
           [".condition-tools", ".result-card"].map(
             (selector) =>
-              element.querySelector(selector)!.getBoundingClientRect().top +
-              scrollY,
+              element.querySelector(selector)!.getBoundingClientRect().top,
           ),
         );
 

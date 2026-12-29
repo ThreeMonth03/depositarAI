@@ -1,6 +1,7 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { ask, submitWithEnter, summaryNews } from "./ask";
+import { ask, stopScrollAnchoring, submitWithEnter, summaryNews } from "./ask";
 import { fixture, reply, search } from "./english-fixture";
 
 test("a short summary gives its rest back, but not under the pointer", async ({
@@ -36,9 +37,8 @@ test.describe("on a touch screen", () => {
     isMobile: true,
   });
 
-  test("the place of a short summary stays until it is out of sight", async ({
-    page,
-  }) => {
+  /** Search, and return how to let the short summary arrive. */
+  async function waitForSummary(page: Page) {
     const arrival = Promise.withResolvers<void>();
     await fixture(page, (route) => reply(route));
     await page.route("**/api/overview", async (route) => {
@@ -57,9 +57,38 @@ test.describe("on a touch screen", () => {
     await search(page);
     const card = page.locator(".result-card").first();
     const top = async () => (await card.boundingBox())!.y;
+    const arrive = async () => {
+      arrival.resolve();
+      await expect(page.locator(".overview-text")).toBeVisible();
+    };
+    return { card, top, arrive };
+  }
+
+  test("the rest of a short summary goes when the list can stay", async ({
+    page,
+  }) => {
+    const { top, arrive } = await waitForSummary(page);
+    await stopScrollAnchoring(page);
+    const place = page.locator(".overview");
+    const { height } = (await place.boundingBox())!;
+    await page.evaluate((y) => {
+      window.scrollTo(0, y);
+    }, height);
+    await expect(place).toBeInViewport();
     const before = await top();
-    arrival.resolve();
-    await expect(page.locator(".overview-text")).toBeVisible();
+    await arrive();
+    await expect(place).toHaveAttribute("data-reserved", "false");
+    expect((await place.boundingBox())!.height).toBeLessThan(height - 40);
+    await expect(place).toBeInViewport();
+    expect(Math.abs((await top()) - before)).toBeLessThan(1);
+  });
+
+  test("at the top of the page it goes when it is out of sight", async ({
+    page,
+  }) => {
+    const { card, top, arrive } = await waitForSummary(page);
+    const before = await top();
+    await arrive();
     expect(await top()).toBe(before);
     // The room for a finger around the source is no hidden line.
     await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(

@@ -14,6 +14,7 @@ import {
   newSearch,
   openDownloads,
   searchEnded,
+  stopScrollAnchoring,
   submit,
   summaryNews,
 } from "./ask";
@@ -83,7 +84,7 @@ for (const outcome of ["ready", "failed"]) {
       if (outcome === "failed") {
         // A missing summary gives its space back. Test the page's own
         // correction with the browser's scroll anchoring switched off.
-        await page.addStyleTag({ content: "html { overflow-anchor: none; }" });
+        await stopScrollAnchoring(page);
         await card.evaluate((element) =>
           element.scrollIntoView({ block: "start" }),
         );

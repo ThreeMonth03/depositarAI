@@ -8,6 +8,7 @@ import {
   composerReady,
   newSearch,
   searchEnded,
+  stopScrollAnchoring,
   submitWithEnter,
   summaryNews,
 } from "./ask";
@@ -279,15 +280,13 @@ test("a disappearing summary keeps the visible card in place", async ({
   await search(page);
   const card = page.locator(".result-card").first();
   await expect(page.locator(".overview-status")).toBeVisible();
+  await stopScrollAnchoring(page);
   const top = await card.evaluate((element) => {
-    document.documentElement.style.overflowAnchor = "none";
     element.scrollIntoView({ block: "start" });
     return element.getBoundingClientRect().top;
   });
   release.release();
-  await expect(page.locator(".overview-status")).toHaveText(
-    "No AI summary for this search.",
-  );
+  await expect(summaryNews(page)).toHaveText("No AI summary for this search.");
   await expect(card).toBeInViewport();
   expect((await card.boundingBox())!.y).toBeCloseTo(top, 0);
 });

@@ -100,6 +100,13 @@ export async function askForError(page: Page, question: string) {
   await composerReady(page);
 }
 
+/**
+ * Without this, the browser can hide that something moves. Safari has no such
+ * help. The rule for `html` alone still lets Chromium hold on to the footer.
+ */
+export const stopScrollAnchoring = (page: Page) =>
+  page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
+
 /** Show all that a result knows about its dataset. */
 export async function openDetails(card: Locator) {
   // A card can hold others with the same data.
