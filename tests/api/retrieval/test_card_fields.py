@@ -31,6 +31,11 @@ def test_a_card_and_the_filter_see_the_same_licence():
     rows = (
         ("cc-by", "Creative Commons Attribution", True),
         ("cc-by", "CC BY 4.0", True),
+        ("cc-by", "Creative Commons Attribution 3.0 France", True),
+        ("cc-by-sa", "Creative Commons Attribution Share-Alike 2.0", True),
+        ("cc-by", "Creative Commons Attribution Share-Alike 2.0", True),
+        ("cc-by", "Creative Commons Attribution 4.0 NonCommercial", True),
+        ("cc-by", "Creative Commons Attribution 3.0 New Zealand", True),
         ("cc-by-sa", "CC BY-SA 3.0", True),
         ("cc-by", "CC-BY 4.0", True),
         ("cc-by", "cc-by 2.01 International", True),
@@ -80,6 +85,11 @@ def test_a_card_and_the_filter_see_the_same_licence():
     assert found == [
         ({"id": "cc-by"}, "match"),
         ({"text": "CC BY 4.0"}, "match"),
+        ({"text": "Creative Commons Attribution 3.0 France"}, "match"),
+        ({"text": "Creative Commons Attribution Share-Alike 2.0"}, "match"),
+        ({"id": "cc-by"}, "match"),
+        ({"id": "cc-by"}, "match"),
+        ({"text": "Creative Commons Attribution 3.0 New Zealand"}, "match"),
         ({"text": "CC BY-SA 3.0"}, "match"),
         ({"text": "CC-BY 4.0"}, "match"),
         ({"text": "cc-by 2.01 International"}, "match"),
