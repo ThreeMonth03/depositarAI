@@ -121,7 +121,7 @@ def test_a_new_module_reaches_only_the_images_of_its_package(monkeypatch):
             "conversation-api"
         },
         "src/depositarai/http_server/new.py": {"conversation-api", "web"},
-        "src/depositarai/reranker/new.py": {"conversation-api", "reranker"},
+        "src/depositarai/reranker/new.py": {"reranker"},
         "src/depositarai/website_backend/new.py": {"web"},
         "web/src/search/new.ts": {"web-nginx"},
         "web/src/styles/composer.css": {"web-nginx"},

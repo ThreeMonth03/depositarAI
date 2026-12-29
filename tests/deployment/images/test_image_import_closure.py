@@ -33,7 +33,6 @@ UNUSED_MODULES = {
         "depositarai.catalog.export",
         "depositarai.pinned_directories",
         "depositarai.private_io",
-        "depositarai.reranker.server",
     },
 }
 

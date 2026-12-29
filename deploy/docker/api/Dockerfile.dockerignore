@@ -26,7 +26,8 @@
 !src/depositarai/catalog/region_data/*.tsv
 !src/depositarai/conditions/*.py
 !src/depositarai/http_server/*.py
-!src/depositarai/reranker/*.py
+!src/depositarai/reranker/__init__.py
+!src/depositarai/reranker/contract.py
 !src/depositarai/transport/*.py
 
 # This module needs the catalog build package, which stays out of the image.
