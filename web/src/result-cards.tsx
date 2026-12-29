@@ -35,7 +35,7 @@ import type { TopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import type { AppliedConditions } from "./result-conditions";
-import { coverageLabel, gap, goal, unknownFields } from "./result-conditions";
+import { coverageLabel, gapSentence, unknownFields } from "./result-conditions";
 import { keepInPlace } from "./search-position";
 
 type SourceField = OverviewSentence["field"];
@@ -165,15 +165,12 @@ function filesFact(card: Card, m: Messages): Fact {
 }
 
 function periodFact(card: Card, applied: AppliedConditions, m: Messages): Fact {
-  // The details say that a period comes from the title just above.
-  const period = coverageLabel({
-    ...card.temporal_coverage,
-    source: undefined,
-  });
   const relation = applied?.time && card.time_relation;
-  const text =
-    period && relation ? m.withNote(period, m.timeRelation[relation]) : period;
-  return { text, source: "period" };
+  const note = relation ? m.timeRelation[relation] : undefined;
+  return {
+    text: coverageLabel(card.temporal_coverage, note),
+    source: "period",
+  };
 }
 
 function areaFact(card: Card, m: Messages): Fact {
@@ -464,10 +461,7 @@ function Unconfirmed({
 }) {
   const m = useMessages();
   const fields = unknownFields(card);
-  const reasons = fields.map((field) => {
-    const wanted = applied ? goal(field, applied) : "";
-    return gap(card, field) + (wanted ? m.unknownWork(wanted) : "");
-  });
+  const reasons = fields.map((field) => gapSentence(card, field, applied));
   if (!reasons.length && card.condition_status === "unknown")
     reasons.push(m.incompleteMetadata);
   const years = card.presentation?.filename_years;

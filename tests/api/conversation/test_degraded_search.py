@@ -126,7 +126,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.query, result.retrieval_text.query)
         self.assertEqual([], result.notices)
         self.assertIn("沒有套用訊息中的條件", result.message)
-        self.assertIn("請使用條件列", result.message)
+        self.assertIn("請使用結果上方的篩選條件", result.message)
         self.assertIsNone(result.changes)
         search = result.search
         self.assertEqual(search.status, "ok")

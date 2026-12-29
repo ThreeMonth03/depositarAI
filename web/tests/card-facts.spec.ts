@@ -220,8 +220,11 @@ const given: Partial<Card>[] = [
 ];
 
 const bylines = (page: Page) => page.locator(".results .card-facts");
-// The last part of each line. The details say that it is from the title.
-const period = { "zh-TW": " · 2020～2025 年", en: " · 2020–2025" };
+// The last part of each line.
+const period = {
+  "zh-TW": " · 2020～2025 年（取自標題）",
+  en: " · 2020–2025 (from the title)",
+};
 
 async function show(
   page: Page,

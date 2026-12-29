@@ -17,7 +17,7 @@ export function keepQuestion(page: Page) {
 
 export function earlierSearch(page: Page, version: number) {
   return page.getByRole("button", {
-    name: new RegExp(`^Search again \\(number ${version}\\):`),
+    name: new RegExp(`^Go back to this search \\(number ${version}\\):`),
   });
 }
 

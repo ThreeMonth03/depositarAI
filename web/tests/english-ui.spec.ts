@@ -458,7 +458,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await page.goto("/?lang=en");
         await composerReady(page);
         await expect(
-          page.getByRole("button", { name: "Area", exact: true }),
+          page.getByRole("button", { name: "Place", exact: true }),
         ).toHaveCount(0);
         await search(page);
         await expect(
@@ -477,7 +477,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           card.getByText("Taipei City, New Taipei City, Taoyuan City"),
         ).toBeVisible();
         await capture("area-coverage", card);
-        const editor = await openFilter(page, "Area");
+        const editor = await openFilter(page, "Place");
         const map = page.getByRole("region", { name: "Search area map" });
         await expect(
           map.getByRole("button", { name: "Zoom in" }),
@@ -520,7 +520,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           await stopScrollAnchoring(page);
           await search(page);
           await expect(toolbar(page)).toBeVisible();
-          await openFilter(page, "Area");
+          await openFilter(page, "Place");
           await expect(
             coordinateGroup(page).getByLabel("West longitude"),
           ).not.toHaveValue("");
@@ -576,7 +576,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           await page.goto("/?lang=en");
           await search(page);
           await expect(toolbar(page)).toBeVisible();
-          const editor = await openFilter(page, "Area");
+          const editor = await openFilter(page, "Place");
           const coordinates = coordinateGroup(page);
           const west = coordinates.getByLabel("West longitude");
           const east = coordinates.getByLabel("East longitude");
@@ -637,7 +637,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await search(page, "Climate station data with a longer topic name");
         await expect(toolbar(page)).toBeVisible();
         await capture("conditions-results");
-        const time = await openFilter(page, "Time");
+        const time = await openFilter(page, "Period");
         await time.getByLabel("End year").selectOption("2090");
         await time.getByLabel("Start year").selectOption("2090");
         const apply = time.getByRole("button", { name: "Apply and search" });
@@ -745,7 +745,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toBeVisible();
         await latest(page)
           .getByRole("button", {
-            name: "Show 3 more, 1 with unconfirmed conditions",
+            name: "Show 3 more, 1 of which may not match",
             exact: true,
           })
           .click();

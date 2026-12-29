@@ -125,7 +125,7 @@ test("a full queue retries a follow-up with its filters", async ({
     "至少列有 CSV",
   ]);
   await expect(latest.locator(".condition-changes")).toContainText(
-    "保留：2024 年",
+    "其他條件不變：2024 年",
   );
   await expect(page.locator(".message.user")).toHaveCount(2);
   await expect(activeAlert(page)).toHaveCount(0);

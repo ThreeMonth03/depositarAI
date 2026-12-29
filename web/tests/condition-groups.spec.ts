@@ -14,7 +14,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { getMessages } from "../src/locale";
-import { gap } from "../src/result-conditions";
+import { gapSentence } from "../src/result-conditions";
 import { resultSections } from "../src/search/result-sections";
 import { privateAccess } from "./access-fixture";
 import { ask, openDetails, submitWithEnter } from "./ask";
@@ -201,8 +201,10 @@ test.describe("resultSections", () => {
     const sections = resultSections({ ...search, cards });
     expect(sections.locationCount).toBe(4);
     expect(sections.unknownLocationCount).toBe(2);
-    expect(gap(named, "place")).toBe(getMessages().placeFromText);
-    expect(gap(search.cards[5], "place")).toBe(getMessages().placeMissing);
+    expect(gapSentence(named, "place", null)).toBe(getMessages().placeFromText);
+    expect(gapSentence(search.cards[5], "place", null)).toBe(
+      getMessages().placeMissing,
+    );
   });
 
   test("only actual area filters separate unconfirmed locations", () => {
@@ -351,7 +353,7 @@ for (const locale of ["zh-TW", "en"] as const)
         const ranks = results.locator(".card-rank:visible");
         await expect(ranks).toHaveText(["1."]);
         await expect(results.locator(".result-total")).toContainText(
-          en ? "1 good match" : "1 筆較相關",
+          en ? "1 good match" : "1 筆相關資料",
         );
         await expect(results.locator(".result-context")).toContainText(
           en
@@ -361,8 +363,8 @@ for (const locale of ["zh-TW", "en"] as const)
         const disclosure = results.locator(".more-results");
         const toggle = disclosure.getByRole("button", {
           name: en
-            ? "Show 5 more, 4 with unconfirmed conditions"
-            : "看另外 5 筆，其中 4 筆條件待確認",
+            ? "Show 5 more, 4 of which may not match"
+            : "看另外 5 筆，其中 4 筆不確定是否符合",
           exact: true,
         });
         await expect(results.locator(".more-results-toggle")).toHaveCount(1);
@@ -383,11 +385,8 @@ for (const locale of ["zh-TW", "en"] as const)
         );
         await expect(sections.locator(":scope > p")).toHaveText(
           en
-            ? [
-                "Coverage dates are missing.",
-                "No area is listed that could be confirmed.",
-              ]
-            : ["資料沒有標示涵蓋時間。", "資料沒有標示可確認的地區。"],
+            ? ["No dates given.", "No place is listed that could be confirmed."]
+            : ["資料沒有標示時間。", "資料沒有標示可確認的地區。"],
         );
         await expect(sections.nth(0).locator(".card-rank")).toHaveText(["2."]);
         await expect(sections.nth(1).locator(".card-rank")).toHaveText(["3."]);
@@ -400,11 +399,11 @@ for (const locale of ["zh-TW", "en"] as const)
         await expect(weak.locator(".unknown:visible")).toHaveText(
           en
             ? [
-                "Coverage dates are missing. We can’t tell whether it covers Mar 2024.",
-                "No area is listed that could be confirmed.",
+                "No dates given, so we can’t tell whether it has data from Mar 2024.",
+                "No place is listed that could be confirmed.",
               ]
             : [
-                "資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年 3 月。",
+                "資料沒有標示時間，不能確定有沒有 2024 年 3 月的資料。",
                 "資料沒有標示可確認的地區。",
               ],
         );
@@ -628,7 +627,7 @@ test("mixed results are grouped, and the summary separates the filters", async (
   await expect(latest(page).locator(".result-total")).toContainText(
     "1 筆符合條件",
   );
-  const candidates = latest(page).getByText("看另外 2 筆條件待確認的");
+  const candidates = latest(page).getByText("看另外 2 筆，不確定是否符合");
   await expect(latest(page).locator(".result-card:visible")).toHaveCount(1);
   await candidates.click();
   // Each candidate keeps its original rank after expansion.
@@ -652,7 +651,7 @@ test("mixed results are grouped, and the summary separates the filters", async (
     "測試資料機構 · PDF · 2020～2025 年",
   );
   await expect(time.locator(".unknown")).toHaveText(
-    "資料沒有標示涵蓋時間，不能確定是否涵蓋 2022 年。",
+    "資料沒有標示時間，不能確定有沒有 2022 年的資料。",
   );
 });
 
@@ -684,7 +683,7 @@ test("says plainly when nothing can be confirmed, and why", async ({
   await about.click();
   await expect(reason(page)).toBeVisible();
   await expect(reason(page)).toContainText(
-    "比對的 20 筆資料都缺少足夠資訊。待確認：涵蓋 2035 年。原因：資料沒有標示涵蓋時間。",
+    "比對的 20 筆資料都缺少足夠資訊。待確認：涵蓋 2035 年。原因：資料沒有標示時間。",
   );
   await expect(latest(page).locator(".result-total")).toHaveText(
     "沒有完全符合的，這 2 筆比較接近",
@@ -842,7 +841,7 @@ test("a plain search under load displays the notice and groups nothing", async (
       reply: {
         status: "degraded",
         message: {
-          text: "這則訊息中的條件未套用。請使用條件列。",
+          text: "這則訊息中的條件未套用。請使用結果上方的篩選條件。",
         },
         state: { topic: "busy", time: null, formats: null },
         changes: {
@@ -867,10 +866,10 @@ test("a plain search under load displays the notice and groups nothing", async (
 
   await ask(page, "busy");
   await expect(latest(page).locator(".turn-notice")).toHaveText(
-    "這則訊息中的條件未套用。請使用條件列。",
+    "這則訊息中的條件未套用。請使用結果上方的篩選條件。",
   );
   await expect(latest(page).locator(".condition-changes")).toHaveText(
-    "移除：2022 年、CSV。",
+    "已移除 2022 年、CSV。",
   );
   await expect(latest(page).locator(".applied-item")).toHaveCount(0);
   await expect(latest(page).locator(".more-results")).toHaveCount(0);

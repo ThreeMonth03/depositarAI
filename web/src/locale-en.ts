@@ -15,7 +15,7 @@ const secondFormat = new Intl.NumberFormat("en", {
   unitDisplay: "long",
 });
 
-const restoreSearch = "Search again";
+const restoreSearch = "Go back to this search";
 const undoChange = "Undo";
 const retrySearch = "Try this search again";
 
@@ -37,7 +37,7 @@ function noticePeriod(value: string) {
 function foldedGroups(unconfirmed: number, weaker: number, overlap: number) {
   const others = unconfirmed - overlap;
   const noun = (count: number) => (count === 1 ? "dataset" : "datasets");
-  const unsure = "with unconfirmed conditions";
+  const unsure = "that may not match";
   const group = `${String(weaker)} less relevant ${noun(weaker)}`;
   if (others) {
     const pending = `${String(others)} ${noun(others)} ${unsure}`;
@@ -45,8 +45,14 @@ function foldedGroups(unconfirmed: number, weaker: number, overlap: number) {
   }
   return overlap === weaker
     ? `${group} ${unsure}`
-    : `${group}, ${String(overlap)} ${unsure}`;
+    : `${group}, ${String(overlap)} of which may not match`;
 }
+
+/** "Added CSV", but "Added: Excludes ZIP", which is no name. */
+const named = (label: string) =>
+  /\b(?:Excludes|From|Has|Lists|Through)\b/.test(label)
+    ? `: ${label}`
+    : ` ${label}`;
 
 // A notice never names the site.
 const texts = () => en("", "");
@@ -76,8 +82,8 @@ const notices: NoticeCatalog = {
   searched_as_text: ({ labels }) => {
     const names = noticeLabels(labels, texts()).map((name) => `“${name}”`);
     return names.length > 1
-      ? `${names.join(", ")} were only searched as text, not used as filters. To filter by them, use the filter bar.`
-      : `${names[0]} was only searched as text, not used as a filter. To filter by it, use the filter bar.`;
+      ? `${names.join(", ")} were only searched as text, not used as filters. To filter by them, use the filters above the results.`
+      : `${names[0]} was only searched as text, not used as a filter. To filter by it, use the filters above the results.`;
   },
   range_corrected: ({ start, end }) =>
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
@@ -91,9 +97,9 @@ const notices: NoticeCatalog = {
     return `“${value || "This area"}” can mean ${places}.`;
   },
   degraded: () =>
-    "Search is busy. This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filter bar.",
+    "Search is busy. This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filters above the results.",
   plan_unavailable: () =>
-    "This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filter bar.",
+    "This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filters above the results.",
   file_contents_unavailable: () =>
     "I can’t read or calculate values from the files. Open a dataset to view its original files.",
   preference_unapplied: () =>
@@ -192,7 +198,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     different: (fields) => `Different: ${fields}. `,
     incomplete: (fields) => `Missing information: ${fields}.`,
     allSame: "All displayed values match.",
-    period: "Time coverage",
+    period: "Period",
     sharedPeriod: "Shared period",
     commonDays: { label: "Days in common", none: "No day in common" },
     commonMonths: { label: "Months in common", none: "No month in common" },
@@ -308,7 +314,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     archive_format: "archive files",
     spreadsheet_format: "spreadsheets",
     editable_format: "editable documents",
-    place: "area",
+    place: "place",
     壓縮檔: "archive files",
     中文: "Chinese",
     英文: "English",
@@ -341,9 +347,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   widerResults: "The list may include other places.",
   filtersOmitted: (label: string) => `Not applied: ${label}`,
   keptConditions: (label: string) => `Still applied: ${label}`,
-  conditionsAdded: (label: string) => `Added: ${label}. `,
-  conditionsRemoved: (label: string) => `Removed: ${label}. `,
-  conditionsKept: (label: string) => `Kept: ${label}. `,
+  conditionsAdded: (label: string) => `Added${named(label)}. `,
+  conditionsRemoved: (label: string) => `Removed${named(label)}. `,
+  conditionsKept: (label: string) => `Still filtering by${named(label)}. `,
   conditionsUnchanged: (label: string) => `Filters unchanged: ${label}`,
   andMore: (label: string, count: number) =>
     `${label}, and ${String(count)} more`,
@@ -368,9 +374,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   showMore: (count, unconfirmed) =>
     `Show ${String(count)} more` +
     (unconfirmed === count
-      ? " with unconfirmed conditions"
+      ? " that may not match"
       : unconfirmed
-        ? `, ${String(unconfirmed)} with unconfirmed conditions`
+        ? `, ${String(unconfirmed)} of which may not match`
         : " that may be related"),
   conditionsNotConfirmed: "Conditions not confirmed",
   areaNotConfirmed: "Not clear whether they cover this area",
@@ -398,7 +404,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchReference: (code: string) =>
     `Please add what you were looking for. This reference can help us find the search while we keep our records: ${code}`,
   loadMoreResults: "Show more results",
-  periods: "Periods",
+  periods: "Timeline",
   periodsMissing: (count) => `${String(count)} without a clear date`,
   insufficientVisibleEvidence:
     "The results don’t have enough information to confirm a match.",
@@ -456,7 +462,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   startsFrom: (date: string) => `From ${date}`,
   yearRange: (a: string, b: string) => `${a}–${b}`,
   dateRange: (a: string, b: string) => `${a} – ${b}`,
-  coverageFromTitle: (label: string) => `${label} (from title)`,
+  fromTitle: "from the title",
   inferredSuffix: (names: string[]) =>
     names.length
       ? ` (includes inferred: ${names.join(", ")})`
@@ -478,22 +484,22 @@ const en = (site: string, siteTitle: string): Messages => ({
   timeOverlap: (label: string) => `Coverage overlaps ${label}`,
   excludeCatalog: (name: string) => `Exclude ${name.toLowerCase()}`,
   conditionNames: {
-    time: "time",
-    place: "area",
+    time: "period",
+    place: "place",
     formats: "format",
     extensions: "file extension",
   },
   timeGaps: {
-    absent: "Coverage dates are missing",
-    invalid: "Coverage dates couldn’t be read",
-    partial: "Only one coverage date is listed",
-    complete: "Coverage dates are too broad",
+    absent: "No dates given",
+    invalid: "The dates couldn’t be read",
+    partial: "Only a start or an end date is given",
+    complete: "The dates are too broad",
   },
   checkConditions: (names: string[]) =>
     `Unconfirmed: ${names.map((name) => name.toLowerCase()).join(", ")}`,
   someConditionsUnknown: "Some filters couldn’t be confirmed",
-  timeTitleOnly: "The title’s year doesn’t confirm the period",
-  placeMissing: "No area is listed that could be confirmed",
+  timeTitleOnly: "Only the title gives a year",
+  placeMissing: "No place is listed that could be confirmed",
   placeFromText: "Only a place name is given, not where exactly",
   someFormatsMissing: "Some file formats are unknown",
   someExtensionsMissing: "Some file extensions are unknown",
@@ -501,8 +507,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   incompleteMetadata:
     "The description is incomplete, so some filters couldn’t be confirmed",
   goalCoverage: (label: string) => `covers ${label}`,
+  unknownTime: (label: string) => {
+    const open = /^(?:From|Through) /.test(label);
+    const dates = open ? label[0].toLowerCase() + label.slice(1) : label;
+    return `, so we can’t tell whether it has data ${open ? "" : "from "}${dates}`;
+  },
   unknownWork: (wanted: string) =>
-    ". We can’t tell whether it " +
+    ", so we can’t tell whether it " +
     wanted.replace(/\b(?:Lists|Excludes|Has) /g, (verb) => verb.toLowerCase()),
   sentenceEnd: (text: string) => `${text}.`,
   anyCoverage: "Any coverage dates",
@@ -522,7 +533,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   selectionLimit: "You’ve reached the limit. Remove one first.",
   filters: "Filters",
   moreConditions: "More",
-  timeFilter: "Time",
+  timeFilter: "Period",
   formatFilter: "Format",
   goToResults: "Go to results",
   applyFilters: "Apply and search",
@@ -556,8 +567,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   topicLabel: "Topic: ",
   detailSeparator: "; ",
   listSeparator: ", ",
-  editTime: "Edit time filter",
-  addTime: "Add time filter",
+  editTime: "Edit period filter",
+  addTime: "Add period filter",
   relaxFilters: "Broaden your search",
   filterMode: (name: string) => `${name} filter`,
   selectedOptions: (name: string) => `Selected ${name.toLowerCase()} options`,
@@ -576,13 +587,17 @@ const en = (site: string, siteTitle: string): Messages => ({
   resultCountRelevant: (count: number) =>
     count === 1 ? "good match" : "good matches",
   resultCountConfirmed: (count: number) =>
-    count === 1 ? "matches your filters" : "match your filters",
+    count === 1 ? "dataset matches" : "datasets match",
   firstResults: (count: number) =>
     count === 1 ? "First dataset" : `First ${String(count)} datasets`,
   noCloseMatch: (count) =>
     count === 1
       ? "No exact match. This one comes close:"
       : `No exact match. These ${String(count)} come close:`,
+  fartherMatch: (count) =>
+    count === 1
+      ? "This one matches your filters, but is further from your topic."
+      : `These ${String(count)} match your filters, but are further from your topic.`,
   closestCount: (count) =>
     `${String(count)} ${count === 1 ? "comes" : "come"} close`,
   andMoreResults: (count, unconfirmed, overlap) =>
@@ -816,7 +831,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   newSearch: "+ New search",
   explorePrefix: "Explore ",
   help: "Help",
-  homeSubtitle: `Find open research data on ${site}.`,
+  homeSubtitle: "Describe the research data you need in one sentence.",
   resultsUpdated: "Results updated",
   moreResultsLoaded: "Loaded more results",
   yourSearch: "Your search",
@@ -849,7 +864,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "If you or someone close to you needs to talk, you can call these numbers in Taiwan: 1925 (day and night, free), 1995 Lifeline or 1980 Teacher Chang. In immediate danger, call 119.",
   restartKeepQuestion: "Start a new search and keep your question",
   retrySearch,
-  areaFilter: "Area",
+  areaFilter: "Place",
   mapLoading: "Loading map…",
   selectMapAreaClear: "Clear area",
   withoutArea: "Search without this area",
@@ -870,7 +885,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   firstColumnsQuestion: "Which columns does the first dataset have?",
   editPreviousQuestion: "Edit previous question",
   editDraft: "Edit draft",
-  searchPlaceholder: "What are you looking for?",
+  searchPlaceholder: "What data are you looking for?",
   composerRegion: "Dataset search",
   composerInput: "Search or ask a follow-up",
   skipSearch: "Skip to the search box",

@@ -5,8 +5,8 @@ description: Find, count and compare public CKAN datasets offline. Check publish
 
 # CKAN catalog
 
-Save this guide and `catalog.py` from the site's **Help → Full catalog**
-or `/catalog` in one folder. Run these commands there with Python 3.9 or
+Save this guide and `catalog.py` from the site's **Help → Download
+full catalog** or `/catalog` in one folder. Run these commands there with Python 3.9 or
 later. Replace SITE with the search site's address, or ask for it.
 
 ```sh

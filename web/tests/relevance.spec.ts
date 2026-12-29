@@ -57,7 +57,9 @@ test("collapses weaker results after the relevant ones and labels them when show
   await page.goto("/");
   await ask(page, "颱風路徑");
   await expect(lastAnswer(page).locator(".message-text")).toHaveCount(0);
-  await expect(results(page).locator(".result-total")).toHaveText("2 筆較相關");
+  await expect(results(page).locator(".result-total")).toHaveText(
+    "2 筆相關資料",
+  );
   const visible = results(page).locator(".result-card:visible");
   await expect(visible).toHaveCount(2);
   await expect(visible.locator(".card-rank")).toHaveText(["1.", "2."]);

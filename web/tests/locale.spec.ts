@@ -73,10 +73,10 @@ test("a filter name shared with Object still prints as text", () => {
 
 test("the button at the end of the list says what is behind it", () => {
   expect(en.showMore(1, 0)).toBe("Show 1 more that may be related");
-  expect(en.showMore(9, 9)).toBe("Show 9 more with unconfirmed conditions");
+  expect(en.showMore(9, 9)).toBe("Show 9 more that may not match");
   expect(zhTW.showMore(9, 0)).toBe("看另外 9 筆可能相關的");
-  expect(zhTW.showMore(9, 6)).toBe("看另外 9 筆，其中 6 筆條件待確認");
-  expect(zhTW.showMore(9, 9)).toBe("看另外 9 筆條件待確認的");
+  expect(zhTW.showMore(9, 6)).toBe("看另外 9 筆，其中 6 筆不確定是否符合");
+  expect(zhTW.showMore(9, 9)).toBe("看另外 9 筆，不確定是否符合");
   expect(en.noCloseMatch(1)).toBe("No exact match. This one comes close:");
 });
 

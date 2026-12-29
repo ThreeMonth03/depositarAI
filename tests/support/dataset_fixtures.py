@@ -222,7 +222,10 @@ def browse_bundle():
 def searched_as_text(*words):
     """Return the notice about words that no condition holds."""
     named = "、".join(f"「{word}」" for word in words)
-    return f"{named}只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用條件列。"
+    return (
+        f"{named}只當成搜尋文字，沒有當成篩選條件。"
+        "要用來篩選，請用結果上方的篩選條件。"
+    )
 
 
 def formats(include=(), mode="any", exclude=()):

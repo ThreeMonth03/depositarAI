@@ -116,7 +116,7 @@ test("an empty chip edit still needs a decision", async ({ page }) => {
   await expect(
     bar.getByRole("button", { name: "Apply and search" }),
   ).toBeDisabled();
-  await bar.getByRole("button", { name: "Time", exact: true }).click();
+  await bar.getByRole("button", { name: "Period", exact: true }).click();
   await expect(csv).not.toBeChecked();
   await expect(bar.getByRole("button", { name: "Go to results" })).toHaveCount(
     0,
@@ -191,7 +191,7 @@ test("switching pickers requires a decision and Apply uses the last change", asy
   await page.goto("/?lang=en");
   await search(page);
   const toolbar = page.locator(".condition-tools");
-  const time = toolbar.getByRole("button", { name: "Time", exact: true });
+  const time = toolbar.getByRole("button", { name: "Period", exact: true });
   const format = toolbar.getByRole("button", { name: "Format", exact: true });
   const apply = toolbar.getByRole("button", { name: "Apply and search" });
   await time.click();
@@ -241,5 +241,5 @@ test("a copy with a confirmed year stands for the one without", () => {
   const sections = resultSections(replySearch);
   expect(sections.primary).toEqual([1]);
   expect(sections.pending).toEqual([2]);
-  expect(sections.moreLabel).toBe("Show 1 more with unconfirmed conditions");
+  expect(sections.moreLabel).toBe("Show 1 more that may not match");
 });

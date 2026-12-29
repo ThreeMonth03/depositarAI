@@ -70,12 +70,7 @@ section {
 }
 
 .kind,
-.meta,
-.note,
-.rest,
-.read .value,
-.missing .value,
-.unreadable .value {
+.meta {
   color: var(--muted);
 }
 

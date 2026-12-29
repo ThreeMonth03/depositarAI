@@ -28,7 +28,6 @@ import {
   useSourceField,
 } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
-import { coverageLabel } from "./result-conditions";
 import { downloadCitation } from "./search/export";
 import { CardFeedback } from "./search-feedback";
 
@@ -204,7 +203,7 @@ function DescriptionCheck({ card }: { card: Card }) {
   );
 }
 
-/** All that is known about a dataset, and what a visitor can do with it. */
+/** What the card doesn't say above, and what a visitor can do with it. */
 export function CardDetails({
   card,
   rank,
@@ -219,20 +218,13 @@ export function CardDetails({
   selection?: ReactNode;
 }) {
   const m = useMessages();
-  const period = coverageLabel(card.temporal_coverage);
   const language = datasetLanguage(card, m);
   const years = card.presentation?.filename_years;
   const process = processingSteps(card);
   return (
     <>
       <dl className="card-details">
-        {period && <Fact name={m.timeFilter}>{period}</Fact>}
         <AreaFact card={card} applied={applied} />
-        {card.resource_formats.length > 0 && (
-          <Fact name={m.formatFilter}>
-            {card.resource_formats.join(m.listSeparator)}
-          </Fact>
-        )}
         {language && <Fact name={m.catalogNames.language}>{language}</Fact>}
         {years && years.length > 0 && (
           <Fact name={m.yearsInNames}>{years.join(m.listSeparator)}</Fact>

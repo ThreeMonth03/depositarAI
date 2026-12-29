@@ -473,7 +473,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
 
 **Replaced or left out?** After a follow-up, the page says what the message did, for
-example "Added: CSV. Removed: PDF." In the reply of the search API, `changes` has the
+example "Added CSV. Removed PDF." In the reply of the search API, `changes` has the
 same as `added`, `removed` and `kept`. If a condition was replaced, the old one stands
 under `removed` and the new one under `added`. One that was left out stands in none of the
 three. A notice names it instead, for example with "Filters not applied: …".

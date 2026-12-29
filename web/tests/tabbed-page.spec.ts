@@ -13,7 +13,7 @@ test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 const pages = {
   "/help": {
     "zh-TW": ["搜尋資料", "下載完整目錄"],
-    en: ["Find data", "Full catalog"],
+    en: ["Find data", "Download full catalog"],
     sections: [
       [
         "usage",

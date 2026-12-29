@@ -597,7 +597,7 @@ test("load more submits one structured search and exports the expanded list", as
   await followUp(page, "只要 CSV");
   expect((await nextRequest).postDataJSON().top_k).toBe(10);
   await expect(page.locator(".previous-results > summary")).toHaveText(
-    `先前的結果（${expanded.result.search!.relevant_count} 筆較相關）▾`,
+    `先前的結果（${expanded.result.search!.relevant_count} 筆相關資料）▾`,
   );
   await followUp(page, "顯示更多結果");
   await expect(page.locator(".message.user").last()).toHaveText(
@@ -613,7 +613,7 @@ test("a different follow-up keeps the earlier search results available", async (
 
   const earlier = page.locator(".previous-results");
   const summary = earlier.locator(":scope > summary");
-  const caption = `先前的結果（${first.result.search!.relevant_count} 筆較相關）▾`;
+  const caption = `先前的結果（${first.result.search!.relevant_count} 筆相關資料）▾`;
   await expect(summary).toHaveText(caption);
   const cards = earlier.locator(".result-card");
   await expect(cards.first()).toBeHidden();
@@ -1382,7 +1382,7 @@ for (const [locale, name, open, chip, possible, missing, messages] of [
     "授權",
     "開放（可商用） 3 筆",
     "修改條件：授權 開放（可商用）",
-    "看另外 1 筆條件待確認的",
+    "看另外 1 筆，不確定是否符合",
     "資料沒有標示授權。",
     ["不限授權", "也要可以商用的"],
   ],
@@ -1391,7 +1391,7 @@ for (const [locale, name, open, chip, possible, missing, messages] of [
     "Licence",
     "Open (commercial use allowed) 3 results",
     "Edit filter: Licence Open (commercial use allowed)",
-    "Show 1 more with unconfirmed conditions",
+    "Show 1 more that may not match",
     "No licence is listed.",
     ["any license is fine", "only what I may use commercially"],
   ],

@@ -9,7 +9,7 @@ import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
 type ResultSuffix = (count: number) => string;
 
-const restoreSearch = "重新搜尋";
+const restoreSearch = "回到這次搜尋";
 const undoChange = "復原";
 const retrySearch = "重試這次搜尋";
 
@@ -46,11 +46,18 @@ function foldedGroups(unconfirmed: number, weaker: number, overlap: number) {
   const others = unconfirmed - overlap;
   const group = `${String(weaker)} 筆與主題較不相關`;
   if (others)
-    return `${String(others)} 筆條件待確認${weaker ? `、${group}` : ""}`;
+    return `${String(others)} 筆不確定是否符合${weaker ? `、${group}` : ""}`;
   return overlap === weaker
-    ? `${group}、條件也待確認`
-    : `${group}的資料集，其中 ${String(overlap)} 筆條件待確認`;
+    ? `${group}、也不確定是否符合條件`
+    : `${group}的資料集，其中 ${String(overlap)} 筆不確定是否符合`;
 }
+
+/** Latin letters and numbers have a space before them. */
+const spaced = (text: string) => (/^\w/.test(text) ? ` ${text}` : text);
+
+/** 「已加上 CSV」, but 「已加上：不含 ZIP」, which is no name. */
+const named = (label: string) =>
+  /不含|排除|列有/.test(label) ? `：${label}` : spaced(label);
 
 // A notice never names the site.
 const texts = () => zhTW("", "");
@@ -76,7 +83,7 @@ const notices: NoticeCatalog = {
     noticeLabels(labels, texts())
       .map((name) => `「${name}」`)
       .join("、") +
-    "只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用條件列。",
+    "只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用結果上方的篩選條件。",
   range_corrected: ({ start, end }) =>
     start && end ? "已改為 " + civilRange(start, end) + "。" : undefined,
   calendar_converted: ({ value, date, inferred }) =>
@@ -84,9 +91,9 @@ const notices: NoticeCatalog = {
   ambiguous_place: ({ value, options }) =>
     `${value || "地區"}可指${options.join("、")}。`,
   degraded: () =>
-    "目前搜尋人數較多，這次直接以你輸入的文字搜尋，沒有套用訊息中的條件，也沒有 AI 摘要。如需篩選，請使用條件列。",
+    "目前搜尋人數較多，這次直接以你輸入的文字搜尋，沒有套用訊息中的條件，也沒有 AI 摘要。如需篩選，請使用結果上方的篩選條件。",
   plan_unavailable: () =>
-    "這次直接以你輸入的文字搜尋，沒有套用訊息中的條件，也沒有 AI 摘要。如需篩選，請使用條件列。",
+    "這次直接以你輸入的文字搜尋，沒有套用訊息中的條件，也沒有 AI 摘要。如需篩選，請使用結果上方的篩選條件。",
   file_contents_unavailable: () =>
     "我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。",
   preference_unapplied: () => "你的偏好沒有當成篩選條件，請在資料集頁面確認。",
@@ -189,12 +196,12 @@ const zhTW = (site: string, siteTitle: string) => ({
     different: (fields: string) => `不同：${fields}。`,
     incomplete: (fields: string) => `資料不全：${fields}。`,
     allSame: "顯示的資料都相同。",
-    period: "涵蓋期間",
+    period: "時間",
     sharedPeriod: "共同期間",
     commonDays: { label: "共同日期", none: "沒有共同日期" },
     commonMonths: { label: "共同月份", none: "沒有共同月份" },
     commonYears: { label: "共同年份", none: "沒有共同年份" },
-    missingPeriod: (names: string) => `無法確認涵蓋期間：${names}`,
+    missingPeriod: (names: string) => `無法確認時間：${names}`,
     rowMeaning: "每列代表什麼",
     invalidDate: "更新日期無法判讀",
     noCsv: "未列出 CSV 檔案",
@@ -225,8 +232,8 @@ const zhTW = (site: string, siteTitle: string) => ({
     title: "來源：標題",
     description: "來源：描述",
     publisher: "來源：發布者",
-    period: "來源：涵蓋期間",
-    place: "來源：涵蓋地區",
+    period: "來源：時間",
+    place: "來源：地區",
     format: "來源：格式",
     filename: "來源：檔名",
     column: "來源：欄位名稱",
@@ -326,9 +333,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   widerResults: "清單可能包含其他地區的資料。",
   filtersOmitted: (label: string) => `未套用：${label}`,
   keptConditions: (label: string) => `目前保留：${label}`,
-  conditionsAdded: (label: string) => `新增：${label}。`,
-  conditionsRemoved: (label: string) => `移除：${label}。`,
-  conditionsKept: (label: string) => `保留：${label}。`,
+  conditionsAdded: (label: string) => `已加上${named(label)}。`,
+  conditionsRemoved: (label: string) => `已移除${named(label)}。`,
+  conditionsKept: (label: string) => `其他條件不變：${label}。`,
   conditionsUnchanged: (label: string) => `條件沒有變：${label}`,
   andMore: (label: string, count: number) =>
     `${label}，另有 ${String(count)} 項`,
@@ -352,9 +359,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   showMore: (count: number, unconfirmed: number) =>
     `看另外 ${String(count)} 筆` +
     (unconfirmed === count
-      ? "條件待確認的"
+      ? "，不確定是否符合"
       : unconfirmed
-        ? `，其中 ${String(unconfirmed)} 筆條件待確認`
+        ? `，其中 ${String(unconfirmed)} 筆不確定是否符合`
         : "可能相關的"),
   conditionsNotConfirmed: "條件無法確認",
   areaNotConfirmed: "無法確認是否涵蓋這個範圍",
@@ -379,7 +386,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchReference: (code: string) =>
     `請補充你想找的資料。在紀錄保存期間，這個參考編號可以協助我們找到這次搜尋：${code}`,
   loadMoreResults: "看更多結果",
-  periods: "涵蓋期間",
+  periods: "時間軸",
   periodsMissing: (count: number) => `${String(count)} 筆沒有明確的日期`,
   insufficientVisibleEvidence: "顯示的資料都缺少足夠資訊。",
   openFileSource: "查看檔案來源",
@@ -425,7 +432,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   startsFrom: (date: string) => `${date}起`,
   yearRange: (a: string, b: string) => `${a}～${b} 年`,
   dateRange: (a: string, b: string) => `${a}～${b}`,
-  coverageFromTitle: (label: string) => `${label}（取自標題）`,
+  fromTitle: "取自標題",
   inferredSuffix: (names: string[]) =>
     names.length ? `（含推測：${names.join("、")}）` : "（含推測）",
   andJoin: " 且 ",
@@ -452,14 +459,14 @@ const zhTW = (site: string, siteTitle: string) => ({
     extensions: "副檔名",
   },
   timeGaps: {
-    absent: "資料沒有標示涵蓋時間",
-    invalid: "涵蓋時間無法判讀",
-    partial: "只標示涵蓋時間的一端",
-    complete: "涵蓋時間不夠精確",
+    absent: "資料沒有標示時間",
+    invalid: "標示的時間無法判讀",
+    partial: "只標示了開始或結束的時間",
+    complete: "標示的時間不夠精確",
   },
   checkConditions: (names: string[]) => `${names.join("與")}待確認`,
   someConditionsUnknown: "部分條件待確認",
-  timeTitleOnly: "只有標題的年份，不能確定涵蓋時間",
+  timeTitleOnly: "只有標題寫了年份",
   placeMissing: "資料沒有標示可確認的地區",
   placeFromText: "資料只提到地名，沒有說明確切位置",
   someFormatsMissing: "有檔案無法判定格式",
@@ -468,6 +475,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   incompleteMetadata: "資料的說明不完整，無法確認是否符合所有條件",
   goalCoverage: (label: string, open: boolean) =>
     `涵蓋${/^[0-9]/.test(label) ? " " : ""}${label}${open ? "的期間" : ""}`,
+  unknownTime: (label: string) => `，不能確定有沒有${spaced(label)}的資料`,
   unknownWork: (wanted: string) =>
     `，不能確定是否${wanted.replace("至少列有", "有")}`,
   sentenceEnd: (text: string) => `${text}。`,
@@ -540,11 +548,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   allFormatsSelected: "可用格式已選完。",
   filterBudget: "選取的條件太多，請移除幾項。",
   resultCountGeneral: (() => "筆結果") as ResultSuffix,
-  resultCountRelevant: (() => "筆較相關") as ResultSuffix,
+  resultCountRelevant: (() => "筆相關資料") as ResultSuffix,
   resultCountConfirmed: (() => "筆符合條件") as ResultSuffix,
   firstResults: (count: number) => `先列出 ${String(count)} 筆`,
   noCloseMatch: (count: number) =>
     `沒有完全符合的，這 ${String(count)} 筆比較接近`,
+  fartherMatch: (count: number) =>
+    `這 ${String(count)} 筆符合篩選條件，但和主題的關係較遠。`,
   closestCount: (count: number) => `${String(count)} 筆比較接近`,
   andMoreResults: (count: number, unconfirmed: number, overlap: number) =>
     "，另有 " +

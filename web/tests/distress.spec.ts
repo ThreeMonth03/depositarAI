@@ -297,11 +297,11 @@ test("the line comes before the one about changed conditions", async ({
   const both = lastReply(page).locator(".help-note, .condition-changes");
   await ask(page, "找氣候觀測樣本，只要 PDF", 15_000);
   await ask(page, "改成 CSV，自殺", 15_000);
-  await expect(both).toHaveText([/1925/, /^新增：CSV。移除：PDF。/]);
-  await expect(spoken).toHaveText(/119。 [^。]+。 新增：CSV。/);
+  await expect(both).toHaveText([/1925/, /^已加上 CSV。已移除 PDF。/]);
+  await expect(spoken).toHaveText(/119。 [^。]+。 已加上 CSV。/);
   await page.getByRole("button", { name: "看更多結果" }).click();
   await expect(page.locator(".message.assistant")).toHaveCount(3);
-  await expect(both).toHaveText([/1925/, /^新增：CSV。移除：PDF。/]);
+  await expect(both).toHaveText([/1925/, /^已加上 CSV。已移除 PDF。/]);
   await expect(spoken).not.toHaveText(/1925|CSV/);
   // The help for a person in distress comes without that line.
   await ask(page, "求助測試", 15_000);

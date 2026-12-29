@@ -86,9 +86,7 @@ test("an unconfirmed year match keeps the confirmed count", async ({
   await page.goto("/?lang=en");
   await search(page);
   const toggle = page.locator(".more-results-toggle");
-  await expect(toggle).toHaveAccessibleName(
-    "Show 2 more with unconfirmed conditions",
-  );
+  await expect(toggle).toHaveAccessibleName("Show 2 more that may not match");
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
   await page.locator(".more-results > div").dispatchEvent("beforematch");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");

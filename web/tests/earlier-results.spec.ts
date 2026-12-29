@@ -154,7 +154,7 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   await expect(action(page, 2)).toHaveCount(0);
   await expect(
     page.getByRole("button", {
-      name: /^Search again\b/,
+      name: /^Go back to this search\b/,
     }),
   ).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -196,7 +196,7 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   await expect(action(page, 6)).toHaveCount(0);
   await expect(
     page.getByRole("button", {
-      name: /^Search again\b/,
+      name: /^Go back to this search\b/,
     }),
   ).toHaveCount(4);
 });
@@ -263,7 +263,7 @@ test("a question about an earlier list offers its own restore button", async ({
   await expect(answer).toContainText("River water quality");
   await expect(answer.locator(".result-card")).toHaveCount(0);
   const restore = answer.getByRole("button", {
-    name: /^Search again \(number 1\): River water quality/,
+    name: /^Go back to this search \(number 1\): River water quality/,
   });
   await expect(restore).toBeVisible();
   const request = page.waitForRequest("**/api/turn");
@@ -377,7 +377,7 @@ test("reload uses the server’s searches and a reset clears them", async ({
   await expect(page.locator(".result-card")).toHaveCount(0);
   await expect(page.getByText("View previous results")).toHaveCount(0);
   await expect(page.locator(".previous-results > summary")).toHaveCount(0);
-  await expect(action(page, 1)).toHaveText("Search again");
+  await expect(action(page, 1)).toHaveText("Go back to this search");
   // The results of the last search are gone from the page too.
   await expect(action(page, 2)).toBeVisible();
   await action(page, 1).click();

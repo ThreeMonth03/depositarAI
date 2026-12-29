@@ -117,7 +117,7 @@ async function visitStates(
     await inspect("loading");
     turn.release();
     await turn.remove();
-    await expect(page.locator(".result-total")).toContainText("2 筆較相關");
+    await expect(page.locator(".result-total")).toContainText("2 筆相關資料");
     await inspect("results");
 
     await page.getByRole("button", { name: "看另外 3 筆可能相關的" }).click();
@@ -328,7 +328,8 @@ test("a focused result is clear of the composer at high zoom", async ({
   // A press brings the input back to where the button is.
   const card = page.locator(".result-card").first();
   await openDetails(card);
-  const button = card.getByRole("button", { name: "這筆不相關" });
+  // It says so as soon as the site has the report.
+  const button = card.getByRole("button", { name: /這筆不相關|已回報/ });
   await link.focus();
   await button.evaluate((element) => element.scrollIntoView({ block: "end" }));
   await expect(composer).toHaveCSS("position", "static");
@@ -539,8 +540,8 @@ test("new results, condition omissions and errors update live semantics once per
   await expect(alert.getByRole("button")).toHaveCount(0);
   expect(await readChanges.jsonValue()).toEqual({
     turns: [
-      "搜尋完成，2 筆較相關，另有 3 筆可能相關。",
-      expect.stringMatching(/^找到|^沒有/),
+      "搜尋完成，2 筆相關資料，另有 3 筆可能相關。",
+      expect.stringMatching(/^搜尋完成，.+未套用：附近。$/),
       "已有新的回覆。",
     ],
     alerts: ["搜尋服務暫時無法使用，請稍後再試。"],

@@ -111,7 +111,7 @@ test("a release after the first result takes no part of the page away", async ({
   await expect(map(page).locator(".map-selection").first()).toBeVisible();
   await page.getByRole("button", { name: "English" }).click();
   await expect(
-    page.getByRole("button", { name: "Area", exact: true }),
+    page.getByRole("button", { name: "Place", exact: true }),
   ).toBeVisible();
 });
 
@@ -513,7 +513,7 @@ test("drawing applies to the current result and keeps the two result groups", as
     exact: true,
   });
   await expect(unknown).toBeHidden();
-  await latest(page).getByText("看另外 1 筆條件待確認的").press("Enter");
+  await latest(page).getByText("看另外 1 筆，不確定是否符合").press("Enter");
   await expect(unknown).toBeVisible();
   await composerReady(page);
   await query(page, "請繼續搜尋");

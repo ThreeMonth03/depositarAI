@@ -151,15 +151,15 @@ const labels = {
   "zh-TW": {
     query: "河川水質",
     input: "搜尋或追問",
-    lessRelevant: "看另外 2 筆條件待確認的",
-    unconfirmed: "看另外 2 筆條件待確認的",
+    lessRelevant: "看另外 2 筆，不確定是否符合",
+    unconfirmed: "看另外 2 筆，不確定是否符合",
     load: "看更多結果",
   },
   en: {
     query: "River water quality",
     input: "Search or ask a follow-up",
-    lessRelevant: "Show 2 more with unconfirmed conditions",
-    unconfirmed: "Show 2 more with unconfirmed conditions",
+    lessRelevant: "Show 2 more that may not match",
+    unconfirmed: "Show 2 more that may not match",
     load: "Show more results",
   },
 };
@@ -257,7 +257,7 @@ test("withdrawals update the list without claiming growth", async ({
   );
   await pressEnter(list.getByRole("button", { name: labels.en.load }));
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "Results updated. Search complete. 6 match your filters.",
+    "Results updated. Search complete. 6 datasets match.",
   );
   await expect(page.locator(".transcript-action")).toHaveText(
     "Results updated",
@@ -274,7 +274,7 @@ for (const locale of ["zh-TW", "en"] as const) {
     const count =
       locale === "en"
         ? "Search complete. 10 good matches."
-        : "搜尋完成，10 筆較相關。";
+        : "搜尋完成，10 筆相關資料。";
     await expect(announcement).toHaveText(count);
     await page.route("**/api/turn", (route) =>
       reply(route, results({ cards: sampleCards(20), relevant_count: 10 })),
@@ -285,7 +285,7 @@ for (const locale of ["zh-TW", "en"] as const) {
       locale === "en"
         ? "Loaded more results. Search complete. 10 good matches, plus " +
             "10 that may be related."
-        : "已載入更多結果。 找到 10 筆較相關，另有 10 筆可能相關。",
+        : "已載入更多結果。 搜尋完成，10 筆相關資料，另有 10 筆可能相關。",
     );
     await expect(page.locator(".more-results-toggle")).toHaveAccessibleName(
       locale === "en"

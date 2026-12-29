@@ -272,7 +272,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([], result.notices)
                     self.assertIsNone(result.followup_notice)
                     self.assertIn("沒有套用訊息中的條件", result.message)
-                    self.assertIn("請使用條件列", result.message)
+                    self.assertIn("請使用結果上方的篩選條件", result.message)
                     self.assertIsNone(result.changes)
 
     async def test_an_earlier_search_needs_a_plan(self):

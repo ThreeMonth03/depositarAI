@@ -117,13 +117,13 @@ def test_a_complete_description(site):
     assert "先補" not in html
     found = entries(html)
     assert list(found) == [
-        *("描述", "關鍵字", "資料期間", "地點", "語言", "資料類型"),
+        *("描述", "關鍵字", "時間", "地區", "語言", "資料類型"),
         *("製作過程", "授權", "檔案格式", "發布單位"),
     ]
     assert {(state, spoken) for state, _, spoken in found.values()} == {
         ("stated", "已填")
     }
-    assert found["資料期間"][1] == "2021-01-04 到 2023-12-25"
+    assert found["時間"][1] == "資料記錄 2021-01-04 到 2023-12-25"
     assert found["授權"][1] == "CC BY 4.0"
     assert found["關鍵字"][1].endswith("等 5 個")
     # Two files have the same columns, and nobody has read the picture.
@@ -131,7 +131,7 @@ def test_a_complete_description(site):
     assert "5 個欄位，這些檔案都一樣" in html
     assert "另外 1 個檔案，目前沒有讀出欄位。" in html
     assert "bay@" not in html and "email" not in html
-    assert "嘉義" in found["地點"][1]
+    assert "嘉義" in found["地區"][1]
 
 
 def test_gaps_name_what_to_add_first(site):
@@ -154,7 +154,7 @@ def test_gaps_name_what_to_add_first(site):
         == f"Found in the text of the record: Chinese. {end}"
     )
     assert found["Description"][::2] == ("missing", "Missing")
-    assert found["Licence"][1].startswith("Not given. Nobody knows")
+    assert found["Licence"][1].startswith("Not given. Readers can't tell")
     assert "This row looks like data" in html
     assert "first row" not in html
     assert ", 120.4512, " in html
@@ -163,6 +163,20 @@ def test_gaps_name_what_to_add_first(site):
     assert found["Place"][1].startswith("Found in the files: ")
     first = html.split('<section class="first">')[1].split("</section>")[0]
     assert "Not given." not in first
+
+
+def test_a_link_to_another_site_opens_in_a_new_tab(site):
+    for path in (COMPLETE, COMPLETE.replace("1", "9")):
+        html = site.get(f"/dataset/{path}?lang=en").text
+        links = re.findall(r'<a (href="https?:[^>]+)>(.*?)</a>', html, re.S)
+        assert len(links) == (3 if path == COMPLETE else 1)
+        for attributes, text in links:
+            assert 'target="_blank" rel="noopener noreferrer"' in attributes
+            assert text.endswith('<span aria-hidden="true">↗</span>')
+        # A page of this site stays in the tab.
+        assert "target=" not in "".join(
+            re.findall(r'<a href="/[^>]+>|<a class[^>]+>', html)
+        )
 
 
 def test_unconfirmed_year_agrees_with_the_title_on_the_dataset_page():
@@ -237,7 +251,7 @@ def test_no_text_of_a_reply_can_write_html():
         assert html.count(escape(bad)) > 15
         assert "%3Cscript%3E%22%26?lang=" in html
         assert f"<title>{escape(bad)} · " in html
-        assert f'<a href="{escape(bad)}" rel="noreferrer">' in html
+        assert f'<a href="{escape(bad)}" target="_blank" ' in html
 
 
 def test_the_page_needs_no_script_and_has_its_styles(site):

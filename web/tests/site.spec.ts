@@ -53,7 +53,7 @@ test("the page names our site before the website answers", async ({ page }) => {
   await page.goto("/?lang=en");
   for (const step of [answer, () => {}]) {
     await expect(page.locator(".home-subtitle")).toHaveText(
-      "Find open research data on depositar.",
+      "Describe the research data you need in one sentence.",
     );
     await expect(catalogLink(page)).toHaveText("Explore depositar ↗");
     await expect(catalogLink(page)).toHaveAttribute(
@@ -263,7 +263,7 @@ test("the page takes over another site that the website names", async ({
   await serveAccess(page, { ...privateAccess, site });
   await page.goto("/?lang=en");
   await expect(page.locator(".home-subtitle")).toHaveText(
-    "Find open research data on Open Data.",
+    "Describe the research data you need in one sentence.",
   );
   await expect(catalogLink(page)).toHaveText("Explore Open Data ↗");
   await expect(catalogLink(page)).toHaveAttribute("href", site.address);

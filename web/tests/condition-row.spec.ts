@@ -308,7 +308,7 @@ test("a condition that the catalog knows nothing about has no button", async ({
   known = ["licence"];
   await firstSearch(page, "樣本觀測");
   await more(page).click();
-  await expectButtons(page, ["授權", "涵蓋期間"], [...missing, ...others]);
+  await expectButtons(page, ["授權", "時間軸"], [...missing, ...others]);
 });
 
 const texts = {

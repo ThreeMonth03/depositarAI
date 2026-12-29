@@ -250,7 +250,7 @@ test("missing, open, title and invalid periods cannot supply dates", () => {
     });
     expect(comparisonRows(cards, zh)[0]).toMatchObject({
       label: "共同期間",
-      values: ["無法確認涵蓋期間：Survey 2020、Returns"],
+      values: ["無法確認時間：Survey 2020、Returns"],
     });
   }
   cards[0].temporal_coverage = cards[2].temporal_coverage;
@@ -555,7 +555,7 @@ for (const width of [360, 768, 1280]) {
           );
           const row = table.getByRole("row").filter({ hasText: text.licence });
           const period = table.getByRole("row").filter({
-            hasText: language === "en" ? "Time coverage" : "涵蓋期間",
+            hasText: language === "en" ? "Period" : /^時間/,
           });
           await expect(period.getByRole("cell")).toHaveText(
             language === "en"
@@ -650,10 +650,10 @@ test("different reasons for blank cells are visible by keyboard", async ({
   const table = page.getByRole("table");
   const cells = (label: string) =>
     table.getByRole("row").filter({ hasText: label }).getByRole("cell");
-  await expect(cells("Time coverage")).toHaveText([
-    "Coverage dates are missing",
-    "Coverage dates couldn’t be read",
-    "Coverage dates are missing",
+  await expect(cells("Period")).toHaveText([
+    "No dates given",
+    "The dates couldn’t be read",
+    "No dates given",
   ]);
   await expect(cells("CSV field preview")).toHaveText([
     "No files provided.",
@@ -732,7 +732,7 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
   expect(await gap(links.nth(1))).toBe(4);
   expect(await gap(cardLink)).toBe(4);
   await expect(table.getByRole("columnheader").nth(1)).toContainText(
-    "Unconfirmed: time, format",
+    "Unconfirmed: period, format",
   );
   const files = table
     .getByRole("rowheader", { name: "Files", exact: true })

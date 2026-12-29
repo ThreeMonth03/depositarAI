@@ -26,29 +26,31 @@ const copy = {
   "zh-TW": {
     first: "找臺南市的颱風路徑，2015 到 2020 年，只要 PDF",
     change: "改成 CSV",
-    changed: "新增：CSV。移除：PDF。保留：2015～2020 年、臺南市優先。",
+    changed:
+      "已加上 CSV。已移除 PDF。其他條件不變：2015～2020 年、臺南市優先。",
     same: "格式照舊",
     unchanged: "條件沒有變：2015～2020 年、臺南市優先、CSV",
     refused: "請用目前的主題幫我想一個咖啡店名",
     remove: /^移除.*CSV/,
-    announced: /^搜尋完成，.+。 新增：CSV。/,
+    announced: /^搜尋完成，.+。 已加上 CSV。/,
   },
   en: {
     first: "Find coastal erosion in Tainan, 2015 to 2020, PDF only",
     change: "Change to CSV",
-    changed: "Added: CSV. Removed: PDF. Kept: 2015–2020, Tainan City first.",
+    changed:
+      "Added CSV. Removed PDF. Still filtering by 2015–2020, Tainan City first.",
     same: "Keep the format",
     unchanged: "Filters unchanged: 2015–2020, Tainan City first, CSV",
     refused: "Name a café after the current topic.",
     remove: /^Remove.*CSV/,
-    announced: /^Search complete\. .+\. Added: CSV\./,
+    announced: /^Search complete\. .+\. Added CSV\./,
   },
 };
 
 const found = "Search complete. 2 good matches, plus 3 that may be related.";
 for (const [locale, expected] of [
   ["en", `${found} Not applied: spreadsheets.`],
-  ["zh-TW", "搜尋完成，2 筆較相關，另有 3 筆可能相關。 未套用：試算表。"],
+  ["zh-TW", "搜尋完成，2 筆相關資料，另有 3 筆可能相關。 未套用：試算表。"],
 ]) {
   test(`announces a dropped filter with the count (${locale})`, async ({
     page,
@@ -110,14 +112,14 @@ test("replacing a box distinguishes both sets of coordinates", async () => {
   try {
     await setLocale("en");
     expect(conditionChanges(result)).toContain(
-      "Added: Map selection (West longitude 121",
+      "Added Map selection (West longitude 121",
     );
     expect(conditionChanges(result)).toContain(
-      "Removed: Map selection (West longitude 120",
+      "Removed Map selection (West longitude 120",
     );
     await setLocale("zh-TW");
-    expect(conditionChanges(result)).toContain("新增：地圖框選（西界經度 121");
-    expect(conditionChanges(result)).toContain("移除：地圖框選（西界經度 120");
+    expect(conditionChanges(result)).toContain("已加上地圖框選（西界經度 121");
+    expect(conditionChanges(result)).toContain("已移除地圖框選（西界經度 120");
   } finally {
     await setLocale(previous);
   }
@@ -151,7 +153,7 @@ test("the count, omitted filter and map coverage share one announcement", async 
   await page.goto("/?lang=en");
   await ask(page, "Spreadsheets in this area");
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "Search complete. 1 good match, plus 1 dataset with unconfirmed conditions. " +
+    "Search complete. 1 good match, plus 1 dataset that may not match. " +
       "Not applied: spreadsheets. " +
       "1 in the drawn area · 1 not clear",
   );
@@ -230,7 +232,7 @@ for (const [locale, words] of Object.entries({
   "zh-TW": {
     first: "找氣候觀測樣本，只要 PDF",
     change: "改成 CSV",
-    line: "新增：CSV。移除：PDF。",
+    line: "已加上 CSV。已移除 PDF。",
     more: "看更多結果",
     remove: /^移除.*CSV/,
     kept: /^移除.*PDF/,
@@ -240,7 +242,7 @@ for (const [locale, words] of Object.entries({
   en: {
     first: "氣候觀測樣本 PDF only",
     change: "Change to CSV",
-    line: "Added: CSV. Removed: PDF.",
+    line: "Added CSV. Removed PDF.",
     more: "Show more results",
     remove: /^Remove.*CSV/,
     kept: /^Remove.*PDF/,
@@ -398,14 +400,14 @@ test("names every removed condition and shortens the others", async ({
   const names = "截至 2020 年 6 月、北部、CSV 或 PDF、不含 ZIP";
   const rest = "不含 .gpx、發布者 Office A、排除語言 中文";
   await expect(line(page)).toHaveText(
-    `新增：${names}，另有 3 項。移除：${names}、${rest}。保留：${names}，另有 3 項。`,
+    `已加上：${names}，另有 3 項。已移除：${names}、${rest}。其他條件不變：${names}，另有 3 項。`,
   );
   await show(page, "en", { added: EVERY, removed: EVERY, kept: EVERY });
   await expect(line(page)).toHaveText(
     "Added: Through Jun 2020, Northern Taiwan, CSV or PDF, Excludes ZIP, and 3 more. " +
       "Removed: Through Jun 2020, Northern Taiwan, CSV or PDF, Excludes ZIP, " +
       "Excludes .gpx, Publisher Office A, Exclude language Chinese. " +
-      "Kept: Through Jun 2020, Northern Taiwan, CSV or PDF, Excludes ZIP, and 3 more.",
+      "Still filtering by: Through Jun 2020, Northern Taiwan, CSV or PDF, Excludes ZIP, and 3 more.",
   );
 });
 
@@ -415,7 +417,7 @@ test("says that a lunar date is only searched as text", async ({ page }) => {
     unapplied_time: { calendar: "lunar", text: "農曆七月" },
   };
   await show(page, "zh-TW", { added: lunar, removed: NONE, kept: NONE });
-  await expect(line(page)).toHaveText("新增：農曆七月（只作文字搜尋）。");
+  await expect(line(page)).toHaveText("已加上農曆七月（只作文字搜尋）。");
   await show(page, "en", { added: NONE, removed: lunar, kept: NONE });
-  await expect(line(page)).toHaveText("Removed: 農曆七月 (searched as text).");
+  await expect(line(page)).toHaveText("Removed 農曆七月 (searched as text).");
 });

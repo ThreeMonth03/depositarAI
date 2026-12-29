@@ -113,12 +113,7 @@ function timeLabel(time: NonNullable<SearchState["time"]>) {
   return m.dateRange(startLabel, endLabel);
 }
 
-export function coverageLabel({
-  start,
-  end,
-  status,
-  source,
-}: TemporalCoverage): string | undefined {
+function coverageDates({ start, end, status }: TemporalCoverage) {
   const m = getMessages();
   if (status === "absent" || status === "invalid") return undefined;
   if (status === "partial")
@@ -127,8 +122,16 @@ export function coverageLabel({
       : end !== null
         ? m.coverageMissingStart(m.calendarDate(end))
         : undefined;
-  const label = timeLabel({ start, end });
-  return source === "title" ? m.coverageFromTitle(label) : label;
+  return timeLabel({ start, end });
+}
+
+/** The dates of a dataset, and that they are only a year in its title. */
+export function coverageLabel(coverage: TemporalCoverage, relation?: string) {
+  const m = getMessages();
+  const dates = coverageDates(coverage);
+  const notes = [coverage.source === "title" && m.fromTitle, relation];
+  const note = notes.filter(Boolean).join(m.listSeparator);
+  return dates && note ? m.withNote(dates, note) : dates;
 }
 
 export type AppliedConditions = SearchConditions | null | undefined;
@@ -378,15 +381,11 @@ export function unknownLabel(fields: ConditionField[]): string {
 
 // Why the metadata cannot confirm one condition: missing evidence, which
 // is not evidence of a mismatch.
-export function gap(
-  card: Card,
-  field: ConditionField,
-  showPeriod = true,
-): string {
+function gap(card: Card, field: ConditionField): string {
   const m = getMessages();
   if (field === "time")
     return card.temporal_coverage.source === "title"
-      ? (showPeriod && coverageLabel(card.temporal_coverage)) || m.timeTitleOnly
+      ? m.timeTitleOnly
       : m.timeGaps[card.temporal_coverage.status];
   if (field === "place")
     return card.coverage_source === "text" ? m.placeFromText : m.placeMissing;
@@ -400,10 +399,24 @@ export function gaps(cards: Card[]): string {
   const reasons = cards.flatMap((card) => {
     const fields = unknownFields(card);
     return fields.length > 0
-      ? fields.map((field) => gap(card, field, false))
+      ? fields.map((field) => gap(card, field))
       : [m.incompleteMetadata];
   });
   return [...new Set(reasons)].join(m.listSeparator);
+}
+
+/** The same for one card, with the condition that the visitor set. */
+export function gapSentence(
+  card: Card,
+  field: ConditionField,
+  applied: AppliedConditions,
+) {
+  const m = getMessages();
+  const reason = gap(card, field);
+  if (field === "time" && applied?.time)
+    return reason + m.unknownTime(timeLabel(applied.time));
+  const wanted = applied ? goal(field, applied) : "";
+  return wanted ? reason + m.unknownWork(wanted) : reason;
 }
 
 // What one applied condition asks for, e.g. "涵蓋 2035 年".

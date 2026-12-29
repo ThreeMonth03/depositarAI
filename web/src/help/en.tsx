@@ -9,7 +9,7 @@ import {
 import type { HelpFacts } from "./facts";
 import { address, choiceTexts, largestUnit } from "./facts";
 
-export const labels = { find: "Find data", catalog: "Full catalog" };
+export const labels = { find: "Find data", catalog: "Download full catalog" };
 
 // Only a browser knows the address that the link needs.
 export const usage = ({ example, literal, hasSearch }: HelpFacts) => ({
@@ -38,8 +38,8 @@ export const usage = ({ example, literal, hasSearch }: HelpFacts) => ({
           The site recognizes the conditions in your sentence. It also
           translates the topic, so an English question finds datasets that are
           described in Chinese. When you see the results, you can add a
-          condition, such as “Only show 2022”, or use the filter bar above them.
-          To change the topic, select “New search”.
+          condition, such as “Only show 2022”, or use the filters above them. To
+          change the topic, select “New search”.
         </p>
       )}
       <p>
@@ -89,7 +89,7 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
         on the source page before you use the data.
       </p>
       <p>
-        In the filter bar, you can also filter by {choiceTexts.en.names}, or
+        Above the results, you can also filter by {choiceTexts.en.names}, or
         draw an area on the map. If the catalog has no data for a filter, its
         button is missing. The site can’t leave out a place, and it can’t
         measure a distance from one
@@ -109,9 +109,9 @@ export const noResults = (site: string, literal?: boolean) => ({
         nothing, try “water quality”.
       </p>
       <p>
-        A dataset marked “Unconfirmed: time” may still be what you need. Its
-        publisher gave no dates, or none that are exact enough to decide. Open
-        the source page to check. Other conditions can have the same mark.
+        Some datasets say “No dates given, so we can’t tell whether it has data
+        from 2022.” They may still be what you need, so open the source page to
+        check. A dataset can say the same about its place or its format.
       </p>
       <p data-promise="searches-only-this-catalog">
         The site searches only the public datasets on {site}. It reads their
@@ -227,7 +227,7 @@ function period(seconds: number) {
 
 export const catalog = (site: string) => ({
   id: "catalog",
-  heading: "Full catalog",
+  heading: "Download full catalog",
   content: (
     <>
       <p>
@@ -251,9 +251,7 @@ export const catalog = (site: string) => ({
           </a>
         </li>
         <li>
-          <a href={address.skill} target="_blank" rel="noopener">
-            Instructions for AI tools
-          </a>
+          <a href={address.skill}>Instructions for AI tools</a>
         </li>
       </ul>
       <h3>What is in the catalog</h3>

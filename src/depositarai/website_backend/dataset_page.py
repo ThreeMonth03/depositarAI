@@ -56,17 +56,19 @@ _ITEMS = {
         ),
     ),
     "time": (
-        Text("資料期間", "Period"),
+        Text("時間", "Period"),
         Text(
-            "用年份篩選時，無法確認這份資料是否符合。",
-            "A search for certain years can't tell whether the data fits.",
+            "別人不知道資料記錄的是哪段時間，用年份篩選時也無法確認。",
+            "Readers can't tell which years the data is about, and neither "
+            "can a search for certain years.",
         ),
     ),
     "place": (
-        Text("地點", "Place"),
+        Text("地區", "Place"),
         Text(
-            "用地區篩選時，無法確認這份資料是否符合。",
-            "A search for a certain area can't tell whether the data fits.",
+            "別人不知道資料記錄的是哪個地方，用地區篩選時也無法確認。",
+            "Readers can't tell which place the data is about, and neither "
+            "can a search for a certain place.",
         ),
     ),
     "language": (
@@ -87,21 +89,21 @@ _ITEMS = {
         Text("製作過程", "Method"),
         Text(
             "別人無法判斷資料怎麼來、能不能信任。",
-            "Nobody can judge how the data was made and whether to trust it.",
+            "Readers can't tell how the data was made or whether to trust it.",
         ),
     ),
     "licence": (
         Text("授權", "Licence"),
         Text(
             "別人不知道能不能使用這份資料。",
-            "Nobody knows whether they may use the data.",
+            "Readers can't tell whether they may use the data.",
         ),
     ),
     "formats": (
         Text("檔案格式", "File format"),
         Text(
             "別人不知道要用什麼軟體打開。",
-            "Nobody knows which program opens the files.",
+            "Readers can't tell which program opens the files.",
         ),
     ),
     "publisher": (
@@ -123,6 +125,15 @@ _STATES = {
     "missing": Text("沒有", "Missing"),
     "unreadable": Text("沒有", "Missing"),
 }
+
+
+def _outside(address: str, text: str):
+    """Link to another site. It opens in a new tab, and the arrow says so."""
+    arrow = f'{_NO_BREAK}<span aria-hidden="true">↗</span>'
+    return (
+        f'<a href="{escape(address)}" target="_blank" '
+        f'rel="noopener noreferrer">{escape(text)}{arrow}</a>'
+    )
 
 
 class _Page:
@@ -178,8 +189,7 @@ class _Page:
 <a href="/privacy?lang={lang}">
 {self.say("資料與隱私", "Data and privacy")}</a>
 <span aria-hidden="true">·</span>
-<a href="{escape(SITE.address)}" rel="noreferrer">
-{self.say("探索", "Explore")} {escape(self.site)}</a>
+{_outside(SITE.address, f"{self.say('探索', 'Explore')} {self.site}")}
 </footer>
 </div></body>
 </html>""".encode()
@@ -213,7 +223,7 @@ class _Page:
 <h1{size}>{escape(title)}</h1>
 <p class="meta">{escape(publisher)}<br>
 {updated} {escape(check.modified)}{_NO_BREAK}·
-<a href="{escape(check.url)}" rel="noreferrer">{escape(source)}</a></p>
+{_outside(check.url, source)}</p>
 {self._score(check)}
 {"".join(self._group(check, *group) for group in _GROUPS)}
 <section><h2>{self.say("檔案裡有什麼", "What the files contain")}</h2>
@@ -252,8 +262,8 @@ class _Page:
             "分數只看說明寫得多完整，不代表資料的品質。"
             "所有資料集都用同一套公開規則，發布者不參與評分。",
             "The score is about the description, not the quality of the data. "
-            "All datasets are checked by the same public rules, and "
-            "publishers take no part in it.",
+            "All datasets are checked by the same public rules. Publishers "
+            "have no say in the score.",
         )
         address = _RULES.format(self.say("zh-TW/", ""))
         rules = self.say(
@@ -264,7 +274,7 @@ class _Page:
 <p class="number"><strong>{check.score:g}</strong> / 10</p>
 <div><div class="strip" aria-hidden="true">{strip}</div>
 <p>{legend}</p></div>
-<p class="note">{note} <a href="{address}">{rules}</a></p>
+<p class="note">{note} {_outside(address, rules)}</p>
 </section>"""
 
     def _first(self, check: DatasetCheck):
@@ -316,7 +326,9 @@ class _Page:
             )
             return self.of(_FOUND[item.source]) + words + end
         if words or item.state == "stated":
-            return words
+            # Beside the date of the last update, "time" alone is not clear.
+            covers = self.say("資料記錄 ", "The data covers ")
+            return covers + words if words and key == "time" else words
         start = self.say("沒有填。", "Not given. ")
         if item.state == "unreadable":
             start = self.say(

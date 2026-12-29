@@ -100,12 +100,10 @@ async function tabStops(card: Locator) {
 const texts = {
   "zh-TW": {
     facts:
-      "River Monitoring Center · CC BY · 1 個檔案（CSV、PDF） · 2020～2025 年 · 臺北市、新北市等 3 處",
+      "River Monitoring Center · CC BY · 1 個檔案（CSV、PDF） · 2020～2025 年（取自標題） · 臺北市、新北市等 3 處",
     fitting: "符合的檔案：levels.csv ↗，欄位：Water level（第 2 欄）",
     names: [
-      "時間",
       "地區",
-      "格式",
       "語言",
       "檔名年份",
       "資料如何製作",
@@ -128,12 +126,10 @@ const texts = {
   },
   en: {
     facts:
-      "River Monitoring Center · CC BY · 1 file (CSV, PDF) · 2020–2025 · Taipei City, New Taipei City and 1 more",
+      "River Monitoring Center · CC BY · 1 file (CSV, PDF) · 2020–2025 (from the title) · Taipei City, New Taipei City and 1 more",
     fitting: "Matching file: levels.csv ↗, column: Water level (Column 2)",
     names: [
-      "Time",
-      "Area",
-      "Format",
+      "Place",
       "Language",
       "Years in file names",
       "How it was made",
@@ -273,7 +269,7 @@ test("a card says that its area is unknown only when the search has one", async 
   await expect(cards.locator(".card-facts")).not.toContainText("area");
   await submitWithEnter(page, "River water level in Taipei");
   await expect(cards.last().locator(".unknown")).toHaveText(
-    "No area is listed that could be confirmed.",
+    "No place is listed that could be confirmed.",
   );
 });
 

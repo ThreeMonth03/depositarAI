@@ -973,7 +973,7 @@ test("real website server reply, displayed cards and both downloaded files agree
     reference_date: actual.context_used.reference_date,
     timezone: actual.context_used.timezone,
   });
-  const candidates = page.getByText("看另外 1 筆條件待確認的");
+  const candidates = page.getByText("看另外 1 筆，不確定是否符合");
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
   await candidates.press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(

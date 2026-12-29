@@ -34,7 +34,7 @@ export const usage = ({ example, literal, hasSearch }: HelpFacts) => ({
         <p>
           網站會辨識句子中的條件，並同時搜尋以中文和英文撰寫的資料集。看到結果後，可以繼續輸入條件，例如「只看
           2022
-          年」，也可以使用結果上方的條件列。需要更換主題時，請按「新搜尋」。
+          年」，也可以使用結果上方的篩選條件。需要更換主題時，請按「新搜尋」。
         </p>
       )}
       <p>點選資料集的標題，即可前往原始資料頁，並下載其中提供的檔案。</p>
@@ -79,7 +79,7 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
         寫成「可以商用」時，網站會尋找採用開放授權的資料集。許多資料集沒有標示授權，個別檔案也可能另有條款，使用前請在原始資料頁確認。
       </p>
       <p>
-        條件列也可以依{choiceTexts.zh.names}
+        結果上方也可以依{choiceTexts.zh.names}
         篩選，或在地圖上框選地區。資料目錄沒有的項目，不會顯示對應的按鈕。目前無法排除某個地區，也無法指定與某地的距離
         {usesTaiwan && "，例如「淡水區五公里內」"}。
       </p>
@@ -97,7 +97,8 @@ export const noResults = (site: string, literal?: boolean) => ({
         a」時，可以改找「水質」。
       </p>
       <p>
-        標示「時間待確認」的資料集仍可能符合需求，只是發布者沒有註明時間，或註明的時間不足以判斷。請開啟原始資料頁確認。其他條件也可能出現相同的標示。
+        有些資料集會註明「資料沒有標示時間，不能確定有沒有 2022
+        年的資料。」這些資料集仍可能符合需求，請開啟原始資料頁確認。地區、格式等條件也可能有同樣的說明。
       </p>
       <p data-promise="searches-only-this-catalog">
         本網站只搜尋 {site}{" "}
@@ -220,9 +221,7 @@ export const catalog = (site: string) => ({
           </a>
         </li>
         <li>
-          <a href={address.skill} target="_blank" rel="noopener">
-            給 AI 工具的說明
-          </a>
+          <a href={address.skill}>給 AI 工具的說明</a>
         </li>
       </ul>
       <h3>目錄的內容</h3>

@@ -21,7 +21,7 @@ The site keeps your questions, and some sites also send them to an AI service of
 
 ## Narrow the results
 
-Write a follow-up below the results, or use the buttons above them, such as **Time**, **Area**
+Write a follow-up below the results, or use the buttons above them, such as **Period**, **Place**
 and **Format**. **More** shows the rest of the buttons. The other conditions of your search stay
 as they are.
 
@@ -47,7 +47,7 @@ results whether you mean the one in Taipei or the one in Keelung. Your other fil
 | Filter | What you can write | Good to know |
 | --- | --- | --- |
 | Years | "from 2015 to 2020", "since 2020", "before 1900", "last year" | These are the years that the data covers, not the date of the upload. A dataset from 2018 fits "from 2015 to 2020" too. |
-| Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | With "northern Taiwan" or "near Hualien", you see only datasets from that area. "Near" works with cities and counties. For a district, write its full Chinese name, as in "near 淡水區". You can also use some English spellings, such as "near Tamsui District" or "near Danshui". For a place in another country, draw a box on the map under **Area**. |
+| Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | With "northern Taiwan" or "near Hualien", you see only datasets from that area. "Near" works with cities and counties. For a district, write its full Chinese name, as in "near 淡水區". You can also use some English spellings, such as "near Tamsui District" or "near Danshui". For a place in another country, draw a box on the map under **Place**. |
 | Formats | "CSV only", "CSV or JSON", "no PDF", "file extension .gpkg" | "CSV only" means at least one CSV file, and "no PDF" leaves out every dataset that has a PDF file. |
 | Licences | "for commercial use", "CC BY" | "For commercial use" finds datasets with an open licence. depositar decides which licences are open. |
 | Files | "that I can download" | Some datasets have a description, but no file. Their results say so, and this filter leaves them out. |
@@ -56,7 +56,7 @@ results whether you mean the one in Taipei or the one in Keelung. Your other fil
 The page shows the filters above the results, so you can check whether it understood you.
 
 For example, the winter of 2023 is December 2023 to February 2024. You can change the dates under
-**Time**.
+**Period**.
 
 It also says which part of your sentence it couldn't use as a filter. **Not applied** means that
 the site left the part out. This happens when you exclude a place or a licence, name two
@@ -72,8 +72,9 @@ When you search for 「台北」, the site also matches 「臺北」.
 ## Why a result is "unconfirmed"
 
 Suppose that you ask for data from 2024, and the publisher of a dataset hasn't said which years
-it covers. The dataset may be what you need, so the site doesn't hide it. It adds the mark
-**Unconfirmed: time**, and puts the dataset after those that surely fit.
+it covers. The dataset may be what you need, so the site doesn't hide it. It puts the dataset
+after those that surely fit, and says why: "No dates given, so we can't tell whether it has data
+from 2024."
 
 The same can happen with a place. If you draw an area on the map or search within a distance, and a
 dataset names only its district, the site can't know on which side of your line the data lies.
@@ -137,7 +138,7 @@ three passages from its files, word for word, with links to the files. If your q
 right, select **Edit** next to it.
 
 The page can only describe the datasets of the current list. If you ask about one of an earlier
-search, it says so and shows **Search again**. Select it, then ask again.
+search, it says so and shows **Go back to this search**. Select it, then ask again.
 
 We have read only the beginning of some PDF files and the names of the columns in some CSV
 files. If nothing fits, the page says so, but the answer can still be in the file. To look
@@ -182,8 +183,8 @@ possible, so download the list in time if you need it.
 
 You can ask up to 20 questions in one search, and each changed filter counts as one. **View previous
 results** opens the earlier list and costs no question, but your next question is still about the
-latest list. **Search again** runs an earlier search again with its filters, also after you load the
-page again. It counts as one question. Save what you want to keep. **Download and share**, to the
+latest list. **Go back to this search** runs an earlier search again with its filters, also after
+you load the page again. It counts as one question. Save what you want to keep. **Download and share**, to the
 right of the number of results, opens this menu:
 
 - **Download list** saves the list as a CSV or JSON file, with a link to each dataset.

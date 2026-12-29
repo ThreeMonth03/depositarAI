@@ -13,7 +13,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { getLocale, getMessages, setLocale } from "../src/locale";
-import { gap, gaps, goal } from "../src/result-conditions";
+import { gaps, gapSentence } from "../src/result-conditions";
 import { privateAccess } from "./access-fixture";
 import { ask, openDetails } from "./ask";
 import { sendAccess } from "./fixture-replies";
@@ -136,15 +136,10 @@ for (const { name, coverage, label } of cases)
       ].join(" · "),
     );
     await openDetails(card);
-    await expect(card.locator("dt")).toHaveText([
-      ...(label ? ["時間"] : []),
-      "地區",
-      "格式",
-    ]);
+    // The line above has said the period and the formats.
+    await expect(card.locator("dt")).toHaveText(["地區"]);
     await expect(card.locator("dd")).toHaveText([
-      ...(label ? [label] : []),
       "臺北市、新北市、桃園市在地圖上看▾",
-      formats,
     ]);
     await expect(card.locator("img, script")).toHaveCount(0);
   });
@@ -196,22 +191,19 @@ test("a period the title names is marked as coming from the title", async ({
   await page.goto("/");
   await ask(page, query);
   const cards = page.locator(".results").last().locator(".result-card");
-  for (const [card, period] of [
-    [cards.first(), "2025 年（取自標題）"],
-    [cards.last(), "2025 年"],
-  ] as const) {
-    await openDetails(card);
-    await expect(
-      card.locator("dt", { hasText: "時間" }).locator("+ dd"),
-    ).toHaveText(period);
-  }
+  // Neither card is confirmed, so both appear without a disclosure.
+  await expect(cards.filter({ visible: true })).toHaveCount(2);
+  await expect(cards.locator(".card-facts")).toHaveText([
+    /· 2025 年（取自標題）( ·|$)/,
+    /· 2025 年( ·|$)/,
+  ]);
   await expect(cards.locator(".unknown")).toHaveText([
-    "2025 年（取自標題），不能確定是否涵蓋 2025 年 5 月。",
-    "涵蓋時間不夠精確，不能確定是否涵蓋 2025 年 5 月。",
+    "只有標題寫了年份，不能確定有沒有 2025 年 5 月的資料。",
+    "標示的時間不夠精確，不能確定有沒有 2025 年 5 月的資料。",
   ]);
 });
 
-test("only the card names the title years in both languages", async () => {
+test("the reason for an unconfirmed period in both languages", async () => {
   const card = datasetCard(
     "rain",
     "Rain",
@@ -224,14 +216,16 @@ test("only the card names the title years in both languages", async () => {
   const previous = getLocale();
   try {
     for (const [locale, expected] of [
-      ["en", "2019–2020 (from title). We can’t tell whether it covers 2023."],
-      ["zh-TW", "2019～2020 年（取自標題），不能確定是否涵蓋 2023 年。"],
+      [
+        "en",
+        "Only the title gives a year, so we can’t tell whether it has data from 2023.",
+      ],
+      ["zh-TW", "只有標題寫了年份，不能確定有沒有 2023 年的資料。"],
     ] as const) {
       await setLocale(locale);
       const messages = getMessages();
-      const reason = gap(card, "time");
-      const request = messages.unknownWork(goal("time", wanted));
-      expect(messages.sentenceEnd(reason + request)).toBe(expected);
+      const sentence = gapSentence(card, "time", wanted);
+      expect(messages.sentenceEnd(sentence)).toBe(expected);
       expect(gaps([card, card])).toBe(messages.timeTitleOnly);
     }
   } finally {
@@ -266,7 +260,7 @@ test("a different year stays unconfirmed beside the title period", async ({
   await page.goto("/");
   await ask(page, query);
   await expect(page.locator(".result-card .unknown")).toHaveText(
-    "2019～2020 年（取自標題），不能確定是否涵蓋 2023 年。",
+    "只有標題寫了年份，不能確定有沒有 2023 年的資料。",
   );
 });
 
@@ -304,7 +298,7 @@ test("a file year stays unconfirmed beside the stated period", async ({
   const shown = page.locator(".results").last().locator(".result-card");
   await expect(shown.locator(".card-facts")).toContainText("2019～2025 年");
   await expect(shown.locator(".unknown")).toHaveText([
-    "涵蓋時間不夠精確，不能確定是否涵蓋 2026 年。",
+    "標示的時間不夠精確，不能確定有沒有 2026 年的資料。",
     "檔名提到 2026 年。",
   ]);
   await ask(page, "改查2024年");
@@ -547,11 +541,10 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
   await expect(first.getByText("早期測站資料")).toBeHidden();
   await openDetails(first);
   await expect(first.locator("dt:visible")).toHaveText([
-    "格式",
     "檔名年份",
     "沒有連結的檔案",
   ]);
-  await expect(first.locator("dd:visible").nth(1)).toHaveText("2019、2021");
+  await expect(first.locator("dd:visible").first()).toHaveText("2019、2021");
   await expect(first.getByText("早期測站資料")).toBeVisible();
   await expect(first.getByText("未命名檔案")).toBeVisible();
   await expect(first.getByRole("link", { name: "早期測站資料" })).toHaveCount(
@@ -677,7 +670,7 @@ test("format groups and per-condition unknown badges keep their meaning", async 
     .last()
     .locator(".result-card .unknown");
   // Each note names what is missing and what it leaves unconfirmed.
-  const time = "資料沒有標示涵蓋時間，不能確定是否涵蓋 2024 年。";
+  const time = "資料沒有標示時間，不能確定有沒有 2024 年的資料。";
   const format =
     "有檔案無法判定格式，不能確定是否同時列有 CSV 和 JSON、不含 ZIP。";
   await expect(notes).toHaveText([format, time, time, format]);

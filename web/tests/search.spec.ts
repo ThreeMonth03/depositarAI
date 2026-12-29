@@ -358,7 +358,7 @@ test("names the removed conditions and removes their chips from the new result",
 
   await ask(page, "取消所有條件，看全部氣候資料");
   await expect(
-    latest(page).getByText("移除：2018 年、CSV。", { exact: true }),
+    latest(page).getByText("已移除 2018 年、CSV。", { exact: true }),
   ).toBeVisible();
   await expect(applied(page)).toHaveCount(0);
 });
@@ -455,7 +455,7 @@ test("search → format → year, reset; real website and private API HTTP", asy
   await expect(page.locator(".results").last()).toContainText("CSV");
   await expect(page.locator(".previous-results")).toHaveCount(2);
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
-  await latest(page).getByText("看另外 1 筆條件待確認的").press("Enter");
+  await latest(page).getByText("看另外 1 筆，不確定是否符合").press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.screenshot({
     path: "test-results/desktop-results.png",
@@ -676,7 +676,7 @@ test("long descriptions expand as text, older result groups remain accessible", 
   await expect(card.locator(".excerpt")).toContainText("完整內容結尾");
   await ask(page, "只要 CSV");
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
-  await latest(page).getByText("看另外 1 筆條件待確認的").press("Enter");
+  await latest(page).getByText("看另外 1 筆，不確定是否符合").press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.locator(".previous-results summary").first().click();
   await expect(page.locator(".result-card:visible")).toHaveCount(10);
