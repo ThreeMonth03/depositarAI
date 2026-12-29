@@ -22,6 +22,7 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
+from depositarai.conditions.found_facts import FOLDER
 from depositarai.operations import refresh_policy
 from depositarai.operations.deployment import site, storage
 from depositarai.operations.deployment.install import (
@@ -188,6 +189,16 @@ def _check_rotation(
     )
 
 
+def _require_no_search_for_facts(answers: Path):
+    """The program find-facts holds this lock while it works."""
+    try:
+        if answers.exists():
+            with private_io.locked_directory(answers):
+                pass
+    except BlockingIOError:
+        raise ReleaseError("find-facts works in this folder") from None
+
+
 def install(file: Path, support: Support, *, rotate: str = ""):
     values, files, services, _, _ = check_site(file, preview=False)
     if models.ignores_summary(values["models"]):
@@ -199,6 +210,7 @@ def install(file: Path, support: Support, *, rotate: str = ""):
     enabled = refresh["enabled"]
     timers = nightly.reserve_timers(folder) if enabled else nullcontext()
     with timers, private_io.locked_directory(folder) as lock:
+        _require_no_search_for_facts(folder / "cache" / FOLDER)
         revision = require_clean_revision(inputs.ROOT)
         support.revision = revision
         # The site then has its catalog from the nightly refresh.

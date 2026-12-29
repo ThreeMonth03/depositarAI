@@ -316,10 +316,11 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 self.assertEqual((1, []), (code, out))
                 self.assertIn(f"disable --now {units.TIMER}", err)
         # This program changes the model on the cards. Its timer can stay on.
-        self.show_overrides = {units.FIND_FACTS: {"ActiveState": "activating"}}
-        code, out, err, _ = self.run_units("--check-refresh-units")
-        self.assertEqual((1, []), (code, out))
-        self.assertIn(f"run systemctl --user stop {units.FIND_FACTS}", err)
+        for state in ("activating", "deactivating"):
+            self.show_overrides = {units.FIND_FACTS: {"ActiveState": state}}
+            code, out, err, _ = self.run_units("--check-refresh-units")
+            self.assertEqual((1, []), (code, out))
+            self.assertIn(f"run systemctl --user stop {units.FIND_FACTS}", err)
         # An answer in another format says nothing about the refresh.
         for value in ("inactive\nActiveState=failed", "inactive\nOther=1"):
             with self.subTest(value=value):

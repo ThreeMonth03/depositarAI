@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 from depositarai import private_io
+from depositarai.conditions.found_facts import FOLDER
 from depositarai.operations.deployment.install import (
     inputs,
     run,
@@ -455,8 +456,15 @@ def test_install_ends_with_only_public_fields(machine, file):
 
 
 def test_two_runs_never_work_in_one_folder(machine, folder, file):
-    with private_io.locked_directory(folder):
-        assert "Another install or the nightly" in refused(file, machine)
+    # AI holds the other lock while it looks for missing entries.
+    answers = folder / "cache" / FOLDER
+    answers.mkdir(mode=0o700, parents=True)
+    for path, reason in (
+        (folder, "Another install or the nightly refresh works"),
+        (answers, "find-facts works in this folder"),
+    ):
+        with private_io.locked_directory(path):
+            assert reason in refused(file, machine)
 
 
 def test_it_never_runs_as_root(machine, file):

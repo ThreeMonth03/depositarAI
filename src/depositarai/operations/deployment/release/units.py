@@ -282,7 +282,11 @@ def switch_timers(action: str):
 
 
 def require_stopped_refresh():
-    """Refuse a release while a program changes files or models at night."""
+    """Refuse a release while a program changes files or models at night.
+
+    The timer of find-facts can stay on. The release holds the lock of the
+    refresh now, and without this lock the program ends before it begins.
+    """
     refresh = f"disable --now {TIMER}, and wait until {SERVICE} ends"
     ways = {SERVICE: refresh, TIMER: refresh, FIND_FACTS: f"stop {FIND_FACTS}"}
     for name, way in ways.items():

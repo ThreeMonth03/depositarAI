@@ -239,6 +239,11 @@ def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path):
     result, commands = launch()
     assert result.returncode == 0, result.stderr
     assert any(line.startswith(RELEASE) for line in commands)
+    # From this check to the end, no program of the night can start.
+    assert [line for line in commands if line.startswith("locked")] == [
+        "locked: units",
+        "locked: release",
+    ]
 
 
 def test_the_command_install_releases_as_its_user(launch, tmp_path):
