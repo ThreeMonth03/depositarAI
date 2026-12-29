@@ -26,7 +26,7 @@ def calendar_text(
     query: str, *, coverage_years: tuple[int, int] | None = None
 ) -> CalendarText:
     """Read one date, or say why the text does not settle one."""
-    query, _ = english_month_text(checked_query(query))
+    query = english_month_text(checked_query(query))
     unquoted = without_titles(query)
     # A calendar name may be the subject, so only a written lunar date counts.
     lunar_mentioned = bool(re.search(_LUNAR, unquoted, re.IGNORECASE))
@@ -79,8 +79,7 @@ def reading_notices(
     """Say how one written period was converted or put in order."""
     calendar = calendar_text(period)
     if calendar.reversed_range:
-        _, start, end = calendar.reversed_range
-        return (corrected_range_notice(start, end),)
+        return (corrected_range_notice(*calendar.reversed_range),)
     if calendar.reason != "ambiguous_era":
         return calendar.notices
     inferred = calendar_text(period, coverage_years=coverage_years)

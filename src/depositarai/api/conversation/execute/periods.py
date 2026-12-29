@@ -402,7 +402,7 @@ def _series_key(metadata: Mapping[str, Any], period: Interval):
         return None
     prefix, suffix = title.split(matches[0])
     signature = re.sub(r"[^\w]+", "", prefix + suffix)
-    if not signature or len(signature) < 4:
+    if len(signature) < 4:
         return None
     return metadata["publisher"], prefix, suffix
 

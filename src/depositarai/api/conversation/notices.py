@@ -10,7 +10,7 @@ from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import is_area_preference
 from depositarai.query_text import checked_query
 
-from .dates.calendar_ranges import excluded_range_label
+from .dates.calendar_ranges import date_text, range_text
 from .format_wording import (
     stated_formats,
 )
@@ -32,12 +32,10 @@ def area_label(key: str):
 
 
 def period_label(start: str | None, end: str | None):
-    if start is not None:
-        label = excluded_range_label((start, end))
-    else:
+    if start is None:
         assert end is not None
-        label = excluded_range_label((None, end))
-    return label.removeprefix("排除 ")
+        return f"{date_text(end)}以前"
+    return range_text(start, end) if end else f"{date_text(start)}起"
 
 
 _OMISSION_CATEGORIES = {

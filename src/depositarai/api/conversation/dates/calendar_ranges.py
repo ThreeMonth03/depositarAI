@@ -23,7 +23,7 @@ from .civil_dates import (
 )
 
 
-def _date_text(value: str):
+def date_text(value: str):
     year, *parts = value.split("-")
     # Four digits distinguish a civil year from an unmarked short year.
     rest = [f"{int(part)} {unit}" for part, unit in zip(parts, "月日")]
@@ -35,19 +35,10 @@ def range_text(start: str, end: str):
     for value in (start, end):
         date_bounds(value)
     if start == end:
-        return _date_text(start)
+        return date_text(start)
     if len(start) == len(end) == 4:
         return f"{start}～{end} 年"
-    return f"{_date_text(start)}～{_date_text(end)}"
-
-
-def excluded_range_label(bounds: tuple[None, str] | tuple[str, str | None]):
-    if bounds[0] is None:
-        return f"排除 {_date_text(bounds[1])}以前"
-    start, end = bounds
-    if end:
-        return f"排除 {range_text(start, end)}"
-    return f"排除 {_date_text(start)}起"
+    return f"{date_text(start)}～{date_text(end)}"
 
 
 _RANGE_TAIL_JOIN = re.compile(
@@ -111,7 +102,7 @@ def excludes_period(before: str, after: str):
 
 def stated_range_parts(query: str):
     """Yield each literal civil range with the wording before and after it."""
-    text, _ = english_month_text(query)
+    text = english_month_text(query)
     masked = without_titles(text)
     for first, last in _linked_date_pairs(masked, _COVERAGE_LINK):
         before, after = text[: first.start()], text[last.end() :]
@@ -297,7 +288,7 @@ def _english_mixed_endpoint(text: str):
 
 
 @_memoize_for_turn
-def english_month_text(query: str) -> tuple[str, tuple[str, str] | None]:
+def english_month_text(query: str) -> str:
     """Give explicit English dates the same tokens as numeric dates."""
     unquoted = _ENGLISH_DATE_QUOTES.sub(
         lambda match: " " * len(match[0]), without_titles(query)
@@ -307,7 +298,7 @@ def english_month_text(query: str) -> tuple[str, tuple[str, str] | None]:
             literal = _english_day_value(match)
             query = query[: match.start()] + literal + query[match.end() :]
         return english_month_text(query)
-    edits, ranges = [], []
+    edits = []
     for match in _month_matches(_ENGLISH_MONTH_RANGE, unquoted):
         first = match["first_year"] or match["last_year"]
         last = match["last_year"] or first
@@ -315,7 +306,6 @@ def english_month_text(query: str) -> tuple[str, tuple[str, str] | None]:
             low = _english_month_value(match["first"], first)
             high = _english_month_value(match["last"], last)
             edits.append((*match.span(), f"{low} 到 {high}"))
-            ranges.append((low, high))
     edits.extend(_english_mixed_edits(unquoted))
     for match in _month_matches(_ENGLISH_MONTH_DATE, unquoted):
         if not any(start <= match.start() < end for start, end, _ in edits):
@@ -324,13 +314,7 @@ def english_month_text(query: str) -> tuple[str, tuple[str, str] | None]:
             )
     for start, end, value in sorted(edits, reverse=True):
         query = query[:start] + value + query[end:]
-    if (
-        len(ranges) == 1
-        and len(edits) == 1
-        and not _OPEN_ENGLISH_MONTH.search(unquoted)
-    ):
-        return query, ranges[0]
-    return query, None
+    return query
 
 
 def _mark_year(value: str):

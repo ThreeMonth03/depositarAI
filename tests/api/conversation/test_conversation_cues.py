@@ -102,3 +102,13 @@ class CueTests(unittest.TestCase):
         ):
             with self.subTest(query=query[:40]):
                 self.assertEqual(expected, cues.requests_code(query))
+
+    def test_a_quoted_or_approximate_number_asks_for_no_value(self):
+        for query, expected in (
+            ("水深有多少公尺", True),
+            ("「水深有多少公尺」的資料", False),
+            ("有幾個測站", True),
+            ("有好幾個測站的資料", False),
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(expected, cues.asks_direct_value(query))

@@ -202,7 +202,7 @@ def _unread_clauses(query: str, mentions: tuple[Mention, ...]):
     if wishes := list(filter(unread, cues.preferences(query))):
         yield (
             condition_notices.omitted_notice(wishes)
-            + (MESSAGES["preference_unapplied"])
+            + MESSAGES["preference_unapplied"]
         )
     clauses = [
         clause.strip()
