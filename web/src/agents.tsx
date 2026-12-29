@@ -1,6 +1,6 @@
 import type { Access, TurnResult } from "./api/endpoints";
 import { useLocale, useMessages } from "./locale";
-import { OutsideLink } from "./outside-link";
+import { OutsideLink } from "./new-tab";
 
 type Answer = NonNullable<TurnResult["answer"]>;
 

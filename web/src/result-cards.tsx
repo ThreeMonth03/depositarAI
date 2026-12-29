@@ -35,7 +35,7 @@ import type { PublicFilterExample } from "./generated/public-types";
 import type { TopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
-import { OutsideLink } from "./outside-link";
+import { OutsideLink } from "./new-tab";
 import type { AppliedConditions } from "./result-conditions";
 import { coverageLabel, gapSentence, unknownFields } from "./result-conditions";
 import { keepInPlace } from "./search-position";

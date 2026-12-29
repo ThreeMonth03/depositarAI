@@ -2,11 +2,10 @@ import type { ReactNode } from "react";
 
 import { CopyText } from "./copy-text";
 import { getSiteAddress, localize, useMessages } from "./locale";
-import { OutsideLink } from "./outside-link";
+import { besideSearch, OutsideLink } from "./new-tab";
 import type { SearchSession } from "./search/session";
 import type { useSearchFocus } from "./search-focus";
 import { RetryCountdown, useRetryCountdown } from "./search-progress";
-import { besideSearch } from "./site-chrome";
 import { siteFeaturesOf } from "./site-features";
 
 type NoticeProps = {

@@ -8,7 +8,7 @@ import { FoldoutLabel } from "./foldout-label";
 import type { PlaceChoice } from "./generated/public-types";
 import { getMessages, useMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
-import { OutsideLink } from "./outside-link";
+import { OutsideLink } from "./new-tab";
 import { ResourceLanding } from "./result-cards";
 import {
   conditionChanges,

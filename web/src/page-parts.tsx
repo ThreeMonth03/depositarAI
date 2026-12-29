@@ -3,6 +3,7 @@ import { createContext, use } from "react";
 
 import { inUnit } from "./duration";
 import limits from "./generated/limits";
+import { besideSearch } from "./new-tab";
 import { linkToSearch } from "./search/question-link";
 
 /**
@@ -37,7 +38,7 @@ export function ExampleLink({
         <a
           className="pill"
           href={linkToSearch(question)}
-          {...(hasSearch && { target: "_blank", rel: "noopener" })}
+          {...besideSearch(hasSearch)}
         >
           {question}
           {hasSearch && <span aria-hidden="true">↗</span>}

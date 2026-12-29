@@ -1,7 +1,7 @@
 import { inDistress } from "./api/decode-replies";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
-import { OutsideLink } from "./outside-link";
+import { OutsideLink } from "./new-tab";
 import {
   lastSearchReply,
   type SearchMessage,

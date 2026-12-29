@@ -12,6 +12,7 @@ import {
   useLocale,
   useMessages,
 } from "./locale";
+import { besideSearch } from "./new-tab";
 
 export function siteHref(path: string) {
   if (!getRequestedLocale()) return path;
@@ -148,10 +149,6 @@ export function SiteHeader({
 }
 
 const NewTab = () => <span aria-hidden="true"> ↗</span>;
-
-/** Leaving the search page ends the search, so a link must not replace it. */
-export const besideSearch = (hasSearch: boolean) =>
-  hasSearch ? { target: "_blank", rel: "noopener" } : {};
 
 export function SiteFooter({
   openHelp,
