@@ -9,7 +9,8 @@ in which that isn't possible or takes too long.
 **The search API needs another way.** After the first nightly refresh, it runs as
 `conversation-api-<slot>`, which Helm doesn't know, and the commands below do nothing for it. [Show
 the maintenance page](release.md#show-the-maintenance-page), and delete its Pod. The cluster starts a
-new one, and until it is ready, no search works. Don't do this from 19:25 to 20:48 UTC:
+new one, and until it is ready, no search works. Don't do this during [the nightly
+refresh](../operations.md#what-runs-when):
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=conversation-api

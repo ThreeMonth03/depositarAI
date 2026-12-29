@@ -28,11 +28,39 @@ can [add your own agents and tools](operations/your-own-agents.md).
 
 ## How good the results are
 
-On December 17, 2026, we sent 75 questions to the whole site. For 70 of them, at least one of
-the first ten results was a dataset that fits the question. AI models judged what fits, not
-people, and the site has changed since then.
+For each question of these tests, one dataset was the right one before we asked. We counted how
+often it was among the first ten results, and how often it came first:
 
-We have measured only depositar.
+| Questions to our own site | Among the first ten | In first place |
+| --- | ---: | ---: |
+| 80 everyday questions (December 26, 2026) | 79 | 72 |
+| 70 about datasets without a description (December 26) | 62 | 51 |
+| 120 of three kinds, asked for the comparison below (December 30) | 104 | 95 |
+
+**Compared with the search that comes with CKAN.** We put the same catalog into CKAN's own search
+and asked it the 120 questions, too. With its delivered settings, it had 27 of the right datasets
+among the first ten. Then we took the best of 24 settings, chosen with 150 earlier questions:
+
+| Kind of question | Number | depositar AI | CKAN with the best settings |
+| --- | ---: | ---: | ---: |
+| A few keywords | 40 | 40 | 40 |
+| Other words than those of the record | 40 | 32 | 12 |
+| A whole question in English | 16 | 16 | 16 |
+| A whole question in Chinese | 24 | 16 | 23 |
+
+So depositar AI helps most when a visitor doesn't know the words of your catalog. If your visitors
+type keywords, better settings of CKAN may be enough. The last row shows a fault of ours, and [Issue
+#1466](https://github.com/ThreeMonth03/depositarAI/issues/1466) is about its repair. [All numbers
+and settings](https://github.com/ThreeMonth03/depositarAI/issues/1457) are on GitHub.
+
+**With other catalogs.** On December 29, we took 300 records each from public catalogs in Canada,
+Australia, Germany and Japan, and asked 48 questions in English, French, German and Japanese. For 38
+of them, one of the first five results fitted. For 8 more, one fitted in part. [The numbers of each
+country](https://github.com/ThreeMonth03/depositarAI/issues/1449#issuecomment-8201830497) are on
+GitHub, too. Your visitors still see a page in Chinese or English.
+
+AI models wrote these questions and judged the results of the four catalogs, not people. We don't
+know yet how often real visitors find what they need.
 
 ## What it needs
 
@@ -65,10 +93,6 @@ your catalog and the names of its fields. For now, you then have to do without:
   files, but only of those that are on the CKAN site itself.
 - **Places outside Taiwan.** Visitors can draw a box on the map, but the site doesn't know the
   names of your cities.
-- **A refresh at another time.** It starts every day at 19:30 UTC, which is night in Taiwan. No
-  setting changes this yet.
-
-The work on this is in [Issue #1239](https://github.com/ThreeMonth03/depositarAI/issues/1239).
 
 ## What you can do today
 

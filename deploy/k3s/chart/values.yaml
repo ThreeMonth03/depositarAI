@@ -247,13 +247,15 @@ inputs:
 # Always give enabled when you include refresh in site.yaml.
 # For a public site without the refresh, set withdrawals to manual
 # and remove withdrawn datasets yourself. Only install reads enabled,
-# withdrawals and files. Without install, you set up the timers and
+# start, withdrawals and files. Without install, you set up the timers and
 # their settings file yourself.
 refresh:
   # Set to true for the nightly update and the hourly check for
   # withdrawn datasets. Install requires this for an open listener
   # unless you take care of withdrawals yourself.
   enabled: false
+  # The refresh starts at 19:30 UTC. To choose another time, add
+  # start: "07:30" here, also in UTC.
   # The refresh reads up to 30 files a night, including up to 3 old
   # ones. Set per_night to 0 to skip files or reread_per_night to 0
   # to skip old ones. The other limits are minutes (10), mebibytes (200)

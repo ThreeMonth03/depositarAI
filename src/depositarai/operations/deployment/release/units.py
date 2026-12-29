@@ -6,7 +6,7 @@ import re
 import shlex
 from collections.abc import Mapping, Sequence
 from configparser import ConfigParser, Error
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -19,6 +19,7 @@ from depositarai.operations.deployment.refresh.record import (
     as_owner,
     start_on,
 )
+from depositarai.operations.deployment.refresh.timing import start_time
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
     _require,
@@ -66,7 +67,18 @@ def _timer(service: str):
     return service.replace(".service", ".timer")
 
 
-def render_units(checkout: Path, python: Path, config: Path):
+def _count_from(start: time, unit: str):
+    """Move each hour of an example, which fits the usual start."""
+    later = start.hour - START.hour
+    # The hourly timer has *:05:00 UTC, which stays.
+    return re.sub(
+        r"(?<![:\d])\d\d(?=:\d\d(:00)? UTC)",
+        lambda hour: str(int(hour[0]) + later).zfill(2),
+        unit,
+    )
+
+
+def render_units(checkout: Path, python: Path, config: Path, start: time):
     """Render the repository units while retaining their other directives."""
     source = checkout / "deploy/systemd"
     directory = _path_value(checkout)
@@ -92,9 +104,11 @@ def render_units(checkout: Path, python: Path, config: Path):
             all(placeholder in template for placeholder in values),
             f"{name} template placeholders",
         )
+        template = _count_from(start, template)
         service = re.sub(pattern, lambda match: values[match[0]], template)
         units[name] = service.encode()
-        units[_timer(name)] = (source / _timer(name)).read_bytes()
+        timer = (source / _timer(name)).read_text("utf-8")
+        units[_timer(name)] = _count_from(start, timer).encode()
     return units
 
 
@@ -151,7 +165,7 @@ def check_refresh_units(refresh_root: str):
         require_stopped_refresh()
         drift = unit_drift(
             user_unit_directory(),
-            render_units(Path.cwd(), python, config),
+            render_units(Path.cwd(), python, config, start_time(settings)),
         )
     print(json.dumps({"refresh_unit_drift": drift}))
 
@@ -372,9 +386,9 @@ def _verify_loaded(unit_dir: Path, rendered: Mapping[str, bytes], name: str):
     )
 
 
-def _next_elapse():
+def _next_elapse(start: time):
     now = datetime.now(timezone.utc)
-    expected = start_on(now)
+    expected = start_on(now, start)
     if expected <= now:
         expected += timedelta(days=1)
     next_elapse = _show(TIMER, "NextElapseUSecRealtime")[
@@ -382,35 +396,45 @@ def _next_elapse():
     ]
     _require(
         next_elapse == expected.strftime("%a %Y-%m-%d %H:%M:%S UTC"),
-        f"{TIMER} NextElapseUSecRealtime is not the next {START:%H:%M} UTC",
+        f"{TIMER} NextElapseUSecRealtime is not the next {start:%H:%M} UTC",
     )
     return next_elapse
 
 
-def install_units(unit_dir: Path, rendered: Mapping[str, bytes]):
+def install_units(unit_dir: Path, rendered: Mapping[str, bytes], start: time):
     """Check the manager, publish changes and verify the effective schedule.
 
-    This always starts the refresh timer. The visibility timer pauses during
-    the change if an operator has enabled it, and stays off after a failure.
+    This always starts the refresh timer. The timers that an operator has
+    enabled pause during the change. After a failure they stay off, and the
+    next try starts them.
     """
     drift = unit_drift(unit_dir, rendered)
     _systemctl("show-environment")
-    hourly = _timer(VISIBILITY)
-    enabled = _show(hourly, "UnitFileState")["UnitFileState"] == "enabled"
+    enabled = [
+        timer
+        for timer in map(_timer, SERVICES)
+        if _show(timer, "UnitFileState")["UnitFileState"] == "enabled"
+    ]
     if enabled:
-        _systemctl("stop", hourly)
-    if drift:
-        unit_dir.mkdir(parents=True, exist_ok=True)
-        for name in drift:
-            _replace_file(unit_dir / name, rendered[name])
-    _systemctl("daemon-reload")
-    for service in SERVICES:
-        _verify_loaded(unit_dir, rendered, service)
+        # After a mere stop, systemd still counts from the last run. If the new
+        # time has passed since then, the program would start at once.
+        _systemctl("disable", "--now", *enabled)
+    try:
+        if drift:
+            unit_dir.mkdir(parents=True, exist_ok=True)
+            for name in drift:
+                _replace_file(unit_dir / name, rendered[name])
+        _systemctl("daemon-reload")
+        for service in SERVICES:
+            _verify_loaded(unit_dir, rendered, service)
+    finally:
+        if enabled:
+            _systemctl("enable", *enabled)
     if enabled:
-        _systemctl("start", hourly)
+        _systemctl("start", *enabled)
     _systemctl("enable", "--no-reload", "--now", TIMER)
     try:
-        next_elapse = _next_elapse()
+        next_elapse = _next_elapse(start)
     except ValueError as error:
         try:
             _systemctl("disable", "--now", TIMER)

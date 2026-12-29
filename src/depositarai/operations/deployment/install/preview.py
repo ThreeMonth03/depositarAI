@@ -114,8 +114,10 @@ def _limits(limits: EntryQuotas):
 
 def _refresh(refresh: Mapping[str, Any]):
     if refresh["enabled"]:
+        start = refresh.get("start")
+        when = f"day at {start} UTC" if start else "night"
         return [
-            "The catalog is updated every night.",
+            f"The catalog is updated every {when}.",
             "Withdrawn datasets are removed every hour.",
         ]
     return [

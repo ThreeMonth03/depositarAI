@@ -29,6 +29,7 @@ from depositarai.serialization import strict_json
 from . import cluster as refresh_cluster
 from . import status, withdrawal_status
 from .record import start_on
+from .timing import start_time
 
 # systemd stops the refresh after 76 minutes. The file takes less than a
 # minute, so two minutes are plenty.
@@ -90,8 +91,10 @@ def _attempt(
 
         try:
             now = datetime.now(timezone.utc)
-            if latest_start and now >= start_on(now) + latest_start:
-                raise TimeoutError
+            if latest_start:
+                start = start_on(now, start_time(settings))
+                if now >= start + latest_start:
+                    raise TimeoutError
             _write(settings, fd, keep_current=keep_current)
         except Exception as error:  # noqa: BLE001
             # An older file can include a dataset that is now withdrawn.

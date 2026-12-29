@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 import re
 import shutil
 import sys
@@ -44,6 +45,7 @@ from depositarai.operations.deployment.refresh.record import (
     FIRST_SLOTS,
     as_owner,
 )
+from depositarai.operations.deployment.refresh.timing import start_time
 from depositarai.operations.deployment.release import (
     commands,
     helm_errors,
@@ -226,6 +228,8 @@ def _check_choices(given: Mapping[str, Any]):
             raise ReleaseError(
                 "Set refresh.enabled to true or false, or remove refresh."
             )
+        if isinstance(refresh, dict):
+            start_time(refresh)
     defaults = yaml.safe_load((CHART / "values.yaml").read_bytes())
     _check_switches(given, defaults)
 
@@ -572,6 +576,19 @@ def stored(
     }
 
 
+def _check_start(
+    installed: Mapping[str, Any] | None, values: Mapping[str, Any]
+):
+    # Only install changes the timers. It passes the lock of the site folder.
+    _require(
+        os.environ.get("SITE_FOLDER_LOCK_FD")
+        or start_time((installed or {}).get("refresh"))
+        == start_time(values.get("refresh")),
+        "Only install changes refresh.start. "
+        "See nightly-refresh.md#choose-when-it-starts.",
+    )
+
+
 def _release_values(
     namespace: str, folder: str | Path, options: Sequence[str]
 ):
@@ -590,6 +607,7 @@ def _release_values(
             values.get("nameOverride") == installed["nameOverride"],
             "nameOverride must keep the name on the running Pods",
         )
+    _check_start(installed, values)
     if installed and installed.get("sourceRevision"):
         _require(
             catalog_source(installed.get("site"))

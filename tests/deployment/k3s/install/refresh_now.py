@@ -21,7 +21,7 @@ def main(settings):
     from depositarai.operations.deployment.refresh import export, run, timing
 
     now = datetime.now(timezone.utc)
-    timing.start_on = export.start_on = lambda _day: now
+    timing.start_on = export.start_on = lambda *_: now
     timing.PREPARE_BUDGET = timedelta(minutes=10)
     timing.PROMOTE_AFTER = timedelta(minutes=0)
     timing.PROMOTE_BEFORE = timedelta(minutes=15)

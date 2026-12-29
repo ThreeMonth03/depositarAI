@@ -25,7 +25,8 @@ site:
 If a key is wrong, `install` stops before it changes anything. The message names the
 key and what it should be. After a change of these keys, [make the catalog
 anew](update-the-site.md#make-the-catalog-anew). The nightly refresh and the hourly check for
-withdrawn datasets use the same keys.
+withdrawn datasets use the same keys. The refresh starts at night in Taiwan, so [choose another
+time](nightly-refresh.md#choose-when-it-starts) if your visitors live elsewhere.
 
 ## The title, the logo and the examples
 

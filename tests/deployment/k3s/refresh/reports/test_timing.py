@@ -2,16 +2,76 @@
 
 import re
 from configparser import ConfigParser
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
 
 from depositarai.operations.deployment.refresh import timing
 from depositarai.operations.deployment.refresh.record import start_on
+from depositarai.operations.deployment.release.units import render_units
 from depositarai.operations.shared.paths import repository_root
 
 STARTED = start_on(date(2026, 12, 15))
+PREFIX = "depositarai-k3s-"
+
+
+def _unit(name):
+    unit = ConfigParser()
+    unit.read(repository_root() / f"deploy/systemd/{PREFIX}{name}")
+    return unit
+
+
+def _limit(name):
+    """Return how long the program and its last command can take."""
+    service = _unit(f"{name}.service.example")["Service"]
+    limits = [service[key] for key in service if key.startswith("timeout")]
+    return timedelta(minutes=sum(int(x.removesuffix("min")) for x in limits))
+
+
+@pytest.mark.parametrize("start", timing.STARTS)
+def test_a_night_is_apart_from_the_hourly_check_and_midnight(start):
+    root = repository_root()
+    files = render_units(root, root, root, time.fromisoformat(start))
+
+    def at(name):
+        unit = files[f"{PREFIX}{name}.timer"].decode()
+        return re.search(r"OnCalendar=\S+ (\S+) UTC", unit)[1]
+
+    begin, facts = (
+        datetime.combine(STARTED, time.fromisoformat(at(name)), timezone.utc)
+        for name in ("refresh", "find-facts")
+    )
+    assert begin.strftime("%H:%M") == start
+    midnight = datetime.combine(STARTED, time(), timezone.utc)
+    first = midnight + timedelta(minutes=int(at("visibility").split(":")[1]))
+    checks = [first + timedelta(hours=hour) for hour in range(24)]
+    for check in checks:
+        # The check has the lock, which both others need.
+        ends = check + _limit("visibility")
+        assert not check <= begin <= ends and not check <= facts <= ends
+    # If the refresh covered two checks, an alarm would come every night.
+    ends = begin + _limit("refresh")
+    assert sum(begin < check < ends for check in checks) == 1
+    assert ends < facts
+    assert (facts + _limit("find-facts")).date() == STARTED.date()
+
+
+def test_the_guide_names_the_first_and_the_last_start():
+    guide = repository_root() / "docs/guide/operations/nightly-refresh.md"
+    first, second, *_, last = timing.STARTS
+    assert f"{first}, {second} and so on, up to {last}" in guide.read_text()
+
+
+@pytest.mark.parametrize("start", ["00:30", "19:30"])
+def test_the_limits_of_the_refresh_follow_its_start(start):
+    begin = start_on(STARTED, time.fromisoformat(start))
+    settings = {"start": start}
+    assert not timing.window(begin - timedelta(seconds=1), settings)
+    schedule = timing.window(begin, settings)
+    assert schedule.prepare_end == begin + timing.PREPARE_BUDGET
+    assert schedule.promote_start == begin + timing.PROMOTE_AFTER
+    assert schedule.promote_end == begin + timing.PROMOTE_BEFORE
 
 
 @pytest.mark.parametrize(

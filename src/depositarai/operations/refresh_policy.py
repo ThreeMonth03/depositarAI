@@ -166,6 +166,7 @@ _NEXT_STEPS = {
     "scheduler_capacity_unavailable": "Check access to nodes and Pods.",
     "blocked": "Check the certificates.",
     "k3s_refresh_file_limit_invalid": "Check the file limits and run install.",
+    "k3s_refresh_start_invalid": "Correct refresh.start and run install.",
     **dict.fromkeys(FILE_REASONS, _FILES),
     "refresh_index_mismatch": (
         "Check the active index against the catalog. If it is damaged, "

@@ -548,7 +548,7 @@ class RefreshFixture(unittest.TestCase):
         self.assertEqual(1, self.replicas[new["value"]])
         if new["value"] != "seed" and not self.patches:
             self.assertGreaterEqual(
-                self.wall, start_on(self.wall) + timing.PROMOTE_AFTER
+                self.wall, self.start(self.wall) + timing.PROMOTE_AFTER
             )
         if self.race and self.delayed is None:
             self.delayed = new["value"]
@@ -659,7 +659,7 @@ class RefreshFixture(unittest.TestCase):
         self.deployed_candidate = candidate
         self.manifests[candidate["slot"]] = candidate["manifest"]
         if budget is not None:
-            prepare_end = start_on(self.wall) + timing.PREPARE_BUDGET
+            prepare_end = self.start(self.wall) + timing.PREPARE_BUDGET
             self.advance((prepare_end - self.wall).total_seconds() - budget)
 
     def use_candidate_rollout(self, *, ready_after, budget=None):
@@ -790,8 +790,13 @@ class RefreshFixture(unittest.TestCase):
         self.tick += seconds
         self.wall += timedelta(seconds=seconds)
 
+    def start(self, day):
+        return start_on(day, timing.start_time(self.cfg))
+
     def set_window(self, day=15, minute=0):
-        self.wall = STARTED.replace(day=day) + timedelta(minutes=minute)
+        self.wall = self.start(STARTED.replace(day=day)) + timedelta(
+            minutes=minute
+        )
 
     def run_window(self, day=15, minute=0, *, rollback=False):
         self.set_window(day, minute)

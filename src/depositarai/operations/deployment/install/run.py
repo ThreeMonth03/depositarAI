@@ -268,9 +268,7 @@ def install(file: Path, support: Support, *, rotate: str = ""):
             "slot": made["refresh"]["firstSlot"],
         }
         embedding = _builders(manifest)[1] if enabled else None
-        nightly.configure(
-            folder, NAMESPACE, first, embedding, refresh["files"]
-        )
+        nightly.configure(folder, NAMESPACE, first, embedding, refresh)
         if models.local_answer(values["models"]):
             support.step = "install.warm"
             _warm_answer()

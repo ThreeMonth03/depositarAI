@@ -210,6 +210,7 @@ def test_each_message_of_the_release_script_is_explained():
                 ),
                 ("refresh_binding", "identity.embeddingManifest must be "),
                 ("settings", "kube-dns has no IPv4 address"),
+                ("settings", "Only install changes refresh.start"),
                 ("preflight", "k3s_tls_release_input_invalid"),
             )
         ),

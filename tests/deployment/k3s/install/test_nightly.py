@@ -3,6 +3,7 @@
 import json
 import os
 import pwd
+import re
 import sys
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from depositarai.operations.deployment.install import (
 )
 from depositarai.operations.deployment.refresh.record import (
     SLOT,
+    START,
     STATE,
 )
 from depositarai.operations.deployment.release import units
@@ -43,6 +45,54 @@ def test_install_uses_first_only_for_a_new_site(machine, file):
     machine.objects["service", run.API]["spec"]["selector"][SLOT] = "seed"
     installed(file)
     assert machine.values["refresh"]["slot"] == "seed"
+
+
+@pytest.mark.parametrize("start", ["", "[1]", '"7:30"', '"07:00"', '"20:30"'])
+def test_a_start_that_does_not_fit_stops_first(machine, refresh_config, start):
+    text = refresh_config.read_text()
+    refresh_config.write_text(
+        text.replace(REFRESH, f"refresh: {{enabled: true, start: {start}}}")
+    )
+    assert refused(refresh_config, machine).startswith(
+        "The installation stopped: refresh.start: expected a time in UTC "
+        'at half past an hour, from "00:30" to "19:30".\n'
+    )
+
+
+def test_the_timers_follow_the_start_in_the_settings(
+    machine, folder, refresh_config
+):
+    directory = units.user_unit_directory()
+    config = folder / nightly.SETTINGS
+
+    def written():
+        return {file.name: file.read_text() for file in directory.iterdir()}
+
+    text = refresh_config.read_text()
+    installed(refresh_config)
+    usual = written()
+    assert "start" not in json.loads(config.read_bytes())
+    # YAML 1.1 reads a time without quotes as a number. Helm doesn't.
+    for given, start, switch, facts in (
+        ('"00:30"', "00:30", "01:45", "01:55"),
+        ("18:30", "18:30", "19:45", "19:55"),
+    ):
+        change = f"refresh: {{enabled: true, start: {given}}}"
+        refresh_config.write_text(text.replace(REFRESH, change))
+        status, out, err = invoke(refresh_config, "--check")
+        assert (status, err) == (0, "")
+        assert f"The catalog is updated every day at {start} UTC." in out
+        assert f"every day at {start} UTC." in installed(refresh_config)
+        assert json.loads(config.read_bytes())["start"] == start
+        moved = {"19:30": start, "20:45": switch, "20:55": facts}
+        assert written() == {
+            name: re.sub("|".join(moved), lambda old: moved[old[0]], unit)
+            for name, unit in usual.items()
+        }
+    refresh_config.write_text(text)
+    assert "every day at 19:30 UTC." in installed(refresh_config)
+    assert "start" not in json.loads(config.read_bytes())
+    assert written() == usual
 
 
 def test_the_refresh_starts_with_the_first_installation(
@@ -104,9 +154,12 @@ def test_a_later_run_leaves_the_catalog_to_the_refresh(
     machine.fill.assert_not_called()
 
 
-def test_the_settings_turn_the_refresh_off(machine, folder, refresh_config):
+@pytest.mark.parametrize("off", [OFF, OFF[:-1] + ', start: "07:30"}'])
+def test_the_settings_turn_the_refresh_off(
+    machine, folder, refresh_config, off
+):
     installed(refresh_config)
-    refresh_config.write_text(refresh_config.read_text().replace(REFRESH, OFF))
+    refresh_config.write_text(refresh_config.read_text().replace(REFRESH, off))
     installed(refresh_config)
     assert machine.releases[-1][0][2] == str(folder) and not machine.timers
 
@@ -207,6 +260,7 @@ def test_an_hourly_unit_alone_still_belongs_to_its_site(
         inputs.ROOT,
         Path(sys.executable),
         Path("/srv/library") / nightly.SETTINGS,
+        START,
     )
     hourly.write_bytes(rendered[units.VISIBILITY])
     service.unlink()

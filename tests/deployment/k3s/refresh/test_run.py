@@ -118,6 +118,20 @@ class RunTests(RefreshFixture):
         self.assertNotIn("private-value", public + json.dumps(report))
         self.assertFalse(self.patches)
 
+    def test_a_wrong_start_stops_first_and_keeps_the_download(self):
+        self.set_window()
+        self.run_scheduled(0, "refreshed")
+        offered = self.downloaded()
+        self.cfg["start"] = "07:15"
+        for mode in ("--preflight", "--record-scheduled-result"):
+            code, report = self.run_cli(mode)
+            self.assertEqual(1, code)
+            self.assertEqual("k3s_refresh_start_invalid", report["error_code"])
+            self.assertIn("refresh.start", report["next_step"])
+        public = (self.root / "last-run.json").read_text()
+        self.assertEqual(report["next_step"], json.loads(public)["next_step"])
+        self.assertEqual(offered, self.downloaded())
+
     def test_missing_program_is_not_a_missing_catalog(self):
         self.set_window()
         with (
@@ -162,6 +176,32 @@ class RunTests(RefreshFixture):
         self.assertIn("active catalog", report["next_step"])
         self.assertNotIn("private-value", json.dumps(report))
         self.assert_no_journal_or_switch()
+
+    def test_admission_and_the_lock_recheck_use_the_configured_start(self):
+        self.set_window()
+        self.cfg["start"] = "00:30"
+        self.assertEqual(
+            "outside_start_window", refresh.run(self.cfg)["reason"]
+        )
+        self.wall = self.wall.replace(hour=0, minute=30)
+        self.clock.now.side_effect = [
+            self.wall,
+            self.wall + timedelta(minutes=2),
+            self.wall + timedelta(minutes=2),
+        ]
+        report = self.run_scheduled(1, "failed")
+        self.assertEqual("start_window_missed_after_lock", report["reason"])
+        self.assert_no_journal_or_switch()
+
+    def test_a_night_with_another_start_switches_and_records_its_day(self):
+        self.cfg["start"] = "00:30"
+        self.set_window()
+        self.run_scheduled(0, "refreshed")
+        self.assertEqual("01:40", self.wall.strftime("%H:%M"))
+        self.assertEqual("2026-12-15", self.state()["scheduled_day"])
+        self.assertEqual("2026-12-15", self.state()["day"])
+        self.assertTrue(self.downloaded())
+        self.assertEqual("already_started", self.run_window()["reason"])
 
     def test_window_closed_after_lock_has_its_own_scheduled_reason(self):
         self.set_window()

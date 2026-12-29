@@ -201,7 +201,9 @@ class Machine:
             (file.parent / units.COMPARED).read_text()
         ):
             return 1
-        rendered = units.render_units(inputs.ROOT, Path(words[-2]), file)
+        rendered = units.render_units(
+            inputs.ROOT, Path(words[-2]), file, units.start_time(settings)
+        )
         directory = units.user_unit_directory()
         directory.mkdir(parents=True, exist_ok=True)
         for name in (units.SERVICE, *map(units._timer, units.SERVICES)):

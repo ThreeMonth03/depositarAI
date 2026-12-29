@@ -14,6 +14,9 @@ same list. You can still [take out a dataset](withdraw-a-dataset.md) yourself.
 
 ## What happens at night
 
+All times on this page are those of a refresh that starts at 19:30 UTC, which is the default. If you
+[choose another start](#choose-when-it-starts), they move with it.
+
 | Time (UTC) | What happens |
 | --- | --- |
 | 19:30 | The refresh starts, and never later than 19:32. |
@@ -29,6 +32,36 @@ has the exact limits, also in Taiwanese time.
 A second timer runs every hour. It asks the source which datasets are still public, and [takes the
 others out of the search](withdraw-a-dataset.md).
 
+## Choose when it starts
+
+19:30 UTC is 3:30 at night in Taiwan, but afternoon in New York. A site there writes this into its
+`site.yaml`:
+
+```yaml
+refresh: {enabled: true, start: "07:30"}
+```
+
+1. Choose a time at which few people search, and write it into `site.yaml` as UTC. UTC has no summer
+   time, so in summer the refresh starts an hour later by your own clock.
+2. Look at [What runs when](../operations.md#what-runs-when), and wait if you must leave the site
+   alone now. Then [start `install` again](install.md#start-the-installation). It prints
+   `The site reads its catalog again every day at 07:30 UTC.`
+
+**All other times of the night move too.** With 07:30, everything comes twelve hours earlier: the
+searches move to the new catalog at 08:40, and you leave the site alone from 05:45 to 08:48. Only
+the hourly check stays where it is.
+
+**You can choose 00:30, 01:30 and so on, up to 19:30.** Then the hourly check is never in the way, and
+the whole night lies within one day in UTC. If your time doesn't fit, `install --check` says so.
+
+**After the change, `refresh_overdue` and `refresh_certificate_unavailable` can come once,** because
+the next refresh may be more than 26 hours after the last one. Both end when it has worked.
+
+**A release can't change the start.** On a site from `make release`, leave `start` out of your YAML.
+Write it into the [settings of the refresh](#the-settings), and [install the timers
+again](release.md#finish). If you go back to a version that doesn't know `start`, its timers start at
+19:30 UTC as soon as they are on again.
+
 ## See whether it worked
 
 For the result and the log, see [Did the nightly refresh work?](../operations.md#did-the-nightly-refresh-work).
@@ -37,7 +70,7 @@ Use the following tables for the details of a particular night.
 | `status` | What it means | What to do |
 | --- | --- | --- |
 | `refreshed`, `unchanged` | It worked. With `unchanged`, there was nothing new for the search. | Nothing, unless there is a `next_step`. It names trouble with [the files of new datasets](#files-of-new-datasets) or [entries that many datasets lost](#entries-that-many-datasets-lost). |
-| `skipped` | With `already_started`, it had started that day and was cut off early. It starts only once a day. The next table has the other reasons. | [See whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). If not, there is nothing to do, as long as `last_success_at` is less than 50 hours old. |
+| `skipped` | With `already_started`, it had started that day and was cut off early, or you have moved its start to a later time of the same day. It starts only once a day. The next table has the other reasons. | [See whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). If not, there is nothing to do, as long as `last_success_at` is less than 50 hours old. |
 | `deferred` | There wasn't enough time or room for the new slot. | Nothing, if `last_success_at` is less than 50 hours old. Otherwise read `reason` in the log: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. If a new site has no room in its second night, start `install` again. It stops the first search API, which nothing uses any more. |
 | `paused` | The refresh waits for you. | Look up `reason` [below](#it-has-paused). |
 | `failed` | Something broke. | First [see whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). Then read `stage`, `exception` and `error_code` in the log. The next table has the usual reasons. |
@@ -48,6 +81,7 @@ Use the following tables for the details of a particular night.
 | `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). On a site from `install`, start `install` again instead. |
 | `start_window_missed_after_lock` | It began on time, but had to wait too long for the machine. Look what else worked at that time. The next night does it again. |
 | `k3s_refresh_file_limit_invalid` | A number under `refresh.files` in the settings is too small. `next_step` names it and the smallest one. Correct it, and start `install` again. |
+| `k3s_refresh_start_invalid` | `start` in the settings isn't one of [the possible times](#choose-when-it-starts). Correct it, and start `install` again or [install the timers again](release.md#finish). |
 | `k3s_refresh_settings_missing`, `k3s_refresh_input_missing` | A file is missing. `next_step` says which one. |
 | `k3s_refresh_catalog_unreadable` | The folder of the catalog in use is missing or damaged. Put it back, or [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `k3s_refresh_journal_missing`, `k3s_refresh_journal_mismatch` | The record `refresh.json` [is lost or old](recovery.md#the-record-is-lost-or-old). |
@@ -607,6 +641,7 @@ dataset](withdraw-a-dataset.md) needs nothing else:
 | `api_key`, `admin_password`, `ca` | The files with the key of the search API, the administrator's password for the index, and the CA of the index |
 | `embedding`, `seed` | How the vectors were computed, and what the first catalog is. Its slot is `first` on a new site and `seed` on an older one. |
 | `files` | [How much a night may read](#how-much-a-night-may-read) |
+| `start` | [When the refresh starts](#choose-when-it-starts), if it isn't 19:30 UTC |
 
 <a id="prepare-the-list"></a>
 

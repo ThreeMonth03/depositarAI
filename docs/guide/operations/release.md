@@ -249,9 +249,9 @@ hand](release-by-hand.md#go-back-by-hand), because that also brings back the set
   first. The search stays open, and [a summary comes only after a
   click](alarms.md#close-or-limit-the-entry), until you type `summaries-automatic`.
 
-**What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
-step, and wait with the others until the nightly refresh has ended. At any other time, begin at
-once.
+**What time is it?** During [the nightly refresh](../operations.md#what-runs-when), which is from
+19:25 to 20:48 UTC by default, do only the first step, and wait with the others until it has ended.
+At any other time, begin at once.
 
 1. If visitors see something wrong, [show the maintenance
    page](open-to-visitors.md#shut-visitors-out-at-once) now. This needs no lease.

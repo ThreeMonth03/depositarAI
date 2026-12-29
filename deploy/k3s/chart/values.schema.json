@@ -408,6 +408,7 @@
         "firstSlot": {"x-owner": "release", "enum": ["", "first", "seed"]},
         "user": {"type": "string"},
         "enabled": {"type": "boolean"},
+        "start": {"type": "string"},
         "withdrawals": {"const": "manual"},
         "files": {
           "type": "object",

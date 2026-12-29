@@ -27,8 +27,8 @@ from depositarai.operations.metadata_sync import (
 )
 from depositarai.operations.shared.digests import canonical_json_sha256
 
-# Room for every confirmation and the pause before it. The hourly check that
-# starts 25 minutes before the refresh still ends before it.
+# Room for every confirmation and the pause before it. The refresh starts 25
+# minutes after an hourly check, which has ended by then.
 CHECK_SECONDS = 1200
 # Confirmation requests per check, shared by new and restoring datasets.
 MAX_CONFIRMATIONS = 100
