@@ -1,7 +1,12 @@
 """Catalog records and model replies shared by the summary tests."""
 
 import json
+import unittest
 from types import MappingProxyType
+
+from depositarai.api.conversation.overview import ask as overview
+from depositarai.api.conversation.overview.evidence import dataset_input
+from tests.support.dataset_fixtures import IDS
 
 
 class FakePlanner:
@@ -53,3 +58,79 @@ def conditions(start, end, file_years=()):
         "temporal": {"start": start, "end": end},
         "file_years": tuple(file_years),
     }
+
+
+def dataset(title="綠島溪流水質", **values):
+    """The catalog facts of one dataset; it lists no format or period."""
+    return {
+        "number": 1,
+        "title": title,
+        "description": "綠島溪流的水溫。Stream temperature by Lán.",
+        "coverage": {"start": None, "end": None},
+        "file_years": [],
+        "formats": [],
+        **values,
+    }
+
+
+def shown(
+    *drafts,
+    datasets=None,
+    request="找水質資料",
+    english=False,
+    **values,
+):
+    items, _ = overview.checked_sentences(
+        list(drafts),
+        datasets or [dataset(), dataset("珊瑚礁魚類"), dataset("潮位觀測")],
+        request,
+        english=english,
+        **values,
+    )
+    return items
+
+
+def text(explanation, english=False, request="找水質資料", **values):
+    """The one sentence shown for an explanation of one dataset."""
+    [item] = shown(
+        draft(1, explanation),
+        datasets=[dataset(**values)],
+        request=request,
+        english=english,
+    )
+    return item["text"]
+
+
+def tables(*headers):
+    files = [
+        {
+            "format": "CSV",
+            "name": f"{i}.csv",
+            "columns": names,
+            "excerpt": "",
+        }
+        for i, names in enumerate(headers)
+    ]
+    return dataset_input(
+        1,
+        document(IDS[0], resource_context=files),
+        conditions(None, None),
+    )
+
+
+class ExplanationCase(unittest.TestCase):
+    def assert_part(self, explanation, expected, record, *, english):
+        """Check how much of an explanation of a record is shown."""
+        with self.subTest(explanation=explanation):
+            [item] = shown(
+                draft(1, explanation),
+                datasets=[dataset("Title", **record)],
+                english=english,
+            )
+            lead, end = ("“Title” ", ".") if english else ("〈Title〉", "。")
+            named = "“Title”."
+            if not english:
+                named = "〈Title〉。"
+            self.assertEqual(
+                f"{lead}{expected}{end}" if expected else named, item["text"]
+            )

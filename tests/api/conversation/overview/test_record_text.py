@@ -8,9 +8,14 @@ import pytest
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview import record_text
 from depositarai.api.conversation.overview.evidence import dataset_input
-from tests.api.conversation.test_overview import _tables, shown
 from tests.support.dataset_fixtures import IDS
-from tests.support.overview_fixtures import conditions, document, draft
+from tests.support.overview_fixtures import (
+    conditions,
+    document,
+    draft,
+    shown,
+    tables,
+)
 
 
 def test_a_requested_place_is_not_a_word_of_the_publisher():
@@ -29,7 +34,7 @@ def test_a_requested_place_is_not_a_word_of_the_publisher():
 
 def test_the_writer_does_not_change_the_checks_or_absent_words():
     names = [f"欄位{n}" for n in range(20)] + ["鹽度"]
-    record = _tables(names)
+    record = tables(names)
     before = list(record_text._fields(record))
     absent = record_text.absent_words("鹽度與濁度", record)
     [sent] = json.loads(overview.model_input("鹽度與濁度", [record]))[
@@ -45,7 +50,7 @@ def test_the_writer_does_not_change_the_checks_or_absent_words():
 
 @pytest.mark.parametrize(("size", "question"), [(16, "salt"), (21, "rain")])
 def test_the_writer_keeps_the_same_bytes_without_a_selection(size, question):
-    record = _tables([f"field{i}" for i in range(size - 1)] + ["salt"])
+    record = tables([f"field{i}" for i in range(size - 1)] + ["salt"])
     original = {
         key: value
         for key, value in record.items()

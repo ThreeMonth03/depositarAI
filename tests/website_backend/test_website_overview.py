@@ -47,7 +47,6 @@ from depositarai.website_backend.upstream import (
     UpstreamError,
     _overview_counts,
 )
-from tests.api.conversation.test_overview import dataset
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     IDS,
@@ -57,7 +56,7 @@ from tests.support.dataset_fixtures import (
     condition_document,
     in_memory,
 )
-from tests.support.overview_fixtures import draft
+from tests.support.overview_fixtures import dataset, draft
 from tests.support.web_support import (
     ORIGIN,
     SETTINGS,
