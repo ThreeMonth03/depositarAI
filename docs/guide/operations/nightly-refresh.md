@@ -337,9 +337,13 @@ unit=depositarai-k3s-find-facts.service
 sudo journalctl --since "1 day ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-**During these two hours, a search can take longer.** Ollama keeps only one of the two models on the
-cards, so the answer model must first come back. After a search, the program waits for five minutes
-before it goes on. At its end, it loads the answer model again.
+**During this time, a search can take longer.** Ollama keeps only one of the two models on the cards,
+so the answer model must first come back. This took about 11 seconds on our two cards. If Gemma is
+reading a record at that moment, the search waits for that too, up to 15 seconds more. In rare cases,
+the model changes twice within one search. The check of each message waits for up to 30 seconds, so
+the site doesn't miss a call for help because of this. After a search, the program waits for five
+minutes before it goes on. At its end, it loads the answer model again, also after an error or if you
+stop it.
 
 **Do you want to release at this time?** Then stop the program first. It keeps the answers that it has:
 
