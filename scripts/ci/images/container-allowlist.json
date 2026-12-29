@@ -178,6 +178,22 @@
     ]
   },
   {
+    "images": ["opensearch-search"],
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-22",
+    "reason": "The library reads JSON in three plugins, and the finding is about a stranger who sends it a very large document. In a site, only the search API and the programs of the operator can reach OpenSearch, with a password, and a question of a visitor has at most 4 KB. The fix needs a new OpenSearch release, and 3.10.1 is the newest one.",
+    "packages": [
+      {"type": "jar", "name": "org.eclipse.parsson:parsson", "version": "1.1.7", "files": [
+        "usr/share/opensearch/plugins/opensearch-ml/parsson-1.1.7.jar",
+        "usr/share/opensearch/plugins/opensearch-notifications/parsson-1.1.7.jar",
+        "usr/share/opensearch/plugins/opensearch-security/parsson-1.1.7.jar"
+      ], "advisories": [
+        "CVE-2026-9563"
+      ]}
+    ]
+  },
+  {
     "images": ["public-entry"],
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
