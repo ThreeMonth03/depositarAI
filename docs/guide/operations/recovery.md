@@ -174,7 +174,7 @@ This can take 20 minutes. `status` and `reason` in the result say how you go on:
 | `incomplete` with `datasets_left` | There wasn't enough time for all datasets. Run the command again. |
 | `anomaly` | So many datasets are missing that the command took none of them out. [Look at the source, and accept the change](nightly-refresh.md#accept-a-large-change) if they are really gone. Then run the command again. If the source is wrong, wait until it is repaired. |
 | `skipped` | Another program has the lock. Wait for it, and run the command again. |
-| `failed` | If the source doesn't answer (`withdrawal_source_unavailable`), go back without it, but keep the site closed. Open it only when the source answers and this command prints `checked`. With another `reason`, [repair the cause](withdraw-a-dataset.md#if-it-cant-be-taken-out), and run the command again. |
+| `failed` | If the source doesn't answer (`withdrawal_source_unavailable`), go back first. The check after that asks it again. With another `reason`, [repair the cause](withdraw-a-dataset.md#if-it-cant-be-taken-out), and run the command again. |
 
 Then go back:
 
@@ -184,7 +184,18 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 It moves the searches back to the old catalog and checks that it answers. **It worked if** it prints
 `rolled_back`, or `nothing_pending` when you run it once more. Otherwise, read `stage` and
-`exception`, repair the cause, and run it again. Then there are two ways to go on:
+`exception`, repair the cause, and run it again.
+
+<a id="ask-the-source-again"></a>**Before you open the site, ask the source once more** about the
+datasets of this catalog:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
+```
+
+**Go on only if** it prints `checked`. If the source doesn't answer, leave the site closed, and run
+the check again later. The table above explains `datasets_left`, `anomaly`, `skipped` and other
+faults. After an interrupted refresh, there are then two ways to go on:
 
 - **The machine has restarted:** leave the page on, and go on with step 5 of [After a restart of the
   machine](#after-a-restart-of-the-machine).
@@ -247,10 +258,11 @@ Keep the running version checked out. Let go of the refresh lock, because the co
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
 ```
 
-It checks the old catalog and its index, starts its search API if that is off, and moves the searches
-to it. Datasets that you or the hourly check have taken out stay out. **It worked if** it prints
-`restored` or `already_restored`. If you are also changing the program, continue with the
-older version now. Keep the page and both timers as they are.
+It checks the old catalog and its index, starts its search API if that is off, and moves the
+searches to it. Datasets that you or the hourly check have taken out stay out. **It worked if** it
+prints `restored` or `already_restored`. Then [ask the source](#ask-the-source-again), and open the
+site only after `checked`. If you are also changing the program, continue with the older version
+now. Keep the page and both timers as they are.
 
 **Until a night after a release ends with `refreshed`**, the site still searches the old
 catalog. If the previous slot belongs to another release, the command changes nothing and

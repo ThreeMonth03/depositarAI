@@ -300,7 +300,8 @@ once.
       serving catalog. [`site`](../operations.md) shows its day.
     - The numbers differ, and a night has ended with `refreshed` since: [restore the previous
       catalog](recovery.md#restore-the-previous-catalog) now, while the new program still runs. Go on
-      only after `restored` or `already_restored`. If that copy is gone, stop. Use a version that can
+      only after `restored` or `already_restored`, and open the site only after `checked`. If that
+      copy is gone, stop. Use a version that can
       read the serving catalog, or [rebuild](recovery.md#rebuild-from-empty-storage).
     - The catalog is wrong too: after such a night, restore the previous one in the same way. Before
       it, go back with the wrong one, and refresh it with the corrected version.

@@ -160,7 +160,8 @@ backup=    # the folder, without /commit
       the old version and its settings in step 5.
     - A refresh has switched since, and the new catalog is wrong or the old version can't read
       it. [Restore the previous catalog](recovery.md#restore-the-previous-catalog) now. Continue
-      only after `restored` or `already_restored`. If that copy is gone, rebuild in step 5.
+      only after `restored` or `already_restored`, and open the site only after `checked`. If that
+      copy is gone, rebuild in step 5.
 
 4. Copy the settings from before, and set `refresh: {enabled: false}` in the copy so that the
    timers stay off.

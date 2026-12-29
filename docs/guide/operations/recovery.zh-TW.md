@@ -146,7 +146,7 @@ as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" ch
 | `incomplete` 和 `datasets_left` | 時間不夠確認所有資料集。請再執行一次。 |
 | `anomaly` | 一次有太多資料集消失，因此指令沒有移除其中任何一個。請先查看來源，如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)（英文），再執行一次。如果是來源出錯，請等到來源修復。 |
 | `skipped` | 另一個程式正在使用同一個鎖。請等它結束，再執行一次。 |
-| `failed` | 如果來源沒有回應（`withdrawal_source_unavailable`），仍可切換回舊的資料集目錄，但網站必須維持關閉。等到來源恢復，而且這個指令顯示 `checked`，才能重新開放。如果是其他 `reason`，請先[排除原因](withdraw-a-dataset.md#if-it-cant-be-taken-out)（英文），再執行一次。 |
+| `failed` | 如果來源沒有回應（`withdrawal_source_unavailable`），請先切換回舊的資料集目錄，之後的檢查會再詢問來源。如果是其他 `reason`，請先[排除原因](withdraw-a-dataset.md#if-it-cant-be-taken-out)（英文），再執行一次。 |
 
 接著切換回舊的資料集目錄：
 
@@ -154,7 +154,15 @@ as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" ch
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
 ```
 
-這個指令會將搜尋切換回舊的資料集目錄，並確認它能正常回應。**顯示 `rolled_back` 就代表成功，** 再執行一次則會顯示 `nothing_pending`。如果是其他結果，請查看 `stage` 和 `exception`，排除原因後再執行一次。成功之後，請依情況繼續：
+這個指令會將搜尋切換回舊的資料集目錄，並確認它能正常回應。**顯示 `rolled_back` 就代表成功，** 再執行一次則會顯示 `nothing_pending`。如果是其他結果，請查看 `stage` 和 `exception`，排除原因後再執行一次。
+
+<a id="ask-the-source-again"></a>**重新開放網站之前，請再向來源確認一次**這份目錄中的資料集：
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
+```
+
+**顯示 `checked` 之後才能繼續。** 如果來源沒有回應，請讓網站維持關閉，稍後再執行一次。`datasets_left`、`anomaly`、`skipped` 和其他錯誤，請依照上表處理。如果剛才完成的是中斷的每晚更新，請依情況繼續：
 
 - **主機曾經重新啟動：** 不要關閉維護頁，請繼續[主機重新啟動之後](#after-a-restart-of-the-machine)的第 5 步。
 - **其他情形：** 請依照[修復完成後](#when-you-are-done)的步驟結束。
@@ -209,7 +217,7 @@ kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
 ```
 
-這個指令會檢查前一份資料集目錄和它的索引，必要時啟動它的搜尋 API，再將搜尋切換過去。你或每小時的檢查已經移除的資料集不會重新出現。**顯示 `restored` 或 `already_restored` 即代表成功。** 如果你也要退回舊版程式，現在就繼續安裝舊版。請保留維護頁，兩個排程都維持停用。
+這個指令會檢查前一份資料集目錄和它的索引，必要時啟動它的搜尋 API，再將搜尋切換過去。你或每小時的檢查已經移除的資料集不會重新出現。**顯示 `restored` 或 `already_restored` 即代表成功。** 接著請[向來源確認](#ask-the-source-again)，顯示 `checked` 之後才能重新開放網站。如果你也要退回舊版程式，現在就繼續安裝舊版。請保留維護頁，兩個排程都維持停用。
 
 **發行新版後，在某一晚的結果為 `refreshed` 之前，** 網站仍使用原來的資料集目錄。如果前一個 slot 屬於另一個版本，指令不會變更任何內容，並回傳 `{"status": "failed", "reason": "previous_release", ...}`。如果程式有問題，請保留目前的資料集目錄，退回舊版程式。如果資料集目錄也有問題，請修正來源後重新更新，或用你需要的版本重新建立資料集目錄。
 
@@ -371,4 +379,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: fb7b87396e8d -->
+<!-- English: 0d1b0a3b4daf -->
