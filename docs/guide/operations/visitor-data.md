@@ -150,7 +150,8 @@ the proof.
 
 Normally you delete no single record, because nobody can tell whose it is. But the privacy page of
 the site says that people can ask you to delete a question that has something to identify them. They
-write the words of it and the approximate time. **Answer within 30 days** whether you delete the
+write the words of it and the approximate time. On a site without language models, they write the
+approximate time and the filters that they set. **Answer within 30 days** whether you delete the
 search. In Taiwan, the rules for this are in Articles 11 and 13 of the Personal Data Protection Act.
 If you need longer, you can take up to 30 more days once, but you must tell the person in writing
 why. This page isn't legal advice.

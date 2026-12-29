@@ -106,4 +106,5 @@ def test_chart_advice_keeps_values_private(options, message):
     result = helm("--set-string", options)
     advice = helm_errors.explain(result.stderr.encode())
     assert message in advice
+    assert "invalid setting" not in advice
     assert "MARKER_MARKER" not in advice and "999000m" not in advice

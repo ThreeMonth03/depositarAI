@@ -28,7 +28,7 @@ Three things that you should know:
 Settle this before you start, because it can take longer than the rest:
 
 - **Who answers visitors.** The privacy page promises an answer within 30 days if somebody asks you
-  to delete a question that identifies them. In Taiwan, a [request for a
+  to delete a search. In Taiwan, a [request for a
   copy](visitor-data.md#somebody-asks-for-a-copy) has 15 days. So somebody has to read the mail to
   your address, also in the holidays, and [be able to delete a
   search](visitor-data.md#somebody-asks-you-to-delete-a-search).

@@ -14,6 +14,6 @@ helm() {
       ;;
     *"--revision 1 "*) return 1 ;;
     *"--revision 2 "* | *" broken "*) echo '{}' ;;
-    *) echo "{\"sourceRevision\": \"$COMMIT_OF_THE_SITE\"}" ;;
+    *) echo "{\"sourceRevision\": \"${COMMIT_OF_THE_SITE:?}\"}" ;;
   esac
 }

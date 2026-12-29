@@ -382,6 +382,9 @@ class RunbookTests(unittest.TestCase):
                 os.utime(note, (minutes, minutes))
             old, new = commits
             backup = f"{home}/my-site-before.3"
+            # The checkout can be at a version that never ran.
+            file.write_text("RECIPE_VERSION = 8\n")
+            bash(f"git add src && {COMMIT}")
             self.assertEqual(
                 [
                     f"1970-01-01 00:02 {home}/my-site-before.2/commit {new}",

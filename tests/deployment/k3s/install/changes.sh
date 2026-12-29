@@ -8,7 +8,7 @@ nano() { # What a person changes in the settings of the version before
 }
 
 go_back() { # The version before runs on the same data, and then the new one again.
-  local before
+  local before now
   names
   before=$(git -C "$HOME/depositarAI" rev-parse main)
   # That version never ran here, so make the copy that somebody would have of it.
@@ -19,7 +19,8 @@ go_back() { # The version before runs on the same data, and then the new one aga
   settings origin/main
   running=$(follow 'Go back to the version before' update-the-site.md |
     sed -n 's/^[0-9]* deployed .* //p')
-  [[ $running == "$(git -C "$HOME/depositarAI" rev-parse HEAD)" ]]
+  now=$(git -C "$HOME/depositarAI" rev-parse HEAD)
+  [[ $running == "$now" ]]
   follow 'Go back to the version before' update-the-site.md 2 | grep "/commit $before$"
   # The test knows the folder, and this site has no timers to stop.
   for block in 5 6 7; do
