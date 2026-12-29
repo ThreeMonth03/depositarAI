@@ -94,21 +94,28 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
 
         3月 is then March of the year of that search, and 3月到5月 is one
         condition instead of two. It takes the role of the words it overlaps.
+        Words that mean nothing there stay as they were read, for a notice.
         """
         request = turn.request.model_copy(update={"state": state})
         again = ReadMessage._read(turn, request)
+        found = [item for item in again.condition_mentions if item.values]
+        unused = (
+            replace(item, values=())
+            for item in read.condition_mentions
+            if not any(item.overlaps(other) for other in found)
+        )
+        mentions = tuple(sorted((*found, *unused), key=lambda it: it.span))
         planned = numbered(read.condition_mentions)
         fitting = {}
-        for key, item in numbered(again.condition_mentions).items():
-            start, end = item.span
+        for key, item in numbered(mentions).items():
             given = {
                 role
                 for old, role in roles.items()
-                if planned[old].span[0] < end and start < planned[old].span[1]
+                if planned[old].overlaps(item)
             }
             if len(given) == 1:
                 fitting[key] = given.pop()
-        return again, fitting
+        return again._replace(condition_mentions=mentions), fitting
 
     @staticmethod
     def _read(
