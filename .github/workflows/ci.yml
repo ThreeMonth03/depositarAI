@@ -48,7 +48,9 @@ jobs:
       contents: read
       packages: read
     container: &ci-image
-      # The preparation job checks the SHA-256 in this reference. Review by 2027-01-22.
+      # The preparation job returns a digest, which zizmor cannot see here.
+      # It checks the SHA-256 format and verifies published images from main.
+      # A local PR can build its own image. Review by 2027-01-13.
       image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
       credentials:
         username: ${{ github.actor }}

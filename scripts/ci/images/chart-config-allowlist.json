@@ -1,9 +1,9 @@
 [
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "The k3s Pods run without root, with the UID and GID of the account that owns their cache, private inputs and data. A number above 10000 needs a move of that data to a new owner and a test of every mount.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-27",
+    "reason": "The chart sets a non-root user and group for each Pod. These findings cover containers that inherit the site identity, which defaults to 1000. The installer sets it to the owner of the files. A change above 10000 needs a check of the mounted files, data and cache permissions.",
     "findings": [
       {
         "id": "KSV-0020",
@@ -159,9 +159,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-25",
-    "expires": "2027-01-22",
-    "reason": "Visitors reach the site through this listener, so it needs a port of the machine. Nothing else in the chart opens one. It binds one address, and the chart refuses 0.0.0.0. The NetworkPolicy office-to-origin lets in only the address in entry.proxy.vmCIDR. The nginx settings that a release writes accept only clients with a certificate whose fingerprint is in entry.proxy.clientFingerprints. The chart tests check the port, the address and the policy.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-14",
+    "reason": "The front machine needs one host port to reach the listener. The chart binds it to a specific IPv4 address and limits ingress to the single address in entry.proxy.frontMachineCIDR. The release configures nginx to require a client certificate and an approved fingerprint. Check those controls when changing the listener.",
     "findings": [
       {
         "id": "KSV-0024",
@@ -172,9 +172,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-25",
-    "expires": "2027-01-22",
-    "reason": "The listener for visitors runs without root, with the UID and GID of the site, like the other Pods. It has no data, so it could have a number above 10000. But every change of its Pod closes the entry for a moment, because only one listener can hold the port. So this waits for the next change of its image.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-28",
+    "reason": "The listener inherits the site user and group. It needs access to its TLS files and temporary cache. The Deployment uses Recreate because only one Pod can hold the port. Check the file permissions and plan the interruption with the next listener update.",
     "findings": [
       {
         "id": "KSV-0020",
@@ -190,9 +190,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-24",
-    "expires": "2027-01-22",
-    "reason": "Every night the refresh creates a search API with its ConfigMap and Secret, moves the Service to it, and deletes the old one. It also patches the list of public datasets and the notice. The Role gives one user the rights for this, only in the namespace of the site. The chart test compares all rights with one list.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-12",
+    "reason": "The refresh user creates and removes search Deployments, ConfigMaps and Secrets and switches the search Service. The Role limits Service and notice updates by name. Deployment changes and creation and deletion of Secrets and ConfigMaps cover the whole site namespace. Review these rights and the separate cluster-wide capacity reader before release.",
     "findings": [
       {
         "id": "KSV-0048",
@@ -218,9 +218,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "APISIX and Anubis come from their own registries. Each exception names the container and the exact digest of the reviewed image. The image scan and the tests of the public entry check a new digest.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-19",
+    "reason": "The public entry runs APISIX and Anubis from upstream images. Each finding matches one container, profile and digest. Check the new digest against the publisher, scan the image and test the entry before renewing an exception for a replacement.",
     "findings": [
       {
         "id": "KSV-0125",
@@ -238,9 +238,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "The monitoring images come from their own registries. Each exception names the container and the exact digest of the reviewed image. The image scan checks a new digest.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-20",
+    "reason": "The monitoring chart pins Grafana, Alloy, Loki and Prometheus by digest. The registry rule also checks the rendered container and namespace. Check each replacement against its publisher and scan it before reviewing the new finding.",
     "findings": [
       {
         "id": "KSV-0125",
@@ -318,9 +318,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-27",
-    "expires": "2027-01-22",
-    "reason": "The log collector asks Kubernetes which Pods the site has, and reads their logs from it. The chart turns the automatic token off and gives this one container a token that ends after an hour, at the only path where its Kubernetes client looks for it. The rule reports every mount at this path. The Role of the collector can only list Pods and read their logs. The chart tests check this mount, and that every workload turns the automatic token off.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-20",
+    "reason": "The chart disables automatic token mounting. Alloy gets a read-only projected token at the Kubernetes client path with a requested lifetime of one hour. Its Role allows get, list and watch for Pods and get for Pod logs. The rule reports the mount. Check the rights and token rotation with the next collector update.",
     "findings": [
       {
         "id": "KSV-0036",

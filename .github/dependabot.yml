@@ -11,8 +11,8 @@ updates:
       # Match the Node runtime major. Update the declarations with the runtime.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-      # typescript-eslint 8.77.0, the newest release, supports only TypeScript
-      # below 6.1. Review by 2027-01-22 (#952).
+      # The web parser still requires TypeScript below 6.1 in version 8.79.0.
+      # Check its peer range before raising the limit. Review by 2027-01-28.
       - dependency-name: typescript
         versions: [">=6.1.0"]
     schedule:

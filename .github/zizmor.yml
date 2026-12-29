@@ -1,5 +1,6 @@
 rules:
   self-repository:
-    # The rule asks for GitHub's new $/ syntax, which actionlint 1.7.12, the
-    # newest release, doesn't know. Review by 2027-01-22.
+    # Four calls use local reusable workflows at the caller's commit.
+    # The pinned actionlint rejects $/ and 1.7.12 still lacks it.
+    # Check actionlint issue 711. Review by 2027-01-28.
     disable: true
