@@ -88,6 +88,13 @@ def test_shared_year_months_give_the_same_coverage_as_the_search(
     }
 
 
+def test_invalid_shared_day_leaves_the_first_date_readable():
+    query = "找2020年1月1日至十十日的雨量"
+    day = "2020-01-01"
+    check_period(query, "2020年1月1日", (day, day))
+    assert stated_civil_periods(query) == {date_bounds(day)[:2]}
+
+
 @pytest.mark.parametrize("ending", range(1, 32))
 @pytest.mark.parametrize("sentence", ["{}的水質", "Water quality in {}"])
 def test_month_or_invalid_date(ending, sentence):

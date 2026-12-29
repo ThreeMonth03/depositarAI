@@ -702,8 +702,8 @@ def stated_date_literals(query: str):
         if (match["month"] or _dated_iso(match)) and (
             end := _shared_end(query, match)
         ):
-            value = _shared_end_value(match, end, year)
             try:
+                value = _shared_end_value(match, end, year)
                 yield end.span(), date_bounds(value)[:2]
             except ValueError:
                 continue
