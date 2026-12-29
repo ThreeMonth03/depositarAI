@@ -138,7 +138,6 @@ def select(checkout, packages, scratch, identity, revision):
     command = [
         "env",
         f"PYTHONPATH={checkout}/src",
-        f"CI_FULL_MAIN={os.environ.get('CI_FULL_MAIN', 'true')}",
         "/usr/bin/python3",
         "-B",
         "-m",
@@ -289,7 +288,7 @@ def check_environment(report: dict) -> dict[str, str]:
         "CI_BASE_SHA": report["base"],
         "CI_HEAD_SHA": report["commit"],
         "GITHUB_EVENT_NAME": report["event"],
-        "CI_FULL_MAIN": os.environ.get("CI_FULL_MAIN", "true"),
+        "CI_FULL_MAIN": "true",
         **CONTAINER_ENV,
     }
 

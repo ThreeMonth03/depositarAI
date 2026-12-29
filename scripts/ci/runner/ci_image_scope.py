@@ -15,8 +15,6 @@ from scripts.ci.runner.changed_scope import changed_jobs
 from scripts.ci.runner.ci_job import manifest
 
 WORKFLOWS = Path(".github/workflows")
-# After a merge, these repeat nothing that the pull request has tested.
-FULL_PUSH_WORKFLOWS = {"ci"}
 NO_IMAGE = (
     "your commits change no such image. To compare with an older commit, "
     "set CI_DEV_BASE=COMMIT"
@@ -89,14 +87,12 @@ def selected_checks(jobs, workflows, selectors, matrix):
 
 
 def scope(checkout: Path, base: str, head: str, event: str) -> dict:
-    full_main = (
-        "false" if os.environ.get("CI_FULL_MAIN") == "false" else "true"
-    )
     comparison = {
         "GITHUB_EVENT_NAME": event,
         "CI_BASE_SHA": base,
         "CI_HEAD_SHA": head,
-        "CI_FULL_MAIN": full_main,
+        # Only a hosted run after a merge leaves out what is tested already.
+        "CI_FULL_MAIN": "true",
     }
     jobs = manifest(checkout)
     workflows = {
@@ -105,8 +101,6 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
     }
     if event == "push":
         workflows["verify-main-tree"] = True
-    if event == "push" and full_main == "false":
-        workflows.update(dict.fromkeys(FULL_PUSH_WORKFLOWS, False))
     scoped_jobs = changed_jobs(comparison, cwd=checkout)
     images = container_scope.select_images(
         container_inventory.inventory(),

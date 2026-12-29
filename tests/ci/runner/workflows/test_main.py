@@ -11,8 +11,6 @@ from pathlib import Path
 
 import yaml
 
-from scripts.ci.runner import ci_image_scope
-
 from .fixtures import (
     DRAFT_GATE,
     ROOT,
@@ -25,7 +23,7 @@ from .fixtures import (
 FULL_PUSH_GATE = (
     "(github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')"
 )
-FULL_PUSH_WORKFLOWS = ci_image_scope.FULL_PUSH_WORKFLOWS
+FULL_PUSH_WORKFLOWS = {"ci"}
 
 
 class WorkflowSyntaxTests(unittest.TestCase):

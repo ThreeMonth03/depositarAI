@@ -314,6 +314,11 @@ class ScopeTests(unittest.TestCase):
                 ],
                 ["web-nginx"],
             )
+            env.update(GITHUB_EVENT_NAME="push", CI_FULL_MAIN="false")
+            self.assertEqual(
+                container_scope.select_images(self.images, env, cwd=repo),
+                [row for row in self.images if row["name"] == "web-nginx"],
+            )
             env["CI_BASE_SHA"] = head
             self.assertEqual(
                 container_scope.select_images(self.images, env, cwd=repo),
