@@ -88,10 +88,6 @@ def arguments(argv: list[str]) -> argparse.Namespace:
     )
     children = parser.add_subparsers(dest="action", required=True)
     children.add_parser("keys", help="print the key of the CI image")
-    children.add_parser(
-        "tag", help="print the image tag, which remote runners pull"
-    )
-    children.add_parser("build", help="build the image if its tag is absent")
     return parser.parse_args(argv)
 
 
@@ -139,7 +135,7 @@ def build(image_tag: str) -> str:
 def require_image(image_tag: str) -> str:
     identity = image_id(image_tag)
     if not identity:
-        raise ValueError(f"image {image_tag} is absent; run ci-image.sh build")
+        raise ValueError(f"image {image_tag} is absent")
     return identity
 
 
@@ -432,13 +428,9 @@ def cache_dir() -> Path:
 
 
 def main(argv: list[str]) -> int:
-    opts = arguments(argv)
+    arguments(argv)
     try:
-        if opts.action == "keys":
-            print(f"image_key={image_key(ROOT)}")
-        else:
-            image_tag = tag(ROOT)
-            print(image_tag if opts.action == "tag" else build(image_tag))
+        print(f"image_key={image_key(ROOT)}")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"ci-image.sh: {error}", file=sys.stderr)
         return 1
