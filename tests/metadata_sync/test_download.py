@@ -151,7 +151,7 @@ class DownloadTests(SyncFixture):
         )
 
     def test_a_receipt_forgets_a_record_that_is_no_longer_public(self):
-        refused = [dataset(number, language="eng") for number in (3, 4)]
+        refused = [dataset(number, language=5) for number in (3, 4)]
         private = dataset(4, private=True)
         # It can happen in the second scan, or in the first of a new attempt.
         downloads = (

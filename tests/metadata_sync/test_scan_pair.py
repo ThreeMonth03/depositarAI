@@ -40,7 +40,7 @@ class StabilityTests(unittest.TestCase):
             return scan_pair.stable_download(10, fetch)
 
     def test_both_scans_must_refuse_the_same_records(self):
-        bad, good = dataset(2, language="eng"), dataset(2)
+        bad, good = dataset(2, language=5), dataset(2)
         for second in (good, dataset(2, language=5, keywords="a")):
             pages = [
                 keyset_page([self.first, bad], None, scan.PAGE_ROWS),
@@ -57,7 +57,7 @@ class StabilityTests(unittest.TestCase):
 
     def test_a_failed_second_scan_keeps_the_counts_of_both(self):
         good = [self.first, *map(dataset, range(2, 8))]
-        bad = [self.first, *(dataset(n, language="eng") for n in range(2, 8))]
+        bad = [self.first, *(dataset(n, language=5) for n in range(2, 8))]
         with self.assertRaises(MetadataSourceError) as caught:
             self.stable(
                 [
@@ -78,7 +78,7 @@ class StabilityTests(unittest.TestCase):
 
     def test_a_timeout_in_the_second_scan_keeps_what_it_had(self):
         page = keyset_page(
-            [self.first, dataset(2, language="eng")], None, scan.PAGE_ROWS
+            [self.first, dataset(2, language=5)], None, scan.PAGE_ROWS
         )
         fetch = Mock(side_effect=[page, self.empty, page, TimeoutError()])
         with (

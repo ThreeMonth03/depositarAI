@@ -188,6 +188,7 @@ Three rules apply to a named field, even if the site uses the same name:
 
 - For keywords, languages and data types, a list can also come as JSON text, such as
   `["水", "water"]`. Other text counts as one entry. Blank text and empty lists have no value.
+  For `language`, this holds without a line in `fields`, too.
 - A date is a year, a month or a day: `2021`, `2021-05` or `2021-05-12`. A time after the day is left
   out. The search can't read other forms, such as `12/05/2021`.
 - The year 1 means that there is no date.

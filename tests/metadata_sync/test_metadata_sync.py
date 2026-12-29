@@ -32,7 +32,7 @@ class MetadataSyncTests(SyncFixture):
     def test_a_refused_record_stands_in_the_receipt_and_not_in_the_catalog(
         self,
     ):
-        self.rows.append(dataset(3, language="eng"))
+        self.rows.append(dataset(3, language=5))
         report = self.sync()
         self.assertEqual(2, report["document_count"])
         run = self.cache / "runs" / report["run_id"] / "result.json"
