@@ -5,6 +5,7 @@ from unittest.mock import patch
 from depositarai import private_io
 from depositarai.operations.documents import (
     batches,
+    controller,
     derivation,
     extractor,
     source,
@@ -101,6 +102,78 @@ class DerivationTests(DerivationFixture):
                 ):
                     self.derive(**options)
                 state.assert_not_called()
+
+    def test_a_late_proof_cannot_publish_a_profile(self):
+        publish = controller._publish
+        with patch.object(derivation.time, "monotonic", return_value=0) as now:
+
+            def finish_late(fd, name, value):
+                publish(fd, name, value)
+                if name != "tool.json":
+                    now.return_value = 1
+
+            with (
+                patch.object(controller, "_publish", finish_late),
+                self.assertRaisesRegex(
+                    derivation.DerivationError, "deadline_exceeded"
+                ),
+            ):
+                self.derive(wall_seconds=1)
+        self.assertEqual([], list((self.target / "profiles").iterdir()))
+        self.assertEqual([], list((self.target / "outcomes").iterdir()))
+
+    def test_a_late_profile_cannot_commit_an_outcome(self):
+        publish = controller.publish_profile
+        with patch.object(derivation.time, "monotonic", return_value=0) as now:
+
+            def finish_late(*args):
+                digest = publish(*args)
+                now.return_value = 1
+                return digest
+
+            with (
+                patch.object(controller, "publish_profile", finish_late),
+                self.assertRaisesRegex(
+                    derivation.DerivationError, "deadline_exceeded"
+                ),
+            ):
+                self.derive(wall_seconds=1)
+        self.assertEqual([], list((self.target / "outcomes").iterdir()))
+
+    def test_a_late_export_cannot_report_completion(self):
+        export = batches._export
+        with patch.object(derivation.time, "monotonic", return_value=0) as now:
+
+            def finish_late(*args):
+                result = export(*args)
+                now.return_value = 1
+                return result
+
+            with (
+                patch.object(batches, "_export", finish_late),
+                self.assertRaisesRegex(
+                    derivation.DerivationError, "deadline_exceeded"
+                ),
+            ):
+                self.derive(wall_seconds=1)
+
+    def test_a_late_derivation_stops_before_the_revision_check(self):
+        execute = derivation._execute
+        with patch.object(derivation.time, "monotonic", return_value=0) as now:
+
+            def finish_late(*args):
+                result = execute(*args)
+                now.return_value = 1
+                derivation.require_clean_revision.side_effect = AssertionError
+                return result
+
+            with (
+                patch.object(derivation, "_execute", finish_late),
+                self.assertRaisesRegex(
+                    derivation.DerivationError, "deadline_exceeded"
+                ),
+            ):
+                self.derive(wall_seconds=1)
 
     def test_twenty_resource_limit_uses_fixed_target_order(self):
         self.ids = [

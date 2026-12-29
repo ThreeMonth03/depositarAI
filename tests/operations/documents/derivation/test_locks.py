@@ -85,6 +85,25 @@ class DerivationTests(DerivationFixture):
     def test_replacement_cache_lock_never_becomes_held_proof(self):
         self.assert_lock_replacement_refused("cache")
 
+    def test_a_cache_lock_replaced_after_reading_blocks_publication(self):
+        read = cache.load
+        events = []
+
+        def replace(*args, **kwargs):
+            record = read(*args, **kwargs)
+            lock = self.origin / "acquisition"
+            self.enterContext(self.replacement_lock(lock, ".lock", events))
+            return record
+
+        with (
+            patch.object(cache, "load", replace),
+            self.assertRaises(derivation.DerivationError),
+        ):
+            self.derive()
+        self.assertEqual(["replacement exclusively held"], events)
+        self.assertEqual([], list((self.target / "profiles").iterdir()))
+        self.assertEqual([], list((self.target / "outcomes").iterdir()))
+
     def test_replacement_origin_lock_never_becomes_held_proof(self):
         self.assert_lock_replacement_refused("origin")
 
