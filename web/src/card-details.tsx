@@ -163,8 +163,7 @@ function Citation({ card }: { card: Card }) {
   const m = useMessages();
   const [failed, setFailed] = useState(false);
   const title = card.title.trim();
-  const url = safeDatasetUrl(card.url);
-  if (!url || !title) return null;
+  if (!safeDatasetUrl(card.url) || !title) return null;
   return (
     <>
       <button
@@ -173,7 +172,7 @@ function Citation({ card }: { card: Card }) {
         aria-label={m.labelled(m.cite, title)}
         onClick={() => {
           try {
-            downloadCitation(card, url);
+            downloadCitation(card);
             setFailed(false);
           } catch {
             setFailed(true);

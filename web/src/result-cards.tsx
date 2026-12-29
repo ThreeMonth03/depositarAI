@@ -543,7 +543,7 @@ export function ResultCard({
       <article
         className="result-card"
         id={id}
-        tabIndex={id ? -1 : undefined}
+        tabIndex={-1}
         aria-labelledby={title}
       >
         <div className="card-heading">

@@ -541,10 +541,8 @@ test("summary links belong to visible turns with a finished summary", () => {
   const closed = selectTurns([first, second]).results;
   expect(closed.get("first")?.summaryLink).toBeUndefined();
   const open = selectTurns([first, second], new Set([first.id])).results;
-  expect(open.get("first")?.summaryLink).toEqual({
-    href: "#overview-first",
-  });
-  expect(open.get("second")?.summaryLink?.href).toBe("#overview-second");
+  expect(open.get("first")?.summaryLink).toBe("#overview-first");
+  expect(open.get("second")?.summaryLink).toBe("#overview-second");
   const waiting = { ...second, overview: { state: "loading" as const } };
   expect(
     selectTurns([waiting]).results.get("second")?.summaryLink,

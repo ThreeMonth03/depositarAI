@@ -515,8 +515,8 @@ export function serializeCitations(
   };
 }
 
-export function downloadCitation(card: Card, url: string) {
-  downloadFile(serializeCitations([{ ...card, url }], "csl"));
+export function downloadCitation(card: Card) {
+  downloadFile(serializeCitations([card], "csl"));
 }
 
 /** Serialize one bounded file; exported_at is distinct from source observation. */

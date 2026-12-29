@@ -247,7 +247,7 @@ function ResultList({
           duplicates,
           heading,
         }}
-        {...sourceForCard(id, summaryLink && source)}
+        {...sourceForCard(id, summaryLink ? source : undefined)}
       >
         <CardDetails
           {...{ card, rank, applied, report }}
@@ -795,7 +795,7 @@ export function Results({
       {...filters.relaxChoices}
       sections={sections}
       topic={topic}
-      disabled={conditionEditor?.disabled ?? disabled}
+      disabled={disabled}
       onEdit={conditionEditor && guarded}
       onRelax={onRelax}
       editOmissions={view.editOmissions}

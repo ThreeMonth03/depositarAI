@@ -234,7 +234,7 @@ function SummaryFooter({
       {canExpand && (
         <button
           type="button"
-          className="text-action overview-toggle"
+          className="text-action"
           aria-controls={bodyId}
           aria-expanded={expanded}
           onClick={() => {

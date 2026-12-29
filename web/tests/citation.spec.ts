@@ -42,7 +42,7 @@ async function downloadText(card: Card) {
     value: { setTimeout() {} },
   });
   try {
-    downloadCitation(card, card.url);
+    downloadCitation(card);
     expect(files).toHaveLength(1);
     return await files[0].text();
   } finally {

@@ -83,7 +83,6 @@ export function CoverageMap({
         : m.mapLoading;
   return (
     <details
-      className="card-coverage"
       name="dataset-coverage"
       onToggle={(event) => {
         setOpen(event.currentTarget.open);
@@ -282,7 +281,7 @@ export default function MapSearch({
   return (
     <div className="map-search">
       <div className="map-toolbar">
-        <div className="condition-fields map-actions">
+        <div className="condition-fields">
           <button
             type="button"
             className="pill"

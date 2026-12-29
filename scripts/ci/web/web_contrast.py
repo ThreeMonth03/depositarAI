@@ -23,12 +23,6 @@ PAIRS = (
     ("accent", "home-glow", TEXT, "Home wordmark accent"),
     ("on-action", "action", TEXT, "Primary button labels"),
     ("on-action", "action-hover", TEXT, "Hovered and pressed primary labels"),
-    (
-        "warning-ink",
-        "warning-bg",
-        TEXT,
-        "Possible match and place-exclusion labels",
-    ),
     ("warning-ink", "surface", TEXT, "Unconfirmed condition note"),
     ("error-ink", "error-bg", TEXT, "Error notice"),
     ("error-ink", "surface", TEXT, "Trace, export and map errors"),

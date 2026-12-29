@@ -33,7 +33,7 @@ export type ResultView = {
   replaced: boolean;
   previousId?: string;
   nextId?: string;
-  summaryLink?: { href: string };
+  summaryLink?: string;
   announce: boolean;
   canRetry: boolean;
   showMore: boolean;
@@ -54,7 +54,7 @@ export function overviewAnchor(id: string) {
 function summaryLink({ overview, id }: SearchMessage) {
   if (overview?.state !== "ready" || !overview.sentences.length)
     return undefined;
-  return { href: "#" + overviewAnchor(id) };
+  return "#" + overviewAnchor(id);
 }
 
 function announceSummary(message: SearchMessage, announcing?: SearchMessage) {
@@ -170,7 +170,6 @@ function resultView(
   conditionTurn: SearchMessage | undefined,
 ): ResultView {
   const { search, status } = result;
-  const link = visible ? summaryLink(message) : undefined;
   const canChoosePlace = message === conditionTurn;
   const wording = editWording(message, result);
   return {
@@ -186,7 +185,7 @@ function resultView(
     ...wording,
     current,
     replaced,
-    summaryLink: link,
+    summaryLink: visible ? summaryLink(message) : undefined,
     announce: current && announceSummary(message, announcing),
     canRetry: current && canRequestSummary(message.overview),
     showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),

@@ -17,7 +17,7 @@ export function PopupPanel({
   label,
   children,
   ...details
-}: Pick<ComponentProps<"details">, "id" | "className" | "onToggle"> & {
+}: Pick<ComponentProps<"details">, "className" | "onToggle"> & {
   panel: RefObject<HTMLDetailsElement | null>;
   look: "pill" | "text-action";
   label: string;
