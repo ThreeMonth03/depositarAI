@@ -122,6 +122,19 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("api_version", wire["result"]["search"])
         self.assertEqual(wire["condition_editor"], wire["condition_tools"])
 
+    async def test_an_incomplete_snapshot_is_no_saved_reply(self):
+        store = RedisSessions("fixture", "fixture")
+        self.addAsyncCleanup(store.close)
+        _, packed = previous_release("2" * 32, {"topic": "water"})
+        for value, saved in (
+            (packed, True),
+            (packed[:-1], False),
+            (packed + packed, False),
+        ):
+            with mock.patch.object(store, "_call", return_value=value):
+                reply = await store._read_snapshot("key", "1" * 32)
+            self.assertEqual(saved, reply is not None)
+
 
 class OverviewRestoreTests(unittest.IsolatedAsyncioTestCase):
     async def test_retry_only_restores_the_original_empty_slot(self):

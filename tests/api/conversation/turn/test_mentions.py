@@ -473,11 +473,16 @@ def test_numbers_follow_the_written_order():
         ("雨量，花蓮要、台中不要", ["", "exclude"]),
         ("花蓮和台中不需要，台南需要", ["exclude", "exclude", ""]),
         ("不要台中、花蓮", ["exclude", "exclude"]),
+        ("不要嘉義、不要臺南", ["exclude", "exclude"]),
         ("台北市、台北市都不要", ["exclude"]),
         ("台中、花蓮、台中都不要", ["exclude", "exclude"]),
         ("rainfall in Hualien, not Taichung", ["", "exclude"]),
         ("rainfall, Taichung not needed, Tainan needed", ["exclude", ""]),
         ("rainfall for Tainan but not Taichung", ["", "exclude"]),
+        (
+            "除了台北以外，也要台南，不要高雄",
+            ["refused_twice", "", "exclude"],
+        ),
     ],
 )
 def test_a_refusal_covers_only_the_places_beside_it(query, cues):
@@ -715,9 +720,11 @@ def test_not_only_refuses_nothing(query, cues):
         ("不要莫內也不要但丁", ["莫內", "但丁"]),
         ("海龜，不要照片但不要莫內", ["照片", "莫內"]),
         ("exclude photos but exclude maps", ["photos", "maps"]),
+        ("不要水鳥的資料", ["水鳥"]),
+        ("不要水鳥的照片", []),
     ],
 )
-def test_each_of_two_refused_subjects_counts(query, names):
+def test_which_subjects_a_question_refuses(query, names):
     found = [query[slice(*span)] for span, _ in subject_refusals(query)]
     assert [name.strip() for name in found] == names
 

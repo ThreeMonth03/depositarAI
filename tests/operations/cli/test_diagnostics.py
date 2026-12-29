@@ -4,7 +4,10 @@ import io
 import json
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import patch
 
+from depositarai.operations import cli
+from depositarai.operations.documents import batches, extractor
 from tests.support.cli import LauncherProbe
 
 
@@ -48,10 +51,8 @@ class CLIStartupTests(LauncherProbe):
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
         from depositarai.operations.documents import (
-            batches,
             controller,
             derivation,
-            extractor,
             sets,
         )
         from depositarai.operations.metadata_sync import errors
@@ -90,8 +91,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
         )
 
     def test_fixed_owners_keep_their_exact_class_and_command_boundaries(self):
-        from depositarai.operations import cli
-
         for error_type, code, command in self.owners():
             with self.subTest(owner=error_type.__module__):
                 for allowed in (
@@ -109,8 +108,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
     def test_matching_module_and_name_or_inheritance_do_not_grant_ownership(
         self,
     ):
-        from depositarai.operations import cli
-
         for error_type, code, command in self.owners():
             for base, owner in (
                 (ValueError, error_type.__module__),
@@ -130,8 +127,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                     )
 
     def test_only_one_exact_public_string_argument_can_be_a_diagnostic(self):
-        from depositarai.operations import cli
-
         class HostileText(str):
             def __eq__(self, other):
                 raise AssertionError(
@@ -165,9 +160,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
     ):
         import builtins
         import importlib
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
 
         class HostileOwner(str):
             def __eq__(self, other):
@@ -229,11 +221,6 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
     )
 
     def invoke_failure(self, error, command):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
-        from depositarai.operations.documents import batches
-
         arguments = [
             "profile-resources",
             "run",
@@ -279,20 +266,14 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
             self.assertNotIn(private, errors)
 
     def test_registered_codes_are_exact_reviewed_literals(self):
-        from depositarai.operations.documents import extractor
-
         self.assertEqual(self.CODES, extractor.ERROR_CODES)
 
     def test_fixed_codes_reach_actual_cli_failure_json_and_exit(self):
-        from depositarai.operations.documents import extractor
-
         for code in sorted(self.CODES):
             with self.subTest(code=code):
                 self.assert_failure(extractor.ExtractorError(code), code)
 
     def test_unknown_text_arguments_and_noncanonical_types_stay_private(self):
-        from depositarai.operations.documents import extractor
-
         class DerivedExtractorError(extractor.ExtractorError):
             pass
 
@@ -332,8 +313,6 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
                 self.assert_failure(error)
 
     def test_wrong_command_keeps_fixed_extractor_codes_generic(self):
-        from depositarai.operations.documents import extractor
-
         for code in sorted(self.CODES):
             with self.subTest(code=code):
                 self.assert_failure(
@@ -341,7 +320,6 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
                 )
 
     def test_synthetic_nul_report_preserves_its_fixed_cli_diagnostic(self):
-        from depositarai.operations.documents import extractor
         from tests.support.extractor import report
 
         value = report()

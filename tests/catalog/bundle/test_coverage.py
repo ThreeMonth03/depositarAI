@@ -172,7 +172,13 @@ class TitleCoverageTests(unittest.TestCase):
             with self.subTest(join=join):
                 periods = filename_periods([f"2015{join}2020.csv"], "2024")
                 self.assertIn((2015, 2020), periods)
-        for names in (["2015.csv", "2020.csv"], ["2015_2020.csv"]):
+        for names in (
+            ["2015.csv", "2020.csv"],
+            ["2015_2020.csv"],
+            # An index names its base year too.
+            ["2015=100 2015-2020.csv"],
+            ["2015-2020 2015=100.csv"],
+        ):
             self.assertEqual(
                 {(2015, 2015), (2020, 2020)}, filename_periods(names, "2024")
             )
@@ -229,6 +235,11 @@ class TitleCoverageTests(unittest.TestCase):
             # Agreeing mentions merge; a coarser one widens the period.
             ("計畫(108~109年度) 教育訓練-109年金蘋果獎", ("2019", "2020")),
             ("114年度鳥類監測-114年5月", ("2025", "2025")),
+            ("114年1月1日與114年1月", ("2025-01", "2025-01")),
+            ("114年5月31日與114年5月", ("2025-05", "2025-05")),
+            ("110年5月來水量", ("2021-05", "2021-05")),
+            ("108~109年度來水量", ("2019", "2020")),
+            ("110至99年及111年度", ("2022", "2022")),
             ("100年來最大豪雨：113年度災後調查", ("2024", "2024")),
         ):
             with self.subTest(title=title):

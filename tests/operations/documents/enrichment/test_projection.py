@@ -7,9 +7,8 @@ from unittest.mock import patch
 
 from depositarai.catalog import metadata, rows
 from depositarai.catalog.build import normalize
-from depositarai.operations.documents import enrichment, sets
+from depositarai.operations.documents import enrichment
 from depositarai.operations.metadata_sync.options import SyncPolicy
-from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from tests.support.profile_import import (
     DATASET,
     RESOURCE,
@@ -33,20 +32,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
                 "input_sha256": result["input_sha256"],
             },
         )
-        path = self.publish()
-        selected = self.single_set(path)
-        record = json.loads(selected.read_bytes())
-        with (
-            patch.object(sets, "read", return_value=(record, "a" * 64)),
-            patch.object(
-                enrichment,
-                "_read_profile",
-                return_value=(path.stem, self.profile),
-            ),
-        ):
-            report = self.sync(
-                selection=ProfileSelection(profile_set=selected)
-            )
+        report = self.import_memory_profile()
         (row,) = report["resource_profiles"]["resources"]
         self.assertEqual(RESOURCE, row["resource_id"])
         self.assertEqual(1, row["omitted_columns"])
@@ -186,9 +172,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
                 side_effect=AssertionError("resource extraction"),
             ),
         ):
-            result = self.sync(
-                selection=ProfileSelection(profile_set=selected)
-            )
+            result = self.import_set(selected)
 
         document, entry = self.sealed_profile(result)
         text = "서울 大氣 데이터 " + "水" * 308 + "澎湖縣,資料 PDF 2023 年"
@@ -210,11 +194,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             patch.object(metadata, "join_cjk_file_text", side_effect=str),
             patch.object(normalize, "join_cjk_file_text", side_effect=str),
         ):
-            legacy = self.sync(
-                selection=ProfileSelection(
-                    profile_set=self.single_set(profile)
-                )
-            )
+            legacy = self.import_set(self.single_set(profile))
         old_document, old_entry = self.sealed_profile(legacy)
         self.assertIn("澎 湖 縣", old_entry["index_text"])
 

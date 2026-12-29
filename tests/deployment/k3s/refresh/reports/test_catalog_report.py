@@ -67,6 +67,7 @@ class CatalogReport(CatalogFixture):
             check, html = self.page(row["id"])
             total += check.score
             lines = self.report("--dataset", row["id"]).splitlines()
+            self.assertTrue(lines[0].startswith(f"Dataset {row['id']} · "))
             self.assertIn(f"<strong>{check.score:g}</strong>", html)
             self.assertTrue(
                 lines[0].endswith(f"· {check.score:g} of 10 points")

@@ -167,6 +167,14 @@ def test_a_county_on_a_multi_county_card_can_support_a_place():
     assert words not in item["text"]
 
 
+def test_a_town_at_the_end_of_a_publisher_name_keeps_its_source():
+    record = dataset(organization="Tamsui District")
+    claim = "published by Tamsui District"
+    [item] = shown(draft(1, claim), datasets=[record], english=True)
+    assert claim in item["text"]
+    assert item["field"] == "publisher"
+
+
 class PlaceTests(unittest.TestCase):
     def test_a_question_cannot_supply_a_place(self):
         for title, query, words in (

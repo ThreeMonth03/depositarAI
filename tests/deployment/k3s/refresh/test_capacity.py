@@ -35,8 +35,7 @@ class CapacityTests(RefreshFixture):
         self.assertIn("Make room", result["next_step"])
         self.assertEqual(1, result["missing_bytes"])
         self.assertEqual(1, refresh_status.last_refresh()["missing_bytes"])
-        self.assertFalse((self.root / record.STATE).exists())
-        self.assertFalse(self.patches)
+        self.assert_no_journal_or_switch()
         with patch.object(
             refresh_status, "STATUS_FILE", self.root / "last-run.json"
         ):

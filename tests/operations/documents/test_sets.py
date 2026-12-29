@@ -12,11 +12,13 @@ from unittest.mock import patch
 
 from depositarai import private_io
 from depositarai.operations.documents import controller, sets
+from tests.support.document_storage import external_storage
 
 
 class DocumentSetTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(external_storage(self.root))
         self.fd = private_io.open_directory(self.root)
         self.addCleanup(os.close, self.fd)
         self.rows = [

@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 from depositarai.catalog.build.builder import build_bundle
 from depositarai.operations.documents import (
-    batches,
     extractor,
     sets,
     source,
@@ -65,18 +64,10 @@ class BatchTests(BatchFixture):
             source, "_run", side_effect=guarded_transport
         ) as run:
             report = self.run_batch()
-            self.assertEqual(
-                tuple(
-                    report[key]
-                    for key in (
-                        "status",
-                        "profile_count",
-                        "pending_count",
-                        "failed_count",
-                    )
-                ),
-                ("completed", 2, 0, 0),
-            )
+            self.assertEqual("completed", report["status"])
+            self.assertEqual(2, report["profile_count"])
+            self.assertEqual(0, report["pending_count"])
+            self.assertEqual(0, report["failed_count"])
             self.assertEqual(
                 [call.args[0][-1] for call in run.call_args_list], list(urls)
             )
@@ -139,9 +130,7 @@ class BatchTests(BatchFixture):
         self.assertEqual(
             [call.args[0][-1] for call in run.call_args_list], [good]
         )
-        row = json.loads(
-            (self.state / "outcomes" / (self.ids[0] + ".json")).read_bytes()
-        )
+        row = self.outcome(0)
         self.assertEqual(
             (row["status"], row["code"], row["attempt"]),
             ("failed", "document_source_url_malformed", 1),
@@ -160,7 +149,7 @@ class BatchTests(BatchFixture):
                 }
             ],
         )
-        report = batches.status(self.state, self.plan_sha)
+        report = self.status()
         self.assertEqual(
             (report["status"], report["retryable_count"]), ("partial", 0)
         )
@@ -183,19 +172,11 @@ class BatchTests(BatchFixture):
                 self.assertEqual(
                     caught.exception.args, ("document_source_fetch_failed",)
                 )
-                row = json.loads(
-                    (
-                        self.state / "outcomes" / (self.ids[0] + ".json")
-                    ).read_bytes()
-                )
+                row = self.outcome(0)
                 self.assertEqual(
                     (row["status"], row["attempt"]), ("running", 1)
                 )
-                self.assertFalse(
-                    (
-                        self.state / "outcomes" / (self.ids[1] + ".json")
-                    ).exists()
-                )
+                self.assertFalse(self.outcome_path(1).exists())
                 self.assertEqual(list((self.state / "profiles").iterdir()), [])
                 self.assertEqual(
                     list(self.state.glob("profile-set-*.json")), []

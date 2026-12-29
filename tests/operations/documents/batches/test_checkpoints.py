@@ -57,15 +57,14 @@ class BatchTests(BatchFixture):
             self.assertRaises(KeyboardInterrupt),
         ):
             self.run_batch()
-        first = batches.status(self.state, self.plan_sha)
+        first = self.status()
         self.assertEqual(
             (first["profile_count"], first["pending_count"]), (1, 1)
         )
         with patch.object(
             extractor, "helper_exists", return_value=True
         ) as active:
-            with self.assertRaisesRegex(batches.BatchError, "helper_active"):
-                self.run_batch()
+            self.assert_run_refused("helper_active")
         active.assert_called_once_with(calls[-1])
         self.assertEqual(self.fetch.call_count, 1)
         with patch.object(extractor, "helper_exists", return_value=False):
@@ -90,8 +89,7 @@ class BatchTests(BatchFixture):
             (final["status"], final["attempted_count"]), ("completed", 3)
         )
         self.assertEqual(self.fetch.call_count, 23)
-        with self.assertRaisesRegex(batches.BatchError, "options_invalid"):
-            self.run_batch(max_resources=21)
+        self.assert_run_refused("options_invalid", max_resources=21)
 
     def test_outcome_commit_failure_cannot_claim_completion(self):
         self.prepare()
@@ -109,7 +107,7 @@ class BatchTests(BatchFixture):
             self.assertRaisesRegex(batches.BatchError, "state_invalid"),
         ):
             self.run_batch()
-        report = batches.status(self.state, self.plan_sha)
+        report = self.status()
         self.assertEqual(
             (report["profile_count"], report["pending_count"]), (0, 2)
         )
@@ -141,17 +139,13 @@ class BatchTests(BatchFixture):
         before = {
             path: path.stat().st_mtime_ns for path in self.state.rglob("*")
         }
-        self.assertEqual(
-            batches.status(self.state, self.plan_sha)["status"], "completed"
-        )
+        self.assertEqual(self.status()["status"], "completed")
         self.assertEqual(
             before,
             {path: path.stat().st_mtime_ns for path in self.state.rglob("*")},
         )
         for path in self.state.glob("profile-set-*.json"):
             path.unlink()
-        self.assertTrue(
-            batches.status(self.state, self.plan_sha)["export_pending"]
-        )
+        self.assertTrue(self.status()["export_pending"])
         self.assertEqual(self.run_batch()["status"], "completed")
         self.assertEqual(self.fetch.call_count, 2)

@@ -40,8 +40,7 @@ class ReleaseTests(ReleaseFixture):
             fake.applied["spec"]["strategy"] = {"type": "Recreate"}
 
         self.change = change
-        fake, code, _, err = self.run_release("helm-first")
-        self.assertEqual(0, code, err)
+        fake, _ = self.successful_release("helm-first")
         row = fake.live[ROUTED]
         self.assertEqual("12", settings(row)["LIMIT"])
         self.assertEqual({"type": "Recreate"}, row["spec"]["strategy"])
@@ -204,19 +203,13 @@ class ReleaseTests(ReleaseFixture):
         )
         for flag in flags.split():
             with self.subTest(flag=flag):
-                fake, code, _, err = self.run_release(
-                    "helm-first", options=(flag,)
-                )
-                self.assertEqual(1, code)
-                self.assertEqual([], fake.mutations)
+                _, err = self.refused_release("helm-first", options=(flag,))
                 self.assertIn("Helm transaction option", err)
 
     def test_helm_only_release_refuses_non_seed_service_selector(self):
         for mode in ("helm-first", "rendered-non-seed"):
             with self.subTest(mode=mode):
-                fake, code, _, err = self.run_release(mode, slot="")
-                self.assertEqual(1, code)
-                self.assertEqual([], fake.mutations)
+                _, err = self.refused_release(mode, slot="")
                 self.assertIn(
                     "Service selector for a later copy requires a slot", err
                 )

@@ -99,6 +99,7 @@ class IndexFilterTests(unittest.TestCase):
             ("2020", "2021", "2020-06", "2022"),
             ("2020", "2022", "2019", "2022-06"),
             ("2020", "2022", "2021", None),
+            ("2020", "2022", None, "2021"),
         ):
             coverage = {"start": start, "end": end, "status": "complete"}
             asked = {"start": low, "end": high}

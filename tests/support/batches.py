@@ -124,5 +124,18 @@ class BatchFixture(unittest.TestCase):
         self.plan_sha = result["plan_sha256"]
         return result
 
+    def outcome_path(self, index: int):
+        return self.state / "outcomes" / (self.ids[index] + ".json")
+
+    def outcome(self, index: int):
+        return json.loads(self.outcome_path(index).read_bytes())
+
+    def status(self):
+        return batches.status(self.state, self.plan_sha)
+
+    def assert_run_refused(self, reason: str, **options):
+        with self.assertRaisesRegex(batches.BatchError, reason):
+            self.run_batch(**options)
+
     def run_batch(self, **options):
         return batches.run(self.bundle, self.state, self.plan_sha, **options)

@@ -5,10 +5,10 @@ from copy import deepcopy
 
 from depositarai.operations.documents import (
     batches,
-    derivation,
     enrichment,
 )
 from tests.support.derivation import DATASET, DerivationFixture
+from tests.support.document_storage import snapshot
 
 
 class DerivationTests(DerivationFixture):
@@ -19,9 +19,9 @@ class DerivationTests(DerivationFixture):
         from depositarai.operations.documents import sets
 
         bodies = self.terminal_profiles()
-        before = self.snapshot(self.origin)
+        before = snapshot(self.origin)
         target_caches = {
-            name: self.snapshot(self.target / name)
+            name: snapshot(self.target / name)
             for name in ("acquisition", "extractions")
         }
         report = self.derive()
@@ -45,9 +45,9 @@ class DerivationTests(DerivationFixture):
         )
         self.assertEqual(report["fresh_acquisitions"], 0)
         self.assertEqual(report["parser_executions"], 0)
-        self.assertEqual(self.snapshot(self.origin), before)
-        for name, snapshot in target_caches.items():
-            self.assertEqual(self.snapshot(self.target / name), snapshot)
+        self.assertEqual(snapshot(self.origin), before)
+        for name, files in target_caches.items():
+            self.assertEqual(snapshot(self.target / name), files)
         self.assertEqual(len(list((self.target / "derivations").iterdir())), 4)
         for identifier, status in self.terminal_statuses.items():
             old = self.profile(self.origin, identifier)
@@ -102,17 +102,21 @@ class DerivationTests(DerivationFixture):
         self.assertNotIn("Original water", json.dumps(contexts))
         self.assertNotIn("fixtureValue", json.dumps(contexts))
 
-    def test_missing_and_failed_source_rows_stay_in_target_denominator(self):
-        missing = self.origin / "outcomes" / (self.ids[0] + ".json")
-        missing.unlink()
-        failed_path = self.origin / "outcomes" / (self.ids[1] + ".json")
-        failed = json.loads(failed_path.read_bytes())
+    def unfinished_outcome(self, path):
+        row = json.loads(path.read_bytes())
         for field in (
             "profile_sha256",
             "acquisition_cache_hit",
             "extraction_cache_hit",
         ):
-            failed.pop(field)
+            row.pop(field)
+        return row
+
+    def test_missing_and_failed_source_rows_stay_in_target_denominator(self):
+        missing = self.origin / "outcomes" / (self.ids[0] + ".json")
+        missing.unlink()
+        failed_path = self.origin / "outcomes" / (self.ids[1] + ".json")
+        failed = self.unfinished_outcome(failed_path)
         failed.update(status="failed", code="document_source_http_failed")
         self.write(failed_path, failed)
         report = self.derive()
@@ -139,30 +143,15 @@ class DerivationTests(DerivationFixture):
 
     def test_uncertain_source_outcome_refuses_without_helper_probe(self):
         path = self.origin / "outcomes" / (self.ids[0] + ".json")
-        value = json.loads(path.read_bytes())
-        for field in (
-            "profile_sha256",
-            "acquisition_cache_hit",
-            "extraction_cache_hit",
-        ):
-            value.pop(field)
+        value = self.unfinished_outcome(path)
         value["status"] = "running"
         self.write(path, value)
-        with self.assertRaisesRegex(
-            derivation.DerivationError, "source_incomplete"
-        ):
-            self.derive()
-        self.assertEqual(list((self.target / "profiles").iterdir()), [])
+        self.assert_derivation_refused("source_incomplete")
+        self.assert_no_profiles()
 
     def test_existing_target_failure_is_not_implicitly_retried(self):
         source_path = self.origin / "outcomes" / (self.ids[0] + ".json")
-        failed = json.loads(source_path.read_bytes())
-        for field in (
-            "profile_sha256",
-            "acquisition_cache_hit",
-            "extraction_cache_hit",
-        ):
-            failed.pop(field)
+        failed = self.unfinished_outcome(source_path)
         failed.update(
             plan_sha256=self.bplan,
             status="failed",

@@ -169,6 +169,23 @@ class ConversationHTTPTests(PlannerHTTPCase):
 
 
 class PlanningBoundaryTests(PlanningCase):
+    def test_two_failed_plans_leave_the_words_of_the_question(self):
+        reply = self.scripted_turn(
+            "氣候",
+            {"error": "planner_incomplete"},
+            BackendFailure(),
+            first_search=True,
+        )
+        self.assertEqual("degraded", reply.status)
+        self.assertEqual("氣候", reply.state.topic)
+
+    def test_a_filter_without_a_plan_applies_and_is_logged(self):
+        with self.assertLogs(level="WARNING") as log:
+            reply = self.scripted_turn("2013 年", BackendFailure())
+        self.assertEqual("ok", reply.status)
+        self.assertEqual("2013", reply.state.time.start)
+        self.assertIn("conversation_unplanned", "".join(log.output))
+
     def test_a_forgotten_subject_gets_one_more_question(self):
         for query, topic, roles in (
             (

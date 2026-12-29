@@ -23,7 +23,6 @@ from depositarai.api.retrieval.results import (
     MAX_SNIPPET_CHARS,
     TOP_K,
     ResultError,
-    ValidatedSearch,
 )
 from depositarai.api.retrieval.schemas import Card
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
@@ -32,6 +31,7 @@ from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.query import normalize_query
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.public_models import PublicCard
+from tests.api.retrieval.fixtures.search import validated_report
 from tests.support.dataset_fixtures import IDS, formats, report, result
 
 
@@ -236,9 +236,7 @@ class RetrievalResultTests(unittest.TestCase):
         source = report("water", count=1)
         row = source["results"][0]
         row.update(title="River levels", notes="**River levels**.")
-        found = ValidatedSearch.from_report(
-            "water", source, conditions={}, manifest_sha256="b" * 64
-        )
+        found = validated_report("water", source)
         self.assertEqual("", found.cards()[0]["snippet"])
         self.assertEqual("**River levels**.", found.rows[0]["notes"])
 
@@ -264,9 +262,7 @@ class RetrievalResultTests(unittest.TestCase):
             f"## 資料 **{notes}** [手冊](https://example.test/guide)"
         )
         expected[0] = f"資料 {expected[0]} 手冊"
-        found = ValidatedSearch.from_report(
-            query, source, conditions={}, manifest_sha256="b" * 64
-        )
+        found = validated_report(query, source)
         self.assertEqual(
             [snippet.encode() for snippet in expected],
             [card["snippet"].encode() for card in found.cards()],
@@ -280,9 +276,7 @@ class RetrievalResultTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 repeats = limit // len(fragment) + 1
                 source["results"][0]["notes"] = (fragment * repeats)[:limit]
-                found = ValidatedSearch.from_report(
-                    query, source, conditions={}, manifest_sha256="b" * 64
-                )
+                found = validated_report(query, source)
                 with patch.object(
                     results,
                     "_MARKDOWN_HEADING",
@@ -304,9 +298,7 @@ class RetrievalResultTests(unittest.TestCase):
         ):
             with self.subTest(cut=cut, size=len(notes)):
                 source["results"][0]["notes"] = notes
-                found = ValidatedSearch.from_report(
-                    "水質", source, conditions={}, manifest_sha256="b" * 64
-                )
+                found = validated_report("水質", source)
                 card = Card.model_validate(
                     {
                         **found.cards()[0],
@@ -358,9 +350,7 @@ class RetrievalResultTests(unittest.TestCase):
         query = "ＥＲＡ５／WRF？"
         source = report(query)
         source["results"][0]["notes"] = "資料" * 2000
-        found = ValidatedSearch.from_report(
-            query, source, conditions={}, manifest_sha256="b" * 64
-        )
+        found = validated_report(query, source)
         cards = found.cards()
         self.assertEqual(len(cards), TOP_K)
         self.assertEqual(
@@ -397,9 +387,7 @@ class RetrievalResultTests(unittest.TestCase):
             with self.subTest(licence=licence):
                 source = report("水質", count=1)
                 source["results"][0].update(licence=licence, resource_count=0)
-                (card,) = ValidatedSearch.from_report(
-                    "水質", source, conditions={}, manifest_sha256="b" * 64
-                ).cards()
+                (card,) = validated_report("水質", source).cards()
                 self.assertEqual(
                     (licence, 0), (card["licence"], card["file_count"])
                 )
@@ -416,9 +404,7 @@ class RetrievalResultTests(unittest.TestCase):
                 source = report("水質", count=1)
                 source["results"][0]["licence"] = licence
                 with self.assertRaises(ResultError):
-                    ValidatedSearch.from_report(
-                        "水質", source, conditions={}, manifest_sha256="b" * 64
-                    )
+                    validated_report("水質", source)
 
     def test_resource_context_is_required_grounded_bounded_and_copied(self):
         source = report("水質", count=1)
@@ -431,9 +417,7 @@ class RetrievalResultTests(unittest.TestCase):
             "excerpt": "",
         }
         source["results"][0]["resource_context"] = [copy.deepcopy(context)]
-        found = ValidatedSearch.from_report(
-            "水質", source, conditions={}, manifest_sha256="b" * 64
-        )
+        found = validated_report("水質", source)
         source["results"][0]["resource_context"][0]["columns"].clear()
         cards = found.cards()
         self.assertEqual(cards[0]["resource_context"], [context])
@@ -460,9 +444,7 @@ class RetrievalResultTests(unittest.TestCase):
             else:
                 invalid["results"][0]["resource_context"] = value
             with self.subTest(value=value), self.assertRaises(ResultError):
-                ValidatedSearch.from_report(
-                    "水質", invalid, conditions={}, manifest_sha256="b" * 64
-                )
+                validated_report("水質", invalid)
 
     def test_format_match_is_checked_and_detached_from_the_report(self):
         wanted = {"formats": formats(["PDF"])}
@@ -470,9 +452,7 @@ class RetrievalResultTests(unittest.TestCase):
         row = source["results"][0]
         read = {"name": "levels", "reason": "read", "format": "PDF"}
         row["format_match"] = dict(read)
-        found = ValidatedSearch.from_report(
-            "水質", source, conditions=wanted, manifest_sha256="b" * 64
-        )
+        found = validated_report("水質", source, conditions=wanted)
         row["format_match"].clear()
         found.cards()[0]["format_match"].clear()
         self.assertEqual(read, found.cards()[0]["format_match"])
@@ -498,9 +478,7 @@ class RetrievalResultTests(unittest.TestCase):
 
         def reject(case, malformed):
             with self.subTest(case=case), self.assertRaises(ResultError):
-                ValidatedSearch.from_report(
-                    query, malformed, conditions={}, manifest_sha256="b" * 64
-                )
+                validated_report(query, malformed)
 
         for field, value in (
             ("manifest_sha256", "c" * 64),
@@ -611,15 +589,11 @@ class RetrievalResultTests(unittest.TestCase):
         for value in (None, True):
             if value is not None:
                 source["vector_fallback"] = value
-            found = ValidatedSearch.from_report(
-                "water", source, conditions={}, manifest_sha256="b" * 64
-            )
+            found = validated_report("water", source)
             self.assertIs(found.vector_fallback, value is True)
         source["vector_fallback"] = False
         with self.assertRaises(ResultError):
-            ValidatedSearch.from_report(
-                "water", source, conditions={}, manifest_sha256="b" * 64
-            )
+            validated_report("water", source)
 
     def test_canonical_percent_encoded_slug_and_resource_count_boundary(self):
         query = "臺灣資料"
@@ -631,9 +605,7 @@ class RetrievalResultTests(unittest.TestCase):
             + urllib.parse.quote(slug, safe="")
         )
         boundary["results"][0]["resource_count"] = 100_000
-        found = ValidatedSearch.from_report(
-            query, boundary, conditions={}, manifest_sha256="b" * 64
-        )
+        found = validated_report(query, boundary)
         self.assertEqual(
             found.cards()[0]["url"], boundary["results"][0]["url"]
         )
@@ -641,9 +613,7 @@ class RetrievalResultTests(unittest.TestCase):
         too_large = copy.deepcopy(boundary)
         too_large["results"][0]["resource_count"] = 100_001
         with self.assertRaises(ResultError):
-            ValidatedSearch.from_report(
-                query, too_large, conditions={}, manifest_sha256="b" * 64
-            )
+            validated_report(query, too_large)
         for dot_slug in (".", ".."):
             invalid = copy.deepcopy(boundary)
             invalid["results"][0]["name"] = dot_slug
@@ -651,9 +621,7 @@ class RetrievalResultTests(unittest.TestCase):
                 "https://data.depositar.io/dataset/" + dot_slug
             )
             with self.subTest(slug=dot_slug), self.assertRaises(ResultError):
-                ValidatedSearch.from_report(
-                    query, invalid, conditions={}, manifest_sha256="b" * 64
-                )
+                validated_report(query, invalid)
 
     def test_builtin_boundary_rejects_container_and_scalar_subclasses(self):
         class LyingList(list):
@@ -670,17 +638,13 @@ class RetrievalResultTests(unittest.TestCase):
             [result(i, 1.0 / i) for i in range(1, 7)]
         )
         with self.assertRaises(ResultError):
-            ValidatedSearch.from_report(
-                query, six_rows, conditions={}, manifest_sha256="b" * 64
-            )
+            validated_report(query, six_rows)
         evil_scalar = report(query)
         evil_scalar["results"][0]["notes"] = EvilString(
             "private scalar detail"
         )
         with self.assertRaises(ResultError) as caught:
-            ValidatedSearch.from_report(
-                query, evil_scalar, conditions={}, manifest_sha256="b" * 64
-            )
+            validated_report(query, evil_scalar)
         self.assertNotIn("private scalar detail", str(caught.exception))
 
     def test_retrieval_text_must_be_safe_utf8_nfkc_without_controls(self):
@@ -690,9 +654,7 @@ class RetrievalResultTests(unittest.TestCase):
             source["results"][0]["title"] = text
             with self.subTest(text=text):
                 self.assertEqual(
-                    ValidatedSearch.from_report(
-                        query, source, conditions={}, manifest_sha256="b" * 64
-                    ).cards()[0]["title"],
+                    validated_report(query, source).cards()[0]["title"],
                     text,
                 )
         prohibited = (
@@ -719,59 +681,38 @@ class RetrievalResultTests(unittest.TestCase):
             malformed = report(query)
             malformed["results"][0]["title"] = text
             with self.subTest(text=repr(text)), self.assertRaises(ResultError):
-                ValidatedSearch.from_report(
-                    query, malformed, conditions={}, manifest_sha256="b" * 64
-                )
+                validated_report(query, malformed)
 
     def test_empty_results_and_actual_maximum_remain_supported(self):
         query = "資料"
         self.assertEqual(
-            ValidatedSearch.from_report(
-                query,
-                report(query, count=0),
-                conditions={},
-                manifest_sha256="b" * 64,
-            ).cards(),
+            validated_report(query, report(query, count=0)).cards(),
             [],
         )
         tied = report(query, count=2)
         for row in tied["results"]:
             row["rank_fusion_score"] = 0.5
-        found = ValidatedSearch.from_report(
-            query, tied, conditions={}, manifest_sha256="b" * 64
-        )
+        found = validated_report(query, tied)
         self.assertEqual(
             [card["dataset_id"] for card in found.cards()], IDS[:2]
         )
         # The worker can return twice the page size for ranking.
         for maximum in (20, 40):
             with self.subTest(maximum=maximum):
-                full = ValidatedSearch.from_report(
-                    query,
-                    report(query, count=maximum),
-                    maximum=maximum,
-                    conditions={},
-                    manifest_sha256="b" * 64,
+                full = validated_report(
+                    query, report(query, count=maximum), maximum=maximum
                 )
                 self.assertEqual(len(full.cards()), maximum)
         for maximum in (False, 0, MAX_RETRIEVED + 1):
             with self.subTest(maximum=maximum), self.assertRaises(ResultError):
-                ValidatedSearch.from_report(
-                    query,
-                    report(query),
-                    maximum=maximum,
-                    conditions={},
-                    manifest_sha256="b" * 64,
-                )
+                validated_report(query, report(query), maximum=maximum)
 
     def test_validated_nested_collections_do_not_alias_the_report_or_cards(
         self,
     ):
         query = "氣候資料"
         source = report(query)
-        found = ValidatedSearch.from_report(
-            query, source, conditions={}, manifest_sha256="b" * 64
-        )
+        found = validated_report(query, source)
         source["results"][0]["resource_formats"].clear()
         source["results"][0]["temporal_coverage"]["start"] = "1900"
         self.assertEqual(found.cards()[0]["resource_formats"], ["CSV", "PDF"])
@@ -789,18 +730,16 @@ class RetrievalResultTests(unittest.TestCase):
         row = source["results"][0]
         row["language"] = [f"lang-{n}" for n in range(32)]
         row["presentation"] = {"filename_years": [1950, 2099]}
-        found = ValidatedSearch.from_report(
-            "氣候", source, conditions={}, manifest_sha256="b" * 64
-        )
+        found = validated_report("氣候", source)
         card = found.cards()[0]
         self.assertEqual(card["language"], row["language"])
         self.assertEqual(card["presentation"], row["presentation"])
+        with self.assertRaises(ResultError):
+            results.validate_result({**row, "language": "English"})
         for years in ([1949], [2100], [1950, 1950]):
             with self.subTest(years=years), self.assertRaises(ResultError):
                 row["presentation"] = {"filename_years": years}
-                ValidatedSearch.from_report(
-                    "氣候", source, conditions={}, manifest_sha256="b" * 64
-                )
+                validated_report("氣候", source)
 
     def test_temporal_coverage_preserves_precision_and_exposes_all_statuses(
         self,
@@ -825,9 +764,7 @@ class RetrievalResultTests(unittest.TestCase):
                         **shown,
                     }
                     source["results"][0]["temporal_coverage"] = coverage
-                    card = ValidatedSearch.from_report(
-                        "氣候", source, conditions={}, manifest_sha256="b" * 64
-                    ).cards()[0]
+                    card = validated_report("氣候", source).cards()[0]
                     self.assertEqual(card["temporal_coverage"], coverage)
                     self.assertEqual(
                         card["metadata_modified"], "2026-09-10T00:00:00"
@@ -840,9 +777,7 @@ class RetrievalResultTests(unittest.TestCase):
             "source": "title",
         }
         source["results"][0]["temporal_coverage"] = coverage
-        card = ValidatedSearch.from_report(
-            "氣候", source, conditions={}, manifest_sha256="b" * 64
-        ).cards()[0]
+        card = validated_report("氣候", source).cards()[0]
         self.assertEqual(card["temporal_coverage"], coverage)
 
     def test_malformed_or_inconsistent_temporal_coverage_fails_closed(self):
@@ -896,15 +831,11 @@ class RetrievalResultTests(unittest.TestCase):
                 source = report("氣候", count=1)
                 source["results"][0]["temporal_coverage"] = coverage
                 with self.assertRaises(ResultError):
-                    ValidatedSearch.from_report(
-                        "氣候", source, conditions={}, manifest_sha256="b" * 64
-                    )
+                    validated_report("氣候", source)
         source = report("氣候", count=1)
         del source["results"][0]["temporal_coverage"]
         with self.assertRaises(ResultError):
-            ValidatedSearch.from_report(
-                "氣候", source, conditions={}, manifest_sha256="b" * 64
-            )
+            validated_report("氣候", source)
 
     def test_empty_conditions_bind_the_same_report_contract(
         self,
@@ -916,21 +847,11 @@ class RetrievalResultTests(unittest.TestCase):
         ):
             with self.subTest(conditions=conditions):
                 source = report("水質", conditions=conditions)
-                found = ValidatedSearch.from_report(
-                    "水質",
-                    source,
-                    conditions=conditions,
-                    manifest_sha256="b" * 64,
-                )
+                found = validated_report("水質", source, conditions=conditions)
                 self.assertEqual(len(found.cards()), TOP_K)
                 different = {"formats": formats(["ZIP"])}
                 with self.assertRaises(ResultError):
-                    ValidatedSearch.from_report(
-                        "水質",
-                        source,
-                        conditions=different,
-                        manifest_sha256="b" * 64,
-                    )
+                    validated_report("水質", source, conditions=different)
 
 
 if __name__ == "__main__":

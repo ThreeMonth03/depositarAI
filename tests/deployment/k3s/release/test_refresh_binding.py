@@ -76,8 +76,7 @@ class RefreshBindingTests(ReleaseFixture):
             self.assertNotIn("approval", output.getvalue())
 
     def test_release_moves_binding_and_retry_keeps_the_same_file(self):
-        fake, code, out, err = self.run_release("helm-first")
-        self.assertEqual(0, code, err)
+        fake, out = self.successful_release("helm-first")
         self.assertTrue(fake.version.request.called)
         self.assertTrue(fake.binding_replaced)
         self.assertEqual(["download"], fake.cache)
@@ -98,10 +97,7 @@ class RefreshBindingTests(ReleaseFixture):
                 "refresh_source_revision"
             ],
         )
-        retry, code, _, err = self.run_release(
-            "helm-first", binding=fake.binding
-        )
-        self.assertEqual(0, code, err)
+        retry, _ = self.successful_release("helm-first", binding=fake.binding)
         self.assertEqual(fake.binding, retry.binding)
         self.assertFalse(retry.binding_replaced)
 

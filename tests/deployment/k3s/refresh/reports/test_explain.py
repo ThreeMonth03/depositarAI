@@ -165,13 +165,16 @@ def test_untrusted_condition_is_never_printed(site, capsys):
     assert "private words" not in capsys.readouterr().out
 
 
-def test_each_form_explains_its_own_cut_before_the_numbers(site, capsys):
+@pytest.mark.parametrize("checked", [40, 60])
+def test_each_form_explains_its_own_cut_before_the_numbers(
+    site, capsys, checked
+):
     site.reply = {
         "reason": "candidate",
         "rank": 42,
         "limit": 40,
         "list_limit": 20,
-        "checked": 40,
+        "checked": checked,
         "joined_limit": 40,
         "forms": [
             {
@@ -197,7 +200,8 @@ def test_each_form_explains_its_own_cut_before_the_numbers(site, capsys):
     assert output.index("joined") < output.index("42")
     assert output.index("list") < output.index("21")
     assert "雨量" in output and "rain" in output
-    assert "11" in output and "20" in output and "40" in output
+    assert "first 20 to a joined list of 40" in output
+    assert f"read {checked}." in output
     assert "of these in the record: none" in output
     assert "rank by words 21, by meaning none" in output
     assert "rank by words none, by meaning 11" in output
@@ -228,6 +232,16 @@ def test_the_joined_rank_only_appears_if_it_differs(site, capsys):
     site.reply["joined_rank"] = 2
     assert run(site) == 0
     assert "Rank in the joined list 2" in answer(capsys)
+
+
+@pytest.mark.parametrize(
+    ("flag", "prefix"),
+    [("plain", "Plain search."), ("fallback", "Reranking failed.")],
+)
+def test_a_search_that_lost_a_model_says_so_first(site, capsys, flag, prefix):
+    site.reply[flag] = True
+    assert run(site) == 0
+    assert answer(capsys).startswith(prefix + " Beyond the page.")
 
 
 def test_the_largest_public_rank_is_printed(site, capsys):

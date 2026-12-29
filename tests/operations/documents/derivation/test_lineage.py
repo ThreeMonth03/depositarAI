@@ -9,6 +9,7 @@ from depositarai.operations.documents import (
     derivation,
 )
 from tests.support.derivation import REVISION, DerivationFixture
+from tests.support.document_storage import snapshot
 
 
 class DerivationTests(DerivationFixture):
@@ -18,10 +19,10 @@ class DerivationTests(DerivationFixture):
         self.replace_profile(self.ids[0], profile)
         with self.assertRaises(derivation.DerivationError):
             self.derive()
-        self.assertEqual(list((self.target / "profiles").iterdir()), [])
+        self.assert_no_profiles()
 
     def test_derive_preserves_origin_and_records_real_new_provenance(self):
-        before = self.snapshot(self.origin)
+        before = snapshot(self.origin)
         report = self.derive()
         self.assertEqual(report["derived_count"], 3)
         self.assertEqual(report["status"], "completed")
@@ -29,7 +30,7 @@ class DerivationTests(DerivationFixture):
         self.assertEqual(
             report["verified_body_bytes"], 2 * len(self.csv) + len(self.pdf)
         )
-        self.assertEqual(self.snapshot(self.origin), before)
+        self.assertEqual(snapshot(self.origin), before)
         self.assertEqual(
             batches.status(self.target, self.bplan)["status"], "completed"
         )
@@ -97,8 +98,8 @@ class DerivationTests(DerivationFixture):
         ):
             with self.assertRaises(KeyboardInterrupt):
                 self.derive()
-        self.assertEqual(list((self.target / "outcomes").iterdir()), [])
-        evidence = self.snapshot(self.target / "derivations")
+        self.assert_no_outcomes()
+        evidence = snapshot(self.target / "derivations")
         self.assertEqual(len(evidence), 1)
         self.assertEqual(self.derive()["status"], "completed")
         for path, data in evidence.items():
@@ -119,8 +120,8 @@ class DerivationTests(DerivationFixture):
         with patch.object(derivation, "_lineage", side_effect=replaced):
             with self.assertRaises(derivation.DerivationError):
                 self.derive()
-        self.assertEqual(list((self.target / "outcomes").iterdir()), [])
-        self.assertEqual(list((self.target / "profiles").iterdir()), [])
+        self.assert_no_outcomes()
+        self.assert_no_profiles()
 
     def test_replaced_evidence_directory_cannot_complete_outcome(self):
         actual = controller.publish_profile
@@ -136,7 +137,7 @@ class DerivationTests(DerivationFixture):
         with patch.object(controller, "publish_profile", side_effect=replaced):
             with self.assertRaises(derivation.DerivationError):
                 self.derive()
-        self.assertEqual(list((self.target / "outcomes").iterdir()), [])
+        self.assert_no_outcomes()
 
     def test_corrupt_orphan_lineage_is_not_overwritten_on_resume(self):
         with patch.object(
@@ -149,7 +150,7 @@ class DerivationTests(DerivationFixture):
         with self.assertRaises(derivation.DerivationError):
             self.derive(max_resources=1)
         self.assertEqual(path.read_bytes(), b"corrupt")
-        self.assertEqual(list((self.target / "outcomes").iterdir()), [])
+        self.assert_no_outcomes()
 
     def test_profile_publisher_cannot_break_the_lineage_link(self):
         with patch.object(
@@ -157,4 +158,4 @@ class DerivationTests(DerivationFixture):
         ):
             with self.assertRaises(derivation.DerivationError):
                 self.derive(max_resources=1)
-        self.assertEqual(list((self.target / "outcomes").iterdir()), [])
+        self.assert_no_outcomes()

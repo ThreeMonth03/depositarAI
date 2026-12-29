@@ -3,12 +3,14 @@ provenance."""
 
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.operations.documents import controller, extractor, source
+from tests.support.document_storage import snapshot
 from tests.support.extraction import csv_result
 
 from .operator_identity import ROOT_CASES, root_identity
@@ -65,19 +67,18 @@ class DocumentProfileTests(unittest.TestCase):
                     container_name="depositarai-extract-" + "e" * 32,
                 )
             finally:
-                import os
-
                 os.close(profiles)
                 os.close(extractions)
+
+    def parser(self):
+        return patch.object(extractor, "extract", return_value=self.result)
 
     def test_extraction_reuse_preserves_bound_profile_and_private_payload(
         self,
     ):
         with (
             patch.object(source, "acquire", return_value=self.acquired),
-            patch.object(
-                extractor, "extract", return_value=self.result
-            ) as parse,
+            self.parser() as parse,
         ):
             first = self.process()
             second = self.process()
@@ -120,8 +121,6 @@ class DocumentProfileTests(unittest.TestCase):
                     list((self.root / "state/extractions").iterdir()), []
                 )
             finally:
-                import os
-
                 os.close(extractions)
 
     def test_root_identities_refuse_even_when_extraction_is_cached(self):
@@ -132,17 +131,11 @@ class DocumentProfileTests(unittest.TestCase):
                     patch.object(
                         source, "acquire", return_value=self.acquired
                     ),
-                    patch.object(
-                        extractor, "extract", return_value=self.result
-                    ),
+                    self.parser(),
                 ):
                     self.process()
                     self.assertTrue(self.process()["extraction_cache_hit"])
-            before = {
-                path.relative_to(state): path.read_bytes()
-                for path in state.rglob("*")
-                if path.is_file()
-            }
+            before = snapshot(state)
             for case in ROOT_CASES:
                 with (
                     self.subTest(cached=cached, root_identity=case),
@@ -178,21 +171,12 @@ class DocumentProfileTests(unittest.TestCase):
                     ):
                         operation.assert_not_called()
                 self.assertEqual(state.exists(), cached)
-                self.assertEqual(
-                    before,
-                    {
-                        path.relative_to(state): path.read_bytes()
-                        for path in state.rglob("*")
-                        if path.is_file()
-                    },
-                )
+                self.assertEqual(before, snapshot(state))
 
     def test_policy_change_reextracts_cached_material(self):
         with (
             patch.object(source, "acquire", return_value=self.acquired),
-            patch.object(
-                extractor, "extract", return_value=self.result
-            ) as parse,
+            self.parser() as parse,
         ):
             self.process()
             parse.return_value = dict(self.result, columns=[])
@@ -203,9 +187,7 @@ class DocumentProfileTests(unittest.TestCase):
     def test_corrupt_extraction_cache_is_not_silently_rebuilt(self):
         with (
             patch.object(source, "acquire", return_value=self.acquired),
-            patch.object(
-                extractor, "extract", return_value=self.result
-            ) as parse,
+            self.parser() as parse,
         ):
             self.process()
             path = next((self.root / "state/extractions").glob("*.json"))

@@ -144,6 +144,18 @@ def test_disabled_even_with_a_leftover_file(tmp_path, monkeypatch):
     assert request(settings, "/catalog").status_code == 404
 
 
+@pytest.mark.parametrize(
+    "data", [b"", b"\x1f\x8b", gzip.compress(b"data", mtime=0)]
+)
+def test_a_catalog_needs_a_readable_header_with_a_date(
+    tmp_path, monkeypatch, data
+):
+    archive = tmp_path / ARCHIVE[1:]
+    archive.write_bytes(data)
+    monkeypatch.setattr(catalog_page, "FILE", archive)
+    assert request(SETTINGS, "/catalog").status_code == 404
+
+
 def test_site_and_hash(tmp_path, monkeypatch):
     archive = tmp_path / ARCHIVE[1:]
     database = write(tmp_path, package(1))

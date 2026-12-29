@@ -549,6 +549,34 @@ class ReleaseFixture(unittest.TestCase):
     # It can also change the cluster and the chart before the release.
     change = None
 
+    def successful_release(self, mode, **options):
+        """Run a release to its end. Return the cluster and the output."""
+        fake, code, out, err = self.run_release(mode, **options)
+        self.assertEqual(0, code, err)
+        return fake, out
+
+    def refused_release(self, mode, **options):
+        """Run a release that stops before it changes the cluster."""
+        fake, code, out, err = self.run_release(mode, **options)
+        self.assertEqual(1, code, err)
+        self.assertEqual([], fake.mutations)
+        return out, err
+
+    def change_after(self, command, change):
+        """Change the cluster right after this stand-in command has run."""
+
+        def prepare(fake):
+            run = getattr(fake, command)
+
+            def run_and_change(*args):
+                result = run(*args)
+                change(fake)
+                return result
+
+            setattr(fake, command, run_and_change)
+
+        self.change = prepare
+
     def run_release(
         self,
         mode,

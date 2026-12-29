@@ -7,7 +7,7 @@ from types import MappingProxyType, SimpleNamespace
 from unittest.mock import Mock, patch
 
 from depositarai.api.retrieval import index, pipeline
-from depositarai.api.retrieval.results import ValidatedSearch
+from tests.api.retrieval.fixtures.search import validated_report
 from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
@@ -101,12 +101,8 @@ class IndexPipelineTests(unittest.TestCase):
                         "development", "b" * 64, Path("/catalog"), Path("key")
                     ),
                 )
-                found = ValidatedSearch.from_report(
-                    "氣候",
-                    result,
-                    conditions=conditions,
-                    manifest_sha256="b" * 64,
-                    maximum=1,
+                found = validated_report(
+                    "氣候", result, conditions=conditions, maximum=1
                 )
                 self.assertEqual(
                     [row["dataset_id"]], [r["dataset_id"] for r in found.rows]
@@ -189,13 +185,7 @@ class IndexPipelineTests(unittest.TestCase):
             client.calls,
         )
         # The envelope still identifies the user's own query.
-        found = ValidatedSearch.from_report(
-            "air quality",
-            result,
-            conditions={},
-            manifest_sha256="b" * 64,
-            maximum=20,
-        )
+        found = validated_report("air quality", result, maximum=20)
         self.assertEqual(
             [rows[0]["dataset_id"], rows[1]["dataset_id"]],
             [value["dataset_id"] for value in found.rows],

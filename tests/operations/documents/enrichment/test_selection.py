@@ -9,7 +9,6 @@ from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations.documents import enrichment
 from depositarai.operations.metadata_sync.options import SyncPolicy
-from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from tests.support.profile_import import (
     DATASET,
     ProfileImportFixture,
@@ -22,15 +21,9 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         self,
     ):
         path = self.publish()
-        enriched = self.sync(
-            settings=SyncPolicy(ttl_seconds=3600),
-            selection=ProfileSelection(profile_set=self.single_set(path)),
-        )
+        enriched = self.import_warm_set(self.single_set(path))
         plain = self.sync(settings=SyncPolicy(ttl_seconds=3600))
-        again = self.sync(
-            settings=SyncPolicy(ttl_seconds=3600),
-            selection=ProfileSelection(profile_set=self.single_set(path)),
-        )
+        again = self.import_warm_set(self.single_set(path))
         self.assertEqual(4, self.fetches)
         self.assertTrue(
             all(item["cache_hit"] for item in (enriched, plain, again))
@@ -56,12 +49,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             with self.assertRaisesRegex(
                 enrichment.EnrichmentError, "provenance_invalid"
             ):
-                self.sync(
-                    settings=SyncPolicy(ttl_seconds=3600),
-                    selection=ProfileSelection(
-                        profile_set=self.single_set(path)
-                    ),
-                )
+                self.import_warm_set(self.single_set(path))
         self.assertEqual(path.read_bytes(), before)
 
     def test_changed_metadata_requires_a_new_profile_receipt_not_relabeling(
@@ -69,11 +57,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
     ):
         self.rows[0]["title"] = "New catalog source"
         with self.assertRaises(enrichment.EnrichmentError):
-            self.sync(
-                selection=ProfileSelection(
-                    profile_set=self.single_set(self.publish())
-                )
-            )
+            self.import_set(self.single_set(self.publish()))
 
     def test_snapshot_replacement_after_import_keeps_staged_candidate(
         self,
@@ -103,12 +87,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             with self.assertRaisesRegex(
                 enrichment.EnrichmentError, "source_mismatch"
             ):
-                self.sync(
-                    settings=SyncPolicy(ttl_seconds=3600),
-                    selection=ProfileSelection(
-                        profile_set=self.single_set(self.publish())
-                    ),
-                )
+                self.import_warm_set(self.single_set(self.publish()))
         self.assertEqual(before, (self.cache / "latest.json").read_bytes())
 
     def test_more_than_twenty_profiles_seal_and_omission_returns_metadata_only(
@@ -126,10 +105,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
                 side_effect=AssertionError("parser"),
             ),
         ):
-            result = self.sync(
-                settings=SyncPolicy(ttl_seconds=3600),
-                selection=ProfileSelection(profile_set=path),
-            )
+            result = self.import_warm_set(path)
         report = result["resource_profiles"]
         self.assertEqual(21, report["included_count"])
         self.assertEqual(0, report["failed_count"])
@@ -166,8 +142,5 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         with self.assertRaisesRegex(
             enrichment.EnrichmentError, "profile_invalid"
         ):
-            self.sync(
-                settings=SyncPolicy(ttl_seconds=3600),
-                selection=ProfileSelection(profile_set=path),
-            )
+            self.import_warm_set(path)
         self.assertEqual(before, (self.cache / "latest.json").read_bytes())

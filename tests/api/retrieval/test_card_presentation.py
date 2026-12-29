@@ -16,6 +16,21 @@ from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 
 class CardPresentationTests(CardPresentationFixture):
+    def test_a_full_card_keeps_the_first_file_description(self):
+        self.metadata["resources"] = [
+            {"name": "2021.csv", "description": "河口逐日鹽度"},
+            {"name": "2022.csv", "description": "河口逐日水溫"},
+        ]
+        both = self.presentation()
+        self.assertEqual(2, len(both["file_descriptions"]))
+        with patch.object(
+            presentation_metadata,
+            "MAX_CARD_PRESENTATION_BYTES",
+            presentation_metadata.card_presentation_bytes(both) - 1,
+        ):
+            [first] = self.presentation()["file_descriptions"]
+        self.assertEqual("河口逐日鹽度", first["text"])
+
     def test_short_description_and_filename_year_are_separate(self):
         self.metadata["resources"] = [
             {"name": "2021.csv", "description": "河口逐日鹽度"},

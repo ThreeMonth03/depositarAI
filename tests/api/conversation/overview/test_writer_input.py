@@ -55,6 +55,21 @@ def test_a_shared_value_and_flag_stay_together_at_the_cut():
     assert columns == [*names[:14], *names[15:17]]
 
 
+@pytest.mark.parametrize(
+    ("prefix", "suffix"),
+    [
+        ([], [f"water station {i}" for i in range(18)]),
+        # Without its neighbour, "station" loses the last place to "rain".
+        ([f"station depth water rain {i}" for i in range(14)], ["rain"]),
+    ],
+)
+def test_a_specific_column_keeps_its_less_specific_neighbour(prefix, suffix):
+    names = [*prefix, "station", "station depth", *suffix]
+    sent = overview.model_input("station depth water rain", [tables(names)])
+    [file] = json.loads(sent)["datasets"][0]["resources"]
+    assert file["columns"] == names[:16]
+
+
 def test_link_labels_reach_the_writer_before_both_description_cuts():
     link = '[測站](https://example.test/a_(b) "guide")'
     title = "水質 [試辦](未核定)"

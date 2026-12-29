@@ -241,6 +241,10 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("203.0.113.0/25", edge["apisix.yaml"])
         self.assertIn("proxy_ssl_verify on;", edge["antibot-nginx.conf"])
         self.assertIn("ssl_verify_client on;", edge["config.yaml"])
+        # The TLS server of the gateway hands each request to the gateway.
+        [listener] = json.loads(edge["config.yaml"])["apisix"]["node_listen"]
+        target = f"proxy_pass http://{listener['ip']}:{listener['port']};"
+        self.assertIn(target, edge["config.yaml"])
         self.assertIn("listen 127.0.0.1:9443 ssl;", edge["config.yaml"])
         # The catalog file passes two servers here. Both wait for a slow
         # visitor.

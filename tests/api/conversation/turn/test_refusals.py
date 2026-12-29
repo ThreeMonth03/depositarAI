@@ -17,11 +17,8 @@ from depositarai.api.conversation.turn.roles import (
     plain_roles,
 )
 from depositarai.api.conversation.wire.types import SearchState
+from tests.api.conversation.fixtures.mentions import CLOCK
 
-CLOCK = {
-    "reference_time": "2025-06-18T09:00:00+08:00",
-    "timezone": "Asia/Taipei",
-}
 FIRST = SearchState()
 FOLLOW_UP = SearchState.model_validate(
     {"topic": "沙丘", "formats": {"mode": "any", "include": ["KML"]}}

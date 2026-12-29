@@ -79,10 +79,14 @@ class ExportTests(RefreshFixture):
         self.assertFalse(refresh_export.offered(self.root).exists())
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
 
-    def test_quiet_night_rebuilds_a_damaged_archive(self):
+    def first_download(self):
+        """Run the first night, and return the file that it offers."""
         self.set_window()
         self.run_cli()
-        path = refresh_export.offered(self.root)
+        return refresh_export.offered(self.root)
+
+    def test_quiet_night_rebuilds_a_damaged_archive(self):
+        path = self.first_download()
         expected = self.downloaded()
         data = path.read_bytes()
         path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
@@ -95,9 +99,7 @@ class ExportTests(RefreshFixture):
         )
 
     def test_quiet_night_keeps_the_download_until_the_revision_changes(self):
-        self.set_window()
-        self.run_cli()
-        path = refresh_export.offered(self.root)
+        path = self.first_download()
         before = path.read_bytes()
         stamp = path.stat().st_mtime_ns
         self.set_window(day=16)
@@ -207,9 +209,7 @@ class ExportTests(RefreshFixture):
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
 
     def test_busy_export_leaves_the_download_and_alarm_alone(self):
-        self.set_window()
-        self.run_cli()
-        path = refresh_export.offered(self.root)
+        path = self.first_download()
         before = path.read_bytes()
         with (
             private_io.locked_directory(self.root),
@@ -222,9 +222,7 @@ class ExportTests(RefreshFixture):
         self.assertEqual("", stderr.getvalue())
 
     def test_export_failure_removes_the_file_before_releasing_the_lock(self):
-        self.set_window()
-        self.run_cli()
-        path = refresh_export.offered(self.root)
+        path = self.first_download()
         original = Path.unlink
 
         def remove(file, **kwargs):

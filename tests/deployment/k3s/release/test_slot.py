@@ -1,7 +1,6 @@
 """Before the upgrade, Helm gets the slot that the refresh chose."""
 
 from copy import deepcopy
-from unittest.mock import patch
 
 from depositarai.operations.deployment.release import commands
 from depositarai.operations.deployment.release import run as release
@@ -18,8 +17,7 @@ from .stand_in_commands import (
 
 class SlotTests(ReleaseFixture):
     def test_promotion_syncs_incumbent_values_before_upgrade(self):
-        fake, code, out, err = self.run_release("helm-first", promoted=True)
-        self.assertEqual(0, code, err)
+        fake, out = self.successful_release("helm-first", promoted=True)
         [listing] = [a for a, _ in fake.calls if a[0] == "list"]
         self.assertNotIn("--all", listing)
         self.assertIn("--pending", listing)
@@ -46,8 +44,7 @@ class SlotTests(ReleaseFixture):
     def test_interrupted_slot_sync_rolls_forward(self):
         for mode in ("resume-failed", "resume-pending"):
             with self.subTest(mode=mode):
-                fake, code, out, err = self.run_release(mode, promoted=True)
-                self.assertEqual(0, code, err)
+                fake, out = self.successful_release(mode, promoted=True)
                 self.assertEqual(
                     [
                         ("helm", ["rollback", "fixture", "7"]),
@@ -73,13 +70,11 @@ class SlotTests(ReleaseFixture):
                 self.assertEqual(["slot-sync"], [m[0] for m in fake.mutations])
 
     def test_slot_sync_requires_the_incumbent_chart(self):
-        fake, code, out, err = self.run_release(
+        out, err = self.refused_release(
             "helm-first", promoted=True, incumbent_chart=False
         )
-        self.assertEqual(1, code)
         self.assertIn("incumbent chart required for slot-sync", err)
         self.assertNotIn("release_slot_sync=", out)
-        self.assertEqual([], fake.mutations)
 
     def test_slot_sync_checks_the_deployed_revision_before_upgrade(self):
         for field, value in (
@@ -90,18 +85,9 @@ class SlotTests(ReleaseFixture):
             with self.subTest(field=field):
 
                 def change(fake):
-                    sync = fake.slot_sync
+                    fake.current[field] = value
 
-                    def wrong_readback(args):
-                        result = sync(args)
-                        fake.current[field] = value
-                        return result
-
-                    self.enterContext(
-                        patch.object(fake, "slot_sync", wrong_readback)
-                    )
-
-                self.change = change
+                self.change_after("slot_sync", change)
                 fake, code, _, err = self.run_release(
                     "helm-first", promoted=True
                 )
@@ -116,67 +102,50 @@ class SlotTests(ReleaseFixture):
         ):
             with self.subTest(field=field):
                 self.change = lambda fake: fake.previous.update({field: value})
-                fake, code, _, err = self.run_release(
-                    "resume-failed", promoted=True
-                )
-                self.assertEqual(1, code)
+                _, err = self.refused_release("resume-failed", promoted=True)
                 self.assertIn("incumbent Helm status", err)
-                self.assertEqual([], fake.mutations)
 
     def test_a_revision_change_during_render_refuses_slot_sync(self):
         def change(fake):
-            render = fake.render
+            fake.current = {**fake.current, "version": 7}
 
-            def changed(args):
-                output = render(args)
-                fake.current = {**fake.current, "version": 7}
-                return output
-
-            self.enterContext(patch.object(fake, "render", changed))
-
-        self.change = change
-        fake, code, _, err = self.run_release("helm-first", promoted=True)
-        self.assertEqual(1, code)
+        self.change_after("render", change)
+        _, err = self.refused_release("helm-first", promoted=True)
         self.assertIn("slot-sync incumbent revision", err)
-        self.assertEqual([], fake.mutations)
 
     def test_the_slot_sync_needs_its_own_time_reserve(self):
         def change(fake):
-            render = fake.render
+            fake.clock_offset = commands.RUN_SECONDS
 
-            def delayed(args):
-                result = render(args)
-                fake.clock_offset = commands.RUN_SECONDS
-                return result
-
-            self.enterContext(patch.object(fake, "render", delayed))
-
-        self.change = change
-        fake, code, _, err = self.run_release("helm-first", promoted=True)
-        self.assertEqual(1, code)
+        self.change_after("render", change)
+        _, err = self.refused_release("helm-first", promoted=True)
         self.assertIn("release run deadline before slot-sync", err)
-        self.assertEqual([], fake.mutations)
 
     def test_a_route_change_during_sync_stops_before_upgrade(self):
         def change(fake):
-            sync = fake.slot_sync
+            fake.live_slot = "seed"
 
-            def changed(args):
-                result = sync(args)
-                fake.live_slot = "seed"
-                return result
-
-            self.enterContext(patch.object(fake, "slot_sync", changed))
-
-        self.change = change
+        self.change_after("slot_sync", change)
         fake, code, _, err = self.run_release("helm-first", promoted=True)
         self.assertEqual(release.HALFWAY, code)
         self.assertIn("Service slot", err)
         self.assertEqual(["slot-sync"], [m[0] for m in fake.mutations])
 
+    def test_a_release_that_ends_after_the_sync_is_not_halfway(self):
+        """Exit status 1 means that the site still runs one version."""
+
+        def change(fake):
+            fake.clock_offset = commands.RUN_SECONDS
+
+        self.change_after("slot_sync", change)
+        fake, code, out, err = self.run_release("helm-first", promoted=True)
+        self.assertEqual(1, code)
+        self.assertIn("release_slot_sync=ok", out)
+        self.assertIn("release run deadline before Helm upgrade", err)
+        self.assertEqual(["slot-sync"], [m[0] for m in fake.mutations])
+
     def test_equal_slots_skip_sync(self):
-        fake, code, out, err = self.run_release("helm-first")
-        self.assertEqual(0, code, err)
+        fake, out = self.successful_release("helm-first")
         self.assertNotIn(7, fake.history)
         self.assertIn("release_revision=7", out)
         conflict = {
@@ -195,7 +164,5 @@ class SlotTests(ReleaseFixture):
             ("resume-failed", "incumbent Helm status", False),
         ):
             with self.subTest(mode=mode):
-                fake, code, _, err = self.run_release(mode, promoted=promoted)
-                self.assertEqual(1, code)
+                _, err = self.refused_release(mode, promoted=promoted)
                 self.assertIn(guard, err)
-                self.assertEqual([], fake.mutations)

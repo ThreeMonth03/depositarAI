@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import chdir
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -57,7 +58,8 @@ class CLIStartupTests(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         settings = root / "settings.json"
         settings.write_text("{}")
-        name = root / "dataset"
+        # A file here can have the name of an action.
+        name = root / "add"
         name.write_text(
             json.dumps(
                 {
@@ -69,6 +71,7 @@ class CLIStartupTests(unittest.TestCase):
             )
         )
         with (
+            chdir(root),
             patch.dict(os.environ, SITE_NAMESPACE="library"),
             patch.object(cli, "import_module", return_value=Mock()),
         ):

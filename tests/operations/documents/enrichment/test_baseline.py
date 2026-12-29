@@ -71,18 +71,10 @@ class ResourceEnrichmentTests(ProfileImportFixture):
                 ),
             )
         report = result["resource_profiles"]
-        self.assertEqual(
-            (5, 1, 3, 1),
-            tuple(
-                report[key]
-                for key in (
-                    "selected_count",
-                    "included_count",
-                    "skipped_count",
-                    "failed_count",
-                )
-            ),
-        )
+        self.assertEqual(5, report["selected_count"])
+        self.assertEqual(1, report["included_count"])
+        self.assertEqual(3, report["skipped_count"])
+        self.assertEqual(1, report["failed_count"])
         self.assertEqual([failure], report["failures"])
         self.assertEqual(
             {"empty_text", "parse_error", "unsupported_format"},
@@ -123,30 +115,17 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         captured = Path(self.base["bundle_path"])
         fetches = self.fetches
         with another_recipe():
-            explicit = self.sync(
-                settings=SyncPolicy(ttl_seconds=3600),
-                selection=ProfileSelection(
-                    profile_set=selected, profile_baseline_bundle=captured
-                ),
-            )
+            explicit = self.import_captured_set(selected, captured)
             previous = (self.cache / "latest.json").read_bytes()
             with self.assertRaisesRegex(
                 enrichment.EnrichmentError, "provenance_invalid"
             ):
-                self.sync(
-                    settings=SyncPolicy(ttl_seconds=3600),
-                    selection=ProfileSelection(profile_set=selected),
-                )
+                self.import_warm_set(selected)
             self.assertEqual(
                 previous, (self.cache / "latest.json").read_bytes()
             )
             plain = self.sync(settings=SyncPolicy(ttl_seconds=3600))
-            again = self.sync(
-                settings=SyncPolicy(ttl_seconds=3600),
-                selection=ProfileSelection(
-                    profile_set=selected, profile_baseline_bundle=captured
-                ),
-            )
+            again = self.import_captured_set(selected, captured)
         self.assertTrue(
             all(row["cache_hit"] for row in (explicit, plain, again))
         )
@@ -176,7 +155,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         )
         self.assertEqual(1, imported["resource_profiles"]["included_count"])
 
-        legacy = self.sync(selection=ProfileSelection(profile_set=selected))
+        legacy = self.import_set(selected)
         carried = metadata_sync.sync(
             target,
             fetch=self.fetch,
@@ -206,20 +185,11 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         selected = self.publish_set(self.many_profiles(1))
         captured = Path(self.base["bundle_path"])
         with another_recipe():
-            explicit = self.sync(
-                settings=SyncPolicy(ttl_seconds=3600),
-                selection=ProfileSelection(
-                    profile_set=selected, profile_baseline_bundle=captured
-                ),
-            )
+            explicit = self.import_captured_set(selected, captured)
             previous = (self.cache / "latest.json").read_bytes()
             with self.assertRaises(BundleError):
-                self.sync(
-                    settings=SyncPolicy(ttl_seconds=3600),
-                    selection=ProfileSelection(
-                        profile_set=selected,
-                        profile_baseline_bundle=Path(explicit["bundle_path"]),
-                    ),
+                self.import_captured_set(
+                    selected, Path(explicit["bundle_path"])
                 )
             self.assertEqual(
                 previous, (self.cache / "latest.json").read_bytes()
@@ -231,12 +201,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             with self.assertRaisesRegex(
                 enrichment.EnrichmentError, "source_mismatch"
             ):
-                self.sync(
-                    settings=SyncPolicy(ttl_seconds=3600),
-                    selection=ProfileSelection(
-                        profile_set=selected, profile_baseline_bundle=captured
-                    ),
-                )
+                self.import_captured_set(selected, captured)
         self.assertEqual(fetches, self.fetches)
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
 
@@ -244,12 +209,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         selected = self.publish_set(self.many_profiles(1))
         captured = Path(self.base["bundle_path"])
         with another_recipe():
-            self.sync(
-                settings=SyncPolicy(ttl_seconds=3600),
-                selection=ProfileSelection(
-                    profile_set=selected, profile_baseline_bundle=captured
-                ),
-            )
+            self.import_captured_set(selected, captured)
             artifact = captured / "corpus.v2.jsonl.gz"
             artifact.chmod(0o600)
             artifact.write_bytes(b"corrupt")
@@ -257,12 +217,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             previous = (self.cache / "latest.json").read_bytes()
             fetches = self.fetches
             with self.assertRaises(BundleError):
-                self.sync(
-                    settings=SyncPolicy(ttl_seconds=3600),
-                    selection=ProfileSelection(
-                        profile_set=selected, profile_baseline_bundle=captured
-                    ),
-                )
+                self.import_captured_set(selected, captured)
         self.assertEqual(fetches, self.fetches)
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
 
@@ -286,12 +241,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             ),
             self.assertRaisesRegex(ValueError, "directory_changed"),
         ):
-            self.sync(
-                settings=SyncPolicy(ttl_seconds=3600),
-                selection=ProfileSelection(
-                    profile_set=selected, profile_baseline_bundle=captured
-                ),
-            )
+            self.import_captured_set(selected, captured)
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
 
     def test_captured_baseline_keeps_late_corrupt_profile_guard(self):
@@ -307,12 +257,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
                 enrichment.EnrichmentError, "profile_invalid"
             ),
         ):
-            self.sync(
-                settings=SyncPolicy(ttl_seconds=3600),
-                selection=ProfileSelection(
-                    profile_set=selected, profile_baseline_bundle=captured
-                ),
-            )
+            self.import_captured_set(selected, captured)
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
 
     def test_captured_baseline_keeps_snapshot_replacement_guard(self):
@@ -346,10 +291,5 @@ class ResourceEnrichmentTests(ProfileImportFixture):
                 enrichment.EnrichmentError, "source_mismatch"
             ),
         ):
-            self.sync(
-                settings=SyncPolicy(ttl_seconds=3600),
-                selection=ProfileSelection(
-                    profile_set=selected, profile_baseline_bundle=captured
-                ),
-            )
+            self.import_captured_set(selected, captured)
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())

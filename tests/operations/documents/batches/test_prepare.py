@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from depositarai import private_io
 from depositarai.operations.documents import (
     batches,
     extractor,
@@ -14,6 +15,7 @@ from tests.operations.documents.operator_identity import (
     root_identity,
 )
 from tests.support.batches import BatchFixture
+from tests.support.document_storage import snapshot
 
 
 class BatchTests(BatchFixture):
@@ -38,11 +40,7 @@ class BatchTests(BatchFixture):
                 self.prepare()
             if progress == "completed":
                 self.assertEqual(self.run_batch()["pending_count"], 0)
-            before = {
-                path.relative_to(self.state): path.read_bytes()
-                for path in self.state.rglob("*")
-                if path.is_file()
-            }
+            before = snapshot(self.state)
             self.fetch.reset_mock()
             self.parse.reset_mock()
             self.image.reset_mock()
@@ -64,14 +62,7 @@ class BatchTests(BatchFixture):
                     self.fetch.assert_not_called()
                     self.parse.assert_not_called()
                 self.assertEqual(self.state.exists(), progress != "unprepared")
-                self.assertEqual(
-                    before,
-                    {
-                        path.relative_to(self.state): path.read_bytes()
-                        for path in self.state.rglob("*")
-                        if path.is_file()
-                    },
-                )
+                self.assertEqual(before, snapshot(self.state))
 
     def test_selection_bounds_are_rejected_before_state_or_download(self):
         self.bundle, self.manifest, self.ids = self.build(4, same_dataset=True)
@@ -91,23 +82,25 @@ class BatchTests(BatchFixture):
 
     def test_a_saved_plan_requires_its_version_and_unique_resources(self):
         self.prepare()
-        plan = json.loads((self.state / "plan.json").read_bytes())
+        path = self.state / "plan.json"
+        plan = json.loads(path.read_bytes())
         first = plan["resources"][0]
         for change in (
             {"schema_version": 2},
             {"resources": [first, first]},
         ):
-            with self.assertRaisesRegex(batches.BatchError, "plan_invalid"):
-                batches._validate_plan({**plan, **change})
+            path.write_bytes(private_io.canonical({**plan, **change}))
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(batches.BatchError, "plan_invalid"),
+            ):
+                self.status()
 
     def test_space_preflight_fails_before_build_or_download(self):
         self.prepare()
         with patch.object(
             batches.shutil, "disk_usage", return_value=SimpleNamespace(free=1)
         ):
-            with self.assertRaisesRegex(
-                batches.BatchError, "insufficient_space"
-            ):
-                self.run_batch()
+            self.assert_run_refused("insufficient_space")
         self.image.assert_not_called()
         self.fetch.assert_not_called()

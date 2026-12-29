@@ -8,7 +8,6 @@ import os
 import subprocess
 import tempfile
 import unittest
-from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import call, patch
 
@@ -20,6 +19,12 @@ from .operator_identity import ROOT_CASES, root_identity
 
 
 class ReportContractTests(unittest.TestCase):
+    def assert_report_invalid(self, value):
+        with self.assertRaisesRegex(
+            extractor.ExtractorError, "^document_extractor_report_invalid$"
+        ):
+            extractor.validate_report(value)
+
     def test_password_required_only_describes_a_pdf_parse_error(self):
         value = report()
         value.update(
@@ -122,21 +127,15 @@ class ReportContractTests(unittest.TestCase):
             {"rows_observed": None},
         ):
             with self.subTest(changes=repr(changes)[:80]):
-                value = report()
-                value.update(changes)
+                value = {**report(), **changes}
                 self.assertEqual(value, extractor.validate_report(value))
         for changes in (
             {"columns": [""] * 257},
             {"columns": ["x" * 512] * 16 + ["x"]},
         ):
             with self.subTest(changes=repr(changes)[:80]):
-                value = report()
-                value.update(changes)
-                with self.assertRaisesRegex(
-                    extractor.ExtractorError,
-                    "^document_extractor_report_invalid$",
-                ):
-                    extractor.validate_report(value)
+                value = {**report(), **changes}
+                self.assert_report_invalid(value)
 
     def test_report_types_reject_subclasses_as_well_as_bool_integers(self):
         class String(str):
@@ -165,13 +164,8 @@ class ReportContractTests(unittest.TestCase):
             ("rows_observed", True),
         ):
             with self.subTest(field=field, type=type(changed).__name__):
-                value = report()
-                value[field] = changed
-                with self.assertRaisesRegex(
-                    extractor.ExtractorError,
-                    "^document_extractor_report_invalid$",
-                ):
-                    extractor.validate_report(value)
+                value = {**report(), field: changed}
+                self.assert_report_invalid(value)
 
     def test_return_copies_containers_and_preserves_input_bytes_and_order(
         self,
@@ -203,8 +197,7 @@ class ReportContractTests(unittest.TestCase):
                 [call("text/csv", 128), call("\ud800", 512)],
             ),
         ):
-            value = report()
-            value.update(changes)
+            value = {**report(), **changes}
             with (
                 self.subTest(changes=changes, settings=settings),
                 patch.object(
@@ -224,8 +217,7 @@ class ReportContractTests(unittest.TestCase):
             ("columns", ["\ud800"]),
             ("text", "\ud800"),
         ):
-            value = report()
-            value[field] = changed
+            value = {**report(), field: changed}
             with self.subTest(field=field):
                 with self.assertRaises(extractor.ExtractorError) as failure:
                     extractor.validate_report(value)
@@ -263,8 +255,7 @@ class ReportContractTests(unittest.TestCase):
                 {"expected_format": "PDF"},
             ),
         ):
-            value = report()
-            value.update(changes)
+            value = {**report(), **changes}
             with self.subTest(changes=changes, settings=settings):
                 self.assertEqual(
                     value, extractor.validate_report(value, **settings)
@@ -486,14 +477,15 @@ class RuntimeTests(unittest.TestCase):
         self.path.write_bytes(self.raw)
         self.path.chmod(0o600)
 
+    def extract(self, docker):
+        return extractor.extract(self.path, "CSV", image=IMAGE, runner=docker)
+
     def test_snapshot_run_is_cpu_only_and_container_is_removed(self):
         docker = FakeDocker()
         docker.on_run = lambda: self.path.write_bytes(
             b"changed after snapshot"
         )
-        result = extractor.extract(
-            self.path, "CSV", image=IMAGE, runner=docker
-        )
+        result = self.extract(docker)
         self.assertEqual(
             hashlib.sha256(self.raw).hexdigest(), result["input_sha256"]
         )
@@ -537,7 +529,7 @@ class RuntimeTests(unittest.TestCase):
                     "^document_extractor_operator_must_be_nonroot$",
                 ),
             ):
-                extractor.extract(self.path, "CSV", image=IMAGE, runner=docker)
+                self.extract(docker)
             read.assert_not_called()
             client.assert_not_called()
             self.assertEqual([], docker.calls)
@@ -557,9 +549,7 @@ class RuntimeTests(unittest.TestCase):
                 extractor.os, "getgid", return_value=effective[1] + 1
             ),
         ):
-            result = extractor.extract(
-                self.path, "CSV", image=IMAGE, runner=docker
-            )
+            result = self.extract(docker)
         identity.assert_called_once_with()
         run = next(call[0] for call in docker.calls if call[0][5] == "run")
         self.assertEqual(
@@ -647,55 +637,46 @@ class RuntimeTests(unittest.TestCase):
         for docker in cases:
             with self.subTest(output=docker.output):
                 with self.assertRaises(extractor.ExtractorError):
-                    extractor.extract(
-                        self.path, "CSV", image=IMAGE, runner=docker
-                    )
+                    self.extract(docker)
                 self.assertEqual("rm", docker.calls[-1][0][5])
+
+    def assert_cleaned_after_failure(self, docker, reason):
+        with self.assertRaisesRegex(extractor.ExtractorError, reason):
+            self.extract(docker)
+        self.assertEqual("rm", docker.calls[-1][0][5])
 
     def test_timeout_cleans_container_and_hides_raw_process_diagnostics(self):
         docker = FakeDocker()
         docker.run_error = subprocess.TimeoutExpired("private credential", 30)
-        with self.assertRaisesRegex(
-            extractor.ExtractorError, "^document_extractor_command_timeout$"
-        ):
-            extractor.extract(self.path, "CSV", image=IMAGE, runner=docker)
-        self.assertEqual("rm", docker.calls[-1][0][5])
+        self.assert_cleaned_after_failure(
+            docker, "^document_extractor_command_timeout$"
+        )
 
     def test_oversized_output_is_bounded_and_still_cleans_container(self):
         docker = FakeDocker(raw_output=b"x" * (extractor.MAX_REPORT_BYTES + 1))
-        with self.assertRaisesRegex(extractor.ExtractorError, "output_limit"):
-            extractor.extract(self.path, "CSV", image=IMAGE, runner=docker)
-        self.assertEqual("rm", docker.calls[-1][0][5])
+        self.assert_cleaned_after_failure(docker, "output_limit")
+
+    def assert_invalid_input(self, path):
+        with self.assertRaisesRegex(extractor.ExtractorError, "input_invalid"):
+            extractor.extract(path, "CSV", image=IMAGE, runner=FakeDocker())
 
     def test_input_links_permissions_and_wrong_image_are_rejected_before_run(
         self,
     ):
         alias = self.path.with_name("alias.csv")
         alias.symlink_to(self.path)
-        for path in (alias,):
-            with self.assertRaisesRegex(
-                extractor.ExtractorError, "input_invalid"
-            ):
-                extractor.extract(
-                    path, "CSV", image=IMAGE, runner=FakeDocker()
-                )
+        self.assert_invalid_input(alias)
         hardlink = self.path.with_name("hardlink.csv")
         os.link(self.path, hardlink)
-        with self.assertRaisesRegex(extractor.ExtractorError, "input_invalid"):
-            extractor.extract(
-                self.path, "CSV", image=IMAGE, runner=FakeDocker()
-            )
+        self.assert_invalid_input(self.path)
         hardlink.unlink()
         self.path.chmod(0o644)
-        with self.assertRaisesRegex(extractor.ExtractorError, "input_invalid"):
-            extractor.extract(
-                self.path, "CSV", image=IMAGE, runner=FakeDocker()
-            )
+        self.assert_invalid_input(self.path)
         self.path.chmod(0o600)
         changed = dict(IMAGE, source_sha256="c" * 64)
         docker = FakeDocker(image=changed)
         with self.assertRaisesRegex(extractor.ExtractorError, "image_invalid"):
-            extractor.extract(self.path, "CSV", image=IMAGE, runner=docker)
+            self.extract(docker)
         self.assertFalse(any(call[0][5] == "run" for call in docker.calls))
 
     def test_legacy_base_label_never_admits_a_runtime_image(self):
@@ -786,11 +767,7 @@ class BuildIdentityTests(unittest.TestCase):
 
 class ExtractionCacheTests(unittest.TestCase):
     def setUp(self):
-        self.stack = ExitStack()
-        self.addCleanup(self.stack.close)
-        self.root = Path(
-            self.stack.enter_context(tempfile.TemporaryDirectory())
-        )
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.raw = b"station,pH\nA,7.2\n"
         self.path = self.root / "input.csv"
         self.path.write_bytes(self.raw)
@@ -799,11 +776,9 @@ class ExtractionCacheTests(unittest.TestCase):
             "sha256": hashlib.sha256(self.raw).hexdigest(),
             "local_path": self.path,
         }
-        parent = self.stack.enter_context(
-            controller._state(self.root / "state")
-        )
+        parent = self.enterContext(controller._state(self.root / "state"))
         self.extractions = controller._child(parent, "extractions")
-        self.stack.callback(os.close, self.extractions)
+        self.addCleanup(os.close, self.extractions)
 
     def extract(self, *, cache_only=False):
         return controller._extraction(

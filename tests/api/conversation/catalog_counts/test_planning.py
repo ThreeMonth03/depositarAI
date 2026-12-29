@@ -22,6 +22,7 @@ from depositarai.api.conversation.turn.mention_parts import (
     Mention,
 )
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.shared.stages import capture_stages
 from depositarai.catalog.query import normalize_query
 from tests.api.conversation.fixtures.catalog_counts import (
     CatalogCase,
@@ -331,6 +332,23 @@ class CatalogQuestions(CatalogCase):
             "How many surveys in Tainan and Taipei?", topic="surveys"
         )
         self.assertEqual("clarification_required", reply.status)
+        unsure = self.ask(
+            "How many datasets in Tainan and Taipei?",
+            roles={"1": "include", "2": "unsure"},
+        )
+        self.assertEqual("clarification_required", unsure.status)
+        self.assertIn("Taipei", answer(unsure))
+        self.assertNotIn("Tainan", answer(unsure))
+
+    def test_the_trace_says_if_a_question_was_counted(self):
+        for query, action in (
+            ("How many CSV datasets?", "catalog_count"),
+            ("How many surveys in Tainan and Taipei?", "clarify"),
+        ):
+            with self.subTest(query=query):
+                with capture_stages(True) as trace:
+                    self.ask(query, topic=None, roles={"1": "include"})
+                self.assertEqual(action, trace.planning["Check"]["action"])
 
     def test_follow_ups_keep_the_page_and_record_refusals(self):
         state = SearchState.model_validate(

@@ -100,6 +100,10 @@ def test_upgrade_reports_only_the_fixed_cause(
         ),
         ("site.filter=MARKER_MARKER", "site.filter: use one part such as"),
         ("site.fitler=MARKER_MARKER", "site: Unknown setting fitler."),
+        (
+            "publicEntry.enabled=MARKER_MARKER",
+            "publicEntry.enabled: use true or false.",
+        ),
     ],
 )
 def test_chart_advice_keeps_values_private(options, message):
@@ -108,3 +112,18 @@ def test_chart_advice_keeps_values_private(options, message):
     assert message in advice
     assert "invalid setting" not in advice
     assert "MARKER_MARKER" not in advice and "999000m" not in advice
+
+
+def test_the_advice_names_a_container_of_the_site():
+    # The schema doesn't list the containers. The chart does.
+    reason = b"at '/requests/antibot/cpu': invalid value"
+    assert "requests.antibot.cpu:" in helm_errors.explain(reason)
+
+
+def test_only_messages_of_our_chart_are_repeated():
+    """Other texts of Helm can contain a value of the site."""
+    error = "Error: execution error at (depositarai/templates/workloads.yaml"
+    # The first line of this template gives no message. The other is no line.
+    for line in (1, 99999):
+        advice = helm_errors.explain(f"{error}:{line}:1): MARKER".encode())
+        assert advice == "Helm rejected the settings. Check site.yaml."

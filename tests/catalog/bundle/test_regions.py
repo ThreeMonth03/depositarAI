@@ -175,8 +175,26 @@ class InferredRegionTests(unittest.TestCase):
             ("承辦單位：淡水區公所", ""),
             ("承包商地址：淡水區範例路 1 號", ""),
             ("成立新社區的政策", ""),
+            ("大社區調查", ""),
             ("https://example.test/淡水區", ""),
         )
         for title, notes in cases:
             with self.subTest(title=title, notes=notes):
                 self.assertEqual([], regions.infer_regions(title, notes))
+
+    def test_a_county_name_settles_which_town_is_meant(self):
+        for place, codes in (
+            ("台北大安區", ("63000030",)),
+            ("Taipei大安區", ("63000030",)),
+            # Hsinchu is a city and a county.
+            ("Hsinchu東區", ()),
+            ("新竹", ("10004", "10018")),
+        ):
+            with self.subTest(place=place):
+                self.assertEqual(codes, regions.lookup_query_place(place))
+
+    def test_only_localities_with_several_entries_are_shared(self):
+        names = set(regions.shared_place_names())
+        self.assertIn("一甲里", names)
+        # One is a town, the other stands in the gazetteer once.
+        self.assertTrue(names.isdisjoint({"東區", "新竹圍仔"}))

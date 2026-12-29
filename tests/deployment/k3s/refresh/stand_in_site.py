@@ -797,6 +797,18 @@ class RefreshFixture(unittest.TestCase):
         self.set_window(day, minute)
         return refresh.run(self.cfg, rollback=rollback)
 
+    def run_scheduled(self, expected_code, expected_status):
+        """Run the command that the schedule runs, and return its report."""
+        code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual(
+            (expected_code, expected_status), (code, result["status"])
+        )
+        return result
+
+    def assert_no_journal_or_switch(self):
+        self.assertFalse((self.root / record.STATE).exists())
+        self.assertFalse(self.patches)
+
     def run_cli(self, *args, client=b"token:opaque"):
         path = self.root / "config.json"
         path.write_text(json.dumps(self.cfg))

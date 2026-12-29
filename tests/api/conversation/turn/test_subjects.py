@@ -144,41 +144,39 @@ def test_the_next_place_replaces_the_one_in_the_text():
 
 
 @pytest.mark.parametrize(
-    ("query", "roles", "topic", "expected"),
+    ("query", "roles", "expected"),
     [
-        (
-            "《2006年植被圖》",
-            ["topic"],
-            "《2006年植被圖》",
-            "《2006年植被圖》",
-        ),
+        ("《2006年植被圖》", ["topic"], "《2006年植被圖》"),
         # The planner copied a condition that the state already holds.
-        ("2016年以後的朱鷺", ["include"], "2016年以後的朱鷺", "朱鷺"),
-        ("CSV 格式的朱鷺", ["include"], "CSV 格式的朱鷺", "朱鷺"),
-        ("花蓮附近的朱鷺", ["near"], "花蓮附近的朱鷺", "朱鷺"),
-        ("ibis near Hualien", ["near"], "ibis near Hualien", "ibis"),
-        ("ibis since 2016", ["include"], "ibis since 2016", "ibis"),
-        ("ibis in Hualien", ["include"], "ibis in Hualien", "ibis"),
-        ("CSV files, ibis", ["include"], "CSV files ibis", "ibis"),
-        (
-            "ibis, 2016, CSV only",
-            ["include"] * 2,
-            "ibis, 2016, CSV only",
-            "ibis",
-        ),
-        ("ibis, CSV files only", ["only"], "ibis, CSV files only", "ibis"),
-        ("ibis, Hualien only", ["include"], "ibis, Hualien only", "ibis"),
-        ("ibis, 2016 only", ["include"], "ibis, 2016 only", "ibis"),
+        ("2016年以後的朱鷺", ["include"], "朱鷺"),
+        ("CSV 格式的朱鷺", ["include"], "朱鷺"),
+        ("花蓮附近的朱鷺", ["near"], "朱鷺"),
+        ("ibis near Hualien", ["near"], "ibis"),
+        ("ibis since 2016", ["include"], "ibis"),
+        ("ibis in Hualien", ["include"], "ibis"),
+        ("ibis, 2016, CSV only", ["include"] * 2, "ibis"),
+        ("ibis, CSV files only", ["only"], "ibis"),
+        ("ibis, Hualien only", ["include"], "ibis"),
+        ("ibis, 2016 only", ["include"], "ibis"),
         # The place is a condition and also begins a longer name.
-        ("宜蘭河的朱鷺", ["include"], "宜蘭河的朱鷺", "宜蘭河的朱鷺"),
-        ("Hualien River ibis", ["include"], *["Hualien River ibis"] * 2),
+        ("宜蘭河的朱鷺", ["include"], "宜蘭河的朱鷺"),
+        ("Hualien River ibis", ["include"], "Hualien River ibis"),
     ],
 )
-def test_topic_keeps_only_its_own_phrases(query, roles, topic, expected):
-    applied = run(query, roles, topic, "new_search")
+def test_topic_keeps_only_its_own_phrases(query, roles, expected):
+    """The planner gives the whole message back as the subject."""
+    applied = run(query, roles, query, "new_search")
     assert applied.state.topic == expected
     named = [searched_as_text("2006年")] if roles == ["topic"] else []
     assert [*applied.notices] == named
+
+
+def test_a_copied_subject_can_omit_the_comma():
+    applied = run(
+        "CSV files, ibis", ["include"], "CSV files ibis", "new_search"
+    )
+    assert applied.state.topic == "ibis"
+    assert not applied.notices
 
 
 def test_condition_inside_a_kept_title_stays_in_the_title():

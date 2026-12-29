@@ -33,8 +33,9 @@ from depositarai.api.conversation.turn.roles import (
 )
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.ollama import AnswerModelClient
+from tests.api.conversation.fixtures.mentions import CLOCK
 
-from .fixtures import CLOCK, IBIS, SHOWN
+from .fixtures import IBIS, SHOWN
 
 TERRACES = SearchState.model_validate(
     {

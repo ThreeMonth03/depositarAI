@@ -21,6 +21,7 @@ class CatalogQuestions(CatalogCase):
                 self.assertEqual("ok", result.status)
                 (notice,) = result.notices
                 self.assertEqual("conditions_omitted", notice.items[0]["code"])
+                self.assertIn("conditions_omitted", result.warning_codes)
                 self.assertIn(value, notice)
 
     def test_page_language_wins_over_the_question(self):

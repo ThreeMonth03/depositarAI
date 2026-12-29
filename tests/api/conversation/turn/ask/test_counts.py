@@ -15,8 +15,7 @@ from depositarai.api.conversation.turn.ask import (
 )
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
-
-from .fixtures import CLOCK
+from tests.api.conversation.fixtures.mentions import CLOCK
 
 
 @pytest.mark.parametrize(

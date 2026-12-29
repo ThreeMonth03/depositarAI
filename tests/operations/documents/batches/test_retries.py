@@ -78,30 +78,18 @@ class BatchTests(BatchFixture):
                 ) as attempted:
                     report = self.run_batch()
                 self.assertEqual(attempted.call_count, 2)
-                self.assertEqual(
-                    tuple(
-                        report[key]
-                        for key in (
-                            "status",
-                            "selected_count",
-                            "pending_count",
-                            "profile_count",
-                            "failed_count",
-                            "retryable_count",
-                        )
-                    ),
-                    ("partial", 2, 0, 1, 1, 1),
-                )
+                self.assertEqual("partial", report["status"])
+                self.assertEqual(2, report["selected_count"])
+                self.assertEqual(0, report["pending_count"])
+                self.assertEqual(1, report["profile_count"])
+                self.assertEqual(1, report["failed_count"])
+                self.assertEqual(1, report["retryable_count"])
                 record, _ = sets.read(self.state / report["profile_set_file"])
                 self.assertEqual(record["failures"][0]["code"], code)
                 self.assertEqual(
                     self.run_batch(retry_failed=True)["status"], "completed"
                 )
-                row = json.loads(
-                    (
-                        self.state / "outcomes" / (self.ids[0] + ".json")
-                    ).read_bytes()
-                )
+                row = self.outcome(0)
                 self.assertEqual((row["status"], row["attempt"]), ("ok", 2))
 
     def _assert_fatal_resource_error(self, error):
@@ -132,29 +120,17 @@ class BatchTests(BatchFixture):
         for descriptor in opened:
             with self.assertRaises(OSError):
                 os.fstat(descriptor)
-        row = json.loads(
-            (self.state / "outcomes" / (self.ids[0] + ".json")).read_bytes()
-        )
+        row = self.outcome(0)
         self.assertEqual((row["status"], row["attempt"]), ("running", 1))
         self.assertTrue(row["helper_name"].startswith("depositarai-extract-"))
-        self.assertFalse(
-            (self.state / "outcomes" / (self.ids[1] + ".json")).exists()
-        )
+        self.assertFalse(self.outcome_path(1).exists())
         self.assertEqual(list((self.state / "profiles").iterdir()), [])
         self.assertEqual(list(self.state.glob("profile-set-*.json")), [])
-        report = batches.status(self.state, self.plan_sha)
-        self.assertEqual(
-            tuple(
-                report[key]
-                for key in (
-                    "selected_count",
-                    "pending_count",
-                    "profile_count",
-                    "failed_count",
-                )
-            ),
-            (2, 2, 0, 0),
-        )
+        report = self.status()
+        self.assertEqual(2, report["selected_count"])
+        self.assertEqual(2, report["pending_count"])
+        self.assertEqual(0, report["profile_count"])
+        self.assertEqual(0, report["failed_count"])
 
     def test_cache_runtime_and_extractor_errors_keep_running_intent(self):
         source_codes = (
@@ -221,7 +197,7 @@ class BatchTests(BatchFixture):
         self.selection.write_text(json.dumps(self.ids))
         self.prepare()
         self.run_batch(max_resources=1)
-        first = self.state / "outcomes" / (self.ids[0] + ".json")
+        first = self.outcome_path(0)
         prefix = first.read_bytes()
         error = source.SourceError("document_cache_io_failed")
         with (
@@ -232,18 +208,15 @@ class BatchTests(BatchFixture):
         self.assertIs(caught.exception, error)
         self.assertEqual(process.call_count, 1)
         self.assertEqual(first.read_bytes(), prefix)
-        unfinished = self.state / "outcomes" / (self.ids[1] + ".json")
+        unfinished = self.outcome_path(1)
         row = json.loads(unfinished.read_bytes())
         self.assertEqual((row["status"], row["attempt"]), ("running", 1))
-        self.assertFalse(
-            (self.state / "outcomes" / (self.ids[2] + ".json")).exists()
-        )
+        self.assertFalse(self.outcome_path(2).exists())
         self.assertEqual(list(self.state.glob("profile-set-*.json")), [])
         with patch.object(
             extractor, "helper_exists", return_value=True
         ) as helper:
-            with self.assertRaisesRegex(batches.BatchError, "helper_active"):
-                self.run_batch()
+            self.assert_run_refused("helper_active")
         helper.assert_called_once_with(row["helper_name"])
         self.assertEqual(json.loads(unfinished.read_bytes()), row)
         with patch.object(extractor, "helper_exists", return_value=False):

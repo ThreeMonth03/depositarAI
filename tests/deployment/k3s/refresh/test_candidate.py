@@ -193,6 +193,9 @@ class NightlyCandidateTests(RefreshFixture):
             self.run_window(),
         )
 
+    def rollout_calls(self, kube):
+        return [c for c in kube.call_args_list if c.args[0][5] == "rollout"]
+
     def test_promotes_candidate_ready_after_30_seconds(self):
         kube = self.use_candidate_rollout(ready_after=40)
         report = self.run_window()
@@ -200,9 +203,7 @@ class NightlyCandidateTests(RefreshFixture):
         self.assertEqual(self.state()["active"]["slot"], self.routed)
         self.assertEqual([self.routed], self.patches)
         self.assertIn(f"conversation-api-{self.routed}", self.standbys)
-        [rollout] = [
-            c for c in kube.call_args_list if c.args[0][5] == "rollout"
-        ]
+        [rollout] = self.rollout_calls(kube)
         self.assertEqual("--timeout=600s", rollout.args[0][-1])
         self.assertEqual(605, rollout.kwargs["timeout"])
 
@@ -228,9 +229,7 @@ class NightlyCandidateTests(RefreshFixture):
             ),
             self.run_cli(),
         )
-        [rollout] = [
-            c for c in kube.call_args_list if c.args[0][5] == "rollout"
-        ]
+        [rollout] = self.rollout_calls(kube)
         self.assertEqual("--timeout=45s", rollout.args[0][-1])
         self.assertEqual(50, rollout.kwargs["timeout"])
         self.assertEqual([], self.patches)
@@ -246,9 +245,7 @@ class NightlyCandidateTests(RefreshFixture):
         kube = self.use_candidate_rollout(ready_after=40, budget=5.75)
         with self.assertRaisesRegex(TimeoutError, "^k3s_refresh_deadline$"):
             self.run_window()
-        self.assertNotIn(
-            "rollout", [c.args[0][5] for c in kube.call_args_list]
-        )
+        self.assertEqual([], self.rollout_calls(kube))
 
     def test_expired_prepare_deadline_defers_without_a_rollout(self):
         kube = self.use_candidate_rollout(ready_after=40, budget=0)
@@ -260,9 +257,7 @@ class NightlyCandidateTests(RefreshFixture):
             },
             self.run_window(),
         )
-        self.assertNotIn(
-            "rollout", [c.args[0][5] for c in kube.call_args_list]
-        )
+        self.assertEqual([], self.rollout_calls(kube))
         self.assertEqual([], self.patches)
         self.assert_rolled_back()
         self.assertEqual(0, self.replicas[self.state()["previous"]["slot"]])

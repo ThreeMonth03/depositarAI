@@ -2,6 +2,7 @@
 
 import asyncio
 import unittest
+from unittest import mock
 
 from depositarai.website_backend.sessions import SessionError, Sessions
 from tests.support.web_support import ALICE, BOB
@@ -12,7 +13,7 @@ class OwnerSessionTests(unittest.TestCase):
     def test_another_owner_cannot_clear_or_read_the_search(self):
         store = Sessions()
         token = store.create(ALICE)
-        withdraw = unittest.mock.Mock()
+        withdraw = mock.Mock()
         self.assertIsNone(asyncio.run(store.clear(token, BOB, withdraw)))
         withdraw.assert_not_called()
         self.assertIn(token, store.items)
@@ -21,7 +22,7 @@ class OwnerSessionTests(unittest.TestCase):
         store = Sessions(clock=lambda: 10)
         token = store.create(ALICE)
         session = store.get(token, ALICE)
-        session.saved_reply = unittest.mock.Mock()
+        session.saved_reply = mock.Mock()
         session.reply_expires = 10
         store.reap()
         self.assertIsNone(session.saved_reply)

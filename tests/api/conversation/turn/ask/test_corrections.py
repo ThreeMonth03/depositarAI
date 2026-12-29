@@ -10,7 +10,7 @@ from depositarai.api.conversation.turn.mention_parts import numbered
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState
 
-from .fixtures import IBIS, replied
+from .fixtures import IBIS, commit_reply, replied
 
 
 @pytest.mark.parametrize(
@@ -47,6 +47,7 @@ def test_another_subject_starts_a_new_search(query, topic, kind):
     [
         ("search for otters instead", "otters", [], "new_search"),
         ("And otters instead?", "otters", [], "new_search"),
+        ("And otters instead", "otters", [], "new_search"),
         (
             "search for otters instead, PDF only",
             "otters",
@@ -135,11 +136,8 @@ def test_a_copied_follow_up_keeps_the_filter_out_of_the_subject(
         {"topic": "rain", "time": {"start": "2018", "end": "2018"}}
     )
     for planned in (subject, query):
-        reply = replied(
-            query, state, {}, kind=REPLACE, roles=["only"], topic=planned
-        )
-        applied = apply_roles(
-            state, read_mentions(query), reply.roles, reply.topic, reply.kind
+        applied = commit_reply(
+            query, state, kind=REPLACE, topic=planned, roles=["only"]
         )
         assert applied.state.topic == subject
         assert applied.state.time == state.time
@@ -248,8 +246,7 @@ def test_subject_changes_with_filters_in_force(
         time={"start": "2023", "end": "2023"},
         formats={"include": ["CSV"]},
     )
-    reply = replied(query, before, {}, kind=kind, topic=topic, roles={})
-    applied = apply_roles(before, (), reply.roles, reply.topic, reply.kind)
+    applied = commit_reply(query, before, kind=kind, topic=topic, roles={})
     base = SearchState() if kind == "new_search" else before
     assert applied.state == base.updated({"topic": expected})
     assert applied.needs_topic == (kind == "clarify")
@@ -261,3 +258,19 @@ def test_a_correction_may_name_a_part_of_the_subject_in_force():
     query = "sorry, I meant egrets, not night herons"
     reply = replied(query, state, {}, kind=REPLACE, roles={}, topic="egrets")
     assert (reply.kind, reply.topic) == ("refine", "egrets")
+
+
+@pytest.mark.parametrize(
+    ("old", "topic", "kept"),
+    [
+        # "air" is too short to say that both are about the same.
+        ("air quality", "air pollution", False),
+        ("wind speed", "wind direction", True),
+    ],
+)
+def test_a_short_shared_word_does_not_keep_the_filters(old, topic, kept):
+    state = IBIS.updated({"topic": old})
+    reply = replied(topic, state, {}, kind=REPLACE, roles={}, topic=topic)
+    applied = apply_roles(state, (), reply.roles, reply.topic, reply.kind)
+    before = state if kept else SearchState()
+    assert applied.state == before.updated({"topic": topic})

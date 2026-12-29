@@ -47,11 +47,7 @@ class PromotionTests(unittest.TestCase):
         self.progress = refresh_status.Progress()
         self.save = Mock()
 
-    def test_retry_only_the_final_write(self):
-        self.cluster.switch.return_value = "switch-id"
-        self.state["rejected"] = "c" * 64
-        self.state["restored_slot"] = "old"
-        self.save.side_effect = [OSError, None]
+    def promote(self):
         promotion.promote(
             self.cluster,
             self.cfg,
@@ -61,6 +57,13 @@ class PromotionTests(unittest.TestCase):
             100,
             self.progress,
         )
+
+    def test_retry_only_the_final_write(self):
+        self.cluster.switch.return_value = "switch-id"
+        self.state["rejected"] = "c" * 64
+        self.state["restored_slot"] = "old"
+        self.save.side_effect = [OSError, None]
+        self.promote()
         self.assertEqual(2, self.save.call_count)
         self.cluster.switch.assert_called_once()
         self.assertEqual(self.pending, self.state["active"])
@@ -84,15 +87,7 @@ class PromotionTests(unittest.TestCase):
 
     def test_return_rejects_the_catalog_that_was_left(self):
         self.state["returning"] = 1
-        promotion.promote(
-            self.cluster,
-            self.cfg,
-            self.state,
-            self.save,
-            self.cluster.service.return_value,
-            100,
-            self.progress,
-        )
+        self.promote()
         self.assertEqual("new", self.state["restored_slot"])
         self.assertEqual(self.active["bundle_id"], self.state["rejected"])
         self.assertIsNone(journal.rollback_catalog(self.state))
@@ -103,15 +98,7 @@ class PromotionTests(unittest.TestCase):
         )
         self.save.side_effect = [OSError, OSError, None]
         with self.assertRaises(OSError):
-            promotion.promote(
-                self.cluster,
-                self.cfg,
-                self.state,
-                self.save,
-                self.cluster.service.return_value,
-                100,
-                self.progress,
-            )
+            self.promote()
         self.assertEqual(self.active, self.state["active"])
         self.assertEqual(["d" * 64], self.state["rejected_catalogs"])
         self.assertEqual("c" * 64, self.state["rejected"])
@@ -144,15 +131,7 @@ class PromotionTests(unittest.TestCase):
     def test_a_failed_commit_keeps_the_verified_route(self):
         self.save.side_effect = OSError
         with self.assertRaises(OSError):
-            promotion.promote(
-                self.cluster,
-                self.cfg,
-                self.state,
-                self.save,
-                self.cluster.service.return_value,
-                100,
-                self.progress,
-            )
+            self.promote()
         self.assertEqual("commit", self.progress.stage)
         self.assertEqual(2, self.save.call_count)
         failure = refresh._failed(OSError("private"), self.progress.stage)

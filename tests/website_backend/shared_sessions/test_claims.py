@@ -9,6 +9,7 @@ from unittest import mock
 
 import httpx
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from depositarai.api.conversation.wire.types import SearchState
@@ -503,6 +504,18 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             for after in (False, True):
                 with self.subTest(error=error, after=after):
                     await self.check_lost_update(attempt, error, after)
+
+    async def test_a_rejected_update_does_not_retry_the_write(self):
+        self.store.redis.execute_command = lose_reply(
+            self.command,
+            redis_scripts.UPDATE,
+            after=False,
+            error=ResponseError,
+        )
+        response = await self.turn(Upstream(), "first", attempt="a" * 32)
+        self.assertEqual(503, response.status_code)
+        self.assertEqual(0, decode_session(self.raw).version)
+        self.assertIsNone(self.snapshot)
 
     async def check_lost_update(self, attempt, error, after):
         self.raw = _encode(Session(0), shared=True)

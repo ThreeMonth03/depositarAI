@@ -2,25 +2,14 @@
 
 import json
 
+from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import Reading, read_reply
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState
-
-YILAN = "10002"
-CLOCK = {
-    "reference_time": "2025-06-18T09:00:00+08:00",
-    "timezone": "Asia/Taipei",
-}
+from tests.api.conversation.fixtures.applied import IBIS as IBIS_FIELDS
 
 SHOWN = {1: "朱鷺族群調查", 2: "水獺目擊紀錄"}
-IBIS = SearchState.model_validate(
-    {
-        "topic": "朱鷺",
-        "time": {"start": "2004", "end": "2009"},
-        "formats": {"mode": "any", "include": ["KML"], "exclude": ["PDF"]},
-        "place": f"prefer:{YILAN}",
-    }
-)
+IBIS = SearchState.model_validate(IBIS_FIELDS)
 
 
 def enums(schema):
@@ -47,4 +36,12 @@ def replied(query, state=FROGS, shown=SHOWN, *, reading=None, **reply):
     mentions = read_mentions(query)
     return read_reply(
         text, query, state, mentions, shown, reading or Reading()
+    )
+
+
+def commit_reply(query, state, *, kind, topic, roles):
+    """Read a reply like `replied`, and apply it to the search."""
+    reply = replied(query, state, {}, kind=kind, topic=topic, roles=roles)
+    return apply_roles(
+        state, read_mentions(query), reply.roles, reply.topic, reply.kind
     )

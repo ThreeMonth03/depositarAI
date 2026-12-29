@@ -1,4 +1,4 @@
-"""Provide temporary storage for tests that need a folder outside Git."""
+"""Give a test a folder outside Git, and compare what is in it."""
 
 from pathlib import Path
 from unittest.mock import patch
@@ -25,3 +25,12 @@ def external_storage(root: Path):
         return exists(path, follow_symlinks=follow_symlinks)
 
     return patch.object(Path, "exists", present)
+
+
+def snapshot(root: Path):
+    """Read every file below `root`, to compare it before and after."""
+    return {
+        path.relative_to(root): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }

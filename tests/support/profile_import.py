@@ -73,6 +73,44 @@ class ProfileImportFixture(unittest.TestCase):
     def sync(self, **options: Any):
         return metadata_sync.sync(self.cache, fetch=self.fetch, **options)
 
+    def import_set(self, selected: Path):
+        """Fetch the catalog and take over the profiles of this set."""
+        return self.sync(selection=ProfileSelection(profile_set=selected))
+
+    def import_warm_set(self, selected: Path):
+        """Take over the profiles while the fetched catalog is still fresh."""
+        return self.sync(
+            settings=SyncPolicy(ttl_seconds=3600),
+            selection=ProfileSelection(profile_set=selected),
+        )
+
+    def import_captured_set(self, selected: Path, baseline: Path):
+        """Like `import_warm_set`, for the bundle that the set was made for."""
+        return self.sync(
+            settings=SyncPolicy(ttl_seconds=3600),
+            selection=ProfileSelection(
+                profile_set=selected, profile_baseline_bundle=baseline
+            ),
+        )
+
+    def import_memory_profile(self):
+        """Take over a profile without the reader of files.
+
+        That reader refuses a folder inside the working tree.
+        """
+        path = self.publish()
+        selected = self.single_set(path)
+        record = json.loads(selected.read_bytes())
+        with (
+            patch.object(sets, "read", return_value=(record, "a" * 64)),
+            patch.object(
+                enrichment,
+                "_read_profile",
+                return_value=(path.stem, self.profile),
+            ),
+        ):
+            return self.import_set(selected)
+
     def make_profile(self, row: dict[str, Any] | None = None):
         row = self.rows[0] if row is None else row
         resource = row["resources"][0]

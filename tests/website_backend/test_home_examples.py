@@ -272,6 +272,7 @@ def test_example_count_names_the_words_it_counted(
     assert len(page["search"]["cards"]) == 3
     assert "count_selection" not in page
     assert "count_version" not in page
+    assert session.message is None
     assert session.saved_search(1).count_selection == reply.count_selection
     assert session.previous_turn()["previous_count"] == reply.count_selection
     assert session.previous_search({"op": "repeat"})["count_selection"] == (

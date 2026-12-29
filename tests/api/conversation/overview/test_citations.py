@@ -44,6 +44,13 @@ FILES = [{"name": "river 81", "format": "CSV", "columns": ["Kappa"]}]
             id="publisher",
         ),
         pytest.param(
+            "format",
+            "records pdf files",
+            {"formats": ["PDF"]},
+            "records pdf files",
+            id="listed-format",
+        ),
+        pytest.param(
             "period",
             "收錄 2022 年的資料",
             {"coverage": {"start": "2022", "end": None}},

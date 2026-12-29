@@ -26,21 +26,22 @@ class BatchTests(BatchFixture):
             self.run_batch()
         self.fetch.assert_not_called()
 
+    def replace_profiles(self):
+        profiles = self.state / "profiles"
+        profiles.rename(self.state / "retained-profiles")
+        profiles.mkdir(mode=0o700)
+
     def test_replaced_profile_directory_cannot_claim_completed_item(self):
         self.prepare()
 
         def replace(*args, **kwargs):
-            (self.state / "profiles").rename(self.state / "retained-profiles")
-            (self.state / "profiles").mkdir(mode=0o700)
+            self.replace_profiles()
             return self.result
 
         self.parse.side_effect = replace
-        with self.assertRaisesRegex(batches.BatchError, "state_invalid"):
-            self.run_batch()
+        self.assert_run_refused("state_invalid")
         self.assertEqual(list((self.state / "profiles").iterdir()), [])
-        self.assertEqual(
-            batches.status(self.state, self.plan_sha)["profile_count"], 0
-        )
+        self.assertEqual(self.status()["profile_count"], 0)
 
     def test_replaced_profile_directory_during_status_is_rejected(self):
         self.prepare()
@@ -51,17 +52,14 @@ class BatchTests(BatchFixture):
         def replace(*args):
             verify(*args)
             if not changed:
-                (self.state / "profiles").rename(
-                    self.state / "retained-profiles"
-                )
-                (self.state / "profiles").mkdir(mode=0o700)
+                self.replace_profiles()
                 changed.append(True)
 
         with (
             patch.object(batches, "_verify_profile", side_effect=replace),
             self.assertRaisesRegex(batches.BatchError, "state_invalid"),
         ):
-            batches.status(self.state, self.plan_sha)
+            self.status()
 
     def test_partial_directory_open_closes_earlier_descriptors(self):
         # The test's temporary directory can itself be inside the checkout.
@@ -88,10 +86,7 @@ class BatchTests(BatchFixture):
                     side_effect=open_until_failure,
                 ),
             ):
-                with self.assertRaisesRegex(
-                    batches.BatchError, "state_invalid"
-                ):
-                    self.run_batch()
+                self.assert_run_refused("state_invalid")
                 self.assertEqual(len(opened), fail_at - 1)
                 leaked = []
                 for fd in set(opened):
@@ -110,10 +105,10 @@ class BatchTests(BatchFixture):
             with self.assertRaisesRegex(controller.ProfileError, "state_busy"):
                 self.run_batch()
             with self.assertRaisesRegex(controller.ProfileError, "state_busy"):
-                batches.status(self.state, self.plan_sha)
+                self.status()
         with batches._state(self.state, create=False, read_only=True):
             self.assertEqual(
-                batches.status(self.state, self.plan_sha)["status"],
+                self.status()["status"],
                 "checkpoint",
             )
             with self.assertRaisesRegex(controller.ProfileError, "state_busy"):
@@ -134,6 +129,4 @@ class BatchTests(BatchFixture):
         ):
             self.run_batch()
         self.assertEqual(self.fetch.call_count, 1)
-        self.assertEqual(
-            batches.status(self.state, self.plan_sha)["pending_count"], 2
-        )
+        self.assertEqual(self.status()["pending_count"], 2)

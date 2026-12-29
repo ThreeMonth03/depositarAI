@@ -1,7 +1,6 @@
 """Check when a refresh may carry forward a sealed profile."""
 
 import gzip
-import json
 from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
@@ -10,8 +9,7 @@ from unittest.mock import patch
 
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
-from depositarai.operations.documents import controller, enrichment, sets
-from depositarai.operations.metadata_sync.profiles import ProfileSelection
+from depositarai.operations.documents import controller
 from tests.support.profile_import import (
     RESOURCE,
     ProfileImportFixture,
@@ -29,22 +27,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             "certain": False,
             "input_sha256": report["input_sha256"],
         }
-        path = self.publish()
-        # Supply the named record in memory. The real reader requires a
-        # profile directory outside the working tree.
-        selected = self.single_set(path)
-        record = json.loads(selected.read_bytes())
-        with (
-            patch.object(sets, "read", return_value=(record, "a" * 64)),
-            patch.object(
-                enrichment,
-                "_read_profile",
-                return_value=(path.stem, self.profile),
-            ),
-        ):
-            baseline = self.sync(
-                selection=ProfileSelection(profile_set=selected)
-            )
+        baseline = self.import_memory_profile()
         document, entry = self.sealed_profile(self.carry(baseline))
         self.assertEqual(report["csv_read"], entry["csv_read"])
         layout = document["resource_context"][0]["csv_layout"]
@@ -57,11 +40,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         # Explicit admission normalizes twice, leaving a literal HTML entity
         # in the sealed column that another pass would decode.
         self.profile["result"]["columns"] = ["A &amp;amp;amp;amp;amp; B"]
-        baseline = self.sync(
-            selection=ProfileSelection(
-                profile_set=self.single_set(self.publish())
-            )
-        )
+        baseline = self.import_set(self.single_set(self.publish()))
         original, original_entry = self.sealed_profile(baseline)
         self.assertEqual(["A &amp; B"], original_entry["context"]["columns"])
         self.assertEqual("A &amp; B", original_entry["index_text"])
@@ -105,11 +84,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             ):
                 resource["name"] = "Water samples"
                 self.profile["result"]["text_truncated"] = original_truncated
-                baseline = self.sync(
-                    selection=ProfileSelection(
-                        profile_set=self.single_set(self.publish())
-                    )
-                )
+                baseline = self.import_set(self.single_set(self.publish()))
                 _, original = self.sealed_profile(baseline)
                 self.assertIs(original["truncated"], original_truncated)
 
@@ -130,11 +105,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             text="A &amp;amp;amp;amp;amp; B",
             rows_observed=None,
         )
-        baseline = self.sync(
-            selection=ProfileSelection(
-                profile_set=self.single_set(self.publish(profile))
-            )
-        )
+        baseline = self.import_set(self.single_set(self.publish(profile)))
         original, original_entry = self.sealed_profile(baseline)
         self.assertEqual("A &amp; B", original_entry["context"]["excerpt"])
         self.assertEqual("A &amp; B", original_entry["index_text"])
@@ -154,24 +125,12 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         discarded: int,
     ):
         counts = report["resource_profiles"]
-        self.assertEqual(
-            (carried, missing, discarded),
-            tuple(
-                counts[key]
-                for key in (
-                    "carried_count",
-                    "missing_count",
-                    "discarded_count",
-                )
-            ),
-        )
+        self.assertEqual(carried, counts["carried_count"])
+        self.assertEqual(missing, counts["missing_count"])
+        self.assertEqual(discarded, counts["discarded_count"])
 
     def test_changed_or_incomplete_resource_leaves_profile_out(self):
-        baseline = self.sync(
-            selection=ProfileSelection(
-                profile_set=self.single_set(self.publish())
-            )
-        )
+        baseline = self.import_set(self.single_set(self.publish()))
         resource = self.rows[0]["resources"][0].copy()
         for field, value in (
             ("url", "https://data.depositar.io/new-water.csv"),
@@ -192,21 +151,15 @@ class ResourceEnrichmentTests(ProfileImportFixture):
                 )
 
     def test_a_missing_dataset_cannot_carry_a_profile(self):
-        baseline = self.sync(
-            selection=ProfileSelection(
-                profile_set=self.single_set(self.publish())
-            )
-        )
+        baseline = self.import_set(self.single_set(self.publish()))
         self.rows[0]["id"] = "00000000-0000-4000-8000-000000000002"
         self.assert_carry_counts(self.carry(baseline), 0, 1, 1)
 
     def test_profile_without_size_on_both_snapshots_is_not_carried(self):
         self.rows[0]["resources"][0].pop("size")
         self.base = self.sync()
-        baseline = self.sync(
-            selection=ProfileSelection(
-                profile_set=self.single_set(self.publish(self.make_profile()))
-            )
+        baseline = self.import_set(
+            self.single_set(self.publish(self.make_profile()))
         )
         self.assert_carry_counts(self.carry(baseline), 0, 1, 1)
 
@@ -228,12 +181,8 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             with self.subTest(before=before, after=after):
                 resource["last_modified"] = before
                 self.base = self.sync()
-                baseline = self.sync(
-                    selection=ProfileSelection(
-                        profile_set=self.single_set(
-                            self.publish(self.make_profile())
-                        )
-                    )
+                baseline = self.import_set(
+                    self.single_set(self.publish(self.make_profile()))
                 )
                 resource["last_modified"] = after
                 self.assert_carry_counts(self.carry(baseline), *expected)
@@ -250,11 +199,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         artifact.chmod(0o400)
 
     def test_tampered_sealed_profile_is_rejected_before_fetch(self):
-        baseline = self.sync(
-            selection=ProfileSelection(
-                profile_set=self.single_set(self.publish())
-            )
-        )
+        baseline = self.import_set(self.single_set(self.publish()))
         self.tamper_sealed_profile(baseline)
         previous = (self.cache / "latest.json").read_bytes()
         fetches = self.fetches
@@ -264,11 +209,7 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
 
     def test_profile_bytes_are_rechecked_after_the_source_scan(self):
-        baseline = self.sync(
-            selection=ProfileSelection(
-                profile_set=self.single_set(self.publish())
-            )
-        )
+        baseline = self.import_set(self.single_set(self.publish()))
         previous = (self.cache / "latest.json").read_bytes()
         fetches = self.fetches
         original_fetch = self.fetch

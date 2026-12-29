@@ -71,9 +71,10 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             mock.patch.object(store, "_script", script),
-            self.assertRaisesRegex(SessionError, "session_capacity"),
+            self.assertRaisesRegex(SessionError, "session_capacity") as error,
         ):
             await store.extend("a" * 43, None, 0)
+        self.assertEqual(429, error.exception.status)
         self.assertEqual(2, script.await_count)
         self.assertEqual(4, script.await_args.args[-1])
 
@@ -270,8 +271,9 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         trace = SearchTrace(SETTINGS, None)
         store.clock = mock.Mock(side_effect=[1799, 1799, 1800])
-        with self.assertRaisesRegex(SessionError, "session_expired"):
+        with self.assertRaisesRegex(SessionError, "session_expired") as error:
             await session_status(request, store, trace, Upstream())
+        self.assertEqual(410, error.exception.status)
         store.clock = mock.Mock(side_effect=[1799, 3600])
         with self.assertRaisesRegex(SessionError, "session_expired"):
             await change_session(request, store, trace)
@@ -362,6 +364,9 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
                     "_script",
                     return_value=[raw, None, None, 0, ttl, b"0"],
                 ),
-                self.assertRaisesRegex(SessionError, "session_expired"),
+                self.assertRaisesRegex(
+                    SessionError, "session_expired"
+                ) as error,
             ):
                 await store.read("a" * 43, None)
+            self.assertEqual(410, error.exception.status)
