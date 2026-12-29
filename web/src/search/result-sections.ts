@@ -178,24 +178,60 @@ function resultCounts(
   const m = getMessages();
   const suffix = resultLabel(shown, relevant, conditioned, unconfirmed);
   const moreCount = unconfirmed + weaker - overlap;
-  // More datasets match the filters than the ones that came with the reply.
-  const count =
-    hasMore && relevant === null
-      ? m.firstResults(shown.length)
-      : `${String(shown.length)} ${suffix}`;
-  // Nobody has to unfold the only cards that there are.
-  const nothingClose = !shown.length && moreCount > 0;
-  return {
+  const counted = `${String(shown.length)} ${suffix}`;
+  const counts = {
     moreCount,
-    nothingClose,
+    nothingClose: false,
+    farLabel: "",
+    firstLabel: "",
     suffix,
-    moreLabel: nothingClose ? "" : m.showMore(moreCount, unconfirmed),
-    weakerTitle: nothingClose && !unconfirmed ? "" : m.possibleMatches,
-    shortCount: nothingClose ? m.closestCount(moreCount) : count,
-    countLabel:
-      moreCount && !nothingClose
-        ? `${count}${m.andMoreResults(weaker, unconfirmed, overlap)}`
-        : count,
+    moreLabel: m.showMore(moreCount, unconfirmed),
+    weakerTitle: m.possibleMatches,
+    shortCount: counted,
+    countLabel: moreCount
+      ? `${counted}${m.andMoreResults(weaker, unconfirmed, overlap)}`
+      : counted,
+  };
+  if (!shown.length && moreCount)
+    return {
+      ...counts,
+      countLabel: counted,
+      ...farResults(moreCount, unconfirmed, conditioned),
+    };
+  // More datasets match the filters than the ones that came with the reply.
+  return hasMore && relevant === null
+    ? { ...counts, ...firstResults(shown.length) }
+    : counts;
+}
+
+function firstResults(count: number) {
+  const m = getMessages();
+  const label = m.firstResults(count);
+  return {
+    firstLabel: label,
+    countLabel: label,
+    shortCount: `${String(count)} ${m.resultCountGeneral(count)}`,
+  };
+}
+
+/** The words for a list whose datasets are all far from the topic or unsure. */
+function farResults(count: number, unconfirmed: number, conditioned: boolean) {
+  const m = getMessages();
+  // Nobody has to unfold the only cards that there are.
+  const folded = { nothingClose: true, moreLabel: "" };
+  if (unconfirmed)
+    return {
+      ...folded,
+      farLabel: m.noCloseMatch(count),
+      shortCount: m.closestCount(count),
+    };
+  return {
+    ...folded,
+    weakerTitle: "",
+    farLabel: conditioned ? m.fartherMatch(count) : m.noCloseMatch(count),
+    shortCount: conditioned
+      ? `${String(count)} ${m.resultCountConfirmed(count)}`
+      : m.closestCount(count),
   };
 }
 

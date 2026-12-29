@@ -322,9 +322,13 @@ export function ConditionChanges({
 }
 
 /** Explain a reply. The line about the conditions is next to their row. */
-export function TurnNotice(props: {
+export function TurnNotice({
+  inHeading,
+  ...props
+}: {
   result: TurnResult;
   hasEarlierResults: boolean;
+  inHeading: boolean;
 }) {
   const { search, notices, quotes, answer } = props.result;
   return (
@@ -334,7 +338,7 @@ export function TurnNotice(props: {
       {!search && notices?.length ? (
         <NoticeLines notices={notices} />
       ) : (
-        <ReplyNotice {...props} />
+        !inHeading && <ReplyNotice {...props} />
       )}
       {!search && (
         <ConditionChanges result={props.result} className="turn-notice" />

@@ -1,5 +1,6 @@
 .overview {
   --overview-lines: 3;
+  --reserved-lines: 3;
   --overview-header: var(--space-8);
   --overview-footer: var(--space-8);
   padding: var(--space-4) var(--space-5);
@@ -11,13 +12,14 @@
    stay where they are. */
 .overview[data-reserved="true"] {
   min-block-size: calc(
-    var(--overview-header) + var(--overview-lines) * 1.85rem +
+    var(--overview-header) + var(--reserved-lines) * 1.85rem +
       var(--overview-footer) + 2 * var(--space-4)
   );
 }
 
 @media (max-width: 40rem) {
   .overview {
+    /* Most summaries are shorter. A longer one moves the list by two lines. */
     --overview-lines: 5;
     /* The warning has a line of its own, and the buttons fit a finger. */
     --overview-header: calc(2 * var(--space-8) - var(--space-1));
@@ -118,6 +120,17 @@
 @media (max-width: 40rem), (pointer: coarse) {
   .overview-cite {
     --cite-target: var(--target);
+  }
+}
+
+@media (pointer: coarse) {
+  /* A finger is wider than the gap between two numbers. */
+  .overview-cite + .overview-cite {
+    margin-inline-start: 1.6rem;
+  }
+
+  .overview-cite::after {
+    inset-inline: -0.75rem;
   }
 }
 

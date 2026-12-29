@@ -12,8 +12,13 @@
 }
 
 .result-expiry,
-.result-extended {
+.result-extended,
+.result-first {
   flex-basis: 100%;
+}
+
+.result-first {
+  margin: 0;
 }
 
 /* The count of an earlier list, which has no menu, is as high as this line. */

@@ -25,7 +25,7 @@ import {
   searchOfVersion,
   searchState,
 } from "./search/messages";
-import { hasNoticeCode, renderNotice } from "./search/notices";
+import { countAnswer, hasNoticeCode, renderNotice } from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
 import { searchLink } from "./search/search-link";
 import type { ResultView, selectTurns } from "./search/turn-views";
@@ -129,12 +129,13 @@ function searchAnnouncement(
   m: Messages,
   sections: ResultSections,
 ) {
-  const { emptyMessage, nothingClose, moreCount, countLabel } = sections;
-  const text = nothingClose ? m.noCloseMatch(moreCount) : emptyMessage;
-  // It can hold the answer to "how many", of which the cards are a part.
+  const { emptyMessage, farLabel, firstLabel, countLabel } = sections;
+  const text = farLabel || emptyMessage;
   const note = result.followup_notice;
+  // A counted list says no second number, except how many come first.
+  const label = countAnswer(result, m.notices) ? firstLabel : countLabel;
   const found = note
-    ? `${renderNotice(note, m.notices)} ${m.sentenceEnd(countLabel)}`
+    ? `${renderNotice(note, m.notices)} ${label && m.sentenceEnd(label)}`.trim()
     : m.turnFound(countLabel);
   const count = text ? m.turnComplete(text) : found;
   const omitted = omittedConditionNames(result);
@@ -297,6 +298,10 @@ function MessageText({
   );
 }
 
+/** Whether the heading of the list says the answer to "how many". */
+const isInHeading = (view: ResultView | undefined, m: Messages) =>
+  !!view?.current && !!countAnswer(view.result, m.notices);
+
 function TurnBody({
   source,
   view,
@@ -351,6 +356,7 @@ function TurnBody({
           <TurnNotice
             result={source.result}
             hasEarlierResults={hasEarlierResults}
+            inHeading={isInHeading(view, m)}
           />
         )
       )}

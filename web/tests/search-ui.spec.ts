@@ -207,7 +207,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await previewFixture(page);
     await page.goto("/");
     await submit(page, descriptionQuery);
-    await expect(page.locator(".result-total")).toContainText("2 筆較相關");
+    await expect(page.locator(".result-total")).toContainText("2 筆相關資料");
     await page.getByRole("button", { name: "看另外 3 筆可能相關的" }).click();
     const toggles = page.getByRole("button", { name: /^詳細資料：/ });
     await expect(toggles).toHaveCount(5);
@@ -681,7 +681,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(box).toBeFocused();
 
       await trigger.click();
-      await page.locator("section.examples button").first().click();
+      // On a phone, the open panel leaves only the upper edge free.
+      await page
+        .locator("section.examples button")
+        .first()
+        .click({ position: { x: 40, y: 6 } });
       await expect(consent).toBeHidden();
       await expect(box).toBeFocused();
       // An example of two lines makes the box higher.
@@ -701,9 +705,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.evaluate(() => window.scrollTo(0, 0));
       // A short summary keeps its place while the pointer is over the list.
       await page.mouse.move(0, 0);
+      // On a phone, one line is left, and that isn't worth a move.
       await expect(results.locator(".overview")).toHaveAttribute(
         "data-reserved",
-        "false",
+        String(device === "mobile"),
       );
       const resultPosition = await results.boundingBox();
       const followUpPosition = await composer.boundingBox();
@@ -1078,7 +1083,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       await more.click();
       await expect(page.locator(".result-total").last()).toContainText(
-        "10 筆較相關",
+        "10 筆相關資料",
       );
       await expect(
         page.getByText("已載入更多結果", { exact: true }),
@@ -1167,7 +1172,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const results = page.locator(".results").last();
       await expect(overview(page).getByRole("link")).toHaveText(["[1]", "[2]"]);
       await expect(results.locator(".result-total")).toContainText(
-        "2 筆較相關",
+        "2 筆相關資料",
       );
       await expect(results.locator(".result-card:visible")).toHaveCount(2);
       await expect(

@@ -83,6 +83,37 @@ test.describe("on a touch screen", () => {
     expect(Math.abs((await top()) - before)).toBeLessThan(1);
   });
 
+  test("a finger can choose between two sources", async ({ page }) => {
+    await fixture(page, (route) => reply(route));
+    await page.route("**/api/overview", (route) =>
+      route.fulfill({
+        json: {
+          version: 1,
+          overview: {
+            status: "ok",
+            sentences: [{ text: "Rivers.", sources: [1, 2] }],
+          },
+        },
+      }),
+    );
+    await page.goto("/?lang=en");
+    await search(page);
+    const sources = page.locator(".overview-cite");
+    await expect(sources).toHaveCount(2);
+    const boxes = await Promise.all(
+      (await sources.all()).map(
+        async (source) => (await source.boundingBox())!,
+      ),
+    );
+    const centers = boxes.map(({ x, width }) => x + width / 2);
+    expect(centers[1] - centers[0]).toBeGreaterThanOrEqual(44);
+    // Beside a number, the nearest one gets the touch.
+    const { y, height } = boxes[1];
+    await page.touchscreen.tap(centers[1] - 20, y + height / 2);
+    await expect(page.locator(".result-card").nth(1)).toBeInViewport();
+    await expect(page).toHaveURL(/-2$/);
+  });
+
   test("at the top of the page it goes when it is out of sight", async ({
     page,
   }) => {
@@ -154,8 +185,15 @@ for (const [locale, { path, panel, expand, texts }] of Object.entries(
 
       const summary = region.locator(".overview-text");
       await expect(region.getByRole("button", { name: expand })).toBeVisible();
-      // The results below stay where they were.
-      expect(await region.boundingBox()).toEqual(waiting);
+      // On a wide page, the results below stay where they were. A phone keeps
+      // three lines free, and two more come with a long summary.
+      const { y, height: full } = (await region.boundingBox())!;
+      expect(y).toBe(waiting!.y);
+      const grown = full - waiting!.height;
+      const line = await summary.evaluate((text) =>
+        parseFloat(getComputedStyle(text).lineHeight),
+      );
+      expect(Math.abs(grown - (width === 390 ? 2 * line : 0))).toBeLessThan(1);
       const lines = await summary.evaluate((text) => {
         const end = text.getBoundingClientRect().bottom + 1;
         const range = document.createRange();

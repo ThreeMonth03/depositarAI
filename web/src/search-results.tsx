@@ -42,7 +42,7 @@ import type { ExpiryWarning } from "./search/expiry";
 import type { ResultExportSnapshot } from "./search/export";
 import type { OverviewView } from "./search/messages";
 import { missingDatasetLink } from "./search/missing-dataset-link";
-import { isValueSearch } from "./search/notices";
+import { countAnswer, isValueSearch } from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
 import type { SearchLink } from "./search/search-link";
 import type { ResultView } from "./search/turn-views";
@@ -444,11 +444,16 @@ function useSummarySpace(
   return reserved;
 }
 
-function ResultCount({ sections }: { sections: ResultSections }) {
-  const m = useMessages();
-  const { nothingClose, moreCount, primary, suffix, emptyWords } = sections;
-  if (nothingClose)
-    return <h3 className="result-total">{m.noCloseMatch(moreCount)}</h3>;
+function ResultCount({
+  answer,
+  sections,
+}: {
+  answer: string;
+  sections: ResultSections;
+}) {
+  const { farLabel, firstLabel, primary, suffix, emptyWords } = sections;
+  const label = answer || farLabel || firstLabel;
+  if (label) return <h3 className="result-total">{label}</h3>;
   if (primary.length)
     return (
       <h3 className="result-total">
@@ -481,7 +486,9 @@ function ResultHeader({
   expiring?: ExpiryWarning;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
+  const m = useMessages();
   const { cards } = view.result.search;
+  const answer = view.current ? countAnswer(view.result, m.notices) : "";
   return (
     <>
       {isValueSearch(view.result) && (
@@ -502,7 +509,7 @@ function ResultHeader({
         <p className="result-context">{view.result.result_note}</p>
       )}
       <div className="result-note">
-        <ResultCount sections={view.sections} />
+        <ResultCount answer={answer} sections={view.sections} />
         {exportSnapshot !== undefined && (
           <DownloadShare
             cards={cards}
@@ -512,6 +519,9 @@ function ResultHeader({
             overview={overview}
             expiring={expiring}
           />
+        )}
+        {answer && view.sections.firstLabel && (
+          <p className="result-first">{view.sections.firstLabel}</p>
         )}
       </div>
     </>
