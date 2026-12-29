@@ -18,14 +18,12 @@ from .render import (
     GPU_MODELS,
     LISTENER,
     assert_restricted,
-    helm,
-    validate,
-)
-from .test_my_site import (
     containers,
     environment,
+    helm,
     pods,
     render,
+    validate,
 )
 
 MODELS = ("-f", str(Path(__file__).parents[1] / "values-models.yaml"))

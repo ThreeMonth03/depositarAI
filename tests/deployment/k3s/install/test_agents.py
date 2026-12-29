@@ -29,7 +29,7 @@ from tests.deployment.k3s.chart.render import (
     helm,
     validate,
 )
-from tests.deployment.k3s.chart.test_my_site import render as render_chart
+from tests.deployment.k3s.chart.render import render as render_chart
 
 from .stand_in_machine import (
     installed,

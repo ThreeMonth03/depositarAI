@@ -1,8 +1,10 @@
 """Render the product chart offline and check the Kubernetes objects."""
 
 import subprocess
+import unittest
 from pathlib import Path
 
+from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 
 DEPLOY = repository_root() / "deploy"
@@ -43,6 +45,33 @@ def helm(
         timeout=30,
         check=False,
     )
+
+
+def render(*options):
+    result = helm(*options)
+    if result.returncode:
+        raise AssertionError(result.stderr)
+    return result.stdout
+
+
+def pods(text):
+    return [
+        item["spec"]["template"]["spec"]
+        for item in kubernetes_yaml.objects(text)
+        if item["kind"] in {"Deployment", "StatefulSet", "Job"}
+    ]
+
+
+def containers(text):
+    return {
+        container["name"]: container
+        for pod in pods(text)
+        for container in pod.get("initContainers", []) + pod["containers"]
+    }
+
+
+def environment(container):
+    return {item["name"]: item["value"] for item in container["env"]}
 
 
 def validate(manifests, extra_schemas=None):
@@ -96,4 +125,44 @@ def assert_restricted(case, pod):
             },
             container["securityContext"],
             container["name"],
+        )
+
+
+ORIGIN = "https://office.example.test"  # As in FIXTURE
+
+
+class RenderedChart(unittest.TestCase):
+    """The chart with the values of the fixture, and its containers."""
+
+    @classmethod
+    def setUpClass(cls):
+        render = helm()
+        if render.returncode:
+            raise AssertionError(render.stderr)
+        cls.render = render.stdout
+        cls.objects = list(kubernetes_yaml.objects(render.stdout))
+        cls.pods = {
+            obj["metadata"]["name"]: obj["spec"]["template"]["spec"]
+            for obj in cls.objects
+            if obj["kind"] in {"Deployment", "StatefulSet"}
+        }
+        cls.containers = {
+            c["name"]: (pod, c)
+            for pod in cls.pods.values()
+            for c in pod["containers"]
+        }
+
+
+class OnlyIndexChart(unittest.TestCase):
+    """The first step of an installation, before there is a catalog."""
+
+    def render(self, *options):
+        # Nobody knows the catalog and its read-only user yet.
+        return helm(
+            "--set",
+            "onlyIndex=true",
+            "--set-string",
+            "identity.bundle=,identity.manifest=,inputs.queryBinding=,"
+            "inputs.queryCredentials=",
+            *options,
         )

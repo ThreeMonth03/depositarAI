@@ -6,7 +6,7 @@ import pytest
 
 from depositarai.operations.deployment.release import settings
 from depositarai.operations.deployment.release.slot import stored_slot
-from tests.deployment.k3s.chart.test_my_site import render
+from tests.deployment.k3s.chart.render import render
 
 
 @pytest.mark.parametrize(

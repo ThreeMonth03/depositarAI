@@ -14,8 +14,12 @@ from depositarai.site import read_site
 from .render import (
     DEPLOY,
     LISTENER,
+    OnlyIndexChart,
+    containers,
     cpu_millicores,
+    environment,
     helm,
+    render,
 )
 
 # The fixture has an address and inputs that this site doesn't have.
@@ -30,33 +34,6 @@ BUILD = (*START, "--set", "onlyIndex=true")
 ENTRY = {"public-edge", "public-entry", "antibot", "quota-redis"}
 ELSEWHERE = {"answer-model", "scope-model", "reranker"}
 MEBIBYTES = {"Mi": 1, "Gi": 1024}
-
-
-def render(*options):
-    result = helm(*options)
-    if result.returncode:
-        raise AssertionError(result.stderr)
-    return result.stdout
-
-
-def pods(text):
-    return [
-        item["spec"]["template"]["spec"]
-        for item in kubernetes_yaml.objects(text)
-        if item["kind"] in {"Deployment", "StatefulSet", "Job"}
-    ]
-
-
-def containers(text):
-    return {
-        container["name"]: container
-        for pod in pods(text)
-        for container in pod.get("initContainers", []) + pod["containers"]
-    }
-
-
-def environment(container):
-    return {item["name"]: item["value"] for item in container["env"]}
 
 
 def amounts(resources):
@@ -385,3 +362,31 @@ class MySiteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OnlyIndexChartTests(OnlyIndexChart):
+    def test_it_starts_only_the_index_and_the_embedding(self):
+        result = self.render()
+        self.assertEqual(0, result.returncode, result.stderr)
+        objects = list(kubernetes_yaml.objects(result.stdout))
+        self.assertEqual(
+            {"filtered-embedding", "opensearch-search"},
+            {
+                item["metadata"]["name"]
+                for item in objects
+                if item["kind"] in {"Deployment", "StatefulSet"}
+            },
+        )
+        self.assertFalse({"Job", "Role"} & {item["kind"] for item in objects})
+        (index,) = (i for i in objects if i["kind"] == "StatefulSet")
+        self.assertEqual(
+            {"whenDeleted": "Retain", "whenScaled": "Retain"},
+            index["spec"]["persistentVolumeClaimRetentionPolicy"],
+        )
+
+    def test_a_release_without_it_needs_the_catalog(self):
+        for value in ("identity.bundle", "identity.manifest"):
+            with self.subTest(value=value):
+                result = helm("--set-string", f"{value}=")
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(value, result.stderr)

@@ -38,8 +38,8 @@ from tests.catalog.test_verify_projection import make_bundle
 from tests.support.dataset_fixtures import formats, in_memory, planner_reply
 from tests.support.web_support import SETTINGS
 
+from .render import containers, environment, render
 from .test_models import SITE, outside
-from .test_my_site import containers, environment, render
 
 WORDS = {
     "question": "quillora",
