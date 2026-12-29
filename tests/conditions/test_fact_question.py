@@ -129,6 +129,26 @@ LONG = (
             "志工量了樹籬的高度。",
         ),
         ("in long", {"notes": "in long " * 40}, "in long"),
+        (
+            "Taiwan",
+            {"title": "Taiwanese birds", "notes": "Counted in Taiwan."},
+            "Counted in Taiwan.",
+        ),
+        (
+            "Taiwan",
+            {"notes": "Taiwanese birds. Counted in Taiwan. " + "x" * 150},
+            "Counted in Taiwan.",
+        ),
+        (
+            "at the café",
+            {"notes": "Seen at the caféa@example.org"},
+            "at the café",
+        ),
+        (
+            "Counted in Taiwan.",
+            {"notes": "Counted in Taiwan. Later abroad. " + "x" * 150},
+            "Counted in Taiwan.",
+        ),
     ],
     ids=[
         "a short text",
@@ -139,6 +159,10 @@ LONG = (
         "a contact in the sentence",
         "Chinese",
         "a long sentence",
+        "a part of a word in the title",
+        "a part of a word in another sentence",
+        "a contact without a space",
+        "a quote that ends its sentence",
     ],
 )
 def test_a_passage_can_be_understood_alone(quote, changes, passage):

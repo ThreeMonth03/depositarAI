@@ -200,14 +200,19 @@ def find(quote: str, record: Mapping[str, Any]):
 
 def _whole(fact: Found, record: Mapping[str, Any]):
     """Return the short text or the sentence around a passage."""
-    quote = fact.quote
-    place, _, text = next(row for row in _texts(record) if quote in row[2])
-    if place == "file_text":
-        return quote  # This text often has no sentences.
+    quote, pattern = fact.quote, _pattern(fact.quote)
+    # "Taiwan" must not find the sentence about "Taiwanese".
+    texts = (
+        (place, text, pattern.search(text))
+        for place, _, text in _texts(record)
+    )
+    place, text, match = next((row for row in texts if row[2]), ("", "", None))
+    # A contact detail can touch it. The text of a file often has no sentences.
+    if not match or place == "file_text":
+        return quote
     if len(text) > 150:
-        start = text.index(quote)
-        left = [end.end() for end in _END.finditer(text, 0, start)]
-        right = _END.search(text, start + len(quote) - 1)
+        left = [end.end() for end in _END.finditer(text, 0, match.start())]
+        right = _END.search(text, match.end() - 1)
         text = text[max(left, default=0) : right and right.start() + 1]
     # It can be too long, or have a telephone number beside the quote.
     wider = find(text.strip(), record)
