@@ -275,7 +275,7 @@ async function readReconciliation(
   protectedAttempt: boolean,
 ): Promise<TurnReconciliation> {
   if (response.status === 204) {
-    // The v2 ledger cannot establish admission of a legacy POST.
+    // The website knows only of a protected attempt that it never arrived.
     const neverAdmitted =
       protectedAttempt &&
       response.headers.get("X-Search-Turn-Status") === "not_admitted";
@@ -638,10 +638,6 @@ export async function sendTurn(
     );
     return { ...turn, turnId: turn.requestId };
   };
-  const sendLegacy = () => {
-    protectedAttempt = false;
-    return send(false);
-  };
   const reconcile: ReconcileTurn = async (timeoutMs, turnFailure) => {
     const checked = await lookupTurn(
       token,
@@ -681,8 +677,10 @@ export async function sendTurn(
         !isCurrent()
       )
         throw error;
-      // Admission was refused. This manual submission gets one legacy POST.
-      return sendLegacy();
+      // The website protects a limited number of attempts for each question.
+      // After that, it still takes one from the visitor without protection.
+      protectedAttempt = false;
+      return send(false);
     });
   } catch (error) {
     if (!isCurrent()) return null;
@@ -741,8 +739,9 @@ export async function openSession(
           if (!(error instanceof ApiError) || error.status !== 422) {
             throw error;
           }
-          // An older server cannot record under these terms. Keep the
-          // fallback choice even if the entry refuses the next request.
+          // While the site changes to new terms, a server that only knows
+          // the old ones can answer. Then nothing is recorded, even if the
+          // entry refuses the next request.
           choice = false;
         }
       }

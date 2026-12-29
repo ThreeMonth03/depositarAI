@@ -97,7 +97,7 @@ function parseAttempt(
   return { lookup, summary };
 }
 
-/** The two-field format still restores searches saved by an older page. */
+/** Without a question on its way, a handle has only its time and token. */
 function takeStored(resuming: boolean): Handle | undefined {
   const stored = sessionStorage.getItem(key);
   if (!stored) return undefined;
@@ -227,8 +227,8 @@ function restoreSession(
     expiresAt: deadline,
   }: Awaited<ReturnType<typeof readStatus>>,
 ) {
-  // An older server sends only trace for a first text reply.
-  // It cannot grant time beyond the original deadline.
+  // Before its first answer, a search has only its trace. An older server also
+  // sends no more for a first text reply. The original deadline stays.
   const status = resume ?? {
     searches: [],
     version: lookup?.version ?? 0,

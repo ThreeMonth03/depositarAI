@@ -148,7 +148,7 @@ export function takeVerificationText(): PendingQuery | PendingDraft | null {
           leftAt: pending.leftAt,
         };
     } catch {
-      // Older tabs stored only the text. It can still be restored as a draft.
+      // Remove after 2027-03-31: older tabs stored only the text, as a draft.
     }
     return { draft: stored };
   } catch {

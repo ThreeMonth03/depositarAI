@@ -480,8 +480,8 @@ export function Transcript({
     );
   }
 
-  // A count brings its datasets along. Where the list failed, or with an API
-  // from before that, the page asks for it.
+  // A count brings its datasets along. Where the list failed, the page asks
+  // for it.
   function countAction(source: SearchMessage) {
     const version = source.result?.count_version;
     // The server keeps a count until it has answered the next question.
