@@ -53,6 +53,13 @@ export function searchState(message?: SearchMessage) {
   return (message?.savedSearch ?? message?.result)?.state;
 }
 
+/** The last reply with a list. A restored search without one doesn’t count. */
+export function lastSearchReply<T extends { result?: TurnResult }>(
+  messages: readonly T[],
+) {
+  return messages.filter(({ result }) => result?.search).at(-1);
+}
+
 export function searchOfVersion(
   messages: readonly SearchMessage[],
   version: number,

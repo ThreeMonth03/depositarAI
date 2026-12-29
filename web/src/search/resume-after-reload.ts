@@ -21,6 +21,8 @@ type Handle = {
 };
 
 const lifetime = limits.searchMinutes * 60_000;
+// An extension adds to what is left, which is at most the warning time.
+export const longestMs = lifetime + warningMs;
 
 // Bound local retention, including all extensions by another tab.
 export function checkUntil(expiresAt: number) {
@@ -110,7 +112,7 @@ function takeStored(resuming: boolean): Handle | undefined {
     /^[0-9]+$/.test(expires) &&
     Number.isSafeInteger(expiresAt) &&
     attempt;
-  if (!valid || remaining <= 0 || remaining > lifetime + warningMs)
+  if (!valid || remaining <= 0 || remaining > longestMs)
     sessionStorage.removeItem(key);
   // A clock change can make either local bound wrong. Only the server
   // can authorize reuse, even when the tab has already discarded the key.
@@ -189,8 +191,7 @@ async function readStatus(token: string, signal: AbortSignal) {
   if (!resume) return { trace };
   checkVersions(resume);
   const remaining = Math.floor(resume.expires_in * 1000);
-  if (remaining > lifetime + warningMs)
-    throw new Error("invalid_session_response");
+  if (remaining > longestMs) throw new Error("invalid_session_response");
   return { resume, trace, expiresAt: started + remaining };
 }
 

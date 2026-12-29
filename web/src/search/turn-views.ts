@@ -7,7 +7,11 @@ import type { Messages } from "../locale-zh-tw";
 import { isAreaPreference } from "../map-area";
 import { hasChangedConditions, resultChips } from "../result-conditions";
 import type { NewAttempt } from "./attempt";
-import { type SearchMessage, searchOfVersion } from "./messages";
+import {
+  lastSearchReply,
+  type SearchMessage,
+  searchOfVersion,
+} from "./messages";
 import { isValueSearch } from "./notices";
 import { questionFromFilters } from "./question-from-filters";
 import { questionWithoutQuotes } from "./question-texts";
@@ -326,7 +330,7 @@ export function originalQuestion(
 
 function searchSource(messages: SearchMessage[], edit: ConditionEdit) {
   if (edit.op === "restore") return searchOfVersion(messages, edit.version);
-  return previousSearch(messages);
+  return lastSearchReply(messages);
 }
 
 export function manualEdit(messages: SearchMessage[], edit?: ConditionEdit) {
@@ -350,10 +354,6 @@ export function searchNeedsHelp(
   return !!source && searchHasHelp(source);
 }
 
-function previousSearch<T extends { result?: TurnResult }>(messages: T[]) {
-  return messages.filter((message) => message.result?.search).at(-1);
-}
-
 /** Load more keeps the change summary and compares cards with the same list. */
 export function repeatResult(
   messages: { result?: TurnResult }[],
@@ -361,7 +361,7 @@ export function repeatResult(
   edit?: ConditionEdit,
 ): Pick<SearchMessage, "expandedResults"> & { result: TurnResult } {
   if (edit?.op !== "repeat") return { result };
-  const previous = previousSearch(messages)?.result;
+  const previous = lastSearchReply(messages)?.result;
   const shown = { changes: previous?.changes, ...result };
   if (result.status !== "ok") return { result: shown };
   return { result: shown, expandedResults: expansion(previous, result) };

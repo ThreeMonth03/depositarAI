@@ -1,7 +1,12 @@
 import { useRef, useState } from "react";
 
 import type { Alternate, Question } from "./question-texts";
-import { agentOf, isSameQuestion, questionTexts } from "./question-texts";
+import {
+  agentOf,
+  isSameQuestion,
+  previousQuestion,
+  unsentText,
+} from "./question-texts";
 
 type Texts = {
   // Whom the question in the box goes to.
@@ -56,8 +61,9 @@ export function useQuestionBox(readBox: () => string | undefined) {
   /** Put a question into the box, or behind what somebody typed there. */
   function place(question: Question, followUp?: Question) {
     const { alternate } = latest.current;
-    const next = questionTexts(readOr(followUp), alternate, question);
-    show(next.box ?? question, next.alternate);
+    const draft = unsentText(readOr(followUp), alternate, question);
+    if (draft) show(draft, previousQuestion(question));
+    else show(question, null);
   }
 
   /** Place a text that only the visitor sends. */
@@ -90,8 +96,8 @@ export function useQuestionBox(readBox: () => string | undefined) {
         ? { ...waiting, isDraft: true }
         : latest.current.alternate;
     const typed = isFromBox ? { text: "" } : readOr(followUp);
-    const { box } = questionTexts(typed, previous, question, true);
-    show(box ?? { text: "", agent }, null, text);
+    const draft = unsentText(typed, previous, question);
+    show(draft ?? { text: "", agent }, null, text);
     change({ unanswered: { ...question, isBack: false, isNewest: true } });
   }
 
@@ -133,8 +139,7 @@ export function useQuestionBox(readBox: () => string | undefined) {
 
   /** What stays in the box beside a question that is sent after a check. */
   function besides(question: Question) {
-    const next = questionTexts(read(), latest.current.alternate, question);
-    return next.alternate ? next.box : undefined;
+    return unsentText(read(), latest.current.alternate, question);
   }
 
   const { agent, draft, alternate, isFilled, unanswered } = texts;

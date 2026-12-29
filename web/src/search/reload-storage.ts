@@ -1,6 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
-import type { TurnLookup } from "../api/turn";
 import type { useConversation } from "./conversation";
 import { readReload, rememberForReload } from "./resume-after-reload";
 import type { useRunningRequest } from "./running-request";
@@ -26,10 +25,6 @@ export function useReloadStorage(
   function saveHandle(saved?: Handle) {
     pending.current = saved;
     rememberForReload(saved);
-  }
-
-  function beforePost(handle: Handle, lookup: TurnLookup) {
-    saveHandle({ ...handle, lookup });
   }
 
   function returning() {
@@ -100,5 +95,11 @@ export function useReloadStorage(
     };
   }, []);
 
-  return { clear: saveHandle, beforePost, returning };
+  return {
+    saveHandle,
+    clear: () => {
+      saveHandle();
+    },
+    returning,
+  };
 }

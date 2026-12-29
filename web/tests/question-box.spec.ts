@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Question } from "../src/search/question-texts";
-import { previousQuestion, questionTexts } from "../src/search/question-texts";
+import { previousQuestion, unsentText } from "../src/search/question-texts";
 import {
   anonymousAccess,
   expireWhenDue,
@@ -105,21 +105,20 @@ test("a submission replaces the question and keeps the newest draft", () => {
   const forNobody = { ...previous, agent: undefined };
   const sameWords = { ...previous, text: "B", agent: undefined };
   const unsent = { ...b, isDraft: true };
-  for (const [typed, alternate, sent, submitting, expected] of [
-    [b, previous, b, true, { box: undefined, alternate: null }],
-    [b, edited, b, true, { box: question(edited), alternate: null }],
+  for (const [typed, alternate, sent, expected] of [
+    [b, previous, b, undefined],
+    [b, edited, b, question(edited)],
     // The same words for somebody else are another text.
-    [b, forNobody, b, true, { box: question(forNobody), alternate: null }],
-    [b, sameWords, b, true, { box: undefined, alternate: null }],
-    [{ text: "A" }, null, a, true, { box: { text: "A" }, alternate: null }],
-    [a, unsent, a, true, { box: question(b), alternate: null }],
-    [a, unsent, a, false, { box: question(b), alternate: previous }],
-    [c, unsent, a, false, { box: c, alternate: previous }],
-    [c, unsent, b, false, { box: c, alternate: previousQuestion(b) }],
-    [b, previous, a, true, { box: b, alternate: null }],
-    [{ text: "" }, null, a, false, { box: a, alternate: null }],
+    [b, forNobody, b, question(forNobody)],
+    [b, sameWords, b, undefined],
+    [{ text: "A" }, null, a, { text: "A" }],
+    [a, unsent, a, question(b)],
+    [c, unsent, a, c],
+    [c, unsent, b, c],
+    [b, previous, a, b],
+    [{ text: "" }, null, a, undefined],
   ] as const) {
-    expect(questionTexts(typed, alternate, sent, submitting)).toEqual(expected);
+    expect(unsentText(typed, alternate, sent)).toEqual(expected);
   }
 });
 

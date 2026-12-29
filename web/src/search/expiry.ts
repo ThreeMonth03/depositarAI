@@ -5,7 +5,7 @@ import { request } from "../api/http";
 import limits from "../generated/limits";
 import { isPublicExtensionReply } from "../generated/public-validators.mjs";
 import type { useConversation } from "./conversation";
-import { searchEnded, warningMs } from "./resume-after-reload";
+import { longestMs, searchEnded, warningMs } from "./resume-after-reload";
 
 const waitMs = 10_000;
 type History = ReturnType<typeof useConversation>;
@@ -47,10 +47,7 @@ async function extend(opened: Opened, signal: AbortSignal) {
     throw new Error("invalid_session_response");
   const { expires_in, extensions: count } = value.extension;
   const remaining = Math.floor(expires_in * 1000);
-  if (
-    count !== extensions + 1 ||
-    remaining > limits.searchMinutes * 60_000 + warningMs
-  )
+  if (count !== extensions + 1 || remaining > longestMs)
     throw new Error("invalid_session_response");
   const expiresAt = started + remaining;
   if (expiresAt <= opened.expiresAt)

@@ -96,10 +96,6 @@ function restoredNotice(
   };
 }
 
-function resetFor(attempt: Attempt, checkReply: boolean) {
-  return { lookup: checkReply ? attempt : undefined };
-}
-
 export function useSearchSession(
   showHelp: boolean,
   readBox: () => string | undefined,
@@ -177,6 +173,12 @@ export function useSearchSession(
     !!requiredReset?.lookup,
   );
 
+  /** Keep the search that has to load before another question. */
+  function keepReload(handle?: typeof reload) {
+    storage.saveHandle(handle);
+    setReload(handle);
+  }
+
   function clearSession(keepTexts = true, saved?: typeof reload) {
     checking.current?.controller.abort();
     checking.current = null;
@@ -185,8 +187,7 @@ export function useSearchSession(
     history.clear();
     check.end();
     setSendWhenReady(undefined);
-    storage.clear(saved);
-    setReload(saved);
+    keepReload(saved);
     setNotice(null);
     if (keepTexts) box.putBack();
     else box.forget();
@@ -309,8 +310,7 @@ export function useSearchSession(
       return;
     }
     const handle = { token: reload.token, expiresAt: reload.expiresAt };
-    storage.clear(handle);
-    setReload(handle);
+    keepReload(handle);
     void resume(handle, true);
   }
 
@@ -326,12 +326,7 @@ export function useSearchSession(
     }
     const { attempt } = pending;
     if (!attempt.edit) box.putBack();
-    if (attempt.id)
-      changeMessages((prev) =>
-        prev.map((message) =>
-          message.id === attempt.id ? { ...message, stopped: true } : message,
-        ),
-      );
+    if (attempt.id) history.changeMessage(attempt.id, { stopped: true });
     // A disconnected turn can still commit against this session.
     setNotice(
       attempt.lookup
@@ -542,8 +537,7 @@ export function useSearchSession(
       else {
         work.cancel();
         box.putBack();
-        storage.clear(handle);
-        setReload(handle);
+        keepReload(handle);
         resumeFailed(err);
       }
     }
@@ -594,10 +588,8 @@ export function useSearchSession(
       access.info?.mode === "private",
       (lookup) => {
         attempt.lookup = lookup;
-        storage.beforePost(
-          { token: current.token, expiresAt: openedSession.expiresAt },
-          lookup,
-        );
+        const { expiresAt } = openedSession;
+        storage.saveHandle({ token: current.token, expiresAt, lookup });
       },
     );
   }
@@ -625,12 +617,7 @@ export function useSearchSession(
     }
     applySent(attempt, current, sent);
     if (current.version < current.max_turns) setNotice(null);
-    if (attempt.id)
-      changeMessages((prev) =>
-        prev.map((message) =>
-          message.id === attempt.id ? { ...message, stopped: false } : message,
-        ),
-      );
+    if (attempt.id) history.changeMessage(attempt.id, { stopped: false });
   }
 
   function applySent(
@@ -646,19 +633,13 @@ export function useSearchSession(
     if ("uncommitted" in sent) {
       recording.update(current, sent.trace, attempt.traceGeneration);
       const message = withReference(lookupMessage(sent), sent.requestId);
-      setNotice(
-        sent.uncommitted === "unknown"
-          ? {
-              message,
-              tone: "error",
-              reset: resetFor(attempt, true),
-            }
-          : {
-              message,
-              tone: "error",
-              retry: retryFor(messages, attempt, undefined, sent),
-            },
-      );
+      setNotice({
+        message,
+        tone: "error",
+        ...(sent.uncommitted === "unknown"
+          ? { reset: { lookup: attempt } }
+          : { retry: retryFor(messages, attempt, undefined, sent) }),
+      });
       return false;
     }
     let applied = false;
@@ -737,12 +718,7 @@ export function useSearchSession(
     if (!isSessionChanged(err)) return false;
     if (!opened || !versions.length || trace.isBlocked) return false;
     if (!attempt.edit) box.putBack();
-    const handle = {
-      token: opened.session.token,
-      expiresAt: opened.expiresAt,
-    };
-    storage.clear(handle);
-    setReload(handle);
+    keepReload({ token: opened.session.token, expiresAt: opened.expiresAt });
     setNotice({
       message: (m) => m.searchChanged,
       tone: "error",
@@ -777,7 +753,9 @@ export function useSearchSession(
       box.putBack();
     if (err instanceof ApiError && err.status === 410) access.recheck();
     if (recovery === "reset")
-      return { reset: resetFor(attempt, err instanceof UnconfirmedTurn) };
+      return {
+        reset: { lookup: err instanceof UnconfirmedTurn ? attempt : undefined },
+      };
     return { retry: retryFor(messages, attempt, err) };
   }
 
