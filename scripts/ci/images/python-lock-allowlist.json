@@ -2,9 +2,9 @@
   {
     "image": "reranker",
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "The pinned PyTorch image brings CUDA and these packages. PyTorch 2.14.1 is still the newest image with CUDA 12.6, the last version for our GPUs.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-19",
+    "reason": "The reranker interpreter reads the PyTorch wheel directory through a site file. The lock covers the service dependencies. These additional distributions include CUDA libraries, model tools and development packages from the base. Review each exact pin when changing the base and test the model on Pascal.",
     "packages": [
       "asttokens==3.0.2",
       "build==1.6.1",
@@ -77,9 +77,9 @@
   {
     "image": "opensearch-search",
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "The system packages for GPG and RPM in the base image bring these bindings. fess-opensearch 3.10.1 is still the newest base.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-27",
+    "reason": "The OpenSearch image runs its health check with system Python. The inventory also sees the GPG, libcomps and RPM bindings installed for package management. The health check uses the standard library. Compare the exact distributions again after updating the Amazon Linux packages.",
     "packages": [
       "gpg==1.23.2",
       "libcomps==0.1.20",
@@ -89,9 +89,9 @@
   {
     "image": "observability-python",
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "The pinned Python image brings pip, which the monitoring scripts never use. The image of December 19 is still the newest build of Python 3.13.18.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-26",
+    "reason": "The chart runs the monitoring scripts with the system Python of the pinned 3.13.18 image. The interpreter also sees pip 26.2.2. There is no application package group for this image. Check the exact pip version and its bundled libraries when the image changes.",
     "packages": [
       "pip==26.2.2"
     ]

@@ -2,9 +2,9 @@
   {
     "images": ["observability-grafana"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "Grafana 13.4.1 of December 22 is the newest release, and its distroless build has the fewest findings. All of them are in the bundled data source plugins, which use Go 1.27.3 or 1.27.4 and x/net v0.62.0 or v0.63.0. The Tempo module is a snapshot of September 10, which is later than the releases with the Tempo fixes.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-20",
+    "reason": "Grafana 13.4.1 ships these data source plugins. The chart provisions Prometheus and Loki, both with fixed URLs. The Tempo findings concern a Tempo server, which we do not run. The plugins still need a build with Go 1.27.5 and x/net 0.64.0 or later. Check the binaries in the next image against the scan.",
     "packages": [
       {"type": "gobinary", "name": "github.com/grafana/tempo", "version": "v1.5.1-0.20260910130453-bcfe9f230c1d", "files": [
         "usr/share/grafana/data/plugins-bundled/tempo/gpx_grafana-tempo-datasource_linux_amd64"
@@ -61,9 +61,9 @@
   {
     "images": ["filtered-embedding", "scope-model"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "Ollama 0.40.25 of December 19 fixes all of these findings. Before the update, the GPU comparison must show that query vectors still match the stored catalog vectors and that the language model still gives equivalent answers.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-12",
+    "reason": "The search API sends text to Ollama for embedding and scope checks. The two images use Go 1.26.11 and x/net 0.63.0. Ollama 0.40.25 uses the fixed Go and x/net versions and passed the earlier image scan. Before replacing both pins, compare query vectors with the catalog and check the scope answers on the GPUs.",
     "packages": [
       {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.12", "advisories": [
         "CVE-2026-136270"
@@ -86,9 +86,9 @@
   {
     "images": ["opensearch-search"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "fess-opensearch 3.10.1 is the newest image, and it has not been rebuilt. Amazon Linux has fixed system packages, but the Java libraries need a new OpenSearch release. Before a changed search image goes live, its catalog, TLS and query results must match the current ones.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-13",
+    "reason": "OpenSearch runs on the fess-opensearch 3.10.1 base. Our build updates shadow-utils alone. Amazon Linux has fixes for the listed system packages. The Java findings concern object deserialization and console tools. The API sends JSON search requests. Test the system updates with catalog writes, TLS and searches, and check the plugin jars at the next OpenSearch update.",
     "packages": [
       {"type": "amazon", "name": "expat", "version": "2.8.3-1.amzn2023.0.1", "advisories": [
         "CVE-2026-102633", "CVE-2026-113351", "CVE-2026-115506",
@@ -166,9 +166,9 @@
   {
     "images": ["opensearch-search"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-24",
-    "expires": "2027-01-22",
-    "reason": "The library is a Kafka client in the security plugin, and both findings are about a Kafka server that reads a harmful request. This image has no Kafka server. The plugin uses the library only to send its audit log to one, and our settings name none. fess-opensearch 3.10.1 is the newest image, so the fix needs a new OpenSearch release.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-27",
+    "reason": "The security plugin includes Kafka clients 4.3.1. Both advisories concern request readers in the broker. We run no broker and set plugins.security.audit.type to none. Check for Kafka 4.3.2 or later in the next OpenSearch image.",
     "packages": [
       {"type": "jar", "name": "org.apache.kafka:kafka-clients", "version": "4.3.1", "files": [
         "usr/share/opensearch/plugins/opensearch-security/kafka-clients-4.3.1.jar"
@@ -181,8 +181,8 @@
     "images": ["opensearch-search"],
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-29",
-    "expires": "2027-01-22",
-    "reason": "The library reads JSON in three plugins, and the finding is about a stranger who sends it a very large document. In a site, only the search API and the programs of the operator can reach OpenSearch, with a password, and a question of a visitor has at most 4 KB. The fix needs a new OpenSearch release, and 3.10.1 is the newest one.",
+    "expires": "2027-01-14",
+    "reason": "The ML, notifications and security plugins include Parsson 1.1.7. The API builds search requests and the catalog writer limits each bulk request to 4 MiB. These limits do not establish which parser a plugin uses. Check the three jars for Parsson 1.1.8 or later when updating OpenSearch.",
     "packages": [
       {"type": "jar", "name": "org.eclipse.parsson:parsson", "version": "1.1.7", "files": [
         "usr/share/opensearch/plugins/opensearch-ml/parsson-1.1.7.jar",
@@ -196,9 +196,9 @@
   {
     "images": ["public-entry"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "APISIX 3.21.0 of November 19 is the newest release. Its Ubuntu build has 4 findings, the Debian build has 18 and the Red Hat build has 37. The Ubuntu packages with the fixes are available, so the next APISIX image should include them.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-12",
+    "reason": "APISIX 3.21.0 runs as a non-root user behind nginx. The chart starts it with a shell script and uses no account management commands. Ubuntu has fixed glibc and shadow packages. Check the next Ubuntu image for both updates and test the public entry before changing the digest.",
     "packages": [
       {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.12", "advisories": [
         "CVE-2026-136270"
@@ -217,9 +217,9 @@
   {
     "images": ["reranker-base"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "PyTorch 2.14.1 is the newest image with CUDA 12.6, and it has not been rebuilt. Our reranker image installs the locked filelock in its own environment, and the image lock check verifies it, so this group covers only the base image.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-26",
+    "reason": "The PyTorch base contains filelock 4.0.6. The reranker build replaces it in the shared wheel directory with the locked 4.6.1, and the inventory checks the service interpreter. Only the base needs this exception. Check the next CUDA 12.6 base for filelock 4.2.1 or later.",
     "packages": [
       {"type": "python-pkg", "name": "filelock", "version": "4.0.6", "files": [
         "usr/local/lib/python3.12/dist-packages/filelock-4.0.6.dist-info/METADATA"
@@ -231,9 +231,9 @@
   {
     "images": ["reranker", "reranker-base"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "PyTorch 2.14.1 is the newest image with CUDA 12.6, and it has not been rebuilt. PyTorch 2.15.0 and 2.16.0 are published only with CUDA 13, which does not support the Pascal GPUs. A patched image needs the GPU comparison of scores and warm-up.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-13",
+    "reason": "The reranker loads local model files and scores text with the network downloads disabled. The build uses pip, including its bundled libraries, and a separate pinned uv binary. The PyTorch 2.14.1 base also brings Ubuntu tools and kernel headers. Keep CUDA 12.6 for Pascal. Review the build packages and test scores and warm-up before releasing a changed image.",
     "packages": [
       {"type": "python-pkg", "name": "certifi", "version": "2026.6.17", "files": [
         "Python"
@@ -638,9 +638,9 @@
   {
     "images": ["reranker", "reranker-base"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-27",
-    "expires": "2027-01-22",
-    "reason": "The package holds only header files of the kernel and two text files, and nothing in it runs. The kernel comes from the host. The base image, PyTorch 2.14.1, brings it with other development packages. The next update of the reranker will leave them all out. That is a release of its own, with the GPU comparison of scores and warm-up.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-28",
+    "reason": "The remaining linux-libc-dev findings are for kernel code. Both PyTorch images contain the same headers, and the host supplies the running kernel. The reranker uses eager CUDA kernels. Check that the next runtime build can omit the headers and still pass the GPU score and warm-up tests. Check host updates separately.",
     "packages": [
       {"type": "ubuntu", "name": "linux-libc-dev", "version": "6.8.0-146.146", "advisories": [
         "CVE-2024-46742", "CVE-2025-40274", "CVE-2026-100016",
@@ -754,9 +754,9 @@
   {
     "images": ["antibot"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "Anubis 1.29.1 of December 20 and the image of its main branch still use x/net v0.62.0. The fix is in v0.64.0. Version 1.29.1 removes no finding, because the image of 1.29.0 already uses Go 1.27.5.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-12",
+    "reason": "Anubis checks browsers behind nginx. Version 1.29.1 rebuilds 1.29.0 with Go 1.27.5 but retains the same source dependencies. The pinned binary still reports x/net 0.62.0. Check for 0.64.0 or later and test the browser check and forwarding before changing the digest.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "files": [
         "ko-app/anubis"
@@ -768,9 +768,9 @@
   {
     "images": ["gpu-device-plugin"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "The NVIDIA device plugin v0.20.2 of November 17 is the newest release. A fix needs a new release, or our own build with a test of GPU discovery and allocation on k3s with the Pascal GPUs.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-19",
+    "reason": "The NVIDIA device plugin runs on approved GPU nodes and uses the kubelet device socket. The chart does not start the other tools in this image. The Debian packages and Go libraries have fixes. Check the next plugin build and test discovery and allocation on k3s before replacing v0.20.2.",
     "packages": [
       {"type": "debian", "name": "libc6", "version": "2.41-12+deb13u4", "advisories": [
         "CVE-2026-136270"
@@ -813,9 +813,9 @@
   {
     "images": ["observability-alloy"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "Alloy v1.23.0 of December 14 is the newest release. Its distroless build has none of the affected Ubuntu packages, but it still uses x/net v0.63.0. The fix is in v0.64.0.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-21",
+    "reason": "Alloy v1.23.0 discovers Pods, reads logs and sends them to Loki. The chart supplies the destinations. The distroless binary still reports x/net 0.63.0. Check the next release for 0.64.0 or later and verify log collection.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "files": [
         "usr/bin/alloy"
@@ -827,9 +827,9 @@
   {
     "images": ["observability-loki"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "Loki 3.7.11 is the newest stable release. The release candidate 4.0.0-rc.7 already has the fixed versions of Go and x/net.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-21",
+    "reason": "Loki 3.7.11 receives logs from Alloy and serves Grafana queries. The 4.0.0-rc.7 notes list Go 1.27.5 and x/net 0.64.0. Wait for a stable build with both fixes and test log ingestion, queries and retention before moving to a new major version.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "files": [
         "usr/bin/loki"
@@ -846,9 +846,9 @@
   {
     "images": ["observability-prometheus"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "Prometheus v3.17.0 of December 11 is the newest release. Its default and distroless builds both use Go 1.27.4 and x/net v0.63.0. The fixes are in Go 1.27.5 and x/net v0.64.0.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-21",
+    "reason": "Prometheus v3.17.0 scrapes targets from the chart. The scan names the server and promtool. The chart starts the server. Check the next build for Go 1.27.5 and x/net 0.64.0 or later and verify scraping and alerts.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "files": [
         "bin/prometheus",
@@ -868,9 +868,9 @@
   {
     "images": ["observability-python"],
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "The image of December 19 is the newest build of Python 3.13.18. The findings are in pip 26.2.2, which bundles these packages. Our monitoring scripts never use pip. The Trixie build has the same findings.",
+    "reviewed": "2026-12-29",
+    "expires": "2027-01-26",
+    "reason": "The monitoring chart runs Python scripts directly. The findings are in pip 26.2.2 and the scripts do not install packages. Pip 26.3.1 updates msgpack and urllib3 but keeps setuptools 70.3.0. Check the next Python image for all three and test the monitoring jobs.",
     "packages": [
       {"type": "python-pkg", "name": "msgpack", "version": "1.1.2", "files": [
         "Python"

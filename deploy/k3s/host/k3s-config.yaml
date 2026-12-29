@@ -2,6 +2,7 @@ secrets-encryption: true
 disable:
   - servicelb
   - local-storage
+  - traefik
 kubelet-arg:
   - cpu-manager-policy=static
   - reserved-cpus=0-15
