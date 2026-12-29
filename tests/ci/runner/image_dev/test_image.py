@@ -50,16 +50,15 @@ def machine(monkeypatch, tmp_path):
         assert program.exists()
         return SIGNED
 
-    stand_in = Mock(published=Mock(side_effect=published))
-    stand_in.RegistryError = image_registry.RegistryError
-    monkeypatch.setattr(ci_image_dev, "image_registry", stand_in)
+    lookup = Mock(side_effect=published)
+    monkeypatch.setattr(image_registry, "published", lookup)
     monkeypatch.setattr(ci_image_dev.subprocess, "run", run)
     monkeypatch.setattr(ci_image_dev, "image_id", images.get)
     monkeypatch.setattr(ci_image, "image_id", images.get)
     monkeypatch.setattr(ci_image_dev, "build", lambda tag: f"built {tag}")
     monkeypatch.setenv("CI_IMAGE_CACHE", str(tmp_path / "cache"))
     monkeypatch.setenv("PATH", os.environ["PATH"])
-    return images, commands, stand_in.published
+    return images, commands, lookup
 
 
 def test_an_image_on_this_machine_needs_no_check(machine):
@@ -73,8 +72,9 @@ def test_an_image_on_this_machine_needs_no_check(machine):
 def test_a_missing_image_is_pulled_by_its_signed_digest(machine, capsys):
     images, commands, published = machine
     # An image under the name of the registry has not been checked.
-    reference = f"{ci_image_dev.CI_REGISTRY}@{SIGNED}"
-    images[f"{ci_image_dev.CI_REGISTRY}:{RECIPE}"] = "unchecked image"
+    package = "ghcr.io/threemonth03/depositarai-ci"
+    reference = f"{package}@{SIGNED}"
+    images[f"{package}:{RECIPE}"] = "unchecked image"
     assert ci_image_dev.dev_image(LOCAL_TAG) == "pulled image"
     install, *docker = commands
     assert install[0] == "bash"
