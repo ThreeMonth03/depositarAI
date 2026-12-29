@@ -106,7 +106,8 @@ def step_ids(location, definition, step):
         pytest.fail(f"{(*location, name)}: action is outside the allowlist")
     call = CALL.fullmatch(run)
     if call and call[1] == '"$SUITE"':
-        assert step["env"]["SUITE"] == "${{ matrix.suite }}"
+        env = definition.get("env", {}) | step.get("env", {})
+        assert env["SUITE"] == "${{ matrix.suite }}"
         return definition["strategy"]["matrix"]["suite"]
     if call:
         return [call[1]]
