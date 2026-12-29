@@ -30,20 +30,11 @@ START = (
 
 # Every counter ends by itself. Without room for a new one, Redis forgets those
 # that are used least.
-CONFIG = """bind 0.0.0.0
-port 6379
-protected-mode yes
-aclfile /tmp/users.acl
-dir /data
-appendonly yes
-appendfsync always
-no-appendfsync-on-rewrite no
+CONFIG = f"""{redis_retention.JOURNAL}no-appendfsync-on-rewrite no
 save ""
 maxmemory 64mb
 maxmemory-policy volatile-lfu
 maxclients 128
 timeout 30
-tcp-keepalive 30
-loglevel warning
-logfile ""
+{redis_retention.KEEPALIVE}logfile ""
 """
