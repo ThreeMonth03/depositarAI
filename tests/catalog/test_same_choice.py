@@ -204,6 +204,12 @@ def test_both_choose_the_same_labels(choices: Any, field: str, value: str):
 
 def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
     *_, program = choices
+    by_licence = program["search_datasets"](
+        licence="cc-by", include_uncertain=True
+    )
+    assert by_licence["uncertain_by_reason"] == {
+        "licence_missing": len(DATASETS) - 2
+    }
     result = program["search_datasets"](
         publisher="Water Office", licence="cc-by", include_uncertain=True
     )

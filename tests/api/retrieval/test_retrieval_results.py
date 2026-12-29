@@ -11,6 +11,10 @@ import urllib.parse
 from unittest.mock import Mock, patch
 
 from depositarai.api.retrieval import results
+from depositarai.api.retrieval.relevance import (
+    relevance_cutoff,
+    valid_relevance_prefix,
+)
 from depositarai.api.retrieval.results import (
     MAX_SNIPPET_CHARS,
     TOP_K,
@@ -28,6 +32,33 @@ from tests.support.dataset_fixtures import IDS, formats, report, result
 
 
 class RetrievalResultTests(unittest.TestCase):
+    def test_relevance_boundaries_with_and_without_the_pool_cutoff(self):
+        # A pool can contain a better score than the cards that survived.
+        self.assertEqual(-10, relevance_cutoff(-3))
+        self.assertEqual(-4, relevance_cutoff(4))
+        for scores, count, cutoff, valid in (
+            ([], 0, None, True),
+            ([-10.01], 0, None, True),
+            ([-10.0], 0, None, False),
+            ([-18.0], 1, None, True),
+            ([4.0], None, None, False),
+            ([4.0], -1, None, False),
+            ([4.0], 2, None, False),
+            ([4.0, -4.0], 2, None, True),
+            ([4.0, -4.01], 2, None, False),
+            ([4.0, 3.0, 0.0, 1.0], 3, None, False),
+            ([4.0, 0.0, -1.0, 0.0], 2, None, False),
+            ([-18.0, 4.0, -4.0], 2, None, True),
+            ([-18.0, 4.0, -4.0], 2, -4.0, False),
+            ([-18.0, 4.0, -4.0], 3, -4.0, True),
+            ([4.0, 0.0], 1, 1.0, True),
+            ([4.0, 0.0], 2, 1.0, False),
+        ):
+            with self.subTest(scores=scores, count=count, cutoff=cutoff):
+                self.assertEqual(
+                    valid, valid_relevance_prefix(scores, count, cutoff)
+                )
+
     def test_only_runs_of_spaced_single_han_join(self):
         for raw, expected in (
             ("河 川 水 質", "河川水質"),
