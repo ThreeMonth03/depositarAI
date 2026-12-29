@@ -10,7 +10,7 @@ from depositarai.api.conversation.turn.mention_parts import numbered
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState
 
-from .fixtures import IBIS, replied
+from .fixtures import IBIS, commit_reply, replied
 
 
 @pytest.mark.parametrize(
@@ -136,11 +136,8 @@ def test_a_copied_follow_up_keeps_the_filter_out_of_the_subject(
         {"topic": "rain", "time": {"start": "2018", "end": "2018"}}
     )
     for planned in (subject, query):
-        reply = replied(
-            query, state, {}, kind=REPLACE, roles=["only"], topic=planned
-        )
-        applied = apply_roles(
-            state, read_mentions(query), reply.roles, reply.topic, reply.kind
+        applied = commit_reply(
+            query, state, kind=REPLACE, topic=planned, roles=["only"]
         )
         assert applied.state.topic == subject
         assert applied.state.time == state.time
@@ -249,8 +246,7 @@ def test_subject_changes_with_filters_in_force(
         time={"start": "2023", "end": "2023"},
         formats={"include": ["CSV"]},
     )
-    reply = replied(query, before, {}, kind=kind, topic=topic, roles={})
-    applied = apply_roles(before, (), reply.roles, reply.topic, reply.kind)
+    applied = commit_reply(query, before, kind=kind, topic=topic, roles={})
     base = SearchState() if kind == "new_search" else before
     assert applied.state == base.updated({"topic": expected})
     assert applied.needs_topic == (kind == "clarify")

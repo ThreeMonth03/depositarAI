@@ -1,326 +1,251 @@
 """A place in the question can be both a condition and a search word."""
 
-import json
-
 import pytest
 
 from depositarai.api.conversation.turn.apply import apply_roles
-from depositarai.api.conversation.turn.ask import read_reply
 from depositarai.api.conversation.turn.mention_parts import numbered
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState
 from tests.support.dataset_fixtures import searched_as_text
 
+from .ask.fixtures import commit_reply
 
+LANDMARKS = [
+    ("澄清湖", "Chengcing Lake", "水質", "water quality", "near:64000180"),
+    ("日月潭", "Sun Moon Lake", "藻類", "algae", "near:10008090"),
+    ("石門水庫", "Shimen Reservoir", "水位", "water levels", "near:68000030"),
+    ("翡翠水庫", "Feicui Reservoir", "雨量", "rainfall", "near:65000190"),
+    ("烏山頭水庫", "Wushantou Reservoir", "鳥類", "birds", "near:67000100"),
+    ("南化水庫", "Nanhua Reservoir", "魚類", "fish", "near:67000250"),
+    ("古崗湖", "Gugang Lake", "水溫", "water temperature", "near:09020010"),
+    # Of these, the table knows only the city.
+    ("高雄車站", "Kaohsiung Station", "噪音", "noise", "prefer:64000"),
+    ("高雄港", "Kaohsiung Harbor", "船班", "ferries", "prefer:64000"),
+    ("臺南大學", "Tainan University", "交通", "traffic", "prefer:67000"),
+    ("臺中港", "Taichung Harbor", "風速", "wind speed", "prefer:66000"),
+    ("基隆港", "Keelung Harbor", "浪高", "wave heights", "prefer:10017"),
+    ("花蓮車站", "Hualien Station", "旅客", "passengers", "prefer:10015"),
+    ("桃園車站", "Taoyuan Station", "人流", "foot traffic", "prefer:68000"),
+    (
+        "宜蘭大學",
+        "Yilan University",
+        "空氣品質",
+        "air quality",
+        "prefer:10002",
+    ),
+]
+UNKNOWN_WATERS = [
+    ("大漢溪", "Dahan River", "植物", "plants"),
+    ("南勢溪", "Nanshi River", "魚類", "fish"),
+    ("南崁溪", "Nankan River", "污染", "pollution"),
+    ("淡水河", "Tamsui River", "潮汐", "tides"),
+    ("嘉明湖", "Chiaming Lake", "步道", "trails"),
+    ("七家灣溪", "Cijiawan River", "水溫", "water temperature"),
+]
+KINDS_OF_PLACES = [
+    ("橋梁", "bridges", "流量", "flow"),
+    ("學校", "schools", "空氣品質", "air quality"),
+    ("醫院", "hospitals", "噪音", "noise"),
+    ("農場", "farms", "土壤", "soil"),
+    ("工廠", "factories", "污染", "pollution"),
+]
+
+
+def near(places):
+    """Ask for the subject near each place, in Chinese and in English."""
+    questions = []
+    for name, english_name, subject, english_subject, *area in places:
+        questions.append((f"{name}附近的{subject}", subject, name, *area))
+        query = f"{english_subject} near {english_name}"
+        questions.append((query, english_subject, english_name, *area))
+    return questions
+
+
+# The planner may give back just the subject, or copy the question.
+both_replies = pytest.mark.parametrize(
+    "copied", [False, True], ids=["subject", "question"]
+)
+
+
+def first_search(query, subject, copied):
+    """Apply the reply of the planner to the first question of a visitor."""
+    roles = {
+        key: "topic" if item.cue == "topic" else "include"
+        for key, item in numbered(read_mentions(query)).items()
+    }
+    topic = query if copied else subject
+    return commit_reply(
+        query, SearchState(), kind="new_search", topic=topic, roles=roles
+    )
+
+
+def assert_searched_words(result, *phrases):
+    words = result.state.topic.split()
+    assert sorted(words) == sorted(" ".join(phrases).split())
+
+
+@both_replies
+@pytest.mark.parametrize(("query", "subject", "name", "area"), near(LANDMARKS))
+def test_a_landmark_gives_the_area_and_stays_a_search_word(
+    query, subject, name, area, copied
+):
+    result = first_search(query, subject, copied)
+    assert result.state.place == area
+    assert_searched_words(result, subject, name)
+    assert not result.state.place_choices
+    assert result.notices == ()
+
+
+@both_replies
+@pytest.mark.parametrize(("query", "subject", "name"), near(UNKNOWN_WATERS))
+def test_an_unknown_place_is_only_a_search_word(query, subject, name, copied):
+    result = first_search(query, subject, copied)
+    assert result.state.place is None
+    assert_searched_words(result, subject, name)
+    assert not result.state.place_choices
+    assert result.notices == (searched_as_text(name),)
+
+
+@both_replies
+@pytest.mark.parametrize(("query", "subject", "noun"), near(KINDS_OF_PLACES))
+def test_a_kind_of_place_is_a_search_word_without_a_notice(
+    query, subject, noun, copied
+):
+    result = first_search(query, subject, copied)
+    assert result.state.place is None
+    assert_searched_words(result, subject, noun)
+    assert not result.state.place_choices
+    assert result.notices == ()
+
+
+@both_replies
 @pytest.mark.parametrize(
-    ("chinese", "english", "area", "notice"),
+    ("query", "subject", "area"),
     [
+        ("板橋附近的降雨", "降雨", "near:65000010"),
+        ("rainfall near Banqiao", "rainfall", "near:65000010"),
+        ("臺南市附近的溫度", "溫度", "near:67000"),
+        ("temperature near Tainan City", "temperature", "near:67000"),
+        ("新北市板橋區附近的噪音", "噪音", "near:65000010"),
+        ("noise near 板橋區", "noise", "near:65000010"),
+        ("臺南市安平區附近的潮汐", "潮汐", "near:67000360"),
+        ("tides near 安平區", "tides", "near:67000360"),
+        ("淡水區附近的水質", "水質", "near:65000100"),
         (
-            ("澄清湖附近的水質", "水質", "澄清湖"),
-            (
-                "water quality near Chengcing Lake",
-                "water quality",
-                "Chengcing Lake",
-            ),
-            "near:64000180",
-            (),
-        ),
-        (
-            ("日月潭附近的藻類", "藻類", "日月潭"),
-            ("algae near Sun Moon Lake", "algae", "Sun Moon Lake"),
-            "near:10008090",
-            (),
-        ),
-        (
-            ("石門水庫附近的水位", "水位", "石門水庫"),
-            (
-                "water levels near Shimen Reservoir",
-                "water levels",
-                "Shimen Reservoir",
-            ),
-            "near:68000030",
-            (),
-        ),
-        (
-            ("翡翠水庫附近的雨量", "雨量", "翡翠水庫"),
-            ("rainfall near Feicui Reservoir", "rainfall", "Feicui Reservoir"),
-            "near:65000190",
-            (),
-        ),
-        (
-            ("烏山頭水庫附近的鳥類", "鳥類", "烏山頭水庫"),
-            ("birds near Wushantou Reservoir", "birds", "Wushantou Reservoir"),
-            "near:67000100",
-            (),
-        ),
-        (
-            ("南化水庫附近的魚類", "魚類", "南化水庫"),
-            ("fish near Nanhua Reservoir", "fish", "Nanhua Reservoir"),
-            "near:67000250",
-            (),
-        ),
-        (
-            ("古崗湖附近的水溫", "水溫", "古崗湖"),
-            (
-                "water temperature near Gugang Lake",
-                "water temperature",
-                "Gugang Lake",
-            ),
-            "near:09020010",
-            (),
-        ),
-        (
-            ("大漢溪附近的植物", "植物", "大漢溪"),
-            ("plants near Dahan River", "plants", "Dahan River"),
-            None,
-            "searched_as_text",
-        ),
-        (
-            ("南勢溪附近的魚類", "魚類", "南勢溪"),
-            ("fish near Nanshi River", "fish", "Nanshi River"),
-            None,
-            "searched_as_text",
-        ),
-        (
-            ("南崁溪附近的污染", "污染", "南崁溪"),
-            ("pollution near Nankan River", "pollution", "Nankan River"),
-            None,
-            "searched_as_text",
-        ),
-        (
-            ("淡水河附近的潮汐", "潮汐", "淡水河"),
-            ("tides near Tamsui River", "tides", "Tamsui River"),
-            None,
-            "searched_as_text",
-        ),
-        (
-            ("嘉明湖附近的步道", "步道", "嘉明湖"),
-            ("trails near Chiaming Lake", "trails", "Chiaming Lake"),
-            None,
-            "searched_as_text",
-        ),
-        (
-            ("七家灣溪附近的水溫", "水溫", "七家灣溪"),
-            (
-                "water temperature near Cijiawan River",
-                "water temperature",
-                "Cijiawan River",
-            ),
-            None,
-            "searched_as_text",
-        ),
-        (
-            ("高雄車站附近的噪音", "噪音", "高雄車站"),
-            ("noise near Kaohsiung Station", "noise", "Kaohsiung Station"),
-            "prefer:64000",
-            (),
-        ),
-        (
-            ("高雄港附近的船班", "船班", "高雄港"),
-            ("ferries near Kaohsiung Harbor", "ferries", "Kaohsiung Harbor"),
-            "prefer:64000",
-            (),
-        ),
-        (
-            ("臺南大學附近的交通", "交通", "臺南大學"),
-            ("traffic near Tainan University", "traffic", "Tainan University"),
-            "prefer:67000",
-            (),
-        ),
-        (
-            ("臺中港附近的風速", "風速", "臺中港"),
-            (
-                "wind speed near Taichung Harbor",
-                "wind speed",
-                "Taichung Harbor",
-            ),
-            "prefer:66000",
-            (),
-        ),
-        (
-            ("基隆港附近的浪高", "浪高", "基隆港"),
-            (
-                "wave heights near Keelung Harbor",
-                "wave heights",
-                "Keelung Harbor",
-            ),
-            "prefer:10017",
-            (),
-        ),
-        (
-            ("花蓮車站附近的旅客", "旅客", "花蓮車站"),
-            (
-                "passengers near Hualien Station",
-                "passengers",
-                "Hualien Station",
-            ),
-            "prefer:10015",
-            (),
-        ),
-        (
-            ("桃園車站附近的人流", "人流", "桃園車站"),
-            (
-                "foot traffic near Taoyuan Station",
-                "foot traffic",
-                "Taoyuan Station",
-            ),
-            "prefer:68000",
-            (),
-        ),
-        (
-            ("宜蘭大學附近的空氣品質", "空氣品質", "宜蘭大學"),
-            (
-                "air quality near Yilan University",
-                "air quality",
-                "Yilan University",
-            ),
-            "prefer:10002",
-            (),
-        ),
-        (
-            ("新竹市中山公園的植物", "植物", "中山公園"),
-            ("plants in 中山公園 in Hsinchu City", "plants", "中山公園"),
-            "prefer:10018",
-            (),
-        ),
-        (
-            ("基隆市中正公園的步道", "步道", "中正公園"),
-            ("trails in 中正公園 in Keelung City", "trails", "中正公園"),
-            "prefer:10017",
-            (),
-        ),
-        (
-            ("臺北市三民公園的鳥類", "鳥類", "三民公園"),
-            ("birds in 三民公園 in Taipei City", "birds", "三民公園"),
-            "prefer:63000",
-            (),
-        ),
-        (
-            ("屏東縣介壽公園的樹木", "樹木", "介壽公園"),
-            ("trees in 介壽公園 in Pingtung County", "trees", "介壽公園"),
-            "prefer:10013",
-            (),
-        ),
-        (
-            ("嘉義市中正公園的昆蟲", "昆蟲", "中正公園"),
-            ("insects in 中正公園 in Chiayi City", "insects", "中正公園"),
-            "prefer:10020020",
-            (),
-        ),
-        (
-            ("桃園市三民公園的植物", "植物", "三民公園"),
-            ("plants in 三民公園 in Taoyuan City", "plants", "三民公園"),
-            "prefer:68000010",
-            (),
-        ),
-        (
-            ("宜蘭縣中山公園附近的樹木", "樹木", "中山公園"),
-            ("trees near 中山公園 in Yilan County", "trees", "中山公園"),
-            "near:10002020",
-            (),
-        ),
-        (
-            ("桃園市中正公園附近的步道", "步道", "中正公園"),
-            ("trails near 中正公園 in Taoyuan City", "trails", "中正公園"),
-            None,
-            ("68000010", "68000030"),
-        ),
-        (
-            ("新北市中山公園的鳥類", "鳥類", "中山公園"),
-            ("birds in 中山公園 in New Taipei City", "birds", "中山公園"),
-            None,
-            ("65000010", "65000070"),
-        ),
-        (
-            ("橋梁附近的流量", "流量", "橋梁"),
-            ("flow near bridges", "flow", "bridges"),
-            None,
-            (),
-        ),
-        (
-            ("學校附近的空氣品質", "空氣品質", "學校"),
-            ("air quality near schools", "air quality", "schools"),
-            None,
-            (),
-        ),
-        (
-            ("醫院附近的噪音", "噪音", "醫院"),
-            ("noise near hospitals", "noise", "hospitals"),
-            None,
-            (),
-        ),
-        (
-            ("農場附近的土壤", "土壤", "農場"),
-            ("soil near farms", "soil", "farms"),
-            None,
-            (),
-        ),
-        (
-            ("工廠附近的污染", "污染", "工廠"),
-            ("pollution near factories", "pollution", "factories"),
-            None,
-            (),
-        ),
-        (
-            ("板橋附近的降雨", "降雨", ""),
-            ("rainfall near Banqiao", "rainfall", ""),
-            "near:65000010",
-            (),
-        ),
-        (
-            ("臺南市附近的溫度", "溫度", ""),
-            ("temperature near Tainan City", "temperature", ""),
-            "near:67000",
-            (),
-        ),
-        (
-            ("新北市板橋區附近的噪音", "噪音", ""),
-            ("noise near 板橋區", "noise", ""),
-            "near:65000010",
-            (),
-        ),
-        (
-            ("臺南市安平區附近的潮汐", "潮汐", ""),
-            ("tides near 安平區", "tides", ""),
-            "near:67000360",
-            (),
-        ),
-        (
-            ("淡水區附近的水質", "水質", ""),
-            ("water quality near Tamsui District", "water quality", ""),
+            "water quality near Tamsui District",
+            "water quality",
             "near:65000100",
-            (),
         ),
     ],
 )
-@pytest.mark.parametrize("copied", [False, True])
-@pytest.mark.parametrize("language", ["Chinese", "English"])
-def test_nearby_in_both_languages(
-    chinese, english, area, notice, language, copied
-):
-    query, subject, anchor = chinese if language == "Chinese" else english
-    state = SearchState()
-    mentions = read_mentions(query)
-    roles = {
-        key: "topic" if item.cue == "topic" else "include"
-        for key, item in numbered(mentions).items()
-    }
-    # The planner may give back just the subject, or copy the question.
-    topic = query if copied else subject
-    raw = {"topic": topic, "kind": "new_search", "roles": roles}
-    reply = read_reply(json.dumps(raw), query, state, mentions, {})
-    result = apply_roles(state, mentions, reply.roles, reply.topic, reply.kind)
+def test_a_city_or_district_is_no_search_word(query, subject, area, copied):
+    result = first_search(query, subject, copied)
     assert result.state.place == area
-    words = result.state.topic.split()
-    assert sorted(words) == sorted(f"{subject} {anchor}".split())
-    if isinstance(notice, tuple) and notice:
-        near = "附近" in query or "near " in query
-        areas = [f"{'near' if near else 'prefer'}:{code}" for code in notice]
-        assert_choice(result, anchor, areas)
-    else:
-        assert not result.state.place_choices
-        expected = (searched_as_text(anchor),) if notice else ()
-        assert result.notices == expected
+    assert_searched_words(result, subject)
+    assert not result.state.place_choices
+    assert result.notices == ()
+
+
+@both_replies
+@pytest.mark.parametrize(
+    ("query", "subject", "park", "area"),
+    [
+        ("新竹市中山公園的植物", "植物", "中山公園", "prefer:10018"),
+        (
+            "plants in 中山公園 in Hsinchu City",
+            "plants",
+            "中山公園",
+            "prefer:10018",
+        ),
+        ("基隆市中正公園的步道", "步道", "中正公園", "prefer:10017"),
+        (
+            "trails in 中正公園 in Keelung City",
+            "trails",
+            "中正公園",
+            "prefer:10017",
+        ),
+        ("臺北市三民公園的鳥類", "鳥類", "三民公園", "prefer:63000"),
+        (
+            "birds in 三民公園 in Taipei City",
+            "birds",
+            "三民公園",
+            "prefer:63000",
+        ),
+        ("屏東縣介壽公園的樹木", "樹木", "介壽公園", "prefer:10013"),
+        (
+            "trees in 介壽公園 in Pingtung County",
+            "trees",
+            "介壽公園",
+            "prefer:10013",
+        ),
+        ("嘉義市中正公園的昆蟲", "昆蟲", "中正公園", "prefer:10020020"),
+        (
+            "insects in 中正公園 in Chiayi City",
+            "insects",
+            "中正公園",
+            "prefer:10020020",
+        ),
+        ("桃園市三民公園的植物", "植物", "三民公園", "prefer:68000010"),
+        (
+            "plants in 三民公園 in Taoyuan City",
+            "plants",
+            "三民公園",
+            "prefer:68000010",
+        ),
+        ("宜蘭縣中山公園附近的樹木", "樹木", "中山公園", "near:10002020"),
+        (
+            "trees near 中山公園 in Yilan County",
+            "trees",
+            "中山公園",
+            "near:10002020",
+        ),
+    ],
+)
+def test_the_city_says_which_park_is_meant(query, subject, park, area, copied):
+    result = first_search(query, subject, copied)
+    assert result.state.place == area
+    assert_searched_words(result, subject, park)
+    assert not result.state.place_choices
+    assert result.notices == ()
+
+
+@both_replies
+@pytest.mark.parametrize(
+    ("query", "subject", "park", "areas"),
+    [
+        (
+            "桃園市中正公園附近的步道",
+            "步道",
+            "中正公園",
+            ["near:68000010", "near:68000030"],
+        ),
+        (
+            "trails near 中正公園 in Taoyuan City",
+            "trails",
+            "中正公園",
+            ["near:68000010", "near:68000030"],
+        ),
+        (
+            "新北市中山公園的鳥類",
+            "鳥類",
+            "中山公園",
+            ["prefer:65000010", "prefer:65000070"],
+        ),
+        (
+            "birds in 中山公園 in New Taipei City",
+            "birds",
+            "中山公園",
+            ["prefer:65000010", "prefer:65000070"],
+        ),
+    ],
+)
+def test_the_visitor_chooses_between_two_parks_of_one_city(
+    query, subject, park, areas, copied
+):
+    result = first_search(query, subject, copied)
+    assert result.state.place is None
+    assert_searched_words(result, subject, park)
+    assert_choice(result, park, areas)
 
 
 def assert_choice(result, name, areas):

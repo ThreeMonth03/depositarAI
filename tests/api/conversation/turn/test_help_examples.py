@@ -10,14 +10,11 @@ import pytest
 from depositarai.api.conversation.places.matching import resolve_area
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.catalog.choices import CHOICES
+from tests.api.conversation.fixtures.mentions import CLOCK
 from tests.support.handbook import commands_under
 
 WEB = Path(__file__).parents[4] / "web/src"
 HELP = WEB / "help"
-CLOCK = {
-    "reference_time": "2025-06-18T09:00:00+08:00",
-    "timezone": "Asia/Taipei",
-}
 ROWS = {
     "zh-tw.tsx": (
         {
