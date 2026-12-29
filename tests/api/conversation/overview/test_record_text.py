@@ -32,6 +32,18 @@ def test_a_requested_place_is_not_a_word_of_the_publisher():
     assert "記錄淡水區" not in item["text"]
 
 
+def test_the_checked_sentence_can_use_the_column_shown_to_the_writer():
+    names = [f"欄位{n}" for n in range(16)] + ["鹽度 Kappa"]
+    record = tables(names)
+    request = "鹽度 Kappa"
+    sent = json.loads(overview.model_input(request, [record]))
+    assert names[-1] in sent["datasets"][0]["resources"][0]["columns"]
+    words = "收錄鹽度 Kappa"
+    [item] = shown(draft(1, words), datasets=[record], request=request)
+    assert words in item["text"]
+    assert item["field"] == "column"
+
+
 def test_the_writer_does_not_change_the_checks_or_absent_words():
     names = [f"欄位{n}" for n in range(20)] + ["鹽度"]
     record = tables(names)

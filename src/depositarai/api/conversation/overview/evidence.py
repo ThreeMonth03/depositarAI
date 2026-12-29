@@ -81,12 +81,16 @@ class Preview(dict[str, Any]):
         self.more_columns = columns[16:]
         self.resource_id: str | None = resource.get("resource_id") or None
 
+    @property
+    def all_columns(self) -> list[str]:
+        return [*self["columns"], *self.more_columns]
+
     def for_writer(self, request: str):
         """Show the columns that the visitor asks about before any others."""
         if not self.more_columns:
             return self
         limit = len(self["columns"])
-        names = self["columns"] + self.more_columns
+        names = self.all_columns
         labels = list(map(literal_text, names))
         asked = search_terms(request)
         matches = [column_search_terms(name) & asked for name in names]
@@ -381,7 +385,12 @@ def _place_fields(record: Mapping[str, Any]) -> Iterable[Evidence]:
             yield Evidence(None, resource.get("name", ""))
         if description := resource.get("description"):
             yield description_evidence(resource, description)
-        for column in resource.get("columns", ()):
+        columns = (
+            resource.all_columns
+            if isinstance(resource, Preview)
+            else resource.get("columns", ())
+        )
+        for column in columns:
             yield Evidence("column", column, key)
         yield Evidence("excerpt", resource.get("excerpt", ""), key)
 
