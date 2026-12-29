@@ -34,9 +34,7 @@ from depositarai.operations.deployment import (
     gateway_config,
     page,
     proxy_tls_config,
-    session_redis_config,
     site_yaml,
-    tls,
 )
 from depositarai.operations.deployment.public_entry.profile import (
     PublicEntryError,
@@ -527,23 +525,6 @@ def render(namespace: str, values: Mapping[str, Any], title: str):
     return {**files, LISTENER_SETTINGS: settings["officeOriginSettings"]}
 
 
-def render_inner(namespace: str, entry_tls: str):
-    """Return the files that a site without a machine in front needs too."""
-    with NamedTemporaryFile() as file:
-        file.write(secret_key(namespace, entry_tls, "public-entry.pem"))
-        file.flush()
-        serial = tls.certificate_serial(file.name)
-    return {
-        "gateway-settings": {
-            "active.conf": gateway_config.render_cluster_gateway(serial)
-        },
-        "sessions-settings": {
-            "start.sh": session_redis_config.START,
-            "redis.conf": session_redis_config.CONFIG,
-        },
-    }
-
-
 def show_changes(
     namespace: str, name: str, installed: str | None, data: Mapping[str, str]
 ):
@@ -659,8 +640,13 @@ def _entry_files(namespace: str, values: Mapping[str, Any], title: str):
         print("WARNING: Check the entry switch in your own entrySettings.")
     if not ours:
         return {}
-    files = render_inner(namespace, inputs["entryTLS"])
-    return {name: files[name] for name in files if name in ours}
+    with NamedTemporaryFile() as file:
+        file.write(
+            secret_key(namespace, inputs["entryTLS"], "public-entry.pem")
+        )
+        file.flush()
+        files = entry_settings.render_inner(file.name)
+    return {name: files[INPUTS[name]] for name in INPUTS if name in ours}
 
 
 def _settings_objects(
