@@ -214,6 +214,24 @@ class CardTextTests(CardPresentationFixture):
         )
         self.assertNotIn("one_row", context)
 
+    def test_unusable_row_text_keeps_the_csv_preview(self):
+        document = result(1, 1.0)
+        preview = csv_context(document["url"], IDS[1], "rain.csv", ["rain"])
+        document["resource_context"] = [preview]
+        display = {
+            "resources": [
+                {
+                    "id": IDS[1],
+                    "name": "rain.csv",
+                    "description": "Each row represents a station @ noon.",
+                }
+            ]
+        }
+        card = catalog_card(
+            document, condition_document(formats=["CSV"]), 1, display=display
+        )
+        self.assertEqual([preview], card["resource_context"])
+
     def test_row_evidence_belongs_to_this_file_only(self):
         descriptions = [
             "Measurements. Each row represents one station. See notes.",
