@@ -244,6 +244,21 @@ def _clean_text(
     return cleaned
 
 
+def _text_reader(
+    record: Mapping[str, Any],
+    counters: MutableMapping[str, Any],
+    prefix: str = "",
+):
+    """Clean texts of a record. Errors name each field after the prefix."""
+
+    def read(field: str, limit_name: str, **options: bool) -> str:
+        return _clean_text(
+            record.get(field), limit_name, counters, prefix + field, **options
+        )
+
+    return read
+
+
 def _unique_names(
     names: list[str], counters: MutableMapping[str, Any], counter: str
 ) -> list[str]:
@@ -268,13 +283,14 @@ def _item_name(item: Any, list_name: str) -> Any:
 
 
 def _clean_string_list(
-    value: Any,
+    package: Mapping[str, Any],
     list_name: str,
     counters: MutableMapping[str, Any],
     *,
     named: bool = False,
 ) -> list[str]:
     """Clean a list of strings, or of objects with a name if ``named``."""
+    value = package.get(list_name)
     if value is None:
         return []
     if not isinstance(value, list):
@@ -367,13 +383,10 @@ def _normalize_bbox(package: Mapping[str, Any]) -> dict[str, Any]:
 def _normalize_temporal(
     package: Mapping[str, Any], counters: MutableMapping[str, Any]
 ) -> dict[str, Any]:
-    start = _clean_text(
-        package.get("start_time"), "date", counters, "start_time"
-    )
-    end = _clean_text(package.get("end_time"), "date", counters, "end_time")
-    created = _clean_text(
-        package.get("created_time"), "date", counters, "created_time"
-    )
+    text = _text_reader(package, counters)
+    start = text("start_time", "date")
+    end = text("end_time", "date")
+    created = text("created_time", "date")
     if start and end:
         status = "complete"
     elif start or end:
@@ -397,52 +410,17 @@ def _normalize_resource(
         raise MetadataError(
             "resources for %s must contain objects" % dataset_id
         )
+    text = _text_reader(resource, counters, "resource.")
     return {
-        "id": _clean_text(
-            resource.get("id"),
-            "resource_id",
-            counters,
-            "resource.id",
-            truncate=False,
-        ),
-        "name": _clean_text(
-            resource.get("name"), "resource_name", counters, "resource.name"
-        ),
-        "description": _clean_text(
-            resource.get("description"),
-            "resource_description",
-            counters,
-            "resource.description",
-        ),
-        "format": _clean_text(
-            resource.get("format"),
-            "resource_format",
-            counters,
-            "resource.format",
-        ),
-        "mimetype": _clean_text(
-            resource.get("mimetype"),
-            "resource_mimetype",
-            counters,
-            "resource.mimetype",
-        ),
-        "url": _clean_text(
-            resource.get("url"),
-            "resource_url",
-            counters,
-            "resource.url",
-            truncate=False,
-        ),
+        "id": text("id", "resource_id", truncate=False),
+        "name": text("name", "resource_name"),
+        "description": text("description", "resource_description"),
+        "format": text("format", "resource_format"),
+        "mimetype": text("mimetype", "resource_mimetype"),
+        "url": text("url", "resource_url", truncate=False),
         "size": _parse_size(resource.get("size")),
-        "created": _clean_text(
-            resource.get("created"), "date", counters, "resource.created"
-        ),
-        "last_modified": _clean_text(
-            resource.get("last_modified"),
-            "date",
-            counters,
-            "resource.last_modified",
-        ),
+        "created": text("created", "date"),
+        "last_modified": text("last_modified", "date"),
     }
 
 
@@ -622,25 +600,11 @@ def clean_package(
         organization_raw = {}
     if not isinstance(organization_raw, dict):
         raise MetadataError("organization must be an object or null")
+    named = _text_reader(organization_raw, counters, "organization.")
     organization = {
-        "id": _clean_text(
-            organization_raw.get("id"),
-            "organization",
-            counters,
-            "organization.id",
-        ),
-        "name": _clean_text(
-            organization_raw.get("name"),
-            "organization",
-            counters,
-            "organization.name",
-        ),
-        "title": _clean_text(
-            organization_raw.get("title"),
-            "organization",
-            counters,
-            "organization.title",
-        ),
+        "id": named("id", "organization"),
+        "name": named("name", "organization"),
+        "title": named("title", "organization"),
     }
 
     bbox = _normalize_bbox(package)
@@ -648,50 +612,26 @@ def clean_package(
     _increment(counters, "bbox_%s" % bbox["status"])
     _increment(counters, "temporal_%s" % temporal["status"])
 
+    text = _text_reader(package, counters)
     corpus = {
         "schema_version": 2,
         "dataset_id": dataset_id,
         "name": slug,
         "url": dataset_url,
-        "title": _clean_text(package.get("title"), "title", counters, "title"),
-        "notes": _clean_text(package.get("notes"), "notes", counters, "notes"),
-        "remarks": _clean_text(
-            package.get("remarks"), "remarks", counters, "remarks"
-        ),
-        "process_step": _clean_text(
-            package.get("process_step"),
-            "process_step",
-            counters,
-            "process_step",
-        ),
-        "author": _clean_text(
-            package.get("author"), "person", counters, "author"
-        ),
-        "maintainer": _clean_text(
-            package.get("maintainer"), "person", counters, "maintainer"
-        ),
+        "title": text("title", "title"),
+        "notes": text("notes", "notes"),
+        "remarks": text("remarks", "remarks"),
+        "process_step": text("process_step", "process_step"),
+        "author": text("author", "person"),
+        "maintainer": text("maintainer", "person"),
         "organization": organization,
-        "tags": _clean_string_list(
-            package.get("tags"), "tags", counters, named=True
-        ),
-        "groups": _clean_string_list(
-            package.get("groups"), "groups", counters, named=True
-        ),
-        "keywords": _clean_string_list(
-            package.get("keywords"), "keywords", counters
-        ),
-        "language": _clean_string_list(
-            package.get("language"), "language", counters
-        ),
-        "data_type": _clean_string_list(
-            package.get("data_type"), "data_type", counters
-        ),
-        "license_id": _clean_text(
-            package.get("license_id"), "license", counters, "license_id"
-        ),
-        "license_title": _clean_text(
-            package.get("license_title"), "license", counters, "license_title"
-        ),
+        "tags": _clean_string_list(package, "tags", counters, named=True),
+        "groups": _clean_string_list(package, "groups", counters, named=True),
+        "keywords": _clean_string_list(package, "keywords", counters),
+        "language": _clean_string_list(package, "language", counters),
+        "data_type": _clean_string_list(package, "data_type", counters),
+        "license_id": text("license_id", "license"),
+        "license_title": text("license_title", "license"),
         "temporal": temporal,
         "bbox": bbox,
         "resources": resources,
@@ -700,18 +640,8 @@ def clean_package(
             {item["format"] for item in resources if item["format"]},
             key=label_order,
         ),
-        "metadata_created": _clean_text(
-            package.get("metadata_created"),
-            "date",
-            counters,
-            "metadata_created",
-        ),
-        "metadata_modified": _clean_text(
-            package.get("metadata_modified"),
-            "date",
-            counters,
-            "metadata_modified",
-        ),
+        "metadata_created": text("metadata_created", "date"),
+        "metadata_modified": text("metadata_modified", "date"),
         "visibility": "public",
         "state": "active",
         "dataset_type": "dataset",
