@@ -31,10 +31,22 @@ RECORD_KEYS = {
     "etag",
     "last_modified",
 }
+# The headers that a record keeps, with the most characters of each
+HEADERS = {
+    "content_type": ("Content-Type", 256),
+    "etag": ("ETag", 512),
+    "last_modified": ("Last-Modified", 128),
+}
 
 
 class CacheError(ValueError):
     """A resource cache invariant failed without exposing private paths."""
+
+
+def valid_header(value: str, limit: int):
+    return len(value) <= limit and not any(
+        ord(character) < 32 or ord(character) == 127 for character in value
+    )
 
 
 @contextmanager
@@ -119,22 +131,11 @@ def _record(descriptor: int, key: str, identity: Mapping[str, Any]):
         ):
             raise ValueError
         body_name(record["sha256"])
-        for name, limit in (
-            ("content_type", 256),
-            ("etag", 512),
-            ("last_modified", 128),
-        ):
+        for name, (_, limit) in HEADERS.items():
             value = record[name]
             if value is None and name != "content_type":
                 continue
-            if (
-                type(value) is not str
-                or len(value) > limit
-                or any(
-                    ord(character) < 32 or ord(character) == 127
-                    for character in value
-                )
-            ):
+            if type(value) is not str or not valid_header(value, limit):
                 raise ValueError
     except (ValueError, TypeError, KeyError, RecursionError, UnicodeError):
         raise CacheError("document_cache_record_invalid") from None

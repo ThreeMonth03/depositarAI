@@ -165,9 +165,7 @@ def _header_value(headers: http.client.HTTPMessage, name: str, limit: int):
     if len(values) != 1:
         raise SourceError("document_source_headers_invalid")
     value = values[0].strip()
-    if len(value) > limit or any(
-        ord(character) < 32 or ord(character) == 127 for character in value
-    ):
+    if not cache.valid_header(value, limit):
         raise SourceError("document_source_headers_invalid")
     return value
 
@@ -201,11 +199,11 @@ def _complete_response(header_bytes: bytes, body: bytes):
         raise SourceError("document_source_too_large")
     if not body:
         raise SourceError("document_source_empty")
-    return body, {
-        "content_type": _header_value(headers, "Content-Type", 256) or "",
-        "etag": _header_value(headers, "ETag", 512),
-        "last_modified": _header_value(headers, "Last-Modified", 128),
+    kept = {
+        name: _header_value(headers, header, limit)
+        for name, (header, limit) in cache.HEADERS.items()
     }
+    return body, {**kept, "content_type": kept["content_type"] or ""}
 
 
 def _response(raw: bytes):
