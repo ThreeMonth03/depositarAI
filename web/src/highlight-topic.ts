@@ -33,7 +33,7 @@ function wholeTerm(term: string) {
   const literal = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const before = /^\p{Script=Han}/u.test(term) ? "" : `(?<!${wordChar})`;
   const after = /\p{Script=Han}$/u.test(term) ? "" : `(?!${wordChar})`;
-  return new RegExp(before + literal + after, "iu");
+  return new RegExp(before + literal + after, "giu");
 }
 
 function patternsFor(topic?: string | null) {
@@ -75,10 +75,10 @@ export function makeTopicHighlighter(
       while (offsets.length < folded.length) offsets.push(index);
     }
     for (const pattern of patterns) {
-      const match = pattern.exec(folded);
-      if (!match) continue;
-      const span = originalSpan(parts, offsets, match);
-      if (span && (!visible || visible(span))) return span;
+      for (const match of folded.matchAll(pattern)) {
+        const span = originalSpan(parts, offsets, match);
+        if (span && (!visible || visible(span))) return span;
+      }
     }
     return null;
   };
