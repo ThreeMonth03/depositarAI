@@ -2,11 +2,10 @@
 # Look for known security problems in the locked Python packages.
 set -euo pipefail
 
-project=${1:-dependencies}
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
-export_options=(--project "$project" --frozen --offline --no-python-downloads)
+export_options=(--project dependencies --frozen --offline --no-python-downloads)
 if [[ -z ${CI_ENV:-} ]]; then
   bash scripts/ci/install/packages.sh "$scratch" checks
   PATH="$scratch/checks/bin:$scratch/uv:$PATH"
@@ -30,4 +29,4 @@ if [[ "$result" -gt 1 || ! -s "$scratch/report.json" ]]; then
   exit 1
 fi
 PYTHONPATH=src:. python3 -P -S -B -m scripts.ci.source.python_audit \
-  "$project/uv.lock" "$scratch/report.json" scripts/ci/source/python-audit-allowlist.json
+  dependencies/uv.lock "$scratch/report.json" scripts/ci/source/python-audit-allowlist.json

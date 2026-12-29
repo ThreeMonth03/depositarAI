@@ -35,7 +35,6 @@ CONTROL_STEPS = {
     "Resolve CI image digest",
     "ci-tools",
     "Install verified Helm and Trivy",
-    "Install Docker Compose and configure the pull mirror",
     "Configure the Docker Hub pull mirror",
     "Prepare Docker Engine, Compose and the pull mirror",
     "Make space for the reranker build and layer archive",
@@ -136,6 +135,12 @@ def check_manifest(workflows, jobs):
 
 def test_manifest_covers_hosted_check_steps_in_both_directions():
     check_manifest(ROOT / WORKFLOWS, manifest(ROOT))
+    used = {
+        step.get("name", step.get("id"))
+        for _, definition in workflow_jobs(ROOT / WORKFLOWS)
+        for step in definition.get("steps", [])
+    }
+    assert used >= CONTROL_STEPS
 
 
 def checks_on_the_runner(jobs, definitions):

@@ -95,7 +95,3 @@ def inventory():
         *images.values(),
         *auxiliary_pins(),
     ]
-
-
-if __name__ == "__main__":
-    print(json.dumps(inventory(), separators=(",", ":")))
