@@ -107,6 +107,8 @@ const outsideService = {
   ].join(),
 };
 const entryMissing = {
+  // Without the check of visitors there is no cookie.
+  "connection cookies-for-access": "",
   "test-records one-shared-search": "",
   "cookies check-only-in-memory": "cookies kept-in-the-browser",
   "quotas counters-without-address": "",
@@ -216,7 +218,6 @@ const sites: Record<string, Site> = {
     instead: {
       ...entryMissing,
       "connection address-not-kept": "",
-      "connection cookies-for-access": "",
     },
   },
   "that has closed its public entry": {
@@ -316,6 +317,10 @@ for (const locale of locales)
       page.locator('[data-promise="distress-left-out"]'),
     ).toHaveCount(0);
     await expect(page.locator("h2#ai-services")).toHaveCount(0);
+    // The record leaves out the typed words, and so an address among them.
+    await expect(
+      page.locator('[data-promise="records-without-account"]'),
+    ).not.toContainText(/type an IP address|輸入 IP 位址/);
   });
 
 /** Read the rows of the only table in a section. */

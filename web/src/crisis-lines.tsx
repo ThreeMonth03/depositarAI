@@ -114,7 +114,7 @@ export function HelpLines() {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    {hours}
+                    {hours} <span aria-hidden="true">↗</span>
                   </a>
                 </>
               )}

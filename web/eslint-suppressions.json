@@ -25,11 +25,6 @@
       "count": 5
     }
   },
-  "src/condition-toolbar.tsx": {
-    "jsx-a11y-x/no-noninteractive-element-interactions": {
-      "count": 1
-    }
-  },
   "src/locale-en.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1

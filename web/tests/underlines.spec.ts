@@ -64,6 +64,29 @@ async function wrongUnderlines(page: Page) {
   });
 }
 
+/**
+ * A link to another site opens a new tab, and an arrow says so. A page of this
+ * site stays in the tab, unless a search is open, which would end with it.
+ * Return the links that break this rule.
+ */
+const wrongLinks = (page: Page, hasSearch = false) =>
+  page.locator("a[href]").evaluateAll(
+    (links, isOpen) =>
+      (links as HTMLAnchorElement[])
+        .filter((link) => {
+          const isOutside = link.host !== location.host;
+          if (link.protocol === "tel:" || link.protocol === "mailto:")
+            return link.target !== "";
+          const isNew =
+            link.target === "_blank" && link.relList.contains("noopener");
+          const hasArrow = link.textContent.trim().endsWith("↗");
+          if (isNew !== hasArrow || (link.target !== "" && !isNew)) return true;
+          return isOutside ? !isNew : isNew && !isOpen;
+        })
+        .map((link) => link.outerHTML.slice(0, 160)),
+    hasSearch,
+  );
+
 for (const lang of ["zh-TW", "en"]) {
   test(`what can be clicked is underlined on each page (${lang})`, async ({
     page,
@@ -84,6 +107,7 @@ for (const lang of ["zh-TW", "en"]) {
         if (tabs) await page.locator(".page-tabs a").nth(index).click();
         expect.soft(await wrongUnderlines(page), path).toEqual([]);
       }
+      expect.soft(await wrongLinks(page), path).toEqual([]);
     }
   });
 }
@@ -99,6 +123,7 @@ test("what can be clicked is underlined in a result", async ({ page }) => {
   expect.soft(await wrongUnderlines(page)).toEqual([]);
   await openDownloads(page);
   expect.soft(await wrongUnderlines(page)).toEqual([]);
+  expect.soft(await wrongLinks(page, true)).toEqual([]);
 
   // The rule notices a control that lost its line, and a line without a use.
   await page.locator("body").evaluate((body) => {

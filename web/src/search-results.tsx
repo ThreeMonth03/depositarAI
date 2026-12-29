@@ -603,16 +603,20 @@ function ResultFilters({
   reveal: (id: string) => void;
   onJump?: () => void;
 }) {
-  const m = useMessages();
   const { cards } = search;
   const panels = [
     ...(words
-      ? [{ name: m.searchWords, content: <SearchWords words={words} /> }]
+      ? [
+          {
+            name: "searchWords" as const,
+            content: <SearchWords words={words} />,
+          },
+        ]
       : []),
     ...(cards.length > 1
       ? [
           {
-            name: m.periods,
+            name: "periods" as const,
             content: <CoverageTimeline {...{ cards, anchor, reveal }} />,
           },
         ]

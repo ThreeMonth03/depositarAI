@@ -1,5 +1,5 @@
-import type { KeyboardEvent, ReactNode } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import type { CatalogField } from "./api/endpoints";
 import { catalogFields, commonFields } from "./api/endpoints";
@@ -22,9 +22,10 @@ const otherFields = catalogFields.filter(
 );
 
 /** A panel that only tells something about the list. */
-type InfoPanel = { name: string; content: ReactNode };
+type InfoName = "searchWords" | "periods";
+type InfoPanel = { name: InfoName; content: ReactNode };
 
-type Panel = { editor: Editor; info?: undefined } | { info: string };
+type Panel = { editor: Editor; info?: undefined } | { info: InfoName };
 
 function canEdit(group: ConditionGroup, box?: boolean) {
   return (
@@ -226,6 +227,7 @@ export function ConditionToolbar(props: ToolbarProps) {
   const [panel, setPanel] = useState<Panel | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const info = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -327,10 +329,10 @@ export function ConditionToolbar(props: ToolbarProps) {
       !moreOpen && !staysVisible(field),
     );
 
-  const infoButton = (name: string, tucked = false) => (
+  const infoButton = (name: InfoName, tucked = false) => (
     <PanelButton
       key={name}
-      name={name}
+      name={m[name]}
       open={panel?.info === name}
       panelId={id}
       tucked={tucked}
@@ -402,7 +404,7 @@ export function ConditionToolbar(props: ToolbarProps) {
           ref={info}
           className="condition-info"
           role="group"
-          aria-label={panel.info}
+          aria-label={m[panel.info]}
           tabIndex={-1}
         >
           {panels.find(({ name }) => name === panel.info)?.content}
@@ -430,8 +432,8 @@ export function ConditionToolbar(props: ToolbarProps) {
   }
 
   /** Close what is open, from the inside out. */
-  function onEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
+  const onEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (!isEscapeIn(row.current, event)) return;
     const group = [
       { shown: filtersOpen, setShown: setFiltersOpen, by: filtersTrigger },
       { shown: moreOpen, setShown: setMoreOpen, by: moreTrigger },
@@ -444,7 +446,15 @@ export function ConditionToolbar(props: ToolbarProps) {
     }
     group?.setShown(false);
     group?.by.current?.focus();
-  }
+  });
+
+  useEffect(() => {
+    // A list inside the panel gets the key first, and may use it up.
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, []);
 
   function jumpButton() {
     if (!onJump || panel || !filtersOpen) return null;
@@ -466,11 +476,11 @@ export function ConditionToolbar(props: ToolbarProps) {
   if (empty) return null;
   return (
     <div
+      ref={row}
       className="condition-tools"
       role="group"
       aria-label={m.adjustFilters}
       tabIndex={-1}
-      onKeyDown={onEscape}
     >
       <div className="condition-row">
         {topic && (
@@ -505,6 +515,12 @@ export function ConditionToolbar(props: ToolbarProps) {
       {jumpButton()}
     </div>
   );
+}
+
+function isEscapeIn(element: HTMLElement | null, event: KeyboardEvent) {
+  const { key, target, defaultPrevented } = event;
+  if (key !== "Escape" || defaultPrevented) return false;
+  return target instanceof Node && !!element?.contains(target);
 }
 
 function draftEdit(

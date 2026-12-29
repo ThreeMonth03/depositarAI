@@ -24,6 +24,7 @@ import type { Texts } from "./outline";
 import type { Work } from "./parts";
 import {
   DeletionOnRequest,
+  EntryCookies,
   List,
   Mail,
   monitoringPeriods,
@@ -72,16 +73,20 @@ const records = (facts: Facts) => ({
 
 function account(facts: Facts) {
   const { features } = facts;
+  // The records of a literal search don't have the words that were typed.
+  const typed = features.literal_search
+    ? ""
+    : "如果你在提問中輸入 IP 位址，紀錄會保留原文。";
   const recorded = `我們會記錄你的${features.literal_search ? "搜尋" : "提問"}、調整的條件、${features.ai_summary ? "AI 摘要的處理情形、" : ""}點選的資料集和回饋，用來改善搜尋品質。`;
   return (
     <RecordsAndAddresses
       facts={facts}
       recorded={recorded}
-      withoutAddresses="紀錄不包含帳號或 IP 位址。"
+      withoutAddresses={`紀錄不包含帳號，也不包含你連線時的 IP 位址。${typed}`}
       withAddresses={
         <>
           紀錄不包含帳號，但可以透過連線紀錄查到 IP 位址，請參閱
-          <a href="#connection">IP 位址與 Cookie</a>。
+          <a href="#connection">{addressTitle(facts)}</a>。
         </>
       }
     />
@@ -177,17 +182,20 @@ const unknownPeriod = (contact: Facts["operator"]) =>
 const unknownService = ({ operator: contact }: Pick<Facts, "operator">) =>
   unknown("提問是否會傳送給外部的 AI 服務", contact);
 
+const addressTitle = ({ features }: Facts) =>
+  features.public_entry ? "IP 位址與 Cookie" : "IP 位址";
+
 const connection = (facts: Facts) => ({
   id: "connection",
-  heading: "IP 位址與 Cookie",
+  heading: addressTitle(facts),
   content: (
     <>
       {addressUse(facts)}
-      <p data-promise="cookies-for-access">
+      <EntryCookies features={facts.features}>
         Cookie
         用於排除自動程式、計算提問次數、防止他人開啟你的搜尋，以及記住你從哪一頁連到本網站，最長保留{" "}
         <Limit name="passHours" />。
-      </p>
+      </EntryCookies>
     </>
   ),
 });

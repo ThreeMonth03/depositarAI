@@ -2,9 +2,29 @@ import { expect, test } from "@playwright/test";
 
 import { coverageAxis } from "../src/coverage-axis";
 import { ask, openPanel, pressEnter } from "./ask";
-import { fixture, reply, results, sampleCards } from "./english-fixture";
+import {
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  switchToChinese,
+} from "./english-fixture";
 
 const missing = { status: "absent", start: null, end: null } as const;
+
+test("an open timeline follows the page language", async ({ page }) => {
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  await ask(page, "River water quality");
+  const timeline = await openPanel(page, "Timeline");
+  await expect(timeline).toContainText("2020–2025 (from the title)");
+  await page.getByRole("button", { name: switchToChinese }).click();
+  const tools = page.locator(".condition-tools");
+  const panel = tools.getByRole("group", { name: "時間軸", exact: true });
+  await expect(panel.getByRole("button")).toHaveCount(5);
+  const button = tools.getByRole("button", { name: "時間軸", exact: true });
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+});
 
 test("one year fills the axis even for a single day", () => {
   const day = "2019-12-31";
@@ -104,7 +124,7 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
     // The page may load the map now. It waits until the browser has time.
     if (request.url().includes("/api/")) requested.push(request.url());
   });
-  const timeline = await openPanel(page, "Periods");
+  const timeline = await openPanel(page, "Timeline");
   await expect(timeline).toBeFocused();
   const station = { name: "3. River stations", exact: true };
   const row = timeline.getByRole("button", station);
@@ -122,8 +142,8 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
   await expect(timeline).toContainText("From 2000 (end unspecified)");
   await expect(timeline).toContainText("Through 2005 (start unspecified)");
   await expect(timeline).toContainText("2 without a clear date");
-  await expect(timeline).toContainText("Coverage dates are missing");
-  await expect(timeline).toContainText("Coverage dates couldn’t be read");
+  await expect(timeline).toContainText("No dates given");
+  await expect(timeline).toContainText("The dates couldn’t be read");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
@@ -151,15 +171,15 @@ test("load more recalculates the years and counts all loaded cards", async ({
   );
   await page.goto("/?lang=en");
   await ask(page, "River water quality");
-  const timeline = await openPanel(page, "Periods");
+  const timeline = await openPanel(page, "Timeline");
   await expect(timeline.getByRole("button")).toHaveCount(10);
-  await expect(timeline).toContainText("2020–2025 (from title)");
+  await expect(timeline).toContainText("2020–2025 (from the title)");
   await page.route("**/api/turn", (route) =>
     reply(route, results({ cards, relevant_count: 10 })),
   );
   await pressEnter(page.getByRole("button", { name: "Show more results" }));
   await expect(page.locator(".turn-heading").last()).toBeFocused();
-  await openPanel(page, "Periods");
+  await openPanel(page, "Timeline");
   await expect(timeline.getByRole("button")).toHaveCount(20);
   await expect(timeline.locator(".coverage-years")).toHaveText(/1900.*2025/);
   await expect(timeline.getByRole("button").nth(10)).toContainText(
@@ -173,7 +193,7 @@ test("all undated cards stay reachable in Chinese", async ({ page }) => {
   await fixture(page, (route) => reply(route, results({ cards })));
   await page.goto("/?lang=zh-TW");
   await ask(page, "河川水質");
-  const timeline = await openPanel(page, "涵蓋期間");
+  const timeline = await openPanel(page, "時間軸");
   await expect(timeline).toContainText("2 筆沒有明確的日期");
   await expect(timeline.locator(".coverage-years")).toHaveCount(0);
   await expect(timeline.getByRole("button")).toHaveCount(2);

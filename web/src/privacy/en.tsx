@@ -22,6 +22,7 @@ import type { Texts } from "./outline";
 import type { Work } from "./parts";
 import {
   DeletionOnRequest,
+  EntryCookies,
   List,
   Mail,
   monitoringPeriods,
@@ -77,18 +78,22 @@ const records = (facts: Facts) => ({
 
 function account(facts: Facts) {
   const { features } = facts;
+  // The records of a literal search don't have the words that were typed.
+  const typed = features.literal_search
+    ? ""
+    : " If you type an IP address into a question, the record keeps it.";
   const recorded = `We record your ${features.literal_search ? "searches" : "questions"}, the filters that you change, ${features.ai_summary ? "what happened to the AI summary, " : ""}the datasets that you open and your feedback, in order to improve the search.`;
   return (
     <RecordsAndAddresses
       facts={facts}
       recorded={recorded}
-      withoutAddresses=" These records contain no account and no IP address."
+      withoutAddresses={` These records contain no account, and not the IP address of your connection.${typed}`}
       withAddresses={
         <>
           {" "}
           These records contain no account, but the connection logs can lead
           from them to an IP address. See{" "}
-          <a href="#connection">IP address and cookies</a>.
+          <a href="#connection">{addressTitle(facts)}</a>.
         </>
       }
     />
@@ -207,17 +212,20 @@ const unknownPeriod = (contact: Facts["operator"]) =>
 const unknownService = ({ operator: contact }: Pick<Facts, "operator">) =>
   unknown("whether questions are sent to an outside AI service", contact);
 
+const addressTitle = ({ features }: Facts) =>
+  features.public_entry ? "IP address and cookies" : "IP address";
+
 const connection = (facts: Facts) => ({
   id: "connection",
-  heading: "IP address and cookies",
+  heading: addressTitle(facts),
   content: (
     <>
       {addressUse(facts)}
-      <p data-promise="cookies-for-access">
+      <EntryCookies features={facts.features}>
         Cookies keep out automated programs, count your questions, make sure
         that nobody else can open your search, and remember which page led you
         here. They last for <Limit name="passHours" /> at most.
-      </p>
+      </EntryCookies>
     </>
   ),
 });

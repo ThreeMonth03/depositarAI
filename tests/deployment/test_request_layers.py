@@ -374,9 +374,10 @@ def test_the_fallback_link_opens_the_configured_catalog_in_english():
         r"sub_filter '([^']+)' '([^']*)';", gateway["page-settings.conf"]
     ):
         html = html.replace(old, new)
-    link = html.split('rel="noreferrer">')[-1].split("</a>")[0]
-    assert re.sub(r"<[^>]+>", "", link).strip() == "Go to the original catalog"
-    assert 'href="https://example.org/library?a=1&amp;b=2"' in html
+    links = re.findall(r"<a\s+href=\"([^\"]+)\"[^>]*>(.*?)</a>", html, re.S)
+    link = dict(links)["https://example.org/library?a=1&amp;b=2"]
+    words = re.sub(r"<[^>]+>", "", link).split()
+    assert " ".join(words) == "Go to the original catalog ↗"
 
 
 def test_native_failure_is_json_for_auth_and_the_main_request():

@@ -196,7 +196,9 @@ function SearchComposer({
           disabled={!canSubmit}
           aria-label={m.composerSubmit}
         >
-          <span aria-hidden="true">↑</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 19V5m-6 6 6-6 6 6" />
+          </svg>
         </button>
       </form>
     </>

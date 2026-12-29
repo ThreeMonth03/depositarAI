@@ -32,6 +32,7 @@
   margin: var(--space-2) 0 0;
   color: var(--ink);
   font-size: var(--text-base);
+  text-wrap: balance;
 }
 
 .composer-area {
@@ -63,6 +64,22 @@
   overflow-anchor: none;
 }
 
+/* The list ends above the box, and not with half a line below it. */
+.has-conversation .composer {
+  position: relative;
+}
+
+.has-conversation .composer::before {
+  position: absolute;
+  z-index: -1;
+  /* The edges count from inside the border of the box. */
+  inset: calc(-1 * var(--space-4)) calc(-1 * var(--space-2))
+    calc(-1 * var(--conversation-inset) - var(--keyboard-inset, 0px) - 1px);
+  background: linear-gradient(transparent, var(--canvas) var(--space-4));
+  content: "";
+  pointer-events: none;
+}
+
 .has-conversation .composer-area:focus-within {
   inset-block-end: calc(var(--conversation-inset) + var(--keyboard-inset, 0px));
 }
@@ -75,6 +92,10 @@
   .viewport:has(:focus-visible:not([tabindex="-1"]))
   .composer-area:not(:focus-within) {
   position: static;
+
+  .composer::before {
+    content: none;
+  }
 }
 
 /* A press moves the focus and so brings the input back at once. It must not
@@ -86,6 +107,10 @@
 @media (max-height: 30rem) {
   .has-conversation .composer-area {
     position: static;
+
+    .composer::before {
+      content: none;
+    }
   }
 }
 
@@ -139,8 +164,18 @@
   flex: none;
   min-width: var(--target);
   padding: 0;
-  font-size: var(--text-xl);
-  line-height: 1;
+}
+
+.composer svg {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  margin-inline: auto;
 }
 
 /* Without a text there is nothing to send, so the arrow only shows its place. */
@@ -156,6 +191,11 @@
   justify-content: center;
   gap: var(--space-2);
   margin-block-start: var(--space-4);
+}
+
+.examples button {
+  text-align: center;
+  text-wrap: balance;
 }
 
 .agent-choice {

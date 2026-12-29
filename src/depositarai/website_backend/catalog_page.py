@@ -83,8 +83,9 @@ def _html(origin: str, size: int, date: str, metadata: str):
 <main>
 <h1>{zh} 資料集目錄 · <span lang="en">{en} catalog</span></h1>
 <p><a href="/">搜尋資料集 · Search datasets</a> ·
-<a href="{escape(site.SITE.address)}" rel="noreferrer">
-原始資料集目錄 · Source catalog</a></p>
+<a href="{escape(site.SITE.address)}" target="_blank"
+rel="noopener noreferrer">原始資料集目錄 · Source catalog
+<span aria-hidden="true">↗</span></a></p>
 <p><a rel="item" href="/{FILE.name}">下載 · Download SQLite (gzip)</a>
 ({size:,} 位元組 / bytes · 檔案建立日期 / File built
 <time>{date}</time> UTC)</p>

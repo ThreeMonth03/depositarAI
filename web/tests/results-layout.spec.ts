@@ -370,7 +370,7 @@ for (const [viewport, size] of Object.entries({
       await measure("first_search", () => activate(submit));
       const filters = toolbar.getByRole("button", { name: /^Filters/ });
       if (await filters.isVisible()) await activate(filters);
-      const time = toolbar.getByRole("button", { name: /Time/ });
+      const time = toolbar.getByRole("button", { name: "Period" });
       await activate(time);
       await toolbar.getByLabel("Start year").selectOption("2023");
       await measure("condition_edit", () =>
@@ -530,7 +530,7 @@ for (const [viewport, size] of Object.entries({
         await route.continue();
       });
       await page.evaluate(() => window.resultsLayoutShifts.reset());
-      await activate(toolbar.getByRole("button", { name: "Area" }));
+      await activate(toolbar.getByRole("button", { name: "Place" }));
       await expect(
         toolbar.getByRole("button", { name: "Draw area" }),
       ).toBeEnabled();
@@ -578,4 +578,38 @@ for (const locale of ["zh-TW", "en"] as const)
     await expect(newSearch(page, locale)).toBeVisible();
     await composerReady(page);
     expect(await page.evaluate(() => window.headerHeights)).toHaveLength(1);
+  });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1440, height: 900 },
+])
+  test(`the list ends at the question box at ${viewport.width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await fixture(page, (route) => reply(route));
+    await page.goto("/?lang=en");
+    await askForData(page);
+    await searchEnded(page, 1);
+    await expect(page.locator(".overview-text")).toBeVisible();
+    const box = (await page.locator(".composer").boundingBox())!;
+    const bottom = box.y + box.height;
+    // Put a title behind the lower edge of the box.
+    const title = page.locator(".result-card h3").nth(1);
+    await title.evaluate((element, y) => {
+      const { top, height } = element.getBoundingClientRect();
+      window.scrollBy(0, top + height / 2 - y);
+    }, bottom);
+    const below = {
+      x: 0,
+      y: bottom + 1,
+      width: viewport.width,
+      height: viewport.height - bottom - 1,
+    };
+    const hidden = await page.screenshot({ clip: below });
+    await page.locator(".transcript").evaluate((list) => {
+      list.style.visibility = "hidden";
+    });
+    expect(hidden.equals(await page.screenshot({ clip: below }))).toBe(true);
   });
