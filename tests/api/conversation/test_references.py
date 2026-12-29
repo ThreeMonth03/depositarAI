@@ -20,10 +20,10 @@ from depositarai.api.shared.catalog import clear, lookups, public_keys
 from depositarai.api.shared.catalog_limits import MAX_PUBLIC_KEYS
 from depositarai.catalog.errors import BundleError
 from depositarai.eligibility import EligibilityError
-from tests.api.retrieval.fixtures.search import ids
-from tests.api.retrieval.test_choice_search import (
+from tests.api.retrieval.fixtures.choices import (
     SealedSearch,
 )
+from tests.api.retrieval.fixtures.search import ids
 from tests.support.dataset_fixtures import (
     formats,
     in_memory,
