@@ -244,12 +244,14 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 發行新版需要空間存放映像：再加入 12 GB 之後，磁碟的使用量仍須低於 80%。使用量達到 85% 時，Kubernetes 會自行刪除沒有 Pod 使用的映像，直到降回 80%。退回舊版時需要這些映像，屆時就必須重新下載。可用空間低於 5% 時，Kubernetes 還會停止 Pod。因此請先清出空間。在那之前，不要發行、退回舊版、[查看變更的內容](release.md#see-what-would-change)或匯入映像，因為這些工作都會占用這個磁碟。
 
-1. 這些指令會找出存放映像的磁碟，並顯示它的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果無法測量磁碟，請在 `python3` 前面加上 `sudo`。之後在同一個 shell 執行 `install` 或發行新版，也會測量這個磁碟。如果映像有專用的磁碟，請[在每個 shell 設定 `K3S_IMAGE_STORE`](release.md#what-the-host-needs)（英文）：
+1. 這些指令會找出存放映像的磁碟，並顯示它的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。之後在同一個 shell 執行 `install` 或發行新版，也會測量這個磁碟。如果映像存放在其他位置，請[在每個 shell 設定 `K3S_IMAGE_STORE`](release.md#what-the-host-needs)（英文）：
 
     ```sh
     export K3S_IMAGE_STORE="$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)"
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
+
+    如果出現 `Permission denied`，表示映像有專用的磁碟，而且上層的資料夾只有 root 能進入。請允許你的帳號通過這個資料夾，但不允許讀取內容，然後再試一次：`sudo setfacl -m "u:$USER:x" /var/lib/rancher/k3s/agent`。
 
 2. 這個指令列出可能可以刪除的映像，也就是沒有 Pod 使用，目前版本和前一個版本也都不需要的映像。沒有名稱的映像不會列出。這兩個版本的 revision 可以依照[退回舊版的第 3 步](release.md#go-back)（英文）查詢。如果沒有前一個版本，請填入相同的數字：
 
@@ -379,4 +381,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 1a9462d2cadb -->
+<!-- English: 891913d4ec82 -->

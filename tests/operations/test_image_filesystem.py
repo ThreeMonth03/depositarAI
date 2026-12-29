@@ -4,6 +4,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.util import module_from_spec, spec_from_file_location
 from io import StringIO
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -72,6 +73,16 @@ class ImageFilesystemGuardTests(unittest.TestCase):
             self.assertIn("12 GB", output.getvalue())
             self.assertIn("80%", output.getvalue())
             assert output.getvalue().endswith(": 1\n") == (free == 212)
+
+    def test_preview_says_how_to_measure_a_closed_folder(self):
+        with (
+            patch.object(Path, "stat", side_effect=PermissionError),
+            patch("sys.argv", ["image-filesystem.py", "preview", "/"]),
+            redirect_stdout(StringIO()) as output,
+        ):
+            self.assertEqual(image_filesystem.main(), 0)
+        self.assertIn("recovery.md#the-disk", output.getvalue())
+        self.assertNotIn("Install Kubernetes", output.getvalue())
 
     def test_a_folder_without_an_absolute_path_is_not_measured(self):
         for path in ("", "."):

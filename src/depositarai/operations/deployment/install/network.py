@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from depositarai.api.shared.model_service import ModelService
 from depositarai.operations import image_registry, recipe_hash
+from depositarai.operations.deployment import storage
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
     _run,
@@ -177,7 +178,7 @@ def probe(
                     "-B",
                     str(guard),
                     "guard",
-                    inputs.image_store(),
+                    str(storage.reachable_image_store()),
                     *create,
                 )
             delete = (

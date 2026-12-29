@@ -304,14 +304,18 @@ disk.
 
 1. This finds the disk with the images, and prints how full it is and how many bytes are missing. If
     the node has all images of the version already, write `check` in place of `reserve`, which
-    leaves out the 12 GB. If it can't measure the disk, put `sudo` in front of `python3`. In the
-    same shell, `install` and a release measure this disk too. If the images have a disk of their
-    own, [set `K3S_IMAGE_STORE` in every shell](release.md#what-the-host-needs):
+    leaves out the 12 GB. In the same shell, `install` and a release measure this disk too. If your
+    images are somewhere else, [set `K3S_IMAGE_STORE` in every
+    shell](release.md#what-the-host-needs):
 
     ```sh
     export K3S_IMAGE_STORE="$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)"
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
+
+    If it answers `Permission denied`, the images have a disk of their own below a folder that only
+    root may enter. Let your account pass through this folder, without reading it, and try again:
+    `sudo setfacl -m "u:$USER:x" /var/lib/rancher/k3s/agent`.
 
 2. This lists candidates: images that no Pod uses, and that neither the version that runs nor the one
     before needs. It leaves out images without a name. [Step 3 of Go back](release.md#go-back) shows

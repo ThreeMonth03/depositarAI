@@ -88,10 +88,6 @@ PASSWORDS = (
 PASSWORDS += (*SECRETS["entryCredentials"],)
 
 
-def image_store():
-    return os.environ.get("K3S_IMAGE_STORE", "/var/lib/rancher/k3s")
-
-
 def write(path: Path, text: str):
     """Write a file that only this user can read, in one step."""
     with private_io.opened_directory(path.parent) as folder:

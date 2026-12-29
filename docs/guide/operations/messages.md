@@ -240,6 +240,7 @@ ended](release.md#how-it-ended). This table explains the error above it.
 | `Check the index dictionary` | The files with the lists of words aren't those of this version. | [Copy them](release.md#the-index-dictionary). |
 | `inputs.entryMode` | The ConfigMap with the switch of the entry is missing, can't be changed, or has a word in it that the entry doesn't know. | Compare its name. Its key `open` must say `normal` or `tightened`. |
 | `Image filesystem usage` | The disk with the images is too full. With 12 GB more, it must still be below 80%. | [Make room](recovery.md#the-disk-with-the-images). |
+| `Cannot measure image filesystem` | Your account may not enter the folder with the images, or there is no such folder. | [Let your account pass](recovery.md#the-disk-with-the-images), or correct `K3S_IMAGE_STORE`. |
 | `timed out waiting`, `context deadline exceeded` | Helm ran out of time. A Pod may still be starting. | `kubectl --namespace "$SITE_NAMESPACE" get pods` shows which one. If it is `Pending`, the machine has too little CPU or memory for `requests` in your settings. Otherwise, look at its log. |
 | `This host has a refresh timer`, `Pass the refresh root` | If the nightly refresh runs on this machine, the release must know its folder. | Give the [refresh root](release.md#the-steps) to the release. Without a refresh, use [the script](release.md#without-a-refresh). |
 | `Helm can't read the installed values` | Helm couldn't read the release. | Check the cluster and your access to the namespace. |

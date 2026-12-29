@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from pathlib import Path
 def _usage(path: Path) -> tuple[float, os.statvfs_result]:
     """Include reserved blocks in pressure, as kubelet does."""
     # findmnt prints nothing if it finds no disk.
-    if not path.is_absolute() or not path.is_dir():
+    if not path.is_absolute() or not stat.S_ISDIR(path.stat().st_mode):
         raise ValueError("give the absolute path of a folder")
     fs = os.statvfs(path)
     if fs.f_blocks <= 0 or not 0 <= fs.f_bavail <= fs.f_blocks:
@@ -36,6 +37,12 @@ def preview(path: Path, beside: int):
     )
     try:
         percent, fs = _usage(path)
+    except PermissionError:
+        print(
+            "This account may not enter the folder. How to allow it: "
+            "docs/guide/operations/recovery.md#the-disk-with-the-images"
+        )
+        return
     except (OSError, ValueError):
         print(
             "This folder can't be measured here. "

@@ -519,13 +519,13 @@ If one of them doesn't answer, the release stops before it changes the site. The
 doesn't need them.
 
 - The kubeconfig is `/etc/rancher/k3s/k3s.yaml`.
-- k3s keeps the images in `/var/lib/rancher/k3s/agent/containerd`, and the release measures the disk
-  of this folder. `depositarai install` measures that of `/var/lib/rancher/k3s`. If this is another
-  disk, or if your images are somewhere else, `export K3S_IMAGE_STORE` with a folder on [the right
-  disk](recovery.md#the-disk-with-the-images) before each of these commands and `depositarai site`,
-  and set it in `heartbeat-disk.env`. The disk must be less than 80% full. All images together have
-  about 12 GB, and if one of them is missing on the node, there must be room for all of them below
-  these 80%.
+- k3s keeps the images in `/var/lib/rancher/k3s/agent/containerd`, and the release and `depositarai
+  install` measure the disk of this folder. Only root may enter it, so for you `install` measures the
+  folder above. If the images have a disk of their own, `install` stops until you [let your account
+  pass](recovery.md#the-disk-with-the-images). If they are somewhere else, `export K3S_IMAGE_STORE`
+  with a folder on the right disk before each of these commands and `depositarai site`, and set it in
+  `heartbeat-disk.env`. The disk must be less than 80% full. All images together have about 12 GB,
+  and if one of them is missing on the node, there must be room for all of them below these 80%.
 - If the registry answers 403, the package isn't public or doesn't exist yet.
 - The release checks no signature for `images.frontMachineListener`, because it comes from your values.
   Check this digest yourself when you set it.
