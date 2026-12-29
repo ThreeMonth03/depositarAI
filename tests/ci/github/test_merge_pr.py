@@ -14,7 +14,7 @@ RED = "https://github.com/example/runs/1"
 
 def git(folder, *args):
     return subprocess.run(
-        ["git", "-c", "user.name=a", "-c", "user.email=a@example.org", *args],
+        ["git", *args],
         cwd=folder,
         check=True,
         capture_output=True,
@@ -140,10 +140,6 @@ def github(tmp_path, monkeypatch):
     monkeypatch.setattr(merge_pr, "POLL_SECONDS", 0)
     monkeypatch.setattr(merge_pr, "WAIT_SECONDS", 0.2)
     monkeypatch.setattr(merge_pr.time, "sleep", lambda _: None)
-    monkeypatch.setenv("GIT_AUTHOR_NAME", "a")
-    monkeypatch.setenv("GIT_AUTHOR_EMAIL", "a@example.org")
-    monkeypatch.setenv("GIT_COMMITTER_NAME", "a")
-    monkeypatch.setenv("GIT_COMMITTER_EMAIL", "a@example.org")
     monkeypatch.chdir(fake.checkout)
     return fake
 

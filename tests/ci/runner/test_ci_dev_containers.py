@@ -87,8 +87,7 @@ def run_lanes(checks, tmp_path, monkeypatch):
     checkout = tmp_path / "ci-fixture/source"
     checkout.mkdir(parents=True)
     git(checkout, "init", "--quiet")
-    identity = ("-c", "user.name=CI", "-c", "user.email=ci@example.test")
-    git(checkout, *identity, "commit", "-q", "--allow-empty", "-m", "fixture")
+    git(checkout, "commit", "-q", "--allow-empty", "-m", "fixture")
     started = {}
 
     def container_command(source, *arguments, socket, extra_env, **_options):

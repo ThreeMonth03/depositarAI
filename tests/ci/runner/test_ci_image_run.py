@@ -334,9 +334,8 @@ def test_a_command_sees_the_working_tree_without_a_network(
 
 def test_a_linked_worktree_mounts_its_git_directory(tmp_path):
     ci_image_dev.git(tmp_path, "init", "--quiet", "main")
-    identity = ("-c", "user.name=CI", "-c", "user.email=ci@example.test")
     commit = ("commit", "--quiet", "--allow-empty", "--message=fixture")
-    ci_image_dev.git(tmp_path, "-C", "main", *identity, *commit)
+    ci_image_dev.git(tmp_path, "-C", "main", *commit)
     ci_image_dev.git(
         tmp_path, "-C", "main", "worktree", "add", "--quiet", "../linked"
     )

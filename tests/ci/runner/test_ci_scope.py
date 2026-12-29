@@ -57,26 +57,12 @@ class GitFixture:
         self.git("init", "-q")
 
     def git(self, *arguments: str) -> str:
-        return (
-            subprocess.check_output(
-                [
-                    "git",
-                    "-c",
-                    "commit.gpgsign=false",
-                    "-c",
-                    "core.hooksPath=/dev/null",
-                    "-c",
-                    "user.name=CI Test",
-                    "-c",
-                    "user.email=ci@example.invalid",
-                    *arguments,
-                ],
-                cwd=self.directory,
-                stderr=subprocess.DEVNULL,
-            )
-            .decode()
-            .strip()
-        )
+        return subprocess.check_output(
+            ["git", *arguments],
+            cwd=self.directory,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
 
     def commit(self) -> str:
         self.git("add", "--all")

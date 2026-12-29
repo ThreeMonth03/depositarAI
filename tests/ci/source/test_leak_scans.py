@@ -39,9 +39,8 @@ class Repository:
         self.base = self.commit("a.txt", "one\n")
 
     def git(self, *args):
-        name = ("-c", "user.name=a", "-c", "user.email=a@example.org")
         return subprocess.run(
-            ["git", *name, *args],
+            ["git", *args],
             cwd=self.folder,
             check=True,
             capture_output=True,

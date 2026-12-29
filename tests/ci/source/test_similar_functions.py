@@ -24,8 +24,7 @@ def require_dataset_link(link, slug):
 
 def test_a_new_version_of_a_rule_is_listed(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    git = ["git", "-c", "user.name=Fixture", "-c", "user.email=f@example.test"]
-    subprocess.run([*git, "init", "-q", "--template="], check=True)
+    subprocess.run(["git", "init", "-q", "--template="], check=True)
     # Rare words count more, so the list needs other functions around it.
     for name, source in {
         "src/other.py": Path(argparse.__file__).read_text(),
@@ -34,10 +33,9 @@ def test_a_new_version_of_a_rule_is_listed(tmp_path, monkeypatch):
     }.items():
         Path(name).parent.mkdir(exist_ok=True)
         Path(name).write_text(source)
-    subprocess.run([*git, "add", "src"], check=True)
-    commit = ["-c", "commit.gpgsign=false", "commit", "-qm", "Old rule"]
-    subprocess.run([*git, *commit], check=True)
-    subprocess.run([*git, "add", "scripts"], check=True)
+    subprocess.run(["git", "add", "src"], check=True)
+    subprocess.run(["git", "commit", "-qm", "Old rule"], check=True)
+    subprocess.run(["git", "add", "scripts"], check=True)
 
     count, _, new, old = similar_functions.report("HEAD")
     assert count == "Similar functions: compared 1 new or changed ones."
