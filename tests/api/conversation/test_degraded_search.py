@@ -305,12 +305,12 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply.status, "degraded")
         self.assertNotEqual(reply.reason, "catalog_count")
 
-    async def test_a_long_message_is_searched_with_its_first_64_words(self):
-        words = [f"w{number}" for number in range(87)]
+    async def test_a_long_message_is_searched_with_all_its_words(self):
+        words = [f"w{number}" for number in range(100)]
         request, result = await self.plain(", ".join(words))
         self.assert_plain(result, request)
         payload = self.backend.calls[1][1]
-        self.assertEqual(words[:64], payload["query"].split())
+        self.assertEqual(words, payload["query"].split())
 
     async def test_a_wait_that_times_out_searches_plainly(self):
         engine, request = self.engine(wait_seconds=0.02), self.request()

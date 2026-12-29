@@ -28,8 +28,8 @@ flowchart TB
    Each visitor and each network can have only one search in the line.
 3. **A first question can still be checked** if the line is full or the wait was too long.
    The API reserves a plain search place first. The separate subject model gets two seconds.
-   It can return help or a refusal. Only an allowed question gets a plain search for up to
-   64 words, without conditions, reranking or a summary. The reply says `degraded`.
+   It can return help or a refusal. Only an allowed question gets a plain search,
+   without conditions, reranking or a summary. The reply says `degraded`.
 4. **The page tries again** up to three times on an uncharged 429 `busy`. If the
    subject check started, the page offers a button right away. Otherwise it offers
    the button after the last retry.
@@ -64,8 +64,7 @@ copy of the web page. The test then names each copy that you have to change your
 (`reranker/contract.py`). The model for the [subject check](questions.md#when-a-message-is-refused)
 has room for about 519 Chinese characters, and a longer message ends with `unavailable`
 (`SCOPE_NUM_CTX` in `model_policy.py`). A request has room for about 1,300 of them (4 KiB in
-`website_backend/boundary.py`, in each nginx and in APISIX, which counts the quotas). The search
-looks only for the first 64 words of a topic.
+`website_backend/boundary.py`, in each nginx and in APISIX, which counts the quotas).
 
 | Limit | Value | Name in `limits.json` |
 | --- | --- | --- |

@@ -174,6 +174,19 @@ def catalog_filter(bundle_id: str):
     }
 
 
+def _text_fields(literal: str):
+    """Search every field, or only the full text for very many words.
+
+    OpenSearch refuses a search with more than 1,024 words times fields, and
+    reads each pair of Chinese characters as a word. The filters need room.
+    """
+    words = sum(1 if word.isascii() else len(word) for word in literal.split())
+    # The full text repeats the words of both other fields.
+    if words > 300:
+        return ["content"]
+    return ["title^2", "content", "important_content^2"]
+
+
 def _ranked_query(
     branch: str,
     literal: str,
@@ -195,7 +208,7 @@ def _ranked_query(
         ranked = {
             "multi_match": {
                 "query": literal,
-                "fields": ["title^2", "content", "important_content^2"],
+                "fields": _text_fields(literal),
                 "type": "best_fields",
                 "operator": "or",
             }

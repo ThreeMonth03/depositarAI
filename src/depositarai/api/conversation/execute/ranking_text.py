@@ -24,7 +24,6 @@ from depositarai.catalog import spatial
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.query import (
     MAX_QUERY_CHARS,
-    MAX_QUERY_TERMS,
     normalize_query,
 )
 from depositarai.catalog.regions import ENGLISH_COUNTY_NAMES
@@ -82,12 +81,8 @@ def with_preferred_area(
 def _has_room(first: str, second: str):
     """Return False if a search would no longer read the whole subject."""
     text = f"{first} {second}"
-    words = [normalize_query(part).split() for part in (first, second)]
-    return (
-        max(len(text), len(unicodedata.normalize("NFKC", text)))
-        <= MAX_QUERY_CHARS
-        and sum(map(len, words)) <= MAX_QUERY_TERMS
-    )
+    longest = max(len(text), len(unicodedata.normalize("NFKC", text)))
+    return longest <= MAX_QUERY_CHARS
 
 
 def search_words(
