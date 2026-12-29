@@ -12,7 +12,7 @@ import httpx
 
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import FairQueue
-from depositarai.website_backend.overview import queue_overview
+from depositarai.website_backend.overview import Overviews, UserOverview
 from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.session_limits import SNAPSHOT_TTL_SECONDS
@@ -72,15 +72,12 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.state, session.saved_search(1).state)
         # A rollback reads the same fields, including the unspent request.
         self.assertEqual(saved["session"], json.loads(_encode(session)))
-        reply = await queue_overview(
+        overviews = Overviews(upstream, FairQueue(), mock.Mock(), store)
+        reply = await overviews.queue(
             session,
-            1,
-            upstream,
-            FairQueue(),
+            UserOverview(version=1),
             mock.Mock(),
             latest=mock.AsyncMock(return_value=session),
-            trace=mock.Mock(),
-            locale=None,
             include_fields=False,
             client="a" * 64,
             network=None,

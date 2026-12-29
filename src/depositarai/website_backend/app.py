@@ -21,7 +21,6 @@ from depositarai.api.shared.admission import (
     SEARCH_WAITING,
     Busy,
     ConcurrencyLimit,
-    FairQueue,
 )
 from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.app_events import (
@@ -37,7 +36,6 @@ from depositarai.http_server.application import (
 )
 from depositarai.http_server.body import TURN_HEADER
 from depositarai.http_server.request_audit import (
-    mark_event,
     mark_refusal,
 )
 from depositarai.http_server.views import APIView
@@ -61,10 +59,9 @@ from .interactions import (
     record_interaction,
 )
 from .overview import (
-    OVERVIEW_WAIT_SECONDS,
-    OVERVIEW_WAITING,
+    Overviews,
     UserOverview,
-    request_overview,
+    waiting_line,
 )
 from .public_reply import (
     SUMMARY_HEADER,
@@ -639,17 +636,10 @@ def create_app(
         return sessions
 
     slots = ConcurrencyLimit(UPSTREAM_TURNS, private_reserve=1)
-    # Overviews share the API answer runner and stay one per session turn.
-    overview_line = FairQueue(
-        1,
-        waiting=OVERVIEW_WAITING,
-        private_reserve=1,
-        wait_seconds=OVERVIEW_WAIT_SECONDS,
-        observe=mark_event,
-    )
     sink = trace_sink or TraceSink(settings.trace_root, settings.trace_limits)
     trace = SearchTrace(settings, sink)
     events = configured_events("bff")
+    overviews = Overviews(upstream, waiting_line(), trace, sessions, events)
     interaction_request = TypeAdapter(BrowserInteraction)
 
     class HealthView(WebsiteView):
@@ -699,16 +689,8 @@ def create_app(
                 request.scope["state"]["owner"],
                 payload.version,
             ) as session:
-                return await request_overview(
-                    request,
-                    session,
-                    payload,
-                    upstream,
-                    overview_line,
-                    trace,
-                    store,
-                    sessions,
-                    events,
+                return await overviews.summarize(
+                    request, session, payload, store
                 )
 
     class TurnView(WebsiteView):

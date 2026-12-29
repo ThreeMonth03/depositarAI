@@ -75,7 +75,6 @@ docstring-code-format = false
 "src/depositarai/operations/documents/controller.py" = ["PLR0913"]
 "src/depositarai/operations/documents/derivation.py" = ["PLR0913"]
 "src/depositarai/website_backend/app.py" = ["PLR0913"]
-"src/depositarai/website_backend/overview.py" = ["PLR0913"]
 "src/depositarai/website_backend/turn.py" = ["PLR0913"]
 # Existing files with untyped parameters. Remove ANN001 as each is typed.
 # Keep the reranker/server.py exceptions for the next image change.

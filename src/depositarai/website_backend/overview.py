@@ -4,6 +4,7 @@ import asyncio
 import unicodedata
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from functools import partial
 
 from pydantic import Field
@@ -21,6 +22,7 @@ from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.http_server.app_events import AppEventSink, OverviewEvent
+from depositarai.http_server.request_audit import mark_event
 
 from .boundary import problem, upstream_problem
 from .public_reply import current_page
@@ -36,6 +38,17 @@ from .upstream import OVERVIEW_BUDGET, Upstream, UpstreamError, turn_budget
 OVERVIEW_WAITING = 4
 OVERVIEW_WAIT_SECONDS = 15
 _MAX_SOURCES_PER_ORGANIZATION = 2
+
+
+def waiting_line():
+    """Overviews share the API answer runner and stay one per session turn."""
+    return FairQueue(
+        1,
+        waiting=OVERVIEW_WAITING,
+        private_reserve=1,
+        wait_seconds=OVERVIEW_WAIT_SECONDS,
+        observe=mark_event,
+    )
 
 
 class UserOverview(StrictModel):
@@ -104,44 +117,6 @@ def overview_request(
     )
 
 
-async def request_overview(
-    request: Request,
-    session: Session,
-    payload: UserOverview,
-    upstream: Upstream,
-    line: FairQueue,
-    trace: SearchTrace,
-    store: Sessions,
-    admission: Sessions,
-    events: AppEventSink | None,
-):
-    event = OverviewEvent(
-        request.scope["state"]["request_id"],
-        store.event_session_id(session),
-        payload.version,
-    )
-    try:
-        return await queue_overview(
-            session,
-            payload.version,
-            upstream,
-            line,
-            event,
-            latest=partial(
-                store.read,
-                session_token(request),
-                request.scope["state"]["owner"],
-            ),
-            trace=trace,
-            locale=payload.locale,
-            include_fields=current_page(request),
-            **admission_keys(request, session, admission),
-        )
-    finally:
-        if events is not None:
-            events.submit(event)
-
-
 def _page_ranks_for_sources(request: OverviewRequest, card_ids: Sequence[str]):
     """Map sources in request order to page ranks, or reject a stale list."""
     rank_by_id = {
@@ -203,75 +178,118 @@ async def _still_current(
         return False
 
 
-async def queue_overview(
-    session: Session,
-    version: int,
-    upstream: Upstream,
-    line: FairQueue,
-    event: OverviewEvent,
-    *,
-    latest: Callable[[], Awaitable[Session]],
-    trace: SearchTrace,
-    locale: OverviewLanguage | None,
-    include_fields: bool,
-    client: str,
-    network: str | None,
-):
-    """Summarize the latest turn once; never change the search session.
+@dataclass(frozen=True)
+class Overviews:
+    """Answer the requests for a summary with what the whole site shares."""
 
-    :param line: the website's fair overview line, claimed with the
-        session's admission ``client`` and source ``network`` keys.
-    :param latest: read the committed session after waiting.
-    """
-    if not session.can_overview(version) or session.overview is None:
-        return problem(409, "overview_unavailable")
-    saved, session.overview = session.overview, None
-    request = saved.model_copy(update={"locale": locale})
-    page_rank_by_source = _page_ranks_for_sources(
-        request, session.previous_dataset_ids
-    )
-    if not page_rank_by_source:
-        return problem(409, "overview_unavailable")
-    link = session.overview_trace if session.capture_enabled else None
-    dispatched = False
+    upstream: Upstream
+    # One fair line, claimed with the session and its source network.
+    line: FairQueue
+    trace: SearchTrace
+    # The ordinary store makes the keys for the sessions of both stores.
+    admission: Sessions
+    events: AppEventSink | None = None
 
-    def mark_dispatched():
-        nonlocal dispatched
-        dispatched = True
-
-    try:
-        async with turn_budget(OVERVIEW_BUDGET), line.claim(client, network):
-            if not await _still_current(version, latest):
-                event.outcome = "cancelled"
-                trace.finish_overview(session, link, request, None)
-                return problem(409, "overview_unavailable")
-            result = await upstream.overview(
-                request.model_dump(),
-                on_dispatch=mark_dispatched,
-                capture_stages=link is not None and session.capture_enabled,
-                client=client,
-                network=network,
+    async def summarize(
+        self,
+        request: Request,
+        session: Session,
+        payload: UserOverview,
+        store: Sessions,
+    ):
+        event = OverviewEvent(
+            request.scope["state"]["request_id"],
+            store.event_session_id(session),
+            payload.version,
+        )
+        try:
+            return await self.queue(
+                session,
+                payload,
+                event,
+                latest=partial(
+                    store.read,
+                    session_token(request),
+                    request.scope["state"]["owner"],
+                ),
+                include_fields=current_page(request),
+                **admission_keys(request, session, self.admission),
             )
-    except (Busy, UpstreamError) as error:
-        if isinstance(error, Busy) or error.status == 429:
-            event.outcome = "busy"
-            # A refusal before the summary ran leaves it available to retry.
-            _restore_overview(session, version, saved)
-            return problem(429, "busy", error.retry_after)
-        trace.finish_overview(session, link, request, None)
-        return upstream_problem(error)
-    except asyncio.CancelledError:
-        event.outcome = "cancelled"
-        if not dispatched:
-            # Leave the trace slot open for the restored offer's retry.
-            _restore_overview(session, version, saved)
-        else:
-            trace.finish_overview(session, link, request, None)
-        raise
-    trace.finish_overview(session, link, request, result)
-    return _overview_reply(
-        result, page_rank_by_source, version, event, include_fields
-    )
+        finally:
+            if self.events is not None:
+                self.events.submit(event)
+
+    async def queue(
+        self,
+        session: Session,
+        payload: UserOverview,
+        event: OverviewEvent,
+        *,
+        latest: Callable[[], Awaitable[Session]],
+        include_fields: bool,
+        client: str,
+        network: str | None,
+    ):
+        """Summarize the latest turn once; never change the search session.
+
+        :param latest: read the committed session after waiting.
+        :param client: the session's admission key, for a place in the line.
+        :param network: the key of its source network, for the same.
+        """
+        version = payload.version
+        if not session.can_overview(version) or session.overview is None:
+            return problem(409, "overview_unavailable")
+        saved, session.overview = session.overview, None
+        request = saved.model_copy(update={"locale": payload.locale})
+        page_rank_by_source = _page_ranks_for_sources(
+            request, session.previous_dataset_ids
+        )
+        if not page_rank_by_source:
+            return problem(409, "overview_unavailable")
+        link = session.overview_trace if session.capture_enabled else None
+        dispatched = False
+
+        def mark_dispatched():
+            nonlocal dispatched
+            dispatched = True
+
+        try:
+            async with (
+                turn_budget(OVERVIEW_BUDGET),
+                self.line.claim(client, network),
+            ):
+                if not await _still_current(version, latest):
+                    event.outcome = "cancelled"
+                    self.trace.finish_overview(session, link, request, None)
+                    return problem(409, "overview_unavailable")
+                result = await self.upstream.overview(
+                    request.model_dump(),
+                    on_dispatch=mark_dispatched,
+                    capture_stages=link is not None
+                    and session.capture_enabled,
+                    client=client,
+                    network=network,
+                )
+        except (Busy, UpstreamError) as error:
+            if isinstance(error, Busy) or error.status == 429:
+                event.outcome = "busy"
+                # The summary didn't run, so the page can ask for it again.
+                _restore_overview(session, version, saved)
+                return problem(429, "busy", error.retry_after)
+            self.trace.finish_overview(session, link, request, None)
+            return upstream_problem(error)
+        except asyncio.CancelledError:
+            event.outcome = "cancelled"
+            if not dispatched:
+                # Leave the trace slot open for the restored offer's retry.
+                _restore_overview(session, version, saved)
+            else:
+                self.trace.finish_overview(session, link, request, None)
+            raise
+        self.trace.finish_overview(session, link, request, result)
+        return _overview_reply(
+            result, page_rank_by_source, version, event, include_fields
+        )
 
 
 def _overview_reply(
