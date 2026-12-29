@@ -371,6 +371,23 @@ def test_a_publisher_phrase_ends_before_the_next_condition(query, expected):
     assert found[0].field == "other"
 
 
+@pytest.mark.parametrize(
+    ("query", "field", "text"),
+    [
+        ("潮位 由海星研究所提供", "publisher", "由海星研究所提供"),
+        ("潮位 由 海星研究所 提供", "publisher", "由 海星研究所 提供"),
+        ("潮位 不要由海星研究所提供", "publisher", "不要由海星研究所提供"),
+        ("Labrador 由海星研究所提供", "publisher", "由海星研究所提供"),
+        ("港務局 或 由海星研究所提供", "other", "港務局 或 由海星研究所提供"),
+        ("港務局 OR 由海星研究所提供", "other", "港務局 OR 由海星研究所提供"),
+    ],
+)
+def test_a_space_can_stand_before_a_publisher_phrase(query, field, text):
+    (item,) = read_mentions(query, publisher_labels=PUBLISHERS)
+    assert (item.field, item.text) == (field, text)
+    assert item.cue == ("undecided" if "不要" in query else "")
+
+
 def test_words_of_publishing_without_a_publisher_give_no_notice():
     assert read_mentions("paintings not by hand") == ()
     # The verb says when, or its publisher starts with a place.

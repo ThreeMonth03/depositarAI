@@ -217,22 +217,32 @@ def _chinese_publisher(
         for known in (*names, *conditions)
     ):
         return Found((begin, match.end()), "other")
-    if item:
-        prefix = phrase.rstrip().removesuffix("由")
-        if phrase.endswith(" ") and not _publisher_lead(prefix):
-            begin, prefix = first, ""
-        if _publisher_lead(prefix):
-            return item._replace(
-                span=(begin, match.end()),
-                cue=choice_refusal(prefix, ""),
-                bare=False,
-            )
+    lead = _chinese_lead(phrase) if item else None
+    if item and lead is not None:
+        return item._replace(
+            span=(first - len(lead), match.end()),
+            cue=choice_refusal(lead.rstrip().removesuffix("由"), ""),
+            bare=False,
+        )
     if _ALTERNATIVE.search(text, begin, end):
         return Found((begin, _data_end(text, match.end())), "other")
     if explicit := re.search(r"(?:^|\s)(由\s*\S+)\s*$", text[begin:end]):
         return Found((begin + explicit.start(1), match.end()), "other")
     notice = Found((max(start, begin), match.end()), "other")
     return notice if match["zh"] and unread([notice], conditions) else None
+
+
+def _chinese_lead(phrase: str):
+    """Find the words before a name that belong to it, as in 潮位 由海星研究所.
+
+    A space can separate a place or a format from the publisher.
+    """
+    for gap in (0, *(match.end() for match in re.finditer(r"\s+", phrase))):
+        if re.search(r"(?:或|\bor)\s+$", phrase[:gap], re.I):
+            return None
+        if _publisher_lead(phrase[gap:].rstrip().removesuffix("由")):
+            return phrase[gap:]
+    return None
 
 
 def _english_publisher(
