@@ -12,12 +12,8 @@ bash scripts/ci/source/python-unused.sh
 # Older functions above the limit may stay, but not grow.
 base=$(git merge-base "${BASE_SHA:-refs/remotes/origin/main}" HEAD)
 complexipy --diff "$base" --failed src scripts tests deploy
-# Each Python file has one subject and at most 1,000 lines. These are left. Take
-# out a name when its file is split.
-long=(
-  tests/api/conversation/turn/test_ask.py
-)
-found=$(git ls-files -- '*.py' "${long[@]/#/:!}" | xargs wc -l |
+# Each Python file has one subject and at most 1,000 lines.
+found=$(git ls-files -- '*.py' | xargs wc -l |
   awk '$1 > 1000 && $2 != "total"')
 if [[ -n $found ]]; then
   printf 'Split these files by subject, below 1,000 lines:\n%s\n' "$found" >&2

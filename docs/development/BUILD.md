@@ -225,8 +225,8 @@ count what runs only inside a container, so test the logic outside. There are no
 - A Python file has at most 1,000 lines, and a shell script in `scripts/` at most 100.
 - A function has at most seven parameters.
 
-Some older functions are above a limit. They may stay or get smaller, but not grow. The test files
-that are still too long stand in `scripts/ci/source/lint.sh`, until somebody splits them.
+Some older functions are above a limit. They may stay or get smaller, but not grow. For the length of
+a file there is no exception.
 
 ### Rules that surprise people
 
