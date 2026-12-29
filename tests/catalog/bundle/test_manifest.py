@@ -137,6 +137,21 @@ class CatalogBundleTests(BundleFixture):
                     expected_manifest_sha256=hashlib.sha256(raw).hexdigest(),
                 )
 
+    def test_reader_recomputes_shared_descriptions_across_records(self):
+        source = self.write_jsonl([_dataset()])
+        result = builder.build_bundle(source, self.output)
+        with (
+            mock.patch(
+                "depositarai.catalog.bundle.repeated_descriptions",
+                return_value={UUID_1: [0]},
+            ),
+            self.assertRaisesRegex(BundleError, "repeated descriptions"),
+        ):
+            CatalogBundle.load(
+                result["bundle_path"],
+                expected_manifest_sha256=result["manifest_sha256"],
+            )
+
     def test_a_sealed_artifact_has_one_complete_record_per_line(self):
         path = self.base / "artifact.gz"
         for data in (b"{}", b"\n", b"{}\r\n"):
