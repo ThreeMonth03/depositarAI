@@ -8,7 +8,7 @@ from ipaddress import ip_network
 
 import pytest
 
-from tests.integration.public_entry import test_runtime as runtime_fixture
+from tests.integration.public_entry import runtime_fixture, session_checks
 
 pytestmark = pytest.mark.docker(job="entry-policy-common")
 
@@ -252,7 +252,7 @@ class AntibotDurableQuotaTests(AntibotGatewayFixture):
 
 
 class AntibotSessionManagementTests(
-    runtime_fixture.PublicEntrySessionManagementTests
+    session_checks.PublicEntrySessionManagementTests
 ):
     challenge_lifetime = "10s"
 

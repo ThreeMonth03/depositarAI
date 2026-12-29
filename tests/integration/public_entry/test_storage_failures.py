@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.public_entry import test_runtime
+from tests.integration.public_entry import runtime_fixture
 from tests.integration.public_entry.entry_fixture import with_redis_acl_user
 
 pytestmark = pytest.mark.docker(job="entry-policy-common")
@@ -17,7 +17,9 @@ pytestmark = pytest.mark.docker(job="entry-policy-common")
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
-class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
+class PublicEntryStorageFailureTests(
+    runtime_fixture.PublicEntryRuntimeFixture
+):
     web_app = "tests.support.public_entry.fixture:observed_web_app"
 
     @classmethod

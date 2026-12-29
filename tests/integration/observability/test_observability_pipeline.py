@@ -43,7 +43,7 @@ from tests.deployment.observability.test_chart import (
     command,
     render,
 )
-from tests.integration.observability.test_abuse_alerts import (
+from tests.integration.observability.abuse_fixture import (
     ALLOY,
     HOST,
     LOKI,
@@ -51,7 +51,7 @@ from tests.integration.observability.test_abuse_alerts import (
     AbuseAlertFixture,
     request,
 )
-from tests.integration.public_entry.test_challenge_edge import render_plan
+from tests.integration.public_entry.challenge_plan import render_plan
 from tests.support.conversation_http import CLOCK
 from tests.support.dataset_fixtures import ConversationFixture
 

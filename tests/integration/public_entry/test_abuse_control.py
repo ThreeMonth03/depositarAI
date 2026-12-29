@@ -7,7 +7,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from tests.integration.public_entry.test_challenge_edge import render_plan
+from tests.integration.public_entry.challenge_plan import render_plan
 
 
 class AbuseControlTests(unittest.TestCase):
