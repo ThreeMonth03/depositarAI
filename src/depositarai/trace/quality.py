@@ -9,7 +9,9 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.quality.contract import validate_cases
 from depositarai.serialization import mutable_json
 
+from . import files
 from .contract import COUNT_PAGE_REASON, TraceManifest, validate_event
+from .limits import MAXIMA
 
 
 def _events(exported: Mapping[str, Any]):
@@ -22,20 +24,14 @@ def _events(exported: Mapping[str, Any]):
         or exported["manifest"].get("sealed") is not True
         or exported["manifest"].get("gaps") != []
         or type(exported["events"]) is not list
-        or not 1 <= len(exported["events"]) <= 100
+        or not 1 <= len(exported["events"]) <= MAXIMA["max_turns"]
     ):
         raise ValueError("trace_quality_incomplete")
     manifest = TraceManifest.model_validate(exported["manifest"]).model_dump()
     events = [validate_event(value) for value in exported["events"]]
-    turns = list(range(1, len(events) + 1))
-    if (
-        [event["turn"] for event in events] != turns
-        or exported["manifest"].get("turns") != turns
-        or any(not event["capture"]["complete"] for event in events)
-        or any(
-            event["shared_search_id"] != manifest.get("shared_search_id")
-            for event in events
-        )
+    if not files.complete(exported["manifest"], events) or any(
+        event["shared_search_id"] != manifest.get("shared_search_id")
+        for event in events
     ):
         raise ValueError("trace_quality_incomplete")
     return events

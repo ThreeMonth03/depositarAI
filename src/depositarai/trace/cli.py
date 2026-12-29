@@ -16,7 +16,7 @@ from depositarai.quality.capture import (
 from depositarai.quality.evaluator import evaluate
 from depositarai.serialization import strict_json
 
-from . import replay
+from . import files, replay
 from .limits import TraceLimits
 from .quality import capture
 from .store import TraceStore
@@ -104,10 +104,12 @@ def _export(args: argparse.Namespace, store: TraceStore):
     value = store.export(args.shared_search_id)
     events = value.pop("events")
     value["event_files"] = [
-        f"turn-{event['turn']:03d}.json" for event in events
+        files.event_name(event["turn"]) for event in events
     ]
     with capture_run(args.output, excluded=[args.root]) as output:
-        output.write_json("manifest.json", value, max_bytes=65536)
+        output.write_json(
+            files.MANIFEST, value, max_bytes=files.MANIFEST_BYTES
+        )
         for event, name in zip(events, value["event_files"]):
             output.write_json(name, event)
     return {

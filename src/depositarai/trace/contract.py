@@ -34,6 +34,8 @@ from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.limits import LIMITS
 from depositarai.reranker.contract import validate_replay
 
+from .limits import MAXIMA
+
 # Records last a week, so an older version needs no reader here.
 TRACE_VERSION = 7
 # Version 7 readers treat "catalog_count" as a reply without a search.
@@ -127,10 +129,7 @@ class Consent(StrictModel):
     consent_version: ConsentVersion = Field(validation_alias=_CONSENT)
     consented_at: str = Field(min_length=20, max_length=40)
 
-    @field_validator("consented_at")
-    @staticmethod
-    def valid_stamp(value: str):
-        return utc_timestamp(value)
+    valid_stamp = field_validator("consented_at")(utc_timestamp)
 
 
 class TraceInput(StrictModel):
@@ -263,7 +262,7 @@ class TraceManifest(TraceMarker):
 class TraceEvent(TraceRecord):
     trace_version: Literal[7]
     epoch: int = Field(ge=0)
-    turn: int = Field(ge=1, le=100)
+    turn: int = Field(ge=1, le=MAXIMA["max_turns"])
     request_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     upstream_request_id: str | None = Field(max_length=128)
     timestamp: str = Field(min_length=20, max_length=40)
@@ -290,10 +289,7 @@ class TraceEvent(TraceRecord):
             raise ValueError("trace_version_invalid")
         return value
 
-    @field_validator("timestamp")
-    @staticmethod
-    def valid_stamp(value: str):
-        return utc_timestamp(value)
+    valid_stamp = field_validator("timestamp")(utc_timestamp)
 
     @field_validator("timing_ms")
     @staticmethod
@@ -380,7 +376,7 @@ class TraceEvent(TraceRecord):
 class OverviewUpdate(StrictModel):
     shared_search_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     epoch: int = Field(ge=0)
-    turn: int = Field(ge=1, le=100)
+    turn: int = Field(ge=1, le=MAXIMA["max_turns"])
     request_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     overview_update: OverviewStage
 
