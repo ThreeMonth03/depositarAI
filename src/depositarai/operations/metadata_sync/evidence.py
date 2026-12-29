@@ -182,17 +182,15 @@ def _read_receipt(runs_fd: int, run_id: str):
 
 def verified_latest(run: CacheRun, checked_at: float):
     value = storage.read_record(run.root_fd, "latest.json")
-    fields = {
-        "schema_version",
-        "endpoint",
-        "run_id",
+    identity = (
         "snapshot_sha256",
         "bundle_id",
         "manifest_sha256",
         "fetched_at",
         "source_consistency",
         "document_count",
-    }
+    )
+    fields = {"schema_version", "endpoint", "run_id", *identity}
     if type(value) is dict and value.get("schema_version") == 2:
         fields.add("source_observation")
     if (
@@ -218,14 +216,7 @@ def verified_latest(run: CacheRun, checked_at: float):
     ):
         raise storage.SyncError("invalid latest metadata cache pointer")
     receipt = _read_receipt(run.folders["runs"], value["run_id"])
-    for key in (
-        "snapshot_sha256",
-        "bundle_id",
-        "manifest_sha256",
-        "fetched_at",
-        "source_consistency",
-        "document_count",
-    ):
+    for key in identity:
         if type(receipt) is not dict or receipt.get(key) != value[key]:
             raise storage.SyncError(
                 "latest pointer does not match its immutable receipt"
