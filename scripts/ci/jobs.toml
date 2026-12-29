@@ -156,10 +156,9 @@ scope = "website"
 [jobs.entry-policy-common]
 suites = [
   "pytest/entry-policy-common",
-  "unittest/tests.website_backend.test_redis_scripts.RedisScriptTests",
-  "unittest/tests.website_backend.test_shared_sessions.SharedSessionsTests",
-  "unittest/tests.website_backend.test_shared_sessions.RestartCheckpointWriteTests",
-  "unittest/tests.website_backend.test_shared_sessions.RestartCheckpointReadTests",
+  "unittest/tests.website_backend.shared_sessions.real_redis",
+  "unittest/tests.website_backend.shared_sessions.test_restart.RestartCheckpointWriteTests",
+  "unittest/tests.website_backend.shared_sessions.test_restart.RestartCheckpointReadTests",
 ]
 workflow = "ci"
 job = "website-suites"

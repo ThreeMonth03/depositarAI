@@ -42,7 +42,7 @@ EXCEPTIONS = {
     ),
     # The new page reads a search that a session saved before the update.
     "scripts/ci/web/web-static.sh": (
-        "tests.website_backend.test_shared_sessions",
+        "tests.website_backend.shared_sessions.fixtures",
     ),
     # Pins used solely to pull fixture images for the website CI test suites.
     "scripts/ci/web/web_images.py": ("tests.support.public_entry_images",),

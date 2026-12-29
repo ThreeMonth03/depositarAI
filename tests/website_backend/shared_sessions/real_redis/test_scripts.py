@@ -6,7 +6,9 @@ from unittest import mock
 from depositarai.api.shared.schemas import Feedback
 from depositarai.website_backend import redis_scripts, redis_sessions
 from depositarai.website_backend.sessions import SavedReply, SessionError
-from tests.website_backend.test_shared_sessions import SharedSessionsFixture
+from tests.website_backend.shared_sessions.fixtures import (
+    SharedSessionsFixture,
+)
 
 
 class RedisScriptTests(SharedSessionsFixture):

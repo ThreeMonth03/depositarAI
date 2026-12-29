@@ -12,8 +12,8 @@ omit = [
   "tests/deployment/observability/**",
   "tests/deployment/images/test_api_start.py",
   "tests/deployment/k3s/install/stand_in_registry.py",
-  "tests/website_backend/test_redis_scripts.py",
-  "tests/website_backend/test_shared_sessions.py",
+  "tests/website_backend/shared_sessions/real_redis/**",
+  "tests/website_backend/shared_sessions/test_restart.py",
 ]
 # A double that nobody may call.
 exclude_also = ["raise AssertionError", '(self|pytest)\.fail\(']

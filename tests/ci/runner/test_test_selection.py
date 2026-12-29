@@ -259,8 +259,30 @@ def test_every_test_file_belongs_to_one_job(checkout):
     selected = Counter()
     for job in FOLDER_JOBS:
         selected.update(selected_files(checkout, job))
-    in_image = {f"{name.replace('.', '/')}.py" for name in IN_IMAGE} & files
+    # A suite can be a file or a folder.
+    suites = tuple(f"{name}." for name in IN_IMAGE)
+    in_image = {
+        file
+        for file in files
+        if file.removesuffix("py").replace("/", ".").startswith(suites)
+    }
     assert selected == Counter(files - in_image)
+
+
+def test_the_redis_job_loads_every_file_of_its_folder():
+    name = "tests.website_backend.shared_sessions.real_redis"
+    assert name in IN_IMAGE
+
+    def modules(suite):
+        for test in suite:
+            if isinstance(test, unittest.TestSuite):
+                yield from modules(test)
+            else:
+                yield type(test).__module__
+
+    loaded = unittest.defaultTestLoader.loadTestsFromName(name)
+    files = (ROOT / name.replace(".", "/")).glob("test_*.py")
+    assert set(modules(loaded)) == {f"{name}.{file.stem}" for file in files}
 
 
 def test_only_the_parser_runs_without_the_scanned_image(checkout):
