@@ -66,6 +66,7 @@ conversation-api:
       binding.json: /run/index/binding.json
     catalogTLS:
       root-ca.pem: /run/index/root-ca.pem
+    foundFacts: {found-facts: /run/found-facts}
     # The API reads the list of withdrawn datasets from inputs.withdrawals.
     eligibility: /run/eligibility
 # The subject check and the answer model share the Ollama image.

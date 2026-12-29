@@ -350,7 +350,7 @@ securityContext:
 {{- $key := ternary "withdrawals" .key (eq .key "eligibility") -}}
 {{- $name := required (printf "reference required for inputs.%s" $key) (get .root.Values.inputs $key) -}}
 - name: {{ .key | kebabcase }}
-  {{- if has .key (list "modelCache" "catalogBundle" "catalogDictionary" "catalogDownload") }}
+  {{- if has .key (list "modelCache" "catalogBundle" "catalogDictionary" "catalogDownload" "foundFacts") }}
   persistentVolumeClaim:
     claimName: {{ $name | quote }}
     readOnly: true

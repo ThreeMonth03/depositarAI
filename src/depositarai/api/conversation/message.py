@@ -316,7 +316,7 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
         if request.scope_override:
             return None, scope.Verdict(decision="search")
         with observe_stage("Check"):
-            opinion = await self._second_opinion(turn, scope.SCOPE_TIMEOUT_S)
+            opinion = await self._second_opinion(turn)
             if not opinion:
                 raise BackendFailure("nobody has checked the message")
         if opinion == "distress":
@@ -332,17 +332,13 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
             verdict = scope.Verdict(decision="search", exact_ids=ids)
         return opinion, verdict
 
-    async def _second_opinion(
-        self,
-        turn: TurnContext[TurnRequest],
-        timeout: float = second_opinion.SECOND_OPINION_TIMEOUT_S,
-    ) -> str:
+    async def _second_opinion(self, turn: TurnContext[TurnRequest]) -> str:
         """Ask the planner model about a message; no answer gives ""."""
         request = turn.request
         turn.verdicts["second_opinion"] = "failed"
         try:
             opinion = await second_opinion.asks_for(
-                request, turn.call, timeout
+                request, turn.call, scope.CHECK_TIMEOUT_S
             )
         except (BackendFailure, Busy, TimeoutError, ValueError) as error:
             log_diagnostic(

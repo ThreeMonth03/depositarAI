@@ -21,6 +21,7 @@ from depositarai.api.conversation import dataset_check
 from depositarai.api.conversation.wire.types import DatasetCheck, FoundFact
 from depositarai.api.retrieval.index import condition_parts
 from depositarai.catalog.resources import canonical_dataset_url
+from depositarai.conditions import found_facts
 from depositarai.http_server import request_audit
 from depositarai.website_backend import app as website
 from depositarai.website_backend import dataset_page, upstream
@@ -105,7 +106,7 @@ def site(tmp_path, monkeypatch):
                 catalog=settings,
                 server=server,
                 withdrawn=withdrawn,
-                answers=answers / dataset_check.FILE_NAME,
+                answers=answers / found_facts.ANSWERS_FILE,
                 answer=partial(catalog.answer, answers),
             )
 
@@ -720,14 +721,25 @@ def test_without_a_right_file_the_page_has_no_sentence(site, answers):
     assert site.get(path).text == before
 
 
+def test_a_damaged_row_does_not_hide_the_others(site):
+    path = f"/dataset/{LONG}?lang=en"
+    site.answer(FOUND)
+    right = site.get(path).text
+    assert "AI found" in right
+    rows = json.loads(site.answers.read_text())
+    for damaged in (5, None, {"process": 1}):
+        site.answers.write_text(json.dumps({"a": damaged, **rows}))
+        assert site.get(path).text == right
+
+
 def test_a_file_that_is_too_long_is_not_read(site, monkeypatch):
     path = f"/dataset/{LONG}?lang=en"
     before = site.get(path).text
     site.answer(FOUND)
     size = site.answers.stat().st_size
-    monkeypatch.setattr(dataset_check, "MAX_FILE_BYTES", size)
+    monkeypatch.setattr(found_facts, "MAX_ANSWERS_BYTES", size)
     assert "AI found" in site.get(path).text
-    monkeypatch.setattr(dataset_check, "MAX_FILE_BYTES", size - 1)
+    monkeypatch.setattr(found_facts, "MAX_ANSWERS_BYTES", size - 1)
     assert site.get(path).text == before
 
 
@@ -771,9 +783,13 @@ def test_an_old_sentence_is_never_shown(site, monkeypatch):
     site.answer(FOUND)
     assert "AI found" in site.get(path).text
     with monkeypatch.context() as patch:
-        # Another service answers now, and nobody has asked its model.
-        patch.setenv("SEARCH_API_ANSWER_MODEL", "other/model")
+        # A passage of another model counts no longer.
+        patch.setattr(found_facts, "MODEL_SHA", "a" * 64)
         assert site.get(path).text == before
+    with monkeypatch.context() as patch:
+        # The model that answers visitors has no part in this.
+        patch.setenv("SEARCH_API_ANSWER_MODEL", "other/model")
+        assert "AI found" in site.get(path).text
     bundle = dataset_check.sealed_bundle(site.catalog)
     documents = [
         {**row, "notes": row["notes"] + " Changed."}
@@ -793,8 +809,8 @@ def test_an_old_sentence_is_never_shown(site, monkeypatch):
 @pytest.mark.parametrize("version", [None, "40", "41"])
 def test_an_older_website_gets_no_new_field(site, version, monkeypatch):
     site.answer(FOUND)
-    read = Mock(wraps=dataset_check._quotes)
-    monkeypatch.setattr(dataset_check, "_quotes", read)
+    read = Mock(wraps=found_facts.read_answers)
+    monkeypatch.setattr(dataset_check, "read_answers", read)
     headers = {"Authorization": f"Bearer {KEY}"}
     if version:
         headers["X-Depositar-Turn-Contract"] = version

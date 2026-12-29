@@ -115,7 +115,7 @@ def search_record(backend, status):
     conversation = "depositarai.api.conversation"
     with (
         patch(f"{conversation}.planning.PLAN_TIMEOUT_S", 0.01),
-        patch(f"{conversation}.second_opinion.SECOND_OPINION_TIMEOUT_S", 0.01),
+        patch(f"{conversation}.scope.CHECK_TIMEOUT_S", 0.01),
     ):
         reply = asyncio.run(
             ConversationEngine(settings, backend).turn(

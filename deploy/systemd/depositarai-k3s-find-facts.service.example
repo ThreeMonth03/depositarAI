@@ -1,0 +1,16 @@
+[Unit]
+Description=Let AI look for missing entries of depositarAI descriptions
+
+[Service]
+Type=oneshot
+WorkingDirectory=/absolute/pinned/operator-source
+ExecStart=/usr/bin/python3.13 -I -B /absolute/pinned/operator-source/scripts/depositarai.py find-facts /absolute/private/k3s-refresh.json
+Nice=19
+CPUAffinity=12 13 14 15
+# The program ends after two hours, but not in the middle of a question or
+# of the pause before it.
+TimeoutStartSec=140min
+UMask=0077
+NoNewPrivileges=yes
+StandardOutput=journal
+StandardError=journal

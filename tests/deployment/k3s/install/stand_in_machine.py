@@ -125,6 +125,7 @@ class Machine:
         self.no_manager = False  # systemd doesn't run for this user
         self.image = IMAGE  # of the model for the vectors in this version
         self.timers = False  # whether those of the refresh are on
+        self.switched = {}  # the last command for each timer
         self.hourly_only = False
         self.refused = None  # the object that Kubernetes doesn't take
         self.days = 0  # so far in the future is the command
@@ -190,7 +191,8 @@ class Machine:
         rendered = units.render_units(inputs.ROOT, Path(words[-2]), file)
         directory = units.user_unit_directory()
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / units.SERVICE).write_bytes(rendered[units.SERVICE])
+        for name in (units.SERVICE, *map(units._timer, units.SERVICES)):
+            (directory / name).write_bytes(rendered[name])
         self.timers = True
         self.before()
         return 0
@@ -202,9 +204,11 @@ class Machine:
             state = "enabled" if on else "disabled"
             active = "active" if on else "inactive"
             return f"UnitFileState={state}\nActiveState={active}\n".encode()
-        assert words[-2:] == [units.TIMER, units._timer(units.VISIBILITY)]
+        assert words[4:-1] == ["--now"]
+        assert (units.user_unit_directory() / words[-1]).exists()
         self.hourly_only = False
         self.timers = words[3] == "enable"
+        self.switched[words[-1]] = words[3]
         return b""
 
     def install_common_(self, words, _options):

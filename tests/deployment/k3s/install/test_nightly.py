@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.conditions.found_facts import FOLDER
 from depositarai.operations.deployment.install import (
     catalog,
     inputs,
@@ -49,6 +50,10 @@ def test_the_refresh_starts_with_the_first_installation(
 ):
     out = installed(refresh_config)
     assert machine.timers
+    assert machine.switched == {
+        f"depositarai-k3s-{name}.timer": "enable"
+        for name in ("refresh", "visibility", "find-facts")
+    }
     assert out.endswith(
         commands_under("install.md", "Start the installation", "text")
     )
@@ -64,6 +69,9 @@ def test_the_refresh_starts_with_the_first_installation(
     # This volume of the chart is the folder `cache` in the root.
     assert settings["cache_claim"] in inputs.VOLUMES
     assert settings["root"] == str(folder)
+    # Kubernetes finds this folder, so it doesn't make one as root.
+    found = folder / "cache" / FOLDER
+    assert found.stat().st_mode & 0o777 == 0o700
     # The hourly check writes its file before the first refresh.
     (folder / "cache/download").mkdir()
     with cache.locked_cache(folder / "cache"):

@@ -38,7 +38,8 @@ _STATES = {
 }
 
 
-def _checks(config: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+def checked_catalog(config: Mapping[str, Any]):
+    """Load the catalog, and check the datasets that visitors may see."""
     # Catalog readers bind the site when imported, after settings are read.
     from depositarai.catalog.bundle import CatalogBundle
     from depositarai.conditions.completeness import completeness
@@ -68,7 +69,7 @@ def _checks(config: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
         checks.pop(key, None)
     if not checks:
         raise ValueError
-    return checks
+    return bundle, checks
 
 
 def _print_dataset(identifier: str, check: Mapping[str, Any]):
@@ -109,7 +110,7 @@ def main(set_site: Callable[[object], None]):
     args = parser.parse_args()
     try:
         config = settings(args.config, set_site)
-        checks = _checks(config)
+        _, checks = checked_catalog(config)
         if args.dataset is not None and args.dataset not in checks:
             raise LookupError
     except (*READ_ERRORS, HTTPException, SubprocessError) as error:

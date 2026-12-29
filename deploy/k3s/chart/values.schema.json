@@ -182,6 +182,7 @@
         "catalogSettings": {"x-owner": "install"},
         "catalogDictionary": {"x-owner": "install"},
         "catalogDownload": {},
+        "foundFacts": {},
         "catalogTLS": {"x-owner": "install"},
         "queryBinding": {"x-owner": "install"},
         "queryCredentials": {"x-owner": "install"},

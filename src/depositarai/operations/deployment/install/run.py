@@ -98,11 +98,12 @@ def check_site(file: Path, *, preview: bool):
         values["storage"]["folder"],
         "storage.folder must name a folder of this machine",
     )
-    # The refresh writes the file there, and no other claim gets made.
-    _require(
-        values["inputs"]["catalogDownload"] in ("", "cache"),
-        "inputs.catalogDownload must be cache or empty",
-    )
+    # The programs of the night write there, and no other claim gets made.
+    for name in ("catalogDownload", "foundFacts"):
+        _require(
+            values["inputs"][name] in ("", "cache"),
+            f"inputs.{name} must be cache or empty",
+        )
     refresh = values["refresh"]
     if refresh["enabled"]:
         reader.limits(refresh)
@@ -111,6 +112,12 @@ def check_site(file: Path, *, preview: bool):
             refresh.get("withdrawals") == "manual",
             "For entry.proxy.enabled, set refresh.enabled to true or "
             "refresh.withdrawals to manual.",
+        )
+    if values["inputs"]["foundFacts"]:
+        _require(
+            refresh["enabled"] and models.answer_on_card(values["models"]),
+            "For inputs.foundFacts, set refresh.enabled to true, and let "
+            "models.answer run on a card of this machine.",
         )
     folder = values["agents"]["folder"]
     if preview:

@@ -22,6 +22,7 @@ from depositarai.api.shared.readiness import CACHE_SECONDS, BackendReadiness
 from depositarai.api.shared.setup_errors import SetupError
 from depositarai.catalog import embedding, policy
 from depositarai.catalog.errors import BundleError
+from depositarai.conditions.fact_question import MODEL, MODEL_SHA
 from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.reranker.contract import MODEL_REVISION
 from depositarai.transport.http import HTTPResponse
@@ -343,6 +344,28 @@ class WorkerReadinessTests(unittest.TestCase):
                 self.assertEqual((request.method, request.url), ("GET", url))
                 address.reset_mock()
                 send.reset_mock()
+            # At night, this model may take the place of the answer model.
+            night = {**row, "name": MODEL, "digest": MODEL_SHA}
+            night_body = json.dumps({"models": [night]}).encode()
+            send.return_value = HTTPResponse(200, (), night_body, url)
+            samples = scrape()
+            self.assertIn('gpu_expected{role="answer"} 0', samples)
+            self.assertNotIn("off_gpu", samples)
+            for other in (
+                {**night, "digest": "a" * 64},
+                {**night, "name": "b"},
+            ):
+                body = json.dumps({"models": [other]}).encode()
+                send.return_value = HTTPResponse(200, (), body, url)
+                self.assertIn('off_gpu{role="answer"} 1', scrape())
+            # It never takes the place of the model for the subject.
+            send.return_value = HTTPResponse(200, (), night_body, url)
+            with patch.dict("os.environ", SEARCH_API_SCOPE_USE=""):
+                samples = scrape()
+            self.assertIn('off_gpu{role="scope"} 1', samples)
+            self.assertNotIn('off_gpu{role="answer"}', samples)
+            send.reset_mock()
+            address.reset_mock()
             for setting in ("ADDRESS", "CPU"):
                 with patch.dict(
                     "os.environ", {f"SEARCH_API_ANSWER_{setting}": "1"}

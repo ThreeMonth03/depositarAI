@@ -28,8 +28,6 @@ from .wire.types import TurnRequest
 
 # Ask the answer model whether the visitor is looking for data.
 OPERATION = "conversation_second_opinion"
-# A refusal does not wait long for a busy model.
-SECOND_OPINION_TIMEOUT_S = 10
 # An answer needs about ten. The timeout does not stop the model, so one that
 # never ends would keep it from everybody else.
 MAX_TOKENS = 32
@@ -186,7 +184,7 @@ def subject(payload: Mapping[str, Any]):
 async def asks_for(
     request: TurnRequest,
     call: Callable[[str, dict[str, Any], float], Awaitable[Any]],
-    timeout: float = SECOND_OPINION_TIMEOUT_S,
+    timeout: float,
     *,
     subject_only: bool = False,
 ) -> str:

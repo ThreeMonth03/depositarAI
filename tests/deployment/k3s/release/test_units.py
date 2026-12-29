@@ -68,15 +68,16 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 *(sys.executable, "-I", "-B", launcher),
                 action,
                 str(self.config),
-                option,
+                *options,
             ]
-            for command, action, option in (
+            for command, action, *options in (
                 (
                     "depositarai-k3s-refresh",
                     "k3s-refresh",
                     "--record-scheduled-result",
                 ),
                 ("depositarai-k3s-visibility", "withdrawals", "check"),
+                ("depositarai-k3s-find-facts", "find-facts"),
             )
         }
         self.live_argv = dict(self.argv)
@@ -123,9 +124,11 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         return code, out.getvalue().splitlines(), err.getvalue(), ctl
 
     def unit_properties(self, name):
-        hour, limit = (
-            (START, "1h 16min") if "refresh" in name else ("*:05:00", "21min")
-        )
+        hour, limit = {
+            "refresh": (START, "1h 16min"),
+            "visibility": ("*:05:00", "21min"),
+            "find-facts": ("20:55:00", "2h 20min"),
+        }[name.removeprefix("depositarai-k3s-").rpartition(".")[0]]
         command = " ".join(self.argv[name.replace(".timer", ".service")])
         return {
             "FragmentPath": str(self.unit_dir / name),
@@ -163,7 +166,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 {"data": [[sys.executable, argv, False]]}
             ).encode()
         if tool == "systemd-analyze":
-            human = {"76min": "1h 16min", "21min": "21min"}[args[0]]
+            human = {"140min": "2h 20min", "76min": "1h 16min"}
+            human = human.get(args[0], args[0])
             return f"Original: {args[0]}\n   Human: {human}\n".encode()
         self.assertIn("--user", scope)
         if action == "show-environment" and not self.reachable:
@@ -209,7 +213,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 "show",
                 *["stop"] * hourly,
                 "daemon-reload",
-                *["show"] * 4,
+                *["show"] * 2 * len(units.SERVICES),
                 *["start"] * hourly,
                 "enable",
                 "show",
@@ -311,6 +315,11 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 code, out, err, _ = self.run_units("--check-refresh-units")
                 self.assertEqual((1, []), (code, out))
                 self.assertIn(f"disable --now {units.TIMER}", err)
+        # This program changes the model on the cards. Its timer can stay on.
+        self.show_overrides = {units.FIND_FACTS: {"ActiveState": "activating"}}
+        code, out, err, _ = self.run_units("--check-refresh-units")
+        self.assertEqual((1, []), (code, out))
+        self.assertIn(f"run systemctl --user stop {units.FIND_FACTS}", err)
         # An answer in another format says nothing about the refresh.
         for value in ("inactive\nActiveState=failed", "inactive\nOther=1"):
             with self.subTest(value=value):
@@ -367,9 +376,12 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assertEqual((1, False), (code, self.active))
 
     def test_a_disabled_but_active_timer_can_still_refresh(self):
-        self.show_overrides[units.TIMER] = {"ActiveState": "active"}
         with patch.object(units, "_run", side_effect=self.systemctl):
-            self.assertTrue(units.is_on())
+            self.assertFalse(units.is_on())
+            for timer in map(units._timer, units.SERVICES):
+                with self.subTest(timer=timer):
+                    self.show_overrides = {timer: {"ActiveState": "active"}}
+                    self.assertTrue(units.is_on())
 
     def test_matching_units_are_unchanged_and_timer_is_restored(self):
         self.write_installed(*list(self.rendered.values())[:2])
@@ -427,6 +439,12 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assertEqual(0, code, err)
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "installed")
+        names = {
+            f"depositarai-k3s-{name}.{kind}"
+            for name in ("refresh", "visibility", "find-facts")
+            for kind in ("service", "timer")
+        }
+        self.assertEqual(names, {p.name for p in self.unit_dir.iterdir()})
 
     def test_incumbent_binding_cannot_install_target_units(self):
         self.write_binding(BASELINE["revision"])

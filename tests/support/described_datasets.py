@@ -8,11 +8,9 @@ the browser fixture, so a link on a card there leads to them.
 import json
 from pathlib import Path
 
-from depositarai.api.conversation.dataset_check import FILE_NAME
 from depositarai.api.shared.config import Settings
 from depositarai.conditions.completeness import completeness
-from depositarai.conditions.found_facts import question
-from depositarai.model_policy import ANSWER_MODEL_DIGEST
+from depositarai.conditions.found_facts import ANSWERS_FILE, question
 from depositarai.site import SITE
 from tests.support.dataset_fixtures import csv_context
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture
@@ -175,9 +173,9 @@ class DescribedDatasets(SealedCatalogFixture):
             document = self.bundle.by_id[key]
             metadata = self.bundle.condition_metadata[key]
             display = self.bundle.display[key]
-            missing = completeness(document, metadata, display)["missing"]
-            asked = question(document, metadata, display, missing)
+            result = completeness(document, metadata, display)
+            asked = question(self.bundle, key, result)
             assert asked
-            answers[asked.digest(ANSWER_MODEL_DIGEST)] = found
+            answers[asked.digest()] = found
         folder.mkdir(exist_ok=True)
-        (folder / FILE_NAME).write_text(json.dumps(answers))
+        (folder / ANSWERS_FILE).write_text(json.dumps(answers))

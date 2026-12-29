@@ -32,6 +32,8 @@ MIN_CPUS_FOR_AFFINITY = 32
 SERVICE = "depositarai-k3s-refresh.service"
 TIMER = "depositarai-k3s-refresh.timer"
 VISIBILITY = "depositarai-k3s-visibility.service"
+FIND_FACTS = "depositarai-k3s-find-facts.service"
+SERVICES = (SERVICE, VISIBILITY, FIND_FACTS)
 # The digest of the embedding image whose vectors are in the index.
 COMPARED = "compared-embedding-digest"
 PATH_SETTINGS = ("root", "kubeconfig", "api_key", "admin_password", "ca")
@@ -80,7 +82,7 @@ def render_units(checkout: Path, python: Path, config: Path):
     }
     pattern = "|".join(map(re.escape, values))
     units = {}
-    for name in (SERVICE, VISIBILITY):
+    for name in SERVICES:
         template = (source / f"{name}.example").read_bytes().decode("utf-8")
         if (os.cpu_count() or 1) < MIN_CPUS_FOR_AFFINITY:
             template = re.sub(r"CPUAffinity=.*\n", "", template)
@@ -262,8 +264,8 @@ def timer_state(account: str | None, timer: str = TIMER):
 
 
 def is_on():
-    """Tell whether either timer can still start a check."""
-    for name in (TIMER, _timer(VISIBILITY)):
+    """Tell whether one of the timers can still start its program."""
+    for name in map(_timer, SERVICES):
         live = _show(name, "UnitFileState", "ActiveState")
         enabled = live["UnitFileState"].startswith("enabled")
         if enabled or live["ActiveState"] in {"active", "activating"}:
@@ -272,19 +274,23 @@ def is_on():
 
 
 def switch_timers(action: str):
-    """Enable or disable the nightly refresh and its hourly check."""
-    _systemctl(action, "--now", TIMER, _timer(VISIBILITY))
+    """Enable or disable the nightly programs and the hourly check."""
+    for timer in map(_timer, SERVICES):
+        # A site from an older version doesn't have all of them yet.
+        if (user_unit_directory() / timer).exists():
+            _systemctl(action, "--now", timer)
 
 
 def require_stopped_refresh():
-    """Refuse a release while the nightly refresh runs or can start."""
-    for name in (SERVICE, TIMER):
+    """Refuse a release while a program changes files or models at night."""
+    refresh = f"disable --now {TIMER}, and wait until {SERVICE} ends"
+    ways = {SERVICE: refresh, TIMER: refresh, FIND_FACTS: f"stop {FIND_FACTS}"}
+    for name, way in ways.items():
         live = _show(name, "ActiveState", "UnitFileState")
         _require(
             live["ActiveState"] in {"inactive", "failed"}
             and not live["UnitFileState"].startswith("enabled"),
-            f"run systemctl --user disable --now {TIMER}, and wait until "
-            f"{SERVICE} ends",
+            f"run systemctl --user {way}",
         )
 
 
@@ -383,7 +389,7 @@ def install_units(unit_dir: Path, rendered: Mapping[str, bytes]):
         for name in drift:
             _replace_file(unit_dir / name, rendered[name])
     _systemctl("daemon-reload")
-    for service in (SERVICE, VISIBILITY):
+    for service in SERVICES:
         _verify_loaded(unit_dir, rendered, service)
     if enabled:
         _systemctl("start", hourly)

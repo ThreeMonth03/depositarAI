@@ -12,6 +12,7 @@ from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.query import HAN, normalize_query
+from depositarai.conditions.fact_question import MODEL, MODEL_SHA
 from depositarai.model_policy import (
     ANSWER_MODEL,
     ANSWER_MODEL_DIGEST,
@@ -200,6 +201,9 @@ def _on_gpu(role: str, name: str, digest: str, context: int):
         return False
     inventory = strict_json(reply.body)
     if not model_rows(inventory):
+        return None
+    # At night, find_facts.py takes the cards of the answer model for a while.
+    if role == "answer" and resident_model(inventory, MODEL, MODEL_SHA):
         return None
     row = resident_model(inventory, name, digest)
     return (

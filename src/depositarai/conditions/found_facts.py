@@ -10,17 +10,23 @@ import hashlib
 import json
 import re
 import unicodedata
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
 from typing import Any, NamedTuple
 
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.public_values import between_contacts, citation_text
 from depositarai.catalog.resources import MAX_EXCERPT_CHARS
-from depositarai.serialization import canonical_json
+from depositarai.serialization import canonical_json, strict_json
 
-from . import fact_question
-from .fact_question import MAX_QUOTE_CHARS
+from .fact_question import ITEMS, MAX_QUOTE_CHARS, MODEL_SHA, check, search
 from .query import RecordText
 
+# A program writes this file at night in the cache folder of the refresh. It
+# has a few hundred bytes for a dataset.
+FOLDER = "found-facts"
+ANSWERS_FILE = "answers.json"
+MAX_ANSWERS_BYTES = 4_000_000
 # The longest record on which we have measured the answers.
 MAX_RECORD_CHARS = 6600
 _HAN = r"[\u3400-\u9fff]"
@@ -35,6 +41,9 @@ _WITHIN = (
     r"|(?<=\d)(?=[.,:/⁄~–-]\d)|(?<=\d[.,:/⁄~–-])(?=\d)"
     r"|(?<!\w[-−])(?<=[-−])(?=\d))"
 )
+_END = re.compile(r"[。;!?；！？\n\r]|\.\s")
+# A date alone doesn't say what happened then.
+_DATE = re.compile(r"[\d\s年月日度至到民國中華西元上下()/.~,:-]*")
 
 
 class Found(NamedTuple):
@@ -50,20 +59,60 @@ class Question(NamedTuple):
     items: tuple[str, ...]
     record: Mapping[str, Any]
 
-    def digest(self, model: str):
+    def digest(self):
         """Name everything that decides about the answer.
 
         After a change of the record, the question or the model, nobody finds
         the old answer any more.
         """
-        parts = [
-            model,
-            fact_question.OPTIONS,
-            fact_question.prompt(self.items),
-            fact_question.schema(self.items),
-            self.record,
-        ]
+        requests = search(self.items), check(self.items)
+        parts = [MODEL_SHA, requests, self.record]
         return hashlib.sha256(canonical_json(parts)).hexdigest()
+
+    def answer(self, ask: Callable[..., Mapping[str, Any]]):
+        """Return a passage for each item that the model finds.
+
+        The model reads the record first, and then only its passages, because
+        a visitor sees them alone, too.
+
+        :param ask: send a prompt, a schema and the texts to the model.
+        """
+        texts = {name: text for name, text in self.record.items() if text}
+        # The measured question gives column names as the text of their file.
+        texts["files"] = [
+            {
+                name.replace("columns", "read_text"): text
+                for name, text in file.items()
+                if text
+            }
+            for file in self.record["files"]
+        ]
+        reply = ask(*search(self.items), texts)
+        passages = self._passages(reply)
+        if not passages:
+            return {}
+        texts = {"title": self.record["title"], "passages": passages}
+        checked = ask(*check(passages), texts)
+        good = {"about": "data", "states": "yes"}
+        return {
+            item: passage
+            for item, passage in passages.items()
+            if checked.get(item) == good and item != "contents"
+        }
+
+    def _passages(self, reply: Mapping[str, Mapping[str, str]]):
+        quotes = {
+            item: row["quote"]
+            for item, row in reply.items()
+            if row["states"] == "yes"
+        }
+        passages = {
+            item: _whole(fact, self.record)
+            for item, fact in self.accepted(quotes).items()
+        }
+        if _DATE.fullmatch(passages.get("time", "")):
+            passages.pop("time", None)
+        return passages
 
     def accepted(self, quotes: Mapping[str, str]) -> dict[str, Found]:
         """Keep the quotes that stand in the record."""
@@ -75,32 +124,54 @@ class Question(NamedTuple):
         return {item: fact for item, fact in found.items() if fact}
 
 
-def question(
-    document: Mapping[str, Any],
-    metadata: Mapping[str, Any],
-    display: Mapping[str, Any],
-    missing: Collection[str],
-):
-    """Return what to ask about a dataset of a loaded catalog, or None."""
-    items = tuple(item for item in fact_question.ITEMS if item in missing)
-    texts = {
-        context["resource_id"]: context["excerpt"]
-        for context in document["resource_context"]
+def read_answers(folder: Path) -> dict[str, dict[str, str]]:
+    """Return the saved answers. A damaged row or file has none."""
+    try:
+        with (folder / ANSWERS_FILE).open("rb") as file:
+            raw = file.read(MAX_ANSWERS_BYTES + 1)
+        rows = strict_json(raw).items()
+    except (OSError, ValueError, AttributeError, RecursionError):
+        return {}
+    if len(raw) > MAX_ANSWERS_BYTES:
+        return {}
+    return {
+        digest: row
+        for digest, row in rows
+        if isinstance(row, dict)
+        and all(isinstance(quote, str) for quote in row.values())
     }
+
+
+def question(bundle: CatalogBundle, dataset: str, result: Mapping[str, Any]):
+    """Return what to ask about a dataset of the loaded catalog, or None.
+
+    :param result: what the function ``completeness`` says about the dataset.
+    """
+    document, display = bundle.by_id[dataset], bundle.display[dataset]
+    items = tuple(i for i in ITEMS if i in result["missing"])
+    if items and not result["tables"]:
+        # The measured question has this item, but nobody sees its answer.
+        items += ("contents",)
+    contexts = {
+        row["resource_id"]: row for row in document["resource_context"]
+    }
+    unread = {"excerpt": "", "columns": ()}
     record = {
         "title": document["title"],
         "notes": document["notes"],
         "remarks": display["remarks"],
         "process_step": display["process_step"],
-        "keywords": list(metadata["keywords"]),
+        "keywords": list(bundle.condition_metadata[dataset]["keywords"]),
         "files": [
             {
                 "name": file["name"],
                 "description": file["description"],
                 "format": file["format"],
-                "read_text": texts.get(file["id"], ""),
+                "read_text": read["excerpt"],
+                "columns": " ".join(read["columns"]),
             }
             for file in display["resources"]
+            for read in [contexts.get(file["id"], unread)]
         ],
     }
     size = len(json.dumps(record, ensure_ascii=False))
@@ -125,6 +196,22 @@ def find(quote: str, record: Mapping[str, Any]):
             if match := pattern.search(piece):
                 return Found(match[0], place, citation_text(file))
     return None
+
+
+def _whole(fact: Found, record: Mapping[str, Any]):
+    """Return the short text or the sentence around a passage."""
+    quote = fact.quote
+    place, _, text = next(row for row in _texts(record) if quote in row[2])
+    if place == "file_text":
+        return quote  # This text often has no sentences.
+    if len(text) > 150:
+        start = text.index(quote)
+        left = [end.end() for end in _END.finditer(text, 0, start)]
+        right = _END.search(text, start + len(quote) - 1)
+        text = text[max(left, default=0) : right and right.start() + 1]
+    # It can be too long, or have a telephone number beside the quote.
+    wider = find(text.strip(), record)
+    return wider.quote if wider else quote
 
 
 def _pattern(quote: str):

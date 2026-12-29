@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 from depositarai.api.conversation import context
 from depositarai.api.conversation.agents import answer as agents
-from depositarai.api.conversation.scope import SCOPE_TIMEOUT_S
+from depositarai.api.conversation.scope import CHECK_TIMEOUT_S
 from depositarai.api.shared.admission import SEARCH_WAIT_SECONDS
 from tests.api.conversation.fixtures.agents import (
     DONE,
@@ -17,8 +17,8 @@ from tests.api.conversation.fixtures.agents import (
 
 
 def test_the_longest_waits_leave_time_for_the_agent_and_the_search():
-    before = SEARCH_WAIT_SECONDS + SCOPE_TIMEOUT_S + agents.CHOOSE_S
-    assert context.TURN_DEADLINE_S - before - agents.SEARCH_S == 20
+    before = SEARCH_WAIT_SECONDS + CHECK_TIMEOUT_S + agents.CHOOSE_S
+    assert context.TURN_DEADLINE_S - before - agents.SEARCH_S == 10
 
 
 def test_the_agent_step_cannot_borrow_the_search_reserve(monkeypatch):

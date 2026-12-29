@@ -212,21 +212,6 @@ def test_only_quotes_for_the_missing_entries_count():
     assert question.accepted(quotes) == {"time": Found(APRIL, "notes")}
 
 
-def test_a_reply_counts_only_where_the_model_stands_by_it():
-    reply = {
-        "time": {"quote": APRIL, "states": "yes"},
-        "place": {"quote": "Lake Reed", "states": "no"},
-    }
-    assert fact_question.quotes(reply) == {"time": APRIL}
-
-
-def test_a_reply_must_have_every_field():
-    schema = fact_question.schema(["time", "place"])
-    assert schema["required"] == ["time", "place"]
-    for item in schema["properties"].values():
-        assert item["required"] == ["quote", "states"]
-
-
 def _question(*, text="Nests on the shore", missing=None, **changes):
     """Seal a record, and return what to ask about it, if anything."""
     record = dataset(
@@ -256,10 +241,10 @@ def _question(*, text="Nests on the shore", missing=None, **changes):
         bundle = built.bundle
     key = record["id"]
     document, metadata = bundle.by_id[key], bundle.condition_metadata[key]
-    display = bundle.display[key]
-    if missing is None:
-        missing = completeness(document, metadata, display)["missing"]
-    return found_facts.question(document, metadata, display, missing)
+    result = completeness(document, metadata, bundle.display[key])
+    if missing is not None:
+        result["missing"] = missing
+    return found_facts.question(bundle, key, result)
 
 
 def _ask(**changes):
@@ -283,6 +268,7 @@ def test_the_model_gets_the_texts_of_the_record():
                 "description": "All counts",
                 "format": "PDF",
                 "read_text": "Nests on the shore",
+                "columns": "",
             }
         ],
     }
@@ -291,11 +277,16 @@ def test_the_model_gets_the_texts_of_the_record():
     assert "process" not in given.items
 
 
-def test_the_model_gets_no_column_names():
-    [file] = _ask().record["files"]
-    file = {"id": RESOURCE_UUID, "name": file["name"], "format": "CSV"}
-    [file] = _ask(resources=[file]).record["files"]
+def test_column_names_stay_apart_from_the_text_of_a_file():
+    file = {"id": RESOURCE_UUID, "name": "nests.csv", "format": "CSV"}
+    question = _ask(resources=[file])
+    [file] = question.record["files"]
     assert file["read_text"] == ""
+    assert file["columns"]
+    assert question.accepted({"time": file["columns"]}) == {}
+    # The site knows the contents of such a file, so nobody asks for them.
+    assert "contents" in _ask().items
+    assert "contents" not in question.items
 
 
 def test_nobody_asks_about_given_entries_or_long_records():
@@ -322,19 +313,20 @@ def test_nobody_asks_about_given_entries_or_long_records():
     ids=lambda changes: next(iter(changes)),
 )
 def test_a_changed_record_loses_its_answer(changes):
-    assert _ask(**changes).digest("a") != _ask().digest("a")
+    assert _ask(**changes).digest() != _ask().digest()
 
 
 def test_another_question_or_model_loses_the_answers(monkeypatch):
-    digest = _ask().digest("a")
-    assert _ask().digest("a") == digest
-    assert _ask().digest("b") != digest
-    assert _ask(text="").digest("a") != digest
-    for name, value in (
-        ("_PROMPT", "{items}"),
-        ("OPTIONS", {}),
-        ("schema", lambda items: {}),
+    digest = _ask().digest()
+    assert _ask().digest() == digest
+    assert _ask(text="").digest() != digest
+    for module, name, value in (
+        (found_facts, "MODEL_SHA", "a" * 64),
+        (fact_question, "_PROMPT", "{items}"),
+        (fact_question, "_CHECK", "{items}"),
+        (fact_question, "MAX_QUOTE_CHARS", 100),
+        (fact_question, "ITEMS", dict.fromkeys(fact_question.ITEMS, "")),
     ):
         with monkeypatch.context() as patch:
-            patch.setattr(fact_question, name, value)
-            assert _ask().digest("a") != digest
+            patch.setattr(module, name, value)
+            assert _ask().digest() != digest

@@ -17,7 +17,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
-from depositarai.model_policy import ANSWER_MODEL_DIGEST, MAX_REQUEST_BYTES
+from depositarai.model_policy import MAX_REQUEST_BYTES
 from depositarai.ollama import MAX_VISIBLE_CHARS
 from depositarai.secrets import SERVICE_KEY, read_secret
 from depositarai.serialization import strict_json
@@ -71,11 +71,6 @@ def server(role: str):
         return ""
     scheme, host, port = parts.groups()
     return f"{host}:{port or (443 if scheme == 'https' else 80)}"
-
-
-def answer_model():
-    """Name the model that answers: ours by its digest."""
-    return os.environ.get("SEARCH_API_ANSWER_MODEL") or ANSWER_MODEL_DIGEST
 
 
 def checked_by_answer_model():

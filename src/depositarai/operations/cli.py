@@ -37,6 +37,10 @@ MODULES = {
         "depositarai.operations.deployment.refresh.file_problems",
         "show file problems from the saved catalog",
     ),
+    "find-facts": (
+        "depositarai.operations.deployment.refresh.find_facts",
+        "let AI look for missing entries of descriptions",
+    ),
     "edge-tls": (
         "depositarai.operations.deployment.edge_tls_cli",
         "set up the HTTPS entry of the site on another machine",
@@ -630,7 +634,7 @@ def _run_module(command: str, arguments: Sequence[str]):
             'make release made your site, follow "Names in the commands" in '
             "docs/guide/operations.md."
         ) from None
-    if command in {"file-problems", "catalog-report"}:
+    if command in {"file-problems", "catalog-report", "find-facts"}:
         # Use the same private settings read for the site and the report.
         return module.main(_set_site)
     return module.main()
