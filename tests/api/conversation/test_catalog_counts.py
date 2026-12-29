@@ -2294,18 +2294,26 @@ class CatalogQuestions(unittest.TestCase):
         self.assertEqual("未套用的條件：2020 年。", reply.notices[0])
 
     def test_words_beside_a_return_are_searched_and_not_counted(self):
-        self.backend.plan = {
-            "kind": "count",
-            "topic": "鳥類",
-            "back_to": 1,
-        }
-        reply = self.run_turn(
-            query="濕地那次有幾筆講鳥類",
-            state=SearchState(topic="風速"),
-            earlier_searches=[SearchState(topic="濕地")],
-        )
-        self.assertEqual("濕地 鳥類", reply.state.topic)
-        self.assertEqual("refine", reply.plan.action)
+        """The filters of the earlier search stay, unlike in a new count."""
+        earlier = SearchState(topic="濕地", formats={"include": ["PDF"]})
+        for query, topic, subject in (
+            ("濕地那次有幾筆講鳥類", "鳥類", "濕地 鳥類"),
+            ("濕地鳥類資料集有幾筆？", "濕地鳥類", "濕地鳥類"),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {
+                    "kind": "count",
+                    "topic": topic,
+                    "back_to": 1,
+                }
+                reply = self.run_turn(
+                    query=query,
+                    state=SearchState(topic="風速"),
+                    earlier_searches=[earlier],
+                )
+                self.assertEqual(subject, reply.state.topic)
+                self.assertEqual("refine", reply.plan.action)
+                self.assertEqual(["PDF"], reply.state.formats.include)
 
     def test_references_and_values_cannot_start_an_independent_count(self):
         state = SearchState(topic="rain", formats={"include": ["PDF"]})
