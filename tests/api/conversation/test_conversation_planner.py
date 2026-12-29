@@ -379,6 +379,69 @@ class ConversationHTTPTests(ConversationHTTPCase):
         removed = result["changes"]["removed"]
         self.assertEqual("2011", removed["time"]["start"])
 
+    def test_the_roles_fit_the_search_that_returns(self):
+        """The planner can lift or join what only one search has."""
+        wind = {"topic": "風速", "time": {"start": "2024", "end": "2024"}}
+        maps = {"topic": "洪水圖"}
+        csv = {"formats": format_state(["CSV"])}
+        lifts = "回到洪水圖，不限 CSV 了", "back to 洪水圖, no longer only CSV"
+        joins = "回到洪水圖，PDF 也要", "back to 洪水圖, PDF too"
+        only = "回到洪水圖，只要 PDF", "back to 洪水圖, but as PDF"
+        lost = ["未套用的條件：CSV。"]
+        for (queries, role), earlier_has_it, formats, notices in (
+            ((lifts, "remove"), True, None, []),
+            ((lifts, "remove"), False, None, lost),
+            ((joins, "also"), True, ["CSV", "PDF"], []),
+            # Nothing is in force there, so PDF joins nothing.
+            ((joins, "also"), False, ["PDF"], []),
+            ((only, "only"), True, ["PDF"], []),
+            ((only, "only"), False, ["PDF"], []),
+        ):
+            state, earlier = (
+                (wind, maps | csv) if earlier_has_it else (wind | csv, maps)
+            )
+            for query in queries:
+                with self.subTest(query=query, earlier=earlier):
+                    result, _ = self.planned_turn(
+                        query,
+                        {
+                            "kind": "refine",
+                            "topic": None,
+                            "back_to": 1,
+                            "roles": {"1": role},
+                        },
+                        state=state,
+                        earlier_searches=[earlier],
+                    )
+                    self.assertEqual("ok", result["status"])
+                    self.assertEqual("洪水圖", result["state"]["topic"])
+                    self.assertIsNone(result["state"]["time"])
+                    found = result["state"]["formats"]
+                    self.assertEqual(formats, found and found["include"])
+                    self.assertEqual(notices, result["notices"])
+
+    def test_the_roles_fit_the_search_in_force_without_a_return(self):
+        wind = {"topic": "風速", "formats": format_state(["PDF"])}
+        plain = {"topic": "風速"}
+        maps = {"topic": "洪水圖", "formats": format_state(["CSV"])}
+        for query, role, state, notices in (
+            ("PDF", "only", plain, []),
+            ("PDF 也要", "also", plain, []),
+            ("取消 CSV", "remove", wind, ["未套用的條件：CSV。"]),
+        ):
+            with self.subTest(query=query):
+                result, _ = self.planned_turn(
+                    query,
+                    {"kind": "refine", "topic": None, "roles": {"1": role}},
+                    state=state,
+                    earlier_searches=[maps],
+                )
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(
+                    ["PDF"], result["state"]["formats"]["include"]
+                )
+                self.assertEqual(notices, result["notices"])
+
     def test_a_month_belongs_to_the_year_of_the_search_that_returns(self):
         wind = {"topic": "風速", "time": {"start": "2024", "end": "2024"}}
         maps = {

@@ -39,6 +39,7 @@ from .turn.ask import (
     PlannerRequest,
     Reading,
     Reply,
+    fitted_roles,
     list_request,
     planner_request,
     read_list,
@@ -265,7 +266,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             return "about_a_dataset", Question(records, rank)
         if reply.kind == "record_question" or about_files:
             return "about_a_dataset", Question(records, rank or reply.record)
-        value = _from_earlier(turn, value, reply)
+        value, reply = _for_its_search(turn, value, reply)
         outcome = "count" if reply.kind in COUNT_KINDS else "planned"
         return outcome, PlannerDecision(value, reply)
 
@@ -426,12 +427,18 @@ async def _ask(turn: TurnContext, question: PlannerRequest, timeout: float):
         raise PlanUnavailableError(type(error).__name__) from error
 
 
-def _from_earlier(turn: TurnContext[TurnRequest], value: Judged, reply: Reply):
-    """Let the message change the earlier search that it returns to."""
-    if reply.base is None:
-        return value
-    read = ReadMessage.read_again(turn, value.read, reply.base)
-    return value._replace(read=read)
+def _for_its_search(
+    turn: TurnContext[TurnRequest], value: Judged, reply: Reply
+):
+    """Read the message for the search that it changes, and fit the roles.
+
+    It can be the search in force or an earlier one that comes back.
+    """
+    read = value.read
+    if reply.base:
+        read = ReadMessage.read_again(turn, read, reply.base)
+    roles = fitted_roles(reply.roles, read.condition_mentions, read.state)
+    return value._replace(read=read), replace(reply, roles=roles)
 
 
 def _as_edit(reply: Reply, state: SearchState, edits_only: bool):

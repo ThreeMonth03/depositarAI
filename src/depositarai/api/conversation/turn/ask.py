@@ -43,8 +43,9 @@ from .roles import (
     KINDS,
     OVERRULED_KINDS,
     SEARCH_KINDS,
-    allowed_roles,
+    fitted_role,
     keeps,
+    offered_roles,
 )
 from .topic_text import (
     corrected_words,
@@ -317,7 +318,8 @@ def turn_message(
     order: Order = tuple,
 ) -> str:
     """Describe the turn; shown maps each result number to its title."""
-    slots = planner_slots(mentions, state)
+    searches = state, *before.searches
+    slots = planner_slots(mentions, *searches)
     question = before.open_question
     earlier = {
         str(number): _in_force(search, mentions)
@@ -337,7 +339,7 @@ def turn_message(
                 "phrase": mention.text,
                 # Without the list, the model reasons its way to a role that
                 # the schema then turns into any other one.
-                "roles": order(allowed_roles(mention, state)),
+                "roles": order(offered_roles(mention, searches)),
             }
             for key, mention in slots.items()
         },
@@ -347,13 +349,29 @@ def turn_message(
     return json.dumps(given, ensure_ascii=False)
 
 
-def planner_slots(mentions: Sequence[Mention], state: SearchState):
+def planner_slots(
+    mentions: Sequence[Mention], state: SearchState, *others: SearchState
+):
     """Number the mentions; the rest stay unused and reach a notice.
 
-    A kept limit needs no role, because its wording settles it.
+    A limit that each of the searches keeps needs no role, because its
+    wording settles it.
     """
-    slots = numbered(mentions[:MAX_MENTIONS])
-    return {key: item for key, item in slots.items() if not keeps(state, item)}
+    return {
+        key: item
+        for key, item in numbered(mentions[:MAX_MENTIONS]).items()
+        if not all(keeps(search, item) for search in (state, *others))
+    }
+
+
+def fitted_roles(
+    roles: Mapping[str, str], mentions: Sequence[Mention], state: SearchState
+):
+    """Turn the roles for any of the searches into those for this one."""
+    return {
+        key: fitted_role(item, roles.get(key, "unsure"), state)
+        for key, item in planner_slots(mentions, state).items()
+    }
 
 
 def _in_force(state: SearchState, mentions: Sequence[Mention]):
@@ -418,7 +436,7 @@ def reply_schema(
     allowed: Sequence[str] = KINDS,
     *,
     query: str = "",
-    earlier: int = 0,
+    earlier: Sequence[SearchState] = (),
 ) -> dict[str, Any]:
     """Constrain the reply. The order hook rearranges every enum alike."""
 
@@ -432,7 +450,7 @@ def reply_schema(
         # Ollama writes properties in order. The topic settles the kind.
         fields = {"topic": topic, "kind": choice(kinds)}
         if earlier:
-            fields["back_to"] = number(range(1, earlier + 1))
+            fields["back_to"] = number(range(1, len(earlier) + 1))
         if shown and not stated_rank(query):
             fields["record"] = number(tuple(shown)[:MAX_SHOWN_RECORDS])
         return closed_object({**fields, "roles": closed_object(roles)})
@@ -443,8 +461,8 @@ def reply_schema(
     if "refine" in kinds:
         kinds.insert(kinds.index("refine") + 1, REPLACE)
     roles = {
-        key: choice(allowed_roles(mention, state))
-        for key, mention in planner_slots(mentions, state).items()
+        key: choice(offered_roles(mention, (state, *earlier)))
+        for key, mention in planner_slots(mentions, state, *earlier).items()
     }
     optional = {"anyOf": [{"type": "null"}, topic]}
     if mentions or shown or state.has_search:
@@ -490,7 +508,7 @@ def read_reply(
         shown,
         allowed=reading.allowed,
         query=query,
-        earlier=len(reading.earlier),
+        earlier=reading.earlier,
     )
     if not matches_schema(raw, schema):
         raise ValueError("the reply does not match the schema")
@@ -787,7 +805,7 @@ def planner_request(
             order,
             allowed,
             query=query,
-            earlier=len(before.searches),
+            earlier=before.searches,
         ),
         open_question=before.open_question is not None,
         doubted=allowed == OVERRULED_KINDS,

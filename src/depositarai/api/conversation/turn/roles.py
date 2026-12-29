@@ -108,6 +108,34 @@ def allowed_roles(mention: Mention, state: SearchState) -> tuple[str, ...]:
     )
 
 
+def offered_roles(
+    mention: Mention, searches: Sequence[SearchState]
+) -> tuple[str, ...]:
+    """Return the roles that fit one of the searches a message may change.
+
+    include has to fit them all. Beside a format in force, it would leave
+    open whether that format stays.
+    """
+    offers = [allowed_roles(mention, search) for search in searches]
+    return tuple(
+        role
+        for role in ROLES[mention.field]
+        if (all if role == "include" else any)(role in it for it in offers)
+    )
+
+
+def fitted_role(mention: Mention, role: str, state: SearchState) -> str:
+    """Say what a role for one of several searches means for this one.
+
+    Without a format in force, there is nothing that CSV joins or replaces.
+    """
+    allowed = allowed_roles(mention, state)
+    if role in allowed:
+        return role
+    joins = role in {"also", "only"} and "include" in allowed
+    return "include" if joins else "unsure"
+
+
 def _file_limits(mention: Mention, state: SearchState):
     group = getattr(state, mention.field)
     held = set(getattr(group, "include", ()))
