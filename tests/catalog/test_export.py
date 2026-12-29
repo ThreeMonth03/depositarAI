@@ -1,7 +1,5 @@
 """Check the command that writes the catalog into one SQLite file."""
 
-import contextlib
-import gzip
 import hashlib
 import json
 import re
@@ -11,9 +9,13 @@ import pytest
 
 from depositarai.catalog import export
 from depositarai.catalog.public_values import public_value
-from depositarai.operations.shared.paths import repository_root
-
-SKILL = repository_root() / "skills/ckan-catalog/SKILL.md"
+from tests.support.catalog_export import (
+    SKILL,
+    package,
+    rows,
+    saved_contents,
+    write,
+)
 
 
 def test_previous_reader_matches_the_saved_copy():
@@ -21,36 +23,6 @@ def test_previous_reader_matches_the_saved_copy():
     assert hashlib.sha256(reader.read_bytes()).hexdigest() == (
         "66b2f3f35300addfa66dfa0c91e7f1c4a11eee83a393204a665381e09baa3fb5"
     )
-
-
-def package(number, **fields):
-    return {
-        "id": f"id-{number:04d}",
-        "name": f"dataset-{number}",
-        "title": f"Dataset {number}",
-        "notes": "",
-        "resources": [],
-        **fields,
-    }
-
-
-def write(tmp_path, *packages, contents=()):
-    source = tmp_path / "records.jsonl.gz"
-    with gzip.open(source, "wt", encoding="utf-8") as lines:
-        lines.writelines(json.dumps(item) + "\n" for item in packages)
-    output = tmp_path / "catalog.sqlite"
-    export.export(
-        export.read_records(source),
-        output,
-        "https://ckan.example.test/",
-        contents,
-    )
-    return output
-
-
-def rows(path, query):
-    with contextlib.closing(sqlite3.connect(path)) as database:
-        return database.execute(query).fetchall()
 
 
 def test_download_keeps_the_declaration_and_the_recognized_format(tmp_path):
@@ -296,18 +268,6 @@ def test_phone_numbers_are_replaced(number):
 )
 def test_other_numbers_stay(text):
     assert public_value(text) == text
-
-
-def saved_contents(tmp_path, *files):
-    """Write summaries as a catalog bundle keeps them."""
-    path = tmp_path / "contents.jsonl.gz"
-    with gzip.open(path, "wt", encoding="utf-8") as lines:
-        for dataset, file, kind, columns, text in files:
-            context = {"resource_id": file, "format": kind, "columns": columns}
-            item = {"context": context, "index_text": text}
-            row = {"dataset_id": dataset, "resources": [item]}
-            lines.write(json.dumps(row) + "\n")
-    return export.read_contents(path)
 
 
 def test_columns_cannot_publish_a_contact_number(tmp_path):

@@ -21,7 +21,7 @@ from rest_framework.request import Request
 from depositarai import site
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.website_backend import app, catalog_page
-from tests.catalog.test_export import package, rows, write
+from tests.support.catalog_export import package, rows, write
 from tests.support.web_support import SETTINGS
 
 ROOT = Path(__file__).resolve().parents[2]

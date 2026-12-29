@@ -13,9 +13,8 @@ from depositarai.catalog.build.builder import build_bundle
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.conditions.predicates import FormatName
 from depositarai.operations.deployment.refresh.export import write_copy
+from tests.support.catalog_export import SKILL
 from tests.support.ckan import public_record
-
-from .test_export import SKILL
 
 
 def file(name: str, kind: str = "", **fields: str):

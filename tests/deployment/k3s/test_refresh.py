@@ -94,9 +94,9 @@ from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
 from tests.catalog.test_direct_writer import VECTOR, RecordingIndex
-from tests.catalog.test_export import saved_contents
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.sync_fixture import dataset
+from tests.support.catalog_export import saved_contents
 from tests.support.handbook import refresh_options
 
 SERVICE_IP = "10.91.0.10"
