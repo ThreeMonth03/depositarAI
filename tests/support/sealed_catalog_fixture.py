@@ -14,6 +14,7 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.layout import MANIFEST_NAME
 from depositarai.conditions import index_fields
 from depositarai.serialization import mutable_json
+from tests.support.ckan import dataset
 
 
 def _intersects(
@@ -143,22 +144,19 @@ def search_index(body, indexed, index_name):
 
 
 def _record(number: int, name: str):
-    return {
-        "private": False,
-        "state": "active",
-        "type": "dataset",
-        "id": "00000000-0000-4000-8000-%012d" % number,
-        "name": name,
-        "title": "第 %d 筆環境資料" % number,
-        "notes": "雨量、溫度與觀測站 metadata",
-        "organization": {"id": "org", "name": "lab", "title": "研究室"},
-        "tags": [{"name": "氣候"}],
-        "groups": [{"name": "環境"}],
-        "license_id": "cc-by",
-        "license_title": "CC BY",
-        "metadata_created": "2026-01-01T00:00:00",
-        "metadata_modified": "2026-01-02T00:00:00",
-        "resources": [
+    return dataset(
+        number,
+        name=name,
+        title="第 %d 筆環境資料" % number,
+        notes="雨量、溫度與觀測站 metadata",
+        organization={"id": "org", "name": "lab", "title": "研究室"},
+        tags=[{"name": "氣候"}],
+        groups=[{"name": "環境"}],
+        license_id="cc-by",
+        license_title="CC BY",
+        metadata_created="2026-01-01T00:00:00",
+        metadata_modified="2026-01-02T00:00:00",
+        resources=[
             {
                 "id": "resource-%d" % number,
                 "name": "測站 CSV",
@@ -167,7 +165,7 @@ def _record(number: int, name: str):
                 "mimetype": "text/csv",
             }
         ],
-    }
+    )
 
 
 class SealedCatalogFixture:

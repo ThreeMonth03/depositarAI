@@ -23,6 +23,7 @@ from depositarai.operations.documents import (
     extractor,
     source,
 )
+from tests.support.ckan import dataset
 
 from .operator_identity import IDENTITIES
 
@@ -46,15 +47,12 @@ class DerivationTests(unittest.TestCase):
         self.csv = b"station,pH\nfixtureValue,7.2\n"
         self.pdf = b"%PDF-empty-fixture"
         self.rows = [
-            {
-                "id": DATASET,
-                "name": "water",
-                "title": "Original water",
-                "private": False,
-                "state": "active",
-                "type": "dataset",
-                "resources": [self.resource(i) for i in range(3)],
-            }
+            dataset(
+                id=DATASET,
+                name="water",
+                title="Original water",
+                resources=[self.resource(i) for i in range(3)],
+            )
         ]
         self.selection = self.root / "selection.json"
         self.selection.write_bytes(private_io.canonical(self.ids))

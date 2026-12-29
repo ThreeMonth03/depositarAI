@@ -19,6 +19,7 @@ from depositarai.operations.documents import (
     sets,
     source,
 )
+from tests.support.ckan import dataset
 from tests.support.extraction import csv_result
 
 from .operator_identity import ROOT_CASES, root_identity
@@ -80,18 +81,12 @@ class BatchTests(unittest.TestCase):
         for index, identifier in enumerate(identifiers):
             if not rows or not same_dataset and index % 3 == 0:
                 rows.append(
-                    {
-                        "id": (
-                            f"{len(rows) + 1:08x}-0000-4000-8000-000000000000"
-                        ),
-                        "name": "water-" + str(len(rows)),
-                        "title": title,
-                        "notes": "Water",
-                        "private": False,
-                        "state": "active",
-                        "type": "dataset",
-                        "resources": [],
-                    }
+                    dataset(
+                        id=f"{len(rows) + 1:08x}-0000-4000-8000-000000000000",
+                        name="water-" + str(len(rows)),
+                        title=title,
+                        notes="Water",
+                    )
                 )
             rows[-1]["resources"].append(
                 {

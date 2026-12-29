@@ -33,6 +33,7 @@ from depositarai.conditions import index_fields
 from depositarai.conditions.predicates import condition_fields
 from depositarai.conditions.query import classify_parts, validate_conditions
 from depositarai.transport.http import HTTPResponse
+from tests.support.ckan import dataset
 from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
@@ -1464,15 +1465,9 @@ class WithdrawnRecallTests(unittest.TestCase):
     def test_valid_vector_request_fits_with_area_and_withdrawals(self):
         urls = []
         for number in range(3530):
-            package = {
-                "id": f"00000000-0000-4000-8000-{number:012d}",
-                "name": f"{number:04d}" + "a" * 252,
-                "title": "Fixture",
-                "private": False,
-                "state": "active",
-                "type": "dataset",
-                "resources": [],
-            }
+            package = dataset(
+                number, name=f"{number:04d}" + "a" * 252, title="Fixture"
+            )
             _, url, _ = normalize_package(package, {})
             urls.append(url)
         identifiers = [

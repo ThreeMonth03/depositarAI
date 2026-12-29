@@ -29,6 +29,7 @@ from depositarai.operations.metadata_sync.options import SyncPolicy
 from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from tests.metadata_sync.fixtures import keyset_page
+from tests.support.ckan import dataset as ckan_dataset
 from tests.support.extraction import csv_result
 
 DATASET = "00000000-0000-4000-8000-000000000001"
@@ -50,14 +51,11 @@ class ResourceEnrichmentTests(unittest.TestCase):
         self.profiles = self.root / "profiles"
         self.profiles.mkdir(mode=0o700)
         self.rows = [
-            {
-                "id": DATASET,
-                "name": "water",
-                "title": "Water observations",
-                "private": False,
-                "state": "active",
-                "type": "dataset",
-                "resources": [
+            ckan_dataset(
+                id=DATASET,
+                name="water",
+                title="Water observations",
+                resources=[
                     {
                         "id": RESOURCE,
                         "name": "Water samples",
@@ -67,7 +65,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
                         "last_modified": "2026-01-01T00:00:00",
                     }
                 ],
-            }
+            )
         ]
         self.fetches = 0
         self.base = self.sync()
