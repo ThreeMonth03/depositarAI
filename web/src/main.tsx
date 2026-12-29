@@ -701,7 +701,10 @@ function SearchApp() {
         >
           {m.skipSearch}
         </a>
-        <SiteHeader mainAction={showReset && resetButton()}>
+        <SiteHeader
+          hasBrand={hasConversation}
+          mainAction={showReset && resetButton()}
+        >
           {access.status === "ready" && (
             <TraceChoice
               key={epoch}

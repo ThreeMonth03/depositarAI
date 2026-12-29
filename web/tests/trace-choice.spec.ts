@@ -226,7 +226,7 @@ test("Tab out of the sharing panel uncovers the next control", async ({
 
   await trigger.press("Enter");
   await page.keyboard.press("Shift+Tab");
-  await expect(page.locator(".wordmark")).toBeFocused();
+  await expect(trigger).not.toBeFocused();
   await expect(panel).toBeHidden();
 });
 
@@ -878,11 +878,11 @@ for (const locale of ["zh-TW", "en"])
         await header.evaluate((item) => item.scrollWidth),
       ).toBeLessThanOrEqual(await header.evaluate((item) => item.clientWidth));
     };
-    await expect(header.locator(".wordmark")).toHaveText(title);
     await expect(traceDisclosure(page)).toBeVisible();
     await check();
     await submitWithEnter(page, "氣候資料");
     await expect(header.locator(".reset")).toBeVisible();
+    await expect(header.locator(".wordmark")).toHaveText(title);
     await check();
   });
 

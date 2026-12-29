@@ -112,11 +112,14 @@ function LocaleToggle() {
 
 export function SiteHeader({
   children,
+  hasBrand = true,
   returnToSearch,
   backToSearch = false,
   mainAction,
 }: {
   children?: ReactNode;
+  /** The home page shows the name large in its middle, and not here again. */
+  hasBrand?: boolean;
   returnToSearch?: MouseEventHandler<HTMLAnchorElement>;
   backToSearch?: boolean;
   /** The solid button of the page. It stands at the end. */
@@ -125,7 +128,7 @@ export function SiteHeader({
   const m = useMessages();
   return (
     <header className="site-header">
-      <BrandMark onClick={returnToSearch} />
+      {hasBrand && <BrandMark onClick={returnToSearch} />}
       <div className="header-actions">
         {backToSearch && (
           <a
