@@ -33,6 +33,7 @@ from depositarai.operations.deployment.refresh.record import STATE
 from depositarai.operations.shared.paths import repository_root
 from depositarai.transport.http import HTTPResponse
 from tests.support.described_datasets import FILES, GAPS, LONG, RECORDS
+from tests.support.private_files import private_text
 
 from .test_file_problems import ReportFixture, save
 
@@ -543,6 +544,37 @@ class FindFacts(ReportFixture):
         self.folder.rmdir()
         self.report(code=1)
         self.assertEqual([], self.ollama.log)
+
+    def test_each_command_asks_in_the_namespace_of_its_site(self):
+        folder = self.root / "bin"
+        folder.mkdir()
+        asked = folder / "asked"
+        kubectl = folder / "kubectl"
+        kubectl.write_text(
+            f'#!/bin/sh\necho "$4" >> {asked}\necho \'{{"items": []}}\'\n'
+        )
+        kubectl.chmod(0o700)
+        site = {"SITE_NAMESPACE": "library", "DEPOSITAR_SITE": ""}
+        config = json.loads(self.config.read_text())
+        key = str(private_text(self.root / "key", "a" * 64))
+        config |= {"environment": site, "kubeconfig": "/own", "api_key": key}
+        save(self.config, config)
+        launcher = repository_root() / "scripts/depositarai.py"
+        for options in (
+            ["find-facts"],
+            ["find-facts", "--restore"],
+            ["catalog-report"],
+        ):
+            with self.subTest(options=options):
+                asked.unlink(missing_ok=True)
+                subprocess.run(
+                    [sys.executable, "-I", "-B", launcher]
+                    + [*options, self.config],
+                    env={"PATH": f"{folder}:{os.environ['PATH']}"},
+                    capture_output=True,
+                    timeout=60,
+                )
+                self.assertEqual({"library"}, set(asked.read_text().split()))
 
     def test_the_program_reads_the_settings_before_the_site(self):
         module = find_facts.__name__
