@@ -56,7 +56,7 @@ class CatalogQuestions(CatalogCase):
     def test_contract_controls_count_before_the_index_is_read_again(self):
         from depositarai.api.conversation.app import Turn, _respond
         from depositarai.api.conversation.execute import browse
-        from depositarai.api.conversation.wire.turn_replies import (
+        from depositarai.api.conversation.wire.older_websites import (
             TURN_CONTRACT_HEADER,
         )
         from depositarai.transport.version import SUPPORTED_CONTRACTS

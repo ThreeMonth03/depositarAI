@@ -16,8 +16,10 @@ from depositarai.api.conversation.app import _turn_response_data
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
+from depositarai.api.conversation.wire.older_websites import (
+    TURN_CONTRACT_HEADER,
+)
 from depositarai.api.conversation.wire.public_replies import OverviewResponse
-from depositarai.api.conversation.wire.turn_replies import TURN_CONTRACT_HEADER
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.results import _card
 from depositarai.api.retrieval.schemas import Card, RetrievalResponse

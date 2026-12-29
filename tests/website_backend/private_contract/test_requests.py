@@ -7,8 +7,10 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
+from depositarai.api.conversation.wire.older_websites import (
+    TURN_CONTRACT_HEADER,
+)
 from depositarai.api.conversation.wire.public_replies import OverviewResponse
-from depositarai.api.conversation.wire.turn_replies import TURN_CONTRACT_HEADER
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.transport.version import (

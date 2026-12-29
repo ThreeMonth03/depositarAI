@@ -24,6 +24,11 @@ import httpx
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
+from depositarai.api.conversation.wire.older_websites import (
+    OVERVIEW_PUBLISHER_HEADER,
+    TURN_CONTRACT_HEADER,
+    downgrade_count,
+)
 from depositarai.api.conversation.wire.public_replies import (
     OVERVIEW_COUNTS_HEADER,
     OverviewResponse,
@@ -32,15 +37,12 @@ from depositarai.api.conversation.wire.public_replies import (
 from depositarai.api.conversation.wire.turn_replies import (
     MAX_TURN_DOWNLOAD_BYTES,
     MAX_TURN_RESPONSE_BYTES,
-    OVERVIEW_PUBLISHER_HEADER,
-    TURN_CONTRACT_HEADER,
     TurnResponse,
     turn_response_limit,
 )
 from depositarai.api.conversation.wire.types import (
     DatasetReply,
     EligibilityReply,
-    downgrade_count,
 )
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import (
