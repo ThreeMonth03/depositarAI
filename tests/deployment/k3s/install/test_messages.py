@@ -62,7 +62,7 @@ OTHERS = {
     "No space left on device",
     "local_tls_peer_invalid",
     "invalid public metadata cache marker",
-    "the timer stays off until a comparison result names …",
+    "the timer stays off until you give the result of a passed comparison …",
     "public_entry_network_limits_invalid",
     "identity.embeddingManifest must be … or …",
     "catalog_embedding_mismatch: …",

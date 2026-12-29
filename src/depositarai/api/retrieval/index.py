@@ -219,19 +219,13 @@ class IndexClient:
             self.embedding_transport, origin + "/api/tags"
         )
         embedding.verify_model(tags, os.environ.get(embedding.API_MANIFEST))
-        prompts = [
-            embedding.QUERY_PREFIX + normalize_query(query)
-            for query in queries
-        ]
+        prompts = [embedding.query_text(query) for query in queries]
         # The original query can have several ranking forms with equal text.
         inputs = list(dict.fromkeys(prompts))
         data = self.json_request(
             EmbeddingTransport(self.embedding_transport),
             origin + "/api/embed",
-            {
-                **embedding.request_payload(inputs, truncate=False),
-                "keep_alive": -1,
-            },
+            embedding.query_payload(inputs),
         )
         by_prompt = dict(
             zip(inputs, embedding.decode(data, len(inputs)), strict=True)

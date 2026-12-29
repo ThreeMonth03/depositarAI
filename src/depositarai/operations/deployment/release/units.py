@@ -11,8 +11,10 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
+from depositarai.catalog import embedding
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh.record import (
+    COMPARED,
     FALLBACK_NAMESPACE,
     MAX_BYTES,
     START,
@@ -35,8 +37,17 @@ TIMER = "depositarai-k3s-refresh.timer"
 VISIBILITY = "depositarai-k3s-visibility.service"
 FIND_FACTS = "depositarai-k3s-find-facts.service"
 SERVICES = (SERVICE, VISIBILITY, FIND_FACTS)
-# The digest of the embedding image whose vectors are in the index.
-COMPARED = "compared-embedding-digest"
+# What evaluation.vectors writes after a pass. The release runs without
+# Pydantic, so it checks the form itself.
+_SERVER = {"version": [str], "model_digest": [str], "image_digest": [str]}
+_RESULT = {
+    "old": [dict],
+    "new": [dict],
+    "max_difference": [int, float],
+    "text": [str],
+    "alone": [bool],
+    "min_cosine": [int, float],
+}
 PATH_SETTINGS = ("root", "kubeconfig", "api_key", "admin_password", "ca")
 _SYSTEMD = "org.freedesktop.systemd1"
 UNIT_FIELDS = {
@@ -444,10 +455,40 @@ def install_units(unit_dir: Path, rendered: Mapping[str, bytes], start: time):
     return "installed" if drift else "unchanged", next_elapse
 
 
-def confirm_and_record_embedding_digest(
-    binding: Mapping[str, Any], result: Path = Path()
-):
-    """Refuse a new embedding image until a result names both digests."""
+def _has_form(value: Any, form: Mapping[str, Sequence[type]]):
+    return (
+        type(value) is dict
+        and value.keys() == form.keys()
+        and all(type(value[key]) in kinds for key, kinds in form.items())
+    )
+
+
+def _same_vectors(result: Path, images: set[str], model: str):
+    """Tell whether the file is a passed comparison of these two images."""
+    try:
+        report = strict_json(result.read_bytes())
+    except (OSError, ValueError):
+        return False
+    if not _has_form(report, _RESULT):
+        return False
+    sides = (report["old"], report["new"])
+    # Going back compares the same images in the other order.
+    return (
+        all(_has_form(side, _SERVER) for side in sides)
+        and {side["image_digest"] for side in sides} == images
+        and {side["model_digest"] for side in sides} == {model}
+        and 0 <= report["max_difference"] <= embedding.MAX_DIFFERENCE
+    )
+
+
+def confirm_embedding_image(binding: Mapping[str, Any], result: Path = Path()):
+    """Record a new embedding image if its vectors are the same.
+
+    :param binding: the settings of the refresh.
+    :param result: the file that evaluation.vectors writes after a pass.
+    :raises ReleaseError: if the index has the vectors of another image, and
+        the result isn't a passed comparison of these two.
+    """
     namespace = (
         binding["environment"]["SITE_NAMESPACE"]
         if "environment" in binding
@@ -463,9 +504,10 @@ def confirm_and_record_embedding_digest(
     _require(old, f"first record the embedding image of the index in {record}")
     if old == new:
         return
-    text = result.read_text() if result.is_file() else ""
+    model = embedding.catalog_manifest(binding.get("embedding", {}))
     _require(
-        old in text and new in text,
-        f"the timer stays off until a comparison result names {old} and {new}",
+        _same_vectors(result, {old, new}, model),
+        "the timer stays off until you give the result of a passed "
+        f"comparison of {old} and {new} with the model {model}",
     )
     _replace_file(record, new.encode())

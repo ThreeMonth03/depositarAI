@@ -32,6 +32,8 @@ FIRST_SLOTS = ("first", "seed")
 STATE = "refresh.json"
 JOURNAL_MISSING = "k3s_refresh_journal_missing"
 SETTINGS = "refresh-settings.json"
+# The digest of the embedding image whose vectors are in the index.
+COMPARED = "compared-embedding-digest"
 MAX_BYTES = 32768
 # The timer in deploy/systemd starts the refresh at this time, in UTC. The
 # code counts all other times of the refresh from it, and the tests compare it

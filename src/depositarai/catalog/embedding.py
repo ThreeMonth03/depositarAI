@@ -11,6 +11,8 @@ from typing import Any
 from depositarai.serialization import strict_json
 from depositarai.transport.http import HTTPRequest, HTTPTransport
 
+from .query import normalize_query
+
 ORIGINAL_MODEL = "embeddinggemma-2:270m-q8-local"
 ORIGINAL_DIGEST = (
     "3b190e632ef8093f7118dff7c98d8575e1a8fa70e133e86bf74e77b666f2df31"
@@ -32,6 +34,8 @@ CATALOG_MANIFEST = "x-depositar-embedding-manifest-sha256"
 API_MANIFEST = "SEARCH_API_EMBEDDING_MANIFEST_SHA256"
 DIMENSIONS = 768
 MAX_THREADS = 8
+# Two programs give the same vectors if no number differs by more.
+MAX_DIFFERENCE = 0.00001
 QUERY_PREFIX = "task: search result | query: "
 DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
 
@@ -49,6 +53,14 @@ def catalog_manifest(settings: Mapping[str, str]):
 
 def document_text(title: str, content: str):
     return DOCUMENT_TEMPLATE.format(title=title or "none", content=content)
+
+
+def query_text(query: str):
+    return QUERY_PREFIX + normalize_query(query)
+
+
+def query_payload(inputs: Sequence[str]) -> dict[str, Any]:
+    return {**request_payload(inputs, truncate=False), "keep_alive": -1}
 
 
 def request_payload(texts: Sequence[str], *, truncate: bool):
@@ -93,20 +105,25 @@ def json_request(
     return strict_json(response.body)
 
 
+def model_digest(tags: Any) -> str:
+    models = tags.get("models") if type(tags) is dict else None
+    if type(models) is not list:
+        raise ValueError("embedding identity mismatch")
+    digests = [
+        item.get("digest")
+        for item in models
+        if type(item) is dict and item.get("name") == MODEL
+    ]
+    digest = digests[0] if len(digests) == 1 else None
+    if digest is None or not is_known(digest):
+        raise ValueError("embedding identity mismatch")
+    return digest
+
+
 def verify_model(tags: Any, expected: str | None = None):
     if expected is None:
         expected = MODEL_DIGEST
-    models = tags.get("models") if type(tags) is dict else None
-    if (
-        not is_known(expected)
-        or type(models) is not list
-        or [
-            item.get("digest")
-            for item in models
-            if type(item) is dict and item.get("name") == MODEL
-        ]
-        != [expected]
-    ):
+    if model_digest(tags) != expected:
         raise ValueError("embedding identity mismatch")
 
 

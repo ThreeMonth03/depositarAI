@@ -892,6 +892,8 @@ def refresh_once(cfg, seed):
         "metadata": {"name": slot},
         "spec": {"template": {"spec": pod}},
     }
+    model = cfg["embedding"]["services"]["ollama-embedding"]
+    vectors = {"spec": {"template": {"spec": {"containers": [model]}}}}
     amounts = {"cpu": "2", "memory": "2Gi"}
     node = {"metadata": {"name": "n"}, "status": {"allocatable": amounts}}
     selector = {journal.SLOT: seed["slot"]}
@@ -901,6 +903,7 @@ def refresh_once(cfg, seed):
             "spec": {"selector": selector, "clusterIP": "192.0.2.2"},
         },
         ("deployment", slot): deployment,
+        ("deployment", "filtered-embedding"): vectors,
         ("deployments",): {"items": [deployment]},
         ("nodes",): {"items": [node]},
         ("pods", "--all-namespaces"): {"items": []},

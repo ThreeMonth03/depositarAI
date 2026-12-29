@@ -40,11 +40,6 @@ def stage(
 ):
     peer = cluster.peer("opensearch-search")
     embedding_peer = cluster.peer("filtered-embedding")
-    # A tag can move, so vectors come only from an image with a fixed digest.
-    [model] = cluster.get("deployment", "filtered-embedding")["spec"][
-        "template"
-    ]["spec"]["containers"]
-    check("@sha256:" in model["image"])
     service = build_inputs.service(
         candidate,
         active=active,

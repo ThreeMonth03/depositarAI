@@ -11,10 +11,11 @@ from depositarai.operations.catalog import (
     build_inputs,
 )
 from depositarai.operations.deployment.refresh import candidate
+from depositarai.operations.metadata_sync import sync
 from tests.catalog.test_direct_writer import RecordingIndex
 
 from . import stand_in_site
-from .stand_in_site import CAPACITY, EMBEDDING_IMAGE, RefreshFixture
+from .stand_in_site import CAPACITY, RefreshFixture
 
 
 class CandidateTests(unittest.TestCase):
@@ -24,13 +25,6 @@ class CandidateTests(unittest.TestCase):
         self.pending = {"slot": "new", "bundle_id": "b" * 64}
 
     def test_a_candidate_needs_written_vectors_and_a_known_hit(self):
-        self.cluster.get.return_value = {
-            "spec": {
-                "template": {
-                    "spec": {"containers": [{"image": EMBEDDING_IMAGE}]}
-                }
-            }
-        }
         proof = {
             "status": "vectors-complete",
             "write_block": True,
@@ -69,15 +63,21 @@ class CandidateTests(unittest.TestCase):
 
 
 class NightlyCandidateTests(RefreshFixture):
-    def test_an_embedding_image_without_a_digest_writes_nothing(self):
+    def test_an_embedding_image_that_nobody_accepted_writes_nothing(self):
         self.set_window()
-        with (
-            patch.object(stand_in_site, "EMBEDDING_IMAGE", "ollama:latest"),
-            patch.object(build_index, "build") as build,
-        ):
-            code, report = self.run_cli()
-        self.assertEqual((1, "stage_candidate"), (code, report["stage"]))
-        build.assert_not_called()
+        other = "ollama@sha256:" + "5" * 64
+        for image in ("ollama:latest", other):
+            with (
+                self.subTest(image=image),
+                patch.object(stand_in_site, "EMBEDDING_IMAGE", image),
+                patch.object(sync, "sync") as read,
+            ):
+                code, report = self.run_cli()
+                self.assertEqual((1, "paused"), (code, report["status"]))
+                self.assertEqual(
+                    "catalog_embedding_identity_changed", report["reason"]
+                )
+                read.assert_not_called()
         self.assertEqual("seed", self.routed)
 
     def test_bulk_failure_details_stay_in_the_private_run_report(self):

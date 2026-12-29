@@ -181,6 +181,8 @@ class RefreshFixture(unittest.TestCase):
         self.copy_seed(self.seed_template)
         bundle = self.bundle
         key = private_text(self.root / "key", KEY)
+        _, _, digest = EMBEDDING_IMAGE.partition("@")
+        private_text(self.root / record.COMPARED, digest)
         self.cfg = {
             "root": str(self.root),
             "api_key": str(key),
