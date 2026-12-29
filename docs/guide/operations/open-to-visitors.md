@@ -27,10 +27,11 @@ Three things that you should know:
 
 Settle this before you start, because it can take longer than the rest:
 
-- **Who answers visitors.** The privacy page promises an answer within 30 days to anybody who wants
-  a search deleted. In Taiwan, a [request for a copy](visitor-data.md#somebody-asks-for-a-copy) has
-  15 days. So somebody has to read the mail to your address, also in the holidays, and [be able to
-  delete a search](visitor-data.md#somebody-asks-you-to-delete-a-search).
+- **Who answers visitors.** The privacy page promises an answer within 30 days if somebody asks you
+  to delete a question that identifies them. In Taiwan, a [request for a
+  copy](visitor-data.md#somebody-asks-for-a-copy) has 15 days. So somebody has to read the mail to
+  your address, also in the holidays, and [be able to delete a
+  search](visitor-data.md#somebody-asks-you-to-delete-a-search).
 - **Your data protection office.** Show it [what is kept](visitor-data.md#what-is-kept-and-for-how-long)
   and the page **Data and privacy** of your site. No page of this guide is legal advice.
 - **Whoever runs your network.** [Prepare the network](machine-in-front.md#prepare-the-network) has
@@ -186,10 +187,10 @@ machine of the site itself may reach it, with certificates for a test:
     PYTHONPATH=src python3 -B -m depositarai.operations.image_registry | jq -r '.images["public-edge"]'
     ```
 
-3. Add this part to your settings. In `~/my-site/site.yaml`, `publicEntry` is there already, so change
-    it instead of writing it twice. The first three search limits are [the
-    defaults](../reference/limits.md#quotas), and you can change them here. They don't make the site
-    faster: the same page says [how many searches run at the same
+3. Add this part to your settings. Some names are in `~/my-site/site.yaml` already, such as
+    `publicEntry`, so change those instead of writing them twice. The first three search limits are
+    [the defaults](../reference/limits.md#quotas), and you can change them here. They don't make the
+    site faster: the same page says [how many searches run at the same
     time](../reference/limits.md#when-many-people-search), and who waits. With `tightened_quotas`,
     you can later [lower the limits](alarms.md#close-or-limit-the-entry) without a release:
 
@@ -200,6 +201,7 @@ machine of the site itself may reach it, with certificates for a test:
     publicEntry: {enabled: true}
     logCleanupConfirmed: true
     monitoringKeepsLogs: true
+    monitoringAccess: {namespace: metrics, release: metrics}
     entryPolicy:
       quota_per_guest: 20
       quota_per_network: 60
@@ -222,6 +224,9 @@ machine of the site itself may reach it, with certificates for a test:
       frontMachineListener: the image from step 2
     ```
 
+    The two settings for the monitoring only prepare the site for it. You install it in the
+    [next section](#see-that-old-data-is-deleted).
+
 4. Start `install` again, and open a way to the listener. Kubernetes calls it by its
    [old name](../operations.md#old-words) `office-origin`:
 
@@ -235,10 +240,15 @@ machine of the site itself may reach it, with certificates for a test:
 
 ## See that old data is deleted
 
-Do all steps of [Set up the deletion](visitor-data.md#set-up-the-deletion) now, except for the log
-of the machine in front, which doesn't run yet. The test of the monitoring takes two days. Until it
-has passed, nobody may search, not even your colleagues, because the monitoring already collects
-each search, and nothing else may collect logs.
+The test of the monitoring takes two days. Until it has passed, nobody may search, not even your
+colleagues, because the monitoring already collects each search, and nothing else may collect logs.
+So first end each [way to the site](install.md#open-a-way-to-the-site), because it goes past the
+entry. Open one again only for the search of the test.
+
+Then do all steps of [Set up the deletion](visitor-data.md#set-up-the-deletion), except for the log
+of the machine in front, which doesn't run yet. As soon as the monitoring runs, and after each later
+installation or change of the monitoring, [write down the
+settings](visitor-data.md#what-was-in-force).
 
 <a id="let-visitors-in"></a>
 
@@ -265,7 +275,7 @@ each search, and nothing else may collect logs.
 3. [Take this page off](machine-in-front.md#take-the-maintenance-page-off), and at once [check the
    machine](machine-in-front.md#check-the-machine-in-front) with a computer in each of these
    networks and one outside. For example, a phone without Wi-Fi is outside.
-4. [Write down the settings](visitor-data.md#what-was-in-force) that the privacy page shows now.
+4. [Write down the settings](visitor-data.md#what-was-in-force) again.
 
 <a id="shut-visitors-out-at-once"></a>
 
@@ -410,7 +420,7 @@ The copy checks the website and reports `"tls": "not watched"` to Healthchecks.
 ## Let everybody in
 
 **Go on only if** visitors from both test networks can search, all four checks from outside say
-`ok`, and the refresh worked in its first two nights. Without a refresh, leave out its two checks
+`ok`, and the refresh worked in the last two nights. Without a refresh, leave out its two checks
 and these nights.
 
 1. If a firewall in front of the machine lets only the test networks reach the public port, have it

@@ -31,7 +31,8 @@ Settle these things with whoever runs the network:
 3. A firewall that lets only this address reach the port of the listener.
 4. Two networks for the tests, such as `192.0.2.0/24` and `198.51.100.0/24`, because the checks
    compare them. Only they may come in until you [let everybody
-   in](open-to-visitors.md#let-everybody-in).
+   in](open-to-visitors.md#let-everybody-in), and the machine in front itself, because [its
+   check](open-to-visitors.md#set-up-the-checks-from-outside) opens the site too.
 5. The real addresses of the visitors must reach the machine in front. If it sees only the address
    of a router, all visitors share one quota.
 6. The site has only IPv4. Don't publish an IPv6 address (an AAAA record) for its name, because
@@ -114,10 +115,11 @@ down for a moment whenever the listener gets a new Pod.
 Do this on a new machine, before the first visitor comes in. The whole site runs then, but only its
 own machine can reach the listener.
 
-You need certificates for a test that are valid for more than 14 days, from a CA of your own: one
-for the host name of the site, one for a client, and one for a second client that the listener
-doesn't know. `issue` from [above](#make-the-certificates) makes them, with another `LINK_CA`. Then
-make a second Secret, in the same way as the real one.
+You need certificates for a test that are valid for more than 14 days, all from one CA of your own:
+one for the public host name of the site, and two for clients. `issue` from
+[above](#make-the-certificates) makes them, with another `LINK_CA`. Only the first client goes into
+`clientFingerprints`, so the listener doesn't know the second one. Then make a second Secret, in the
+same way as the real one.
 
 1. Give the site these values. With `install`, write them into its settings and start it again, as
     in [Turn on the entry](open-to-visitors.md#turn-on-the-entry), and go on with step 3. Otherwise,
@@ -187,7 +189,7 @@ commit that the site runs, and a new folder for each set of files. Set these nam
 | `origin_address`, `origin_port` | The address and port of the listener |
 | `origin_dns` | The name in the listener's certificate, here `listener.example.org` |
 | `front_machine_ca` | The path of `office-ca.crt` |
-| `front_machine_client_cidrs_file` | A file with the networks that may come in, one in each line, such as `192.0.2.0/24` |
+| `front_machine_client_cidrs_file` | A file with the networks that may come in, one in each line, such as `192.0.2.0/24`. This machine's own address with `/32` belongs to them. |
 
 The proxy runs as the Compose project `depositar-office-edge`. Its `vm.compose.json` mounts
 `vm-maintenance.js` so nginx can show a maintenance page or report an outage. The file
@@ -304,7 +306,8 @@ before, you can [go back to its folder](#go-back-to-the-old-folder). Otherwise:
     ```
 
     The first and the third name must be the same, and the second one another. If all three are the
-    same, all visitors share one quota, and the cause is the same router.
+    same, all visitors share one quota, and the cause is the same router. If the command prints
+    nothing, Redis has just begun a new file, so search again.
 
 ## Search like a visitor
 
