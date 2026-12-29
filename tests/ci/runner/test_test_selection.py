@@ -12,20 +12,18 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
-import tomllib
 
 from conftest import docker_suites
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.runner import ci_image_run
+from scripts.ci.runner import ci_image_run, ci_job
 from tests.integration.documents import test_extractor
 
 ROOT = repository_root()
 FIXTURES = Path(__file__).parent / "fixtures"
+JOBS = ci_job.manifest(ROOT)
 SUITES = [
     (*suite.split("/", 1), job["container"])
-    for job in tomllib.loads(
-        (ROOT / "scripts/ci/jobs.toml").read_text(encoding="utf-8")
-    )["jobs"].values()
+    for job in JOBS.values()
     for suite in job.get("suites", ())
 ]
 FOLDER_JOBS = [
@@ -280,9 +278,7 @@ def test_only_the_parser_runs_without_the_scanned_image(checkout):
     ]
 
     # The scan runs the whole module with unittest, including the parser.
-    job = tomllib.loads((ROOT / "scripts/ci/jobs.toml").read_text())["jobs"][
-        "scan-extractor"
-    ]
+    job = JOBS["scan-extractor"]
     (suite,) = job["suites"]
     module = suite.removeprefix("unittest/")
     assert module in job["command"]
