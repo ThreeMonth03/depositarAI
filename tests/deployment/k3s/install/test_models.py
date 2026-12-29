@@ -1,13 +1,24 @@
 """Ask a stand-in for a model service the question of the installation."""
 
+import base64
 import json
 import re
+import shutil
+import subprocess
+import unittest
+from hashlib import sha256
 
 import pytest
+import yaml
 
+from depositarai import model_policy
 from depositarai.api import check_model_service
 from depositarai.api.shared import model_service
-from depositarai.operations.deployment.install import models
+from depositarai.operations.deployment.install import inputs, models
+from depositarai.operations.deployment.refresh.record import FOLDER_LABEL
+from depositarai.operations.models import preparation
+from depositarai.operations.shared import kubernetes_yaml
+from depositarai.serialization import compact_json
 from depositarai.transport.http import (
     HTTPRequest,
     HTTPResponse,
@@ -19,6 +30,22 @@ from tests.api.shared.test_model_service import (
     Answer,
     completion,
     refusal,
+)
+from tests.deployment.k3s.chart.render import validate
+from tests.support.handbook import commands_under
+
+from .stand_in_machine import (
+    RELEASE,
+    as_new,
+    installed,
+    invoke,
+    pods,
+    refused,
+    refused_probe,
+    render,
+    replace_key,
+    templates,
+    tree,
 )
 
 GOOD = completion('{"reply":{"kind":"new_search","topic":"rain","roles":{}}}')
@@ -238,3 +265,348 @@ def test_the_hosted_installation_stand_in_can_plan(monkeypatch):
     }
     models.check({"answer": role}, {"model-key": KEY}, Pod())
     assert len(stand_in.requests) == 1
+
+
+def test_install_without_an_answer_then_add_one(
+    machine, refresh_config, tmp_path
+):
+    file = refresh_config
+    original = file.read_text()
+    site = yaml.safe_load(original)
+    key = machine.objects.pop(("secret", "model-key"))
+    site["models"] = {"answer": None}
+    file.write_text(yaml.safe_dump(site))
+    status, preview, _ = invoke(file, "--check")
+    assert status == 0
+    assert "without a language model" in preview
+    assert "no AI summary" in preview and "Without the reranker" in preview
+    assert "Example Ltd." not in preview
+    out = installed(file)
+    assert "Search: words, meaning (literal search)" in out
+    assert "Summary: off (models.answer: null)" in out
+    text = render(tmp_path, machine.releases[-1][1], file)
+    deployed = pods(text)
+    assert "filtered-embedding" in deployed
+    for name in ("answer-model", "scope-model", "reranker", "nvidia.com/gpu"):
+        assert name not in text
+    for name, flag in (
+        ("web", "WEB_LITERAL_SEARCH"),
+        ("conversation-api", "SEARCH_API_LITERAL_SEARCH"),
+    ):
+        env = deployed[name]["containers"][0]["env"]
+        assert {"name": flag, "value": "1"} in env
+    assert not machine.asked
+    machine.copy.reset_mock()
+    machine.fill.reset_mock()
+    machine.objects["secret", "model-key"] = key
+    file.write_text(original)
+    installed(file)
+    assert machine.asked
+    machine.copy.assert_not_called()
+    machine.fill.assert_not_called()
+
+
+def test_models_of_the_operator_stay(machine, folder, file):
+    """The operator brought all models, and links between them."""
+    models = folder / "models"
+    (models / "embedding").mkdir(mode=0o700, parents=True)
+    models.chmod(0o700)
+    for name in ("embedding.gguf", "embedding/weights", "answer.gguf"):
+        (models / name).write_text("theirs")
+    (models / "embedding/link").symlink_to("weights")
+    before = tree(models)
+    installed(file)
+    assert tree(models) == before
+
+
+def test_two_cards_install_and_warm_only_the_answer(
+    machine, folder, refresh_config, tmp_path, monkeypatch
+):
+    file = refresh_config
+    example = commands_under(
+        "models.md", "Use two cards in one machine", "yaml"
+    )
+    cards = yaml.safe_load(example)
+    site = yaml.safe_load(file.read_text())
+    site["models"] = cards["models"]
+    site["requests"].update(cards["requests"])
+    file.write_text(yaml.safe_dump(site))
+    del machine.objects["secret", "model-key"]
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "13696 MiB" in out and "15232 MiB" in out
+    assert "3450 mCPU" in out and "74 GB" in out
+    assert "14000000000 bytes" in refused(file, machine)
+    shutil.disk_usage.return_value.free = 74_000_000_000
+    fetch = unittest.mock.Mock()
+    monkeypatch.setattr(preparation, "fetch", fetch)
+
+    def warm(words: list[str]):
+        assert words == [
+            "service/conversation-api",
+            "--",
+            "python",
+            "-m",
+            "depositarai.operations.shared.runtime_probe",
+            "--answer-only",
+        ]
+        assert "onlyIndex" not in machine.values
+        return b'{"status":"ready"}'
+
+    probe = unittest.mock.Mock(side_effect=warm)
+    monkeypatch.setattr(machine, "exec", probe, raising=False)
+    out = installed(file)
+    probe.assert_called_once()
+    assert model_policy.ANSWER_MODEL_DIGEST in out
+    fetch.assert_called_once_with(folder / "models/api", answer_only=True)
+    assert not machine.asked
+    text = render(tmp_path, machine.values, file)
+    assert validate(text).returncode == 0
+    workloads = pods(text)
+    assert "scope-model" not in workloads
+    assert "nvidia.com/gpu" not in text
+    for name, device in (("answer-model", "0"), ("reranker", "1")):
+        pod = workloads[name]
+        assert pod["runtimeClassName"] == "nvidia"
+        [container] = pod["containers"]
+        env = {e["name"]: e["value"] for e in container["env"]}
+        assert env["NVIDIA_VISIBLE_DEVICES"] == device
+        assert container["resources"]["requests"]["memory"] == "4Gi"
+    [answer] = workloads["answer-model"]["containers"]
+    assert answer["image"] == RELEASE["images"]["scope-model"]
+    assert {"name": "OLLAMA_NO_CLOUD", "value": "1"} in answer["env"]
+    assert {
+        "name": "model-cache",
+        "mountPath": "/models",
+        "subPath": "api",
+        "readOnly": True,
+    } in answer["volumeMounts"]
+    ingress = [
+        row["spec"]["ingress"]
+        for row in kubernetes_yaml.objects(text)
+        if row["kind"] == "NetworkPolicy"
+        and row["spec"]["podSelector"]
+        .get("matchLabels", {})
+        .get("app.kubernetes.io/component")
+        == "answer-model"
+        and "ingress" in row["spec"]
+    ]
+    [[rule]] = ingress
+    [peer] = rule["from"]
+    labels = peer["podSelector"]["matchLabels"]
+    assert labels["app.kubernetes.io/component"] == "conversation-api"
+    assert rule["ports"] == [{"port": 11434}]
+    assert "conversation-api-to-answer-address" not in text
+
+    probe.side_effect = subprocess.CalledProcessError(1, "exec")
+    status, out, err = invoke(file)
+    assert status == 1 and "kubectl exec failed" in err
+    assert "The site runs" not in out
+
+
+def test_no_key_goes_over_http_to_the_internet(machine, file):
+    address = "http://models.example/v1"
+    file.write_text(file.read_text().replace(f"https{address[4:]}", address))
+    refused(file, machine)
+    assert machine.asked == []
+
+
+def test_disabled_summary_needs_no_key_or_question(machine, file, tmp_path):
+    values = yaml.safe_load(file.read_text())
+    roles = values["models"]
+    roles["summary"] = roles["answer"] | {
+        "address": "https://summary.example/v1",
+        "provider": "Summary service",
+        "keySecret": "summary-key",
+    }
+    file.write_text(yaml.safe_dump(values))
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert "models.summary has no effect" in out
+    assert "Summary service" not in out
+    replace_key(machine, "summary-key", "example")
+    assert "models.summary has no effect" in installed(file)
+    assert not any("summary-key" in words for words in machine.programs)
+    assert len(machine.questions) == 1
+    assert "summary-key" not in machine.values["inputs"]["serviceKeys"]
+    assert "summary-model-key" not in str(templates(machine, tmp_path, file))
+
+    roles["reranker"]["enabled"] = True
+    file.write_text(yaml.safe_dump(values))
+    assert "Summary service" in invoke(file, "--check")[1]
+    installed(file)
+    assert machine.asked[-1] == "https://summary.example/v1/chat/completions"
+    assert "summary-model-key" in str(templates(machine, tmp_path, file))
+
+
+def test_a_missing_secret_leaves_the_site_running(machine, file, folder):
+    installed(file)
+    as_new(machine)
+    del machine.objects["secret", "model-key"]
+    before = tree(folder)
+    assert "the Secret named by keySecret has no key" in refused(file, machine)
+    assert tree(folder) == before
+
+
+def test_the_api_gets_the_key_that_passed_even_if_the_source_changes(
+    machine, file, tmp_path
+):
+    installed(file)
+    replace_key(machine, "model-key", "tested-key")
+    send = machine.send
+
+    def change(request, **limits):
+        replace_key(machine, "model-key", "untested-key")
+        return send(request, **limits)
+
+    machine.send = change
+    installed(file)
+    after = templates(machine, tmp_path, file)
+    volumes = after["conversation-api"]["spec"]["volumes"]
+    [volume] = [v for v in volumes if v["name"] == "answer-model-key"]
+    name = volume["secret"]["secretName"]
+    data = machine.objects["secret", name]["data"]
+    assert base64.b64decode(data["key"]) == b"tested-key"
+    machine.reply = refusal(401)
+    as_new(machine)
+    assert "refused the key" in refused(file, machine)
+
+
+def test_the_same_key_has_a_private_name_on_each_site(machine, folder, file):
+    installed(file)
+    version = machine.values["inputs"]["serviceKeys"]["model-key"]
+    other = folder.parent / "other"
+    (other / "private").mkdir(parents=True, mode=0o700)
+    inputs.write(other / "private" / inputs.KEY_SALT, "0" * 64)
+    row = inputs.service_keys(other, {"model-key": "key"})["model-key"]
+    assert row["metadata"]["name"] != version
+    assert (
+        sha256(compact_json(row["data"]) + b"\n").hexdigest()[:16]
+        not in version
+    )
+
+
+def test_install_refuses_a_manual_override_of_the_tested_key(machine, file):
+    name = "servicekey-" + "f" * 64
+    with file.open("a") as settings:
+        settings.write(f"inputs: {{serviceKeys: {{model-key: {name}}}}}\n")
+    assert "inputs.serviceKeys: the commands set this" in refused(
+        file, machine
+    )
+    assert not machine.questions
+
+
+@pytest.mark.parametrize("kind", ["NetworkPolicy", "Pod"])
+def test_lost_create_reply_removes_the_object(
+    machine, file, monkeypatch, kind
+):
+    real = machine.network
+
+    def lost(action, words, options):
+        reply = real(action, words, options)
+        if action == "create" and json.loads(options["input"])["kind"] == kind:
+            raise subprocess.CalledProcessError(1, words)
+        return reply
+
+    monkeypatch.setattr(machine, "network", lost)
+    assert "Check the model test Pod" in refused_probe(file, machine)
+    assert not machine.probe_objects
+    assert not machine.asked
+
+
+def test_failed_exec_does_not_report_a_bad_model_reply(
+    machine, file, monkeypatch
+):
+    real = machine.network
+
+    def failed(action, words, options):
+        if action == "exec":
+            raise subprocess.CalledProcessError(
+                1, words, stderr=b"private diagnostic"
+            )
+        return real(action, words, options)
+
+    monkeypatch.setattr(machine, "network", failed)
+    err = refused_probe(file, machine)
+    assert "Check the model test Pod" in err
+    assert "private diagnostic" not in err
+    assert not machine.probe_objects and not machine.asked
+
+
+@pytest.mark.parametrize("refused_key", [False, True])
+def test_slow_deletion_preserves_the_model_result(
+    machine, file, monkeypatch, refused_key
+):
+    real = machine.network
+
+    def slow(action, words, options):
+        if action == "delete" and words[0] == "pod":
+            pod = machine.probe_objects[words[1]]
+            grace = pod["spec"].get("terminationGracePeriodSeconds", 30)
+            if refused_key or grace + 1 > options["timeout"]:
+                raise subprocess.TimeoutExpired(words, options["timeout"])
+        return real(action, words, options)
+
+    monkeypatch.setattr(machine, "network", slow)
+    if refused_key:
+        machine.reply = refusal(401)
+        assert "refused the key" in invoke(file)[2]
+        assert all(
+            obj["kind"] == "Pod" for obj in machine.probe_objects.values()
+        )
+    else:
+        installed(file)
+        assert not machine.probe_objects
+
+
+def test_restart_clears_only_the_previous_check(machine, file, monkeypatch):
+    real = machine.network
+
+    def disconnected(action, words, options):
+        if action == "delete" and words[0] != "pod,networkpolicy":
+            raise subprocess.TimeoutExpired(words, options["timeout"])
+        return real(action, words, options)
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(machine, "network", disconnected)
+        assert invoke(file)[0] == 1
+    labels = machine.objects["namespace", "depositarai"]["metadata"]["labels"]
+    assert FOLDER_LABEL in labels
+    old = machine.probe_objects
+    assert {obj["kind"] for obj in old.values()} == {"Pod", "NetworkPolicy"}
+    assert all(
+        obj["metadata"]["labels"]["depositarai-model-check"] == "true"
+        for obj in old.values()
+    )
+    old["other"] = {"kind": "Pod", "metadata": {"labels": {}}}
+    installed(file)
+    assert list(old) == ["other"]
+    assert len(machine.asked) == 2
+
+
+def test_model_image_guard_uses_the_site_image_disk(
+    machine, file, monkeypatch, tmp_path
+):
+    disk = str(tmp_path / "images")
+    monkeypatch.setenv("K3S_IMAGE_STORE", disk)
+    installed(file)
+    assert [
+        words[5]
+        for words in machine.programs
+        if len(words) > 4 and words[4] == "guard"
+    ] == [disk]
+
+
+def test_model_image_has_the_release_pull_window(machine, file, monkeypatch):
+    real = machine.network
+
+    def pulling(action, words, options):
+        if action == "wait":
+            assert "--timeout=30m" in words
+            assert options["timeout"] > 30 * 60
+            pod = machine.probe_objects[words[1].removeprefix("pod/")]
+            assert pod["spec"]["activeDeadlineSeconds"] > 30 * 60
+        return real(action, words, options)
+
+    monkeypatch.setattr(machine, "network", pulling)
+    assert "Waiting for the Pod that tests the model" in installed(file)

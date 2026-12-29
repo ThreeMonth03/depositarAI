@@ -18,8 +18,7 @@ from depositarai.operations.deployment.refresh.record import (
 from depositarai.transport.http import HTTPResponse
 from tests.api.shared.test_model_service import completion, refusal
 
-from . import test_run
-from .test_run import (
+from .stand_in_machine import (
     RELEASE,
     as_new,
     installed,
@@ -33,9 +32,6 @@ from .test_run import (
     templates,
     tree,
 )
-
-file, folder, machine = test_run.file, test_run.folder, test_run.machine
-refresh_config = test_run.refresh_config
 
 
 @pytest.mark.parametrize("days", [364, 366])

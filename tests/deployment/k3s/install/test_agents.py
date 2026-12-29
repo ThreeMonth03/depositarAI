@@ -31,11 +31,17 @@ from tests.deployment.k3s.chart.render import (
 )
 from tests.deployment.k3s.chart.test_my_site import render as render_chart
 
-from . import test_run
-from .test_run import installed, refused, render, replace_key, templates
+from .stand_in_machine import (
+    installed,
+    invoke,
+    pods,
+    refused,
+    render,
+    replace_key,
+    templates,
+)
 
 # The machine, the settings of the site and its folder
-file, folder, machine = test_run.file, test_run.folder, test_run.machine
 EXAMPLE = Path(__file__).parents[1] / "fixtures/agents"
 STEP = repository_root() / "tests/api/conversation/fixtures/our_datasets.py"
 
@@ -161,7 +167,7 @@ def test_the_site_reads_what_the_operator_wrote(
     installed(file)
     text = render(tmp_path, machine.releases[-1][1], file)
     assert validate(text).returncode == 0
-    for pod in test_run.pods(text).values():
+    for pod in pods(text).values():
         assert_restricted(unittest.TestCase(), pod)
     secrets = secrets_of(machine)
     name = "conversation-api"
@@ -206,7 +212,7 @@ def test_a_site_without_a_language_model_runs_its_own_steps(
         settings.write(f"agents: {{folder: {steps}}}\n")
     without_a_language_model(file)
     del machine.objects["secret", "model-key"]
-    status, out, err = test_run.invoke(file, "--check")
+    status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
     assert "literal (flow.yaml)" in out
     installed(file)
@@ -318,7 +324,7 @@ def test_a_mistake_stops_before_anything_changes(
 def test_preview_with_agents_does_not_need_their_keys(machine, file, agents):
     del machine.objects["secret", "maps-key"]
     before = set(agents.iterdir())
-    status, out, err = test_run.invoke(file, "--check")
+    status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
     assert "also checks the cluster, disk and models" in out
     assert set(agents.iterdir()) == before
@@ -445,7 +451,7 @@ def test_agents_count_from_the_settings_file(
     text = file.read_text().replace(str(agents), agents.name)
     file.write_text(text)
     monkeypatch.chdir(agents)
-    test_run.installed(file)
+    installed(file)
     assert (
         "secret",
         machine.releases[-1][1]["inputs"]["agents"],
@@ -459,7 +465,7 @@ def test_relative_agents_stay_inside_the_site(machine, file, name):
     file.with_name("link").symlink_to(file.parent.parent)
     with file.open("a") as settings:
         settings.write(f"agents: {{folder: {name}}}\n")
-    error = test_run.refused(file, machine)
+    error = refused(file, machine)
     assert "agents.folder" in error
 
 
@@ -473,7 +479,7 @@ def test_preview_warns_about_unused_yaml(machine, file, agents, folder_name):
     (folder / "flows.yaml").write_text("[broken")
     (folder / "extensons.yaml").write_text("{}")
     (folder / "messages.yaml").write_text("{}")
-    status, out, err = test_run.invoke(file, "--check")
+    status, out, err = invoke(file, "--check")
     assert status == 0
     assert "flows.yaml" in err and "flow.yaml" in err
     assert "extensons.yaml" in err and "extensions.yaml" in err
@@ -487,7 +493,7 @@ def test_preview_names_the_source_of_each_flow(machine, file, agents):
     default = yaml.safe_load(load.DEFAULT.read_bytes())
     flow = {name: default[name] for name in ("literal", "summary")}
     (agents / "flow.yaml").write_text(yaml.safe_dump(flow))
-    status, out, err = test_run.invoke(file, "--check")
+    status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
     assert "message (built-in)" in out
     assert "literal (flow.yaml)" in out and "summary (flow.yaml)" in out
@@ -496,7 +502,7 @@ def test_preview_names_the_source_of_each_flow(machine, file, agents):
 
 def test_preview_of_a_site_without_agents(machine, file):
     (file.parent / "flows.yaml").write_text("[broken")
-    status, out, err = test_run.invoke(file, "--check")
+    status, out, err = invoke(file, "--check")
     assert status == 0 and "flows.yaml" in err
     for name in ("message", "literal", "summary"):
         assert f"{name} (built-in)" in out

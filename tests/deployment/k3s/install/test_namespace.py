@@ -5,11 +5,10 @@ import pytest
 
 from depositarai.operations.deployment.install import namespace, run
 from depositarai.operations.deployment.refresh.record import FOLDER_LABEL
+from depositarai.operations.shared import kubernetes_yaml
+from tests.deployment.k3s.chart.render import validate
 
-from . import test_run
-from .test_run import installed, invoke, refused, space
-
-file, folder, machine = test_run.file, test_run.folder, test_run.machine
+from .stand_in_machine import installed, invoke, refused, render, space
 
 
 @pytest.mark.parametrize(
@@ -155,3 +154,24 @@ def test_install_disables_default_account_tokens(machine, file):
     account["automountServiceAccountToken"] = True
     installed(file)
     assert account["automountServiceAccountToken"] is False
+
+
+@pytest.mark.parametrize("name", ["library", "2027", "on"])
+def test_a_site_can_have_any_namespace(machine, file, tmp_path, name):
+    installed(file)
+    for _, made, _ in machine.releases:
+        text = render(tmp_path, made, file, name)
+        assert validate(text).returncode == 0
+        for row in kubernetes_yaml.objects(text):
+            assert row["metadata"].get("namespace", name) == name
+            claim = row.get("spec", {}).get("claimRef", {})
+            assert claim.get("namespace", name) == name
+        # The names of the volumes count in the whole cluster.
+        assert f"name: {name}-index" in text
+        assert "namespace: depositarai" not in text
+
+
+def test_the_namespace_is_never_default(machine, folder, file):
+    with patch.object(run, "NAMESPACE", "default"):
+        assert "a namespace of its own" in refused(file, machine)
+    assert not list(folder.iterdir()) and not machine.programs
