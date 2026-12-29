@@ -1159,6 +1159,18 @@ class CatalogBundleTests(unittest.TestCase):
                         source, self.output, resource_context=selection
                     )
 
+    def test_a_profile_needs_the_exact_source_resource_id(self):
+        dataset = _dataset()
+        dataset["resources"][0]["id"] = f" {RESOURCE_UUID} "
+        source = self.write_jsonl([dataset])
+        with self.assertRaises(policy.BundleError):
+            builder.build_bundle(
+                source,
+                self.output,
+                resource_context={UUID_1: [_resource_enrichment()]},
+            )
+        self.assertFalse(list(self.output.glob("sha256-*")))
+
     def test_profile_selection_order_does_not_change_bundle_identity(self):
         dataset = _dataset()
         dataset["resources"][0]["id"] = RESOURCE_UUID

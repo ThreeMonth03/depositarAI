@@ -11,6 +11,7 @@ from depositarai.catalog import layout, metadata
 from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.codec import EmbeddingIdentity
 from depositarai.catalog.presentation import repeated_descriptions
+from depositarai.catalog.provenance import source_has_resources
 
 from . import codec, identity, normalize, policy, snapshot, storage
 
@@ -92,6 +93,13 @@ def _normalize_records(
             counters,
             sealed=resource_context_is_sealed,
         )
+        if not source_has_resources(
+            raw_record.get("resources") or (),
+            [entry["context"] for entry in enrichment],
+        ):
+            raise policy.BundleError(
+                "resource context does not match its dataset resource"
+            )
         metadata.fill_gaps(
             raw_record,
             corpus,

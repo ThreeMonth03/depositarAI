@@ -1,7 +1,7 @@
 """Check private extraction records against their public resource cards."""
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .resources import (
@@ -48,6 +48,14 @@ def validate_enrichment_resources(value: Any) -> list[dict[str, Any]]:
         _validated_entry(item, context)
         for item, context in zip(value, contexts, strict=True)
     ]
+
+
+def source_has_resources(
+    source: Sequence[Mapping[str, Any]], contexts: Sequence[Mapping[str, Any]]
+):
+    """Require the exact source IDs before any text normalization."""
+    ids = {item["id"] for item in source if isinstance(item.get("id"), str)}
+    return all(item["resource_id"] in ids for item in contexts)
 
 
 def matches_resource(

@@ -18,7 +18,11 @@ from .presentation import (
     display_row,
     presentation_digest,
 )
-from .provenance import matches_resource, validate_enrichment_resources
+from .provenance import (
+    matches_resource,
+    source_has_resources,
+    validate_enrichment_resources,
+)
 
 # Catalogs before version 3 have this field. Nothing reads it.
 _OLD_FIELDS = {"derived_coverage"}
@@ -147,19 +151,15 @@ def _validate_context_resources(
         if isinstance(resource, Mapping)
         and isinstance(resource.get("id"), str)
     }
-    source_resource_ids = {
-        resource["id"]
-        for resource in source_resources
-        if isinstance(resource.get("id"), str)
-    }
-    for context in contexts:
-        identifier = context["resource_id"]
-        if identifier not in source_resource_ids or not matches_resource(
-            context, resources_by_id.get(identifier), url
-        ):
-            raise BundleError(
-                "catalog enrichment does not match its dataset resource"
-            )
+    if not source_has_resources(source_resources, contexts) or any(
+        not matches_resource(
+            context, resources_by_id.get(context["resource_id"]), url
+        )
+        for context in contexts
+    ):
+        raise BundleError(
+            "catalog enrichment does not match its dataset resource"
+        )
 
 
 def _validate_region_projection(
