@@ -10,6 +10,12 @@ from unittest.mock import patch
 import pytest
 
 from depositarai.operations import cli
+from depositarai.operations.documents import (
+    batches,
+    derivation,
+    extractor,
+    source,
+)
 from tests.operations.documents.operator_identity import (
     ROOT_CASES,
     root_identity,
@@ -88,12 +94,24 @@ def test_derive_explains_an_invalid_source_path(capsys):
 
 
 class ResourceBatchCLITests(unittest.TestCase):
+    exit_codes = (("checkpoint", 2), ("completed", 0), ("partial", 1))
+    derive_arguments = (
+        "derive",
+        "--source-bundle",
+        "/private/source-bundle",
+        "--source-state-root",
+        "/private/source-profiles",
+        "--expected-source-plan-sha256",
+        "a" * 64,
+        "--bundle",
+        "/private/target-bundle",
+        "--state-root",
+        "/private/target-profiles",
+        "--expected-plan-sha256",
+        "b" * 64,
+    )
+
     def test_root_run_is_rejected_before_state_or_resource_operations(self):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
-        from depositarai.operations.documents import batches, extractor, source
-
         for case in ROOT_CASES:
             output, errors = io.StringIO(), io.StringIO()
             with (
@@ -140,9 +158,6 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_extractor_diagnostic_is_limited_to_exact_type_command_and_code(
         self,
     ):
-        from depositarai.operations import cli
-        from depositarai.operations.documents import extractor
-
         class OtherExtractorError(extractor.ExtractorError):
             pass
 
@@ -165,11 +180,6 @@ class ResourceBatchCLITests(unittest.TestCase):
                 self.assertIsNone(cli._operator_error_code(error, command))
 
     def invoke(self, arguments, action, result, *, owner=None):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
-        from depositarai.operations.documents import batches
-
         owner = batches if owner is None else owner
         output = io.StringIO()
         with (
@@ -186,8 +196,6 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_prepare_is_config_free_and_forwards_explicit_selection_policy(
         self,
     ):
-        from depositarai.operations import cli
-
         code, called = self.invoke(
             [
                 "prepare",
@@ -221,13 +229,7 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_run_distinguishes_checkpoint_completion_and_partial_outcomes(
         self,
     ):
-        from depositarai.operations import cli
-
-        for status, expected in (
-            ("checkpoint", 2),
-            ("completed", 0),
-            ("partial", 1),
-        ):
+        for status, expected in self.exit_codes:
             with self.subTest(status=status):
                 code, called = self.invoke(
                     [
@@ -271,23 +273,8 @@ class ResourceBatchCLITests(unittest.TestCase):
         called.assert_called_once_with(Path("/private/profiles"), "b" * 64)
 
     def test_derive_forwards_frozen_identities_and_limits_without_config(self):
-        from depositarai.operations import cli
-        from depositarai.operations.documents import derivation
-
         arguments = [
-            "derive",
-            "--source-bundle",
-            "/private/source-bundle",
-            "--source-state-root",
-            "/private/source-profiles",
-            "--expected-source-plan-sha256",
-            "a" * 64,
-            "--bundle",
-            "/private/target-bundle",
-            "--state-root",
-            "/private/target-profiles",
-            "--expected-plan-sha256",
-            "b" * 64,
+            *self.derive_arguments,
             "--max-resources",
             "7",
             "--max-bytes",
@@ -295,11 +282,7 @@ class ResourceBatchCLITests(unittest.TestCase):
             "--wall-seconds",
             "60",
         ]
-        for status, expected in (
-            ("checkpoint", 2),
-            ("completed", 0),
-            ("partial", 1),
-        ):
+        for status, expected in self.exit_codes:
             with self.subTest(status=status):
                 code, called = self.invoke(
                     arguments,
@@ -322,11 +305,6 @@ class ResourceBatchCLITests(unittest.TestCase):
                 )
 
     def test_derivation_failure_exposes_only_a_closed_diagnostic(self):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
-        from depositarai.operations.documents import derivation
-
         output, errors = io.StringIO(), io.StringIO()
         with (
             patch.object(
@@ -339,24 +317,7 @@ class ResourceBatchCLITests(unittest.TestCase):
             redirect_stdout(output),
             redirect_stderr(errors),
         ):
-            code = cli.main(
-                [
-                    "profile-resources",
-                    "derive",
-                    "--source-bundle",
-                    "/private/source-bundle",
-                    "--source-state-root",
-                    "/private/source-profiles",
-                    "--expected-source-plan-sha256",
-                    "a" * 64,
-                    "--bundle",
-                    "/private/target-bundle",
-                    "--state-root",
-                    "/private/target-profiles",
-                    "--expected-plan-sha256",
-                    "b" * 64,
-                ]
-            )
+            code = cli.main(["profile-resources", *self.derive_arguments])
         self.assertEqual(1, code)
         self.assertEqual("", output.getvalue())
         report = json.loads(errors.getvalue())

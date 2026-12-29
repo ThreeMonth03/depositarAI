@@ -26,18 +26,10 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             expected,
             [row["resource_id"] for row in report["resources"]],
         )
-        self.assertEqual(
-            (3, 3, 0, 0),
-            tuple(
-                report[key]
-                for key in (
-                    "selected_count",
-                    "included_count",
-                    "skipped_count",
-                    "failed_count",
-                )
-            ),
-        )
+        self.assertEqual(3, report["selected_count"])
+        self.assertEqual(3, report["included_count"])
+        self.assertEqual(0, report["skipped_count"])
+        self.assertEqual(0, report["failed_count"])
 
     def test_snapshot_order_does_not_change_the_sealed_source(self):
         selected = self.publish_set(self.many_profiles(3, dataset_groups=3))
@@ -58,18 +50,10 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         failure["code"] = "document_source_failed"
         contexts, report = self.load_set(self.publish_set([], [failure]))
         self.assertEqual({}, contexts)
-        self.assertEqual(
-            (1, 0, 0, 1),
-            tuple(
-                report[key]
-                for key in (
-                    "selected_count",
-                    "included_count",
-                    "skipped_count",
-                    "failed_count",
-                )
-            ),
-        )
+        self.assertEqual(1, report["selected_count"])
+        self.assertEqual(0, report["included_count"])
+        self.assertEqual(0, report["skipped_count"])
+        self.assertEqual(1, report["failed_count"])
         self.assertEqual([failure], report["failures"])
         skipped_path = self.profiles / (
             references[1]["profile_sha256"] + ".json"
@@ -79,18 +63,10 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         skipped["result"]["columns"] = []
         references[1]["profile_sha256"] = self.publish(skipped).stem
         _, report = self.load_set(self.publish_set(references[:2], [failure]))
-        self.assertEqual(
-            (3, 1, 1, 1),
-            tuple(
-                report[key]
-                for key in (
-                    "selected_count",
-                    "included_count",
-                    "skipped_count",
-                    "failed_count",
-                )
-            ),
-        )
+        self.assertEqual(3, report["selected_count"])
+        self.assertEqual(1, report["included_count"])
+        self.assertEqual(1, report["skipped_count"])
+        self.assertEqual(1, report["failed_count"])
 
     def test_set_source_hash_and_global_per_dataset_limit_are_enforced(self):
         references = self.many_profiles(21)

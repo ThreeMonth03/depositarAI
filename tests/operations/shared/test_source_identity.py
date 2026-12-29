@@ -52,7 +52,9 @@ def test_every_product_source_is_checked():
     )
 
 
-def test_a_folder_without_a_repository_is_refused(tmp_path):
+def test_a_folder_without_a_repository_is_refused(tmp_path, monkeypatch):
+    # TMPDIR can be inside this checkout. Stop Git before it finds that root.
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     with pytest.raises(ValueError, match="^product_source_unavailable$"):
         require_clean_revision(tmp_path)
 

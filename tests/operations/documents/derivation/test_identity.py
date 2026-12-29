@@ -11,6 +11,7 @@ from depositarai.operations.documents import (
 )
 from tests.operations.documents.operator_identity import IDENTITIES
 from tests.support.derivation import IMAGE, DerivationFixture
+from tests.support.document_storage import snapshot
 
 
 class DerivationTests(DerivationFixture):
@@ -20,14 +21,14 @@ class DerivationTests(DerivationFixture):
             {"expected_plan_sha256": "e" * 64},
             {"bundle": self.a["bundle_path"]},
         )
-        before = self.snapshot(self.target)
+        before = snapshot(self.target)
         for options in variants:
             with (
                 self.subTest(options=options),
                 self.assertRaises(derivation.DerivationError),
             ):
                 self.derive(**options)
-            self.assertEqual(before, self.snapshot(self.target))
+            self.assertEqual(before, snapshot(self.target))
 
     def test_alias_nested_and_symlink_roots_refuse_without_repair(self):
         alias = self.root / "alias"
@@ -42,10 +43,9 @@ class DerivationTests(DerivationFixture):
 
     def test_alternate_source_checkout_cannot_label_the_operator(self):
         with patch.object(batches, "_state") as state:
-            with self.assertRaisesRegex(
-                derivation.DerivationError, "operator_changed"
-            ):
-                self.derive(source_root=self.root)
+            self.assert_derivation_refused(
+                "operator_changed", source_root=self.root
+            )
             state.assert_not_called()
 
     def test_root_identity_refuses_before_state_or_source_validation(self):
@@ -77,29 +77,18 @@ class DerivationTests(DerivationFixture):
             self.target = self.root / ("key-target-" + str(index))
             self.bplan = self.prepare(self.b, self.target)
             with self.subTest(key=key):
-                with self.assertRaisesRegex(
-                    derivation.DerivationError, "identity_changed"
-                ):
-                    self.derive()
-                self.assertEqual(
-                    list((self.target / "profiles").iterdir()), []
-                )
+                self.assert_derivation_refused("identity_changed")
+                self.assert_no_profiles()
 
     def test_parser_identity_and_policy_drift_refuse(self):
         self.write(
             self.target / "tool.json",
             dict(IMAGE, image_id="sha256:" + "c" * 64),
         )
-        with self.assertRaisesRegex(
-            derivation.DerivationError, "identity_changed"
-        ):
-            self.derive()
+        self.assert_derivation_refused("identity_changed")
         (self.target / "tool.json").unlink()
         with patch.object(extractor, "source_identity", return_value="d" * 64):
-            with self.assertRaisesRegex(
-                derivation.DerivationError, "identity_changed"
-            ):
-                self.derive()
+            self.assert_derivation_refused("identity_changed")
         self.target = self.root / "different-policy"
         self.bplan = batches.prepare(
             self.b["bundle_path"],
@@ -108,10 +97,7 @@ class DerivationTests(DerivationFixture):
             self.selection,
             header_policy="absent",
         )["plan_sha256"]
-        with self.assertRaisesRegex(
-            derivation.DerivationError, "identity_changed"
-        ):
-            self.derive()
+        self.assert_derivation_refused("identity_changed")
 
     def test_future_acquisition_time_is_not_renewed_or_accepted(self):
         identifier = self.ids[0]
@@ -127,10 +113,7 @@ class DerivationTests(DerivationFixture):
         value = json.loads(record.read_bytes())
         value["acquired_at"] = old["source"]["acquired_at"]
         self.write(record, value)
-        before = self.snapshot(self.origin)
-        with self.assertRaisesRegex(
-            derivation.DerivationError, "identity_changed"
-        ):
-            self.derive()
-        self.assertEqual(self.snapshot(self.origin), before)
-        self.assertEqual(list((self.target / "profiles").iterdir()), [])
+        before = snapshot(self.origin)
+        self.assert_derivation_refused("identity_changed")
+        self.assertEqual(snapshot(self.origin), before)
+        self.assert_no_profiles()

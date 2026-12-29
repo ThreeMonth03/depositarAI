@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.operations import cli
+from depositarai.operations.metadata_sync import stage_catalog
 
 EXISTING = str(Path(__file__).resolve())
 
@@ -31,8 +32,6 @@ class ResourceBatchCLITests(unittest.TestCase):
         stat.assert_not_called()
 
     def test_active_profiles_cannot_accompany_a_set(self):
-        from depositarai.operations import cli
-
         arguments = ["stage-catalog", "--state-root", "/private/state"]
         arguments += ["--profile-set", EXISTING, "--carry-active-profiles"]
         with (
@@ -42,79 +41,52 @@ class ResourceBatchCLITests(unittest.TestCase):
             cli.parser().parse_args(arguments)
         self.assertEqual(2, caught.exception.code)
 
-    def assert_lifecycle_profile_dispatch(self, command, action, *options):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
-        from depositarai.operations.metadata_sync import stage_catalog
-
+    def assert_lifecycle_profile_dispatch(self, *options):
+        arguments = [
+            "stage-catalog",
+            "--state-root",
+            "/private/state",
+            "--profile-set",
+            EXISTING,
+            *options,
+        ]
         with (
             patch.object(
-                stage_catalog, action, return_value={"status": "ready"}
+                stage_catalog,
+                "sync_metadata",
+                return_value={"status": "ready"},
             ) as run,
             redirect_stdout(io.StringIO()),
         ):
-            self.assertEqual(
-                0,
-                cli.main(
-                    [
-                        command,
-                        "--state-root",
-                        "/private/state",
-                        "--profile-set",
-                        EXISTING,
-                        *options,
-                    ]
-                ),
-            )
-        self.assertEqual(
-            Path(EXISTING),
-            run.call_args.kwargs["selection"].profile_set,
-        )
-        return run.call_args.kwargs["selection"]
+            self.assertEqual(0, cli.main(arguments))
+        selection = run.call_args.kwargs["selection"]
+        self.assertEqual(Path(EXISTING), selection.profile_set)
+        return selection
 
     def test_profile_set_reaches_each_existing_lifecycle_owner(self):
-        for command, action in (("stage-catalog", "sync_metadata"),):
-            with self.subTest(command=command):
-                self.assert_lifecycle_profile_dispatch(command, action)
+        self.assert_lifecycle_profile_dispatch()
 
     def test_profile_baseline_reaches_each_existing_lifecycle_owner(self):
-        for command, action in (("stage-catalog", "sync_metadata"),):
-            with self.subTest(command=command):
-                forwarded = self.assert_lifecycle_profile_dispatch(
-                    command,
-                    action,
-                    "--profile-baseline-bundle",
-                    EXISTING,
-                )
-                self.assertEqual(
-                    Path(EXISTING),
-                    forwarded.profile_baseline_bundle,
-                )
+        forwarded = self.assert_lifecycle_profile_dispatch(
+            "--profile-baseline-bundle", EXISTING
+        )
+        self.assertEqual(Path(EXISTING), forwarded.profile_baseline_bundle)
 
     def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
-        from depositarai.operations.metadata_sync import stage_catalog
-
-        for command, action in (("stage-catalog", "sync_metadata"),):
-            for selection in ([], ["--profile-file", EXISTING]):
-                with (
-                    self.subTest(command=command, selection=selection),
-                    patch.object(stage_catalog, action) as run,
-                    redirect_stderr(io.StringIO()),
-                ):
-                    with self.assertRaises(SystemExit) as caught:
-                        cli.main(
-                            [
-                                command,
-                                "--state-root",
-                                "/private/state",
-                                "--profile-baseline-bundle",
-                                EXISTING,
-                                *selection,
-                            ]
-                        )
-                    self.assertEqual(2, caught.exception.code)
-                    run.assert_not_called()
+        arguments = [
+            "stage-catalog",
+            "--state-root",
+            "/private/state",
+            "--profile-baseline-bundle",
+            EXISTING,
+        ]
+        for selection in ([], ["--profile-file", EXISTING]):
+            with (
+                self.subTest(selection=selection),
+                patch.object(stage_catalog, "sync_metadata") as run,
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as caught,
+            ):
+                cli.main([*arguments, *selection])
+            self.assertEqual(2, caught.exception.code)
+            run.assert_not_called()

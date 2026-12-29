@@ -11,9 +11,16 @@ from depositarai.operations.documents import (
     source,
 )
 from tests.support.derivation import IMAGE, DerivationFixture
+from tests.support.document_storage import snapshot
 
 
 class DerivationTests(DerivationFixture):
+    def assert_preserved_proofs(self, proofs):
+        for path, data in proofs.items():
+            self.assertEqual(
+                (self.target / "derivations" / path).read_bytes(), data, path
+            )
+
     def test_terminal_checkpoint_resume_preserves_error_and_lineage(self):
         self.terminal_profiles()
         first = self.derive(max_resources=3)
@@ -21,7 +28,7 @@ class DerivationTests(DerivationFixture):
             (first["status"], first["profile_count"], first["pending_count"]),
             ("checkpoint", 3, 1),
         )
-        proofs = self.snapshot(self.target / "derivations")
+        proofs = snapshot(self.target / "derivations")
         second = self.derive(max_resources=1)
         self.assertEqual(
             (
@@ -32,16 +39,13 @@ class DerivationTests(DerivationFixture):
             ("partial", 1, 1),
         )
         self.assertEqual(second["pending_count"], 0)
-        for path, raw in proofs.items():
-            self.assertEqual(
-                (self.target / "derivations" / path).read_bytes(), raw
-            )
-        done = self.snapshot(self.target)
+        self.assert_preserved_proofs(proofs)
+        done = snapshot(self.target)
         repeated = self.derive()
         self.assertEqual(
             (repeated["status"], repeated["derived_count"]), ("partial", 0)
         )
-        self.assertEqual(self.snapshot(self.target), done)
+        self.assertEqual(snapshot(self.target), done)
 
     def test_checkpoint_and_resume_never_double_count(self):
         first = self.derive(max_resources=1)
@@ -49,14 +53,11 @@ class DerivationTests(DerivationFixture):
             (first["derived_count"], first["pending_count"]), (1, 2)
         )
         self.assertEqual(first["unverified_candidate_count"], 2)
-        proofs = self.snapshot(self.target / "derivations")
+        proofs = snapshot(self.target / "derivations")
         self.assertEqual(self.derive(max_resources=1)["derived_count"], 1)
         self.assertEqual(self.derive()["status"], "completed")
         self.assertEqual(self.derive()["derived_count"], 0)
-        for path, data in proofs.items():
-            self.assertEqual(
-                (self.target / "derivations" / path).read_bytes(), data
-            )
+        self.assert_preserved_proofs(proofs)
 
     def test_byte_limit_refuses_before_reading_a_body(self):
         original = private_io.read_file
@@ -68,20 +69,14 @@ class DerivationTests(DerivationFixture):
             return original(parent, name, **options)
 
         with patch.object(private_io, "read_file", side_effect=read):
-            with self.assertRaisesRegex(
-                derivation.DerivationError, "budget_exhausted"
-            ):
-                self.derive(max_bytes=1)
+            self.assert_derivation_refused("budget_exhausted", max_bytes=1)
         self.assertEqual(bodies, [])
-        self.assertEqual(list((self.target / "profiles").iterdir()), [])
+        self.assert_no_profiles()
 
     def test_deadline_refuses_before_target_publication(self):
         with patch.object(derivation.time, "monotonic", side_effect=[0, 1]):
-            with self.assertRaisesRegex(
-                derivation.DerivationError, "deadline_exceeded"
-            ):
-                self.derive(wall_seconds=1)
-        self.assertEqual(list((self.target / "profiles").iterdir()), [])
+            self.assert_derivation_refused("deadline_exceeded", wall_seconds=1)
+        self.assert_no_profiles()
 
     def test_invalid_numeric_limits_refuse_before_state_io(self):
         variants = (
@@ -97,10 +92,7 @@ class DerivationTests(DerivationFixture):
                 self.subTest(options=options),
                 patch.object(batches, "_state") as state,
             ):
-                with self.assertRaisesRegex(
-                    derivation.DerivationError, "options_invalid"
-                ):
-                    self.derive(**options)
+                self.assert_derivation_refused("options_invalid", **options)
                 state.assert_not_called()
 
     def test_a_late_proof_cannot_publish_a_profile(self):
@@ -119,8 +111,8 @@ class DerivationTests(DerivationFixture):
                 ),
             ):
                 self.derive(wall_seconds=1)
-        self.assertEqual([], list((self.target / "profiles").iterdir()))
-        self.assertEqual([], list((self.target / "outcomes").iterdir()))
+        self.assert_no_profiles()
+        self.assert_no_outcomes()
 
     def test_a_late_profile_cannot_commit_an_outcome(self):
         publish = controller.publish_profile
@@ -138,7 +130,7 @@ class DerivationTests(DerivationFixture):
                 ),
             ):
                 self.derive(wall_seconds=1)
-        self.assertEqual([], list((self.target / "outcomes").iterdir()))
+        self.assert_no_outcomes()
 
     def test_a_late_export_cannot_report_completion(self):
         export = batches._export

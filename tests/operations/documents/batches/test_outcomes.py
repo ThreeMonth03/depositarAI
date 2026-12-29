@@ -59,12 +59,11 @@ class BatchTests(BatchFixture):
     def test_corrupt_outcome_does_not_trigger_download(self):
         self.prepare()
         self.run_batch(max_resources=1)
-        path = self.state / "outcomes" / (self.ids[0] + ".json")
+        path = self.outcome_path(0)
         value = json.loads(path.read_text())
         value["attempt"] = True
         path.write_bytes(batches.private_io.canonical(value))
-        with self.assertRaisesRegex(batches.BatchError, "outcome_invalid"):
-            self.run_batch()
+        self.assert_run_refused("outcome_invalid")
         self.assertEqual(self.fetch.call_count, 1)
 
     def test_failure_to_read_an_outcome_is_not_a_pending_item(self):
@@ -77,7 +76,7 @@ class BatchTests(BatchFixture):
     def test_a_valid_profile_must_use_the_policy_in_the_plan(self):
         self.prepare()
         self.run_batch(max_resources=1)
-        outcome = self.state / "outcomes" / (self.ids[0] + ".json")
+        outcome = self.outcome_path(0)
         row = json.loads(outcome.read_bytes())
         path = self.state / "profiles" / (row["profile_sha256"] + ".json")
         profile = json.loads(path.read_bytes())
@@ -88,7 +87,7 @@ class BatchTests(BatchFixture):
         changed.chmod(0o600)
         outcome.write_bytes(batches.private_io.canonical(row))
         with self.assertRaisesRegex(batches.BatchError, "profile_invalid"):
-            batches.status(self.state, self.plan_sha)
+            self.status()
 
     def test_tampered_success_profile_fails_closed_without_retry(self):
         self.prepare()
@@ -97,6 +96,5 @@ class BatchTests(BatchFixture):
         value = json.loads(profile.read_text())
         value["result"]["text"] = "tampered"
         profile.write_text(json.dumps(value))
-        with self.assertRaisesRegex(batches.BatchError, "profile_invalid"):
-            self.run_batch()
+        self.assert_run_refused("profile_invalid")
         self.assertEqual(self.fetch.call_count, 1)

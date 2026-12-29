@@ -244,13 +244,6 @@ class DerivationFixture(unittest.TestCase):
         self.bplan = self.prepare(self.b, self.target)
         return bodies
 
-    def snapshot(self, root):
-        return {
-            path.relative_to(root): path.read_bytes()
-            for path in root.rglob("*")
-            if path.is_file()
-        }
-
     def profile(self, root, identifier):
         outcome = json.loads(
             (root / "outcomes" / (identifier + ".json")).read_bytes()
@@ -294,6 +287,16 @@ class DerivationFixture(unittest.TestCase):
         arguments.update(options)
         with self.offline():
             return derivation.derive(**arguments)
+
+    def assert_no_profiles(self):
+        self.assertEqual([], list((self.target / "profiles").iterdir()))
+
+    def assert_no_outcomes(self):
+        self.assertEqual([], list((self.target / "outcomes").iterdir()))
+
+    def assert_derivation_refused(self, code: str, **options):
+        with self.assertRaisesRegex(derivation.DerivationError, code):
+            self.derive(**options)
 
     def write(self, path, value):
         path.write_bytes(private_io.canonical(value))
