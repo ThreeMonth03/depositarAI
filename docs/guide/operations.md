@@ -19,8 +19,10 @@ python3 scripts/depositarai.py site
 It prints the version and the catalog that the site uses now, how the last refresh ended, when the
 next one starts, whether the public entry is open, and the names that the other commands need. Its
 first line says which parts of this handbook are for you: those for `install`, or those for releases
-with `make release`. If the cluster has two sites, add `--namespace` and `--release`. All times are
-in UTC. The command doesn't look at the [machine in front](operations/machine-in-front.md).
+with `make release`. If the cluster has two sites, add `--namespace` and `--release`. `Kubeconfig`
+is the file that led the command to the cluster. If your site is in another cluster, set
+`KUBECONFIG` to its file, and start again. All times are in UTC. The command doesn't look at the
+[machine in front](operations/machine-in-front.md).
 
 If it says `unknown` for the settings of the refresh, give their path after `site`. If the refresh has
 paused, `Reason` leads you to [what to do](operations/nightly-refresh.md#it-has-paused). The last
@@ -172,10 +174,13 @@ OBS_NAMESPACE=   # where the monitoring runs, as in: helm list --all-namespaces
 OBS_RELEASE=     # its name in the same list
 ```
 
-Ask the others which file you all use for `SITE_LEASE`, and note it where everybody finds it. With
-two files, two people could each have a lease. This makes the file, and does nothing if there is one:
-`[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`. Type `REFRESH_ROOT` yourself.
-Don't copy it from the settings of the refresh, because your shell would run what is in that file.
+All of you must use the same file for `SITE_LEASE`. With two files, two people could each have a
+lease. `site` says whether this machine has the usual one. If it has none, ask the others which file
+they use. **If you can't ask anybody, change nothing.** Only the [maintenance
+page](operations/open-to-visitors.md#shut-visitors-out-at-once) needs no lease. For a new site, make
+the file once: `[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"`. Type
+`REFRESH_ROOT` yourself. Don't copy it from the settings of the refresh, because your shell would
+run what is in that file.
 
 The second block is always the same. `COMMIT` is the version that the site runs now. `as_refresh`
 runs a command in the checkout of this version, with the account of the refresh:
@@ -193,11 +198,13 @@ as_refresh() {
 ```
 
 <a id="on-the-machine-in-front"></a>On the machine in front, you need only `EDGE_TLS_VM_DIR`, the
-folder of the running proxy. The settings of its check name it. Type that path yourself:
+folder of the running proxy. Docker knows it. Type that path yourself:
 
 ```sh
-grep ^EDGE_TLS_VM_DIR= ~/.config/depositarai/heartbeat-website.env
-EDGE_TLS_VM_DIR=    # the path after the = sign
+docker inspect --format \
+  '{{range .Mounts}}{{if eq .Destination "/run/edge-tls"}}{{.Source}}{{end}}{{end}}' \
+  "$(docker ps --quiet --filter name=depositar-office-edge)"
+EDGE_TLS_VM_DIR=    # the path that this prints
 ```
 
 Only root can read the file that k3s writes for `KUBECONFIG`. So make a copy for your account
@@ -291,9 +298,12 @@ to do about each result. In short:
 
 ## Go back
 
-If visitors see something wrong, show the maintenance page first. If only the summaries are wrong,
-type `python3 scripts/depositarai.py entry summaries-on-request` instead, and the search stays open.
-From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, wait until the nightly refresh has ended.
+If visitors see something wrong, [show the maintenance
+page](operations/open-to-visitors.md#shut-visitors-out-at-once) first. If only the summaries are
+wrong, type `python3 scripts/depositarai.py entry summaries-on-request` instead. The search stays
+open, but visitors who click still get a summary. When they are good again, `summaries-automatic`
+brings them back. From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, wait until the nightly
+refresh has ended.
 
 For install, [go back with
 `install`](operations/update-the-site.md#go-back-to-the-version-before). Otherwise, follow [Go
@@ -303,11 +313,12 @@ the newest `main`.
 
 ## A dataset must disappear now
 
-[Take it out of the search](operations/withdraw-a-dataset.md) with one command and its name. About a
-minute later, no search shows it any more. If the hourly check is running, you have to wait for up to
-21 minutes, and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan. If it can't stay
-visible that long, [show the maintenance page](operations/release.md#show-the-maintenance-page)
-meanwhile.
+**If every minute counts,** [shut visitors
+out](operations/open-to-visitors.md#shut-visitors-out-at-once) first. Then [take it out of the
+search](operations/withdraw-a-dataset.md) with one command and its name, which is the last part of
+its address at the source. About a minute later, no search shows it any more. If the hourly check is
+running, you have to wait for up to 21 minutes, and during the nightly refresh until 20:48 UTC,
+which is 4:48 in Taiwan.
 
 If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself. But
 the check skips an hour when another program has its lock, and it can fail. So if it matters, search

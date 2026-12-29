@@ -8,7 +8,7 @@
 
 1. 開啟網站並搜尋一次，以確認訪客看到的情形。
 2. 如果最近 24 小時內有人發行新版或進行修復，先聯絡對方，再變更任何項目。如果聯絡不到對方，而訪客看到的內容有誤，就繼續處理。
-3. 確認目前的時間。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC，是每晚更新的時間，不可變更主機上的任何項目。如果訪客看到的內容有誤，就[顯示維護頁](release.md#show-the-maintenance-page)，並等到每晚更新結束。
+3. 確認目前的時間。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC，是每晚更新的時間，不可變更主機上的任何項目。如果訪客看到的內容有誤，就[顯示維護頁](open-to-visitors.md#shut-visitors-out-at-once)，並等到每晚更新結束。
 4. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在[前置機器](machine-in-front.md)（英文）上執行，也就是位於網站前方、負責轉送請求的機器。其他告警的指令都在執行網站的主機上執行。在主機上請先執行 [`site`](../operations.zh-TW.md)。
 
 <a id="checks-from-outside"></a>
@@ -227,7 +227,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 第二個指令的結尾會說明原因，例如資源不足、缺少映像或磁碟區，或健康檢查失敗。
 
-**臺灣時間 3:25 到 4:48，** 也就是 19:25 到 20:48 UTC，只能查看，不可變更。每晚更新在這段時間執行，新的 `conversation-api` Pod 可能只是正在啟動。如果訪客受到影響，請[顯示維護頁](release.md#show-the-maintenance-page)，直到每晚更新結束。
+**臺灣時間 3:25 到 4:48，** 也就是 19:25 到 20:48 UTC，只能查看，不可變更。每晚更新在這段時間執行，新的 `conversation-api` Pod 可能只是正在啟動。如果訪客受到影響，請[顯示維護頁](open-to-visitors.md#shut-visitors-out-at-once)，直到每晚更新結束。
 
 **如果仍未解決：**
 
@@ -428,7 +428,7 @@ python3 scripts/depositarai.py entry limit
 python3 scripts/depositarai.py entry summaries-on-request
 ```
 
-如果指令顯示 `Check the public address and run the command again`，代表它無法確認入口是否已讀取變更。請從公開的網址查看網站，再執行一次。如果顯示 `The site folder is locked`，代表其他程式正在執行，例如每小時的檢查，最多需要 21 分鐘。如果訪客仍能進入而你無法等待，請[顯示維護頁](release.md#show-the-maintenance-page)。
+如果指令顯示 `Check the public address and run the command again`，代表它無法確認入口是否已讀取變更。請從公開的網址查看網站，再執行一次。如果顯示 `The site folder is locked`，代表其他程式正在執行，例如每小時的檢查，最多需要 21 分鐘。如果訪客仍能進入而你無法等待，請[顯示維護頁](open-to-visitors.md#shut-visitors-out-at-once)。
 
 如果是計畫中的維護，應改用維護頁，因為它可以寫出預計完成的時間。
 
@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: b156e070eff7 -->
+<!-- English: f245aaddeb66 -->

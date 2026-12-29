@@ -12,7 +12,7 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
    change anything. If nobody answers and visitors see something wrong, go on.
 3. Look at the clock. Between 19:25 and 20:48 UTC, which is 3:25 to 4:48 in Taiwan, the nightly
    refresh runs, so change nothing on the host. If visitors see something wrong, [show the
-   maintenance page](release.md#show-the-maintenance-page) and wait until it has ended.
+   maintenance page](open-to-visitors.md#shut-visitors-out-at-once) and wait until it has ended.
 4. Go to the section with the name of your alarm. The command after **First** is the first one to
    type: on the [machine in front of the site](machine-in-front.md) for `depositar-office-vm`, and
    on the machine of the site, here called the host, for all others. On the host, run [`site`](../operations.md) first.
@@ -284,7 +284,7 @@ fails.
 
 **From 19:25 to 20:48 UTC,** which is 3:25 to 4:48 in Taiwan, only look. The nightly refresh runs
 then, and a new `conversation-api` Pod may just be starting. If visitors are affected, [show the
-maintenance page](release.md#show-the-maintenance-page) until the refresh has ended.
+maintenance page](open-to-visitors.md#shut-visitors-out-at-once) until the refresh has ended.
 
 **If that doesn't help:**
 
@@ -556,7 +556,7 @@ python3 scripts/depositarai.py entry summaries-on-request
 If a command prints `Check the public address and run the command again`, it couldn't see whether the
 entry has read the change, so do that. With `The site folder is locked`, another program is at work,
 for example the hourly check, which can take 21 minutes. If visitors can still get in and you can't
-wait, [show the maintenance page](release.md#show-the-maintenance-page).
+wait, [show the maintenance page](open-to-visitors.md#shut-visitors-out-at-once).
 
 For planned work, use the maintenance page instead. It can say when you expect to be done.
 

@@ -47,7 +47,7 @@
 ### 修復完成後
 
 1. [比較網站的執行狀態](#see-what-is-running)與修復之前的紀錄。如果你刻意將搜尋切換到另一份資料集目錄，或重新建立了網站，請略過這一步，由下一步的檢查確認。
-2. 釋放每晚更新的鎖，再[檢查每晚更新](nightly-refresh.md#check-it-without-running-it)。只有在搜尋使用正確的資料集目錄，而且只由一個 API 回應時，這項檢查才會通過。
+2. 釋放每晚更新的鎖，再[檢查每晚更新](nightly-refresh.md#check-it-without-running-it)。只有在搜尋使用正確的資料集目錄，而且只由一個 API 回應時，這項檢查才會通過。沒有每晚更新的網站，請改用[下方的第一組指令](#see-what-is-running)，結果必須只有一個 API 顯示 `true`。
 3. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 4. [查看前置機器的檢查結果](alarms.zh-TW.md#read-both-checks)，結果應為 `ok`。
 5. 重新啟用每晚更新的排程，並以 `exec 8<&-` 歸還站台鎖。如果排程在修復之前就已停用，則不要啟用：
@@ -142,11 +142,11 @@ as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" ch
 
 | 結果 | 處理方式 |
 | --- | --- |
-| `incomplete` 和 `slot_pending` | 可以繼續。這是此時的正常結果，每個資料集都已向來源確認。 |
+| `incomplete` 和 `slot_pending` | 可以繼續，即使結束代碼是 1。這是此時的正常結果，每個資料集都已向來源確認。 |
 | `incomplete` 和 `datasets_left` | 時間不夠確認所有資料集。請再執行一次。 |
 | `anomaly` | 一次有太多資料集消失，因此指令沒有移除其中任何一個。請先查看來源，如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)（英文），再執行一次。如果是來源出錯，請等到來源修復。 |
 | `skipped` | 另一個程式正在使用同一個鎖。請等它結束，再執行一次。 |
-| `failed` | 如果來源沒有回應（`withdrawal_source_unavailable`），可以繼續，因為每小時的檢查會再詢問來源。其他情形請先[排除原因](withdraw-a-dataset.md#if-it-cant-be-taken-out)（英文），再執行一次。 |
+| `failed` | 如果來源沒有回應（`withdrawal_source_unavailable`），仍可切換回舊的資料集目錄，但網站必須維持關閉。等到來源恢復，而且這個指令顯示 `checked`，才能重新開放。如果是其他 `reason`，請先[排除原因](withdraw-a-dataset.md#if-it-cant-be-taken-out)（英文），再執行一次。 |
 
 接著切換回舊的資料集目錄：
 
@@ -236,10 +236,10 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 發行新版需要空間存放映像：再加入 12 GB 之後，磁碟的使用量仍須低於 80%。使用量達到 85% 時，Kubernetes 會自行刪除沒有 Pod 使用的映像，直到降回 80%。退回舊版時需要這些映像，屆時就必須重新下載。可用空間低於 5% 時，Kubernetes 還會停止 Pod。因此請先清出空間。在那之前，不要發行、退回舊版、[查看變更的內容](release.md#see-what-would-change)或匯入映像，因為這些工作都會占用這個磁碟。
 
-1. 這些指令會找出存放映像的磁碟，並顯示它的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果無法測量磁碟，請在 `python3` 前面加上 `sudo`：
+1. 這些指令會找出存放映像的磁碟，並顯示它的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。如果無法測量磁碟，請在 `python3` 前面加上 `sudo`。之後在同一個 shell 執行 `install` 或發行新版，也會測量這個磁碟：
 
     ```sh
-    K3S_IMAGE_STORE=$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)
+    export K3S_IMAGE_STORE="$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)"
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
@@ -371,4 +371,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: e428f09c8987 -->
+<!-- English: fb7b87396e8d -->

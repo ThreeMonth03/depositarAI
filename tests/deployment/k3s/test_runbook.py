@@ -386,11 +386,11 @@ class RunbookTests(unittest.TestCase):
                     f"{home}/my-site-before.2/commit:{new}",
                     f"{backup}/commit:{old}",
                 ],
-                bash(commands_under("update-the-site.md", title)),
+                bash(commands_under("update-the-site.md", title, block=2)),
             )
             for command, names in (
                 (
-                    commands_under("update-the-site.md", title, block=4),
+                    commands_under("update-the-site.md", title, block=5),
                     {"backup": backup},
                 ),
                 (

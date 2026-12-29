@@ -55,6 +55,9 @@ takes some minutes longer.
 
 ### Show the maintenance page
 
+**If visitors see something wrong, [shut them out](open-to-visitors.md#shut-visitors-out-at-once)
+first,** because that needs no lease.
+
 Take the site lease in this shell. It is a lock on a file, and only whoever holds it may change the
 site. If this prints nothing, [somebody else has it](#if-somebody-else-has-the-lease):
 
@@ -238,14 +241,14 @@ hand](release-by-hand.md#go-back-by-hand), because that also brings back the set
   it](recovery.md#leave-a-wrong-catalog). To change both, continue below.
 - Only the summaries are wrong. Type `python3 scripts/depositarai.py entry summaries-on-request`
   first. The search stays open, and [a summary comes only after a
-  click](alarms.md#close-or-limit-the-entry).
+  click](alarms.md#close-or-limit-the-entry), until you type `summaries-automatic`.
 
 **What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
 step, and wait with the others until the nightly refresh has ended. At any other time, begin at
 once.
 
-1. If visitors see something wrong, [show the maintenance page](#show-the-maintenance-page) now.
-   This needs no lease.
+1. If visitors see something wrong, [show the maintenance
+   page](open-to-visitors.md#shut-visitors-out-at-once) now. This needs no lease.
 2. On the host, open `tmux`, go to your own checkout, and set the [names in the
     commands](../operations.md#names-in-the-commands). [Take the site
     lease](#show-the-maintenance-page). If the site has a refresh, stop both timers, because an older
@@ -312,11 +315,12 @@ once.
     what is checked out now, perhaps the bad version.
 
 6. [See what would change](#see-what-would-change), [release](#release) and [take the page
-   off](#take-the-page-off), and give back the lease. Don't take the lease a second time: this shell
-   has it. If you changed the [machine in
-   front](machine-in-front.md#change-the-settings-of-the-machine-in-front) after the release, put its
-   `nginx.conf.before` back and load it. Leave out [Finish](#finish), because both timers stay off
-   until there is a corrected version. Meanwhile, [take out a dataset
+   off](#take-the-page-off), and give back the lease. Without a refresh, use [the
+   script](#without-a-refresh) in place of `make release`. Don't take the lease a second time: this
+   shell has it. If you changed the [machine in
+   front](machine-in-front.md#change-the-settings-of-the-machine-in-front) after the release, put
+   its `nginx.conf.before` back and load it. Leave out [Finish](#finish), because both timers stay
+   off until there is a corrected version. Meanwhile, [take out a dataset
    yourself](withdraw-a-dataset.md) if you hear that it is no longer public.
 7. When there is a corrected version, release it with all steps. [Finish](#finish) turns the timer of
    the refresh on. The one of the hourly check needs a command of its own:
@@ -511,18 +515,20 @@ If one of them doesn't answer, the release stops before it changes the site. The
 doesn't need them.
 
 - The kubeconfig is `/etc/rancher/k3s/k3s.yaml`.
-- The images are on the disk of `/var/lib/rancher/k3s`. If yours are somewhere else, set
-  `K3S_IMAGE_STORE` to a folder on [that disk](recovery.md#the-disk-with-the-images). Set it for
-  `depositarai install`, for `depositarai site` and in `heartbeat-disk.env` too. The disk must be less than 80% full. All
-  images together have about 12 GB, and if one of them is missing on the node, there must be room
-  for all of them below these 80%.
+- k3s keeps the images in `/var/lib/rancher/k3s/agent/containerd`, and the release measures the disk
+  of this folder. `depositarai install` measures that of `/var/lib/rancher/k3s`. If this is another
+  disk, or if your images are somewhere else, `export K3S_IMAGE_STORE` with a folder on [the right
+  disk](recovery.md#the-disk-with-the-images) before each of these commands and `depositarai site`,
+  and set it in `heartbeat-disk.env`. The disk must be less than 80% full. All images together have
+  about 12 GB, and if one of them is missing on the node, there must be room for all of them below
+  these 80%.
 - If the registry answers 403, the package isn't public or doesn't exist yet.
 - The release checks no signature for `images.frontMachineListener`, because it comes from your values.
   Check this digest yourself when you set it.
 
 <a id="without-a-refresh"></a>
 
-**On a host without a refresh,** the refresh root is empty, and the release runs as you. Set
+**On a host without a refresh,** the refresh root is empty, and the release runs as you. Export
 `K3S_IMAGE_STORE`, and a `KUBECONFIG` that can read nodes and Secrets, list all Pods, and create and
 delete Pods in the namespace of the site. `make` drops an empty argument, so run the script itself.
 To [see what would change](#see-what-would-change), write `--pull-only` in front of
