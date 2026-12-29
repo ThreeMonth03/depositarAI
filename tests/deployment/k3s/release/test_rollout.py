@@ -62,31 +62,25 @@ class RolloutTests(ReleaseFixture):
             container["resources"]["requests"]["cpu"] = "3"
 
         self.change = change
-        fake, code, _, err = self.run_release("helm-first")
-        self.assertEqual(1, code)
+        _, err = self.refused_release("helm-first")
         self.assertIn("scheduler capacity", err)
-        self.assertEqual([], fake.mutations)
 
     def test_the_website_never_gets_another_key_than_the_serving_api(self):
         # The chart names "seed-key". The refresh made the other Secret.
         self.change = lambda fake: fake.keys.update({"seed-key": "bmV3"})
-        fake, code, _, err = self.run_release("helm-first")
-        self.assertEqual(1, code)
+        _, err = self.refused_release("helm-first")
         self.assertIn("another API key in inputs.queryCredentials", err)
         self.assertNotIn("bmV3", err)
-        self.assertEqual([], fake.mutations)
 
     def test_a_key_from_a_file_that_ends_with_a_newline_is_the_same(self):
         with_newline = base64.b64encode(b"same\n").decode()
         self.change = lambda fake: fake.keys.update({"seed-key": with_newline})
-        fake, code, _, err = self.run_release("helm-first")
-        self.assertEqual(0, code, err)
+        fake, _ = self.successful_release("helm-first")
         self.assertIn("helm", fake.order)
 
     def test_a_release_stops_the_api_of_the_day_before(self):
         self.change = FakeCommands.add_standby
-        fake, code, out, err = self.run_release("helm-first")
-        self.assertEqual(0, code, err)
+        fake, out = self.successful_release("helm-first")
         self.assertEqual(
             [(STANDBY, 0), ("upgrade", NEW), (ROUTED, NEW)], fake.mutations
         )
@@ -148,51 +142,41 @@ class RolloutTests(ReleaseFixture):
             transaction.wait_started(job, 7, {record.API: NEW})
         status.assert_not_called()
 
-    def test_a_changed_api_after_rollout_cannot_be_verified(self):
+    def assert_routed_candidate_refused(self, candidate, deployed, reason):
         transaction = release.Release("fixture", "fixture", SLOT)
-        candidate = deployment(ROUTED, NEW, slot=SLOT)
         transaction.route = ("service", {record.SLOT: SLOT})
-        replaced = deepcopy(candidate)
-        replaced["metadata"]["uid"] = "replaced"
         with (
             patch.object(
-                transaction, "inventory", return_value={ROUTED: replaced}
+                transaction, "inventory", return_value={ROUTED: deployed}
             ),
             patch.object(
                 transaction, "wait_endpoint", side_effect=AssertionError
             ),
-            self.assertRaisesRegex(
-                commands.ReleaseError, "routed Deployment identity or settings"
-            ),
+            self.assertRaisesRegex(commands.ReleaseError, reason),
         ):
             transaction.verify_routed(candidate, candidate, None)
 
+    def test_a_changed_api_after_rollout_cannot_be_verified(self):
+        candidate = deployment(ROUTED, NEW, slot=SLOT)
+        replaced = deepcopy(candidate)
+        replaced["metadata"]["uid"] = "replaced"
+        self.assert_routed_candidate_refused(
+            candidate, replaced, "routed Deployment identity or settings"
+        )
+
     def test_a_matching_candidate_must_still_serve_the_selected_slot(self):
-        transaction = release.Release("fixture", "fixture", SLOT)
-        transaction.route = ("service", {record.SLOT: SLOT})
         candidate = deployment(ROUTED, NEW, slot=SLOT)
         candidate["spec"]["selector"]["matchLabels"][record.SLOT] = "seed"
-        with (
-            patch.object(
-                transaction, "inventory", return_value={ROUTED: candidate}
-            ),
-            patch.object(
-                transaction, "wait_endpoint", side_effect=AssertionError
-            ),
-            self.assertRaisesRegex(
-                commands.ReleaseError, "Deployment selector"
-            ),
-        ):
-            transaction.verify_routed(candidate, candidate, None)
+        self.assert_routed_candidate_refused(
+            candidate, candidate, "Deployment selector"
+        )
 
     def test_a_refused_release_leaves_the_api_of_the_day_before_on(self):
         self.change = FakeCommands.add_standby
         for mode in ("low-cpu", "run-deadline", "sync-extra-change"):
             with self.subTest(mode=mode):
                 promoted = mode.startswith("sync")
-                fake, code, _, _ = self.run_release(mode, promoted=promoted)
-                self.assertEqual(1, code)
-                self.assertEqual([], fake.mutations)
+                self.refused_release(mode, promoted=promoted)
 
     @unittest.skipUnless(shutil.which("helm"), "local Helm required")
     def test_full_questions_go_off_in_the_serving_api(self):
@@ -219,8 +203,7 @@ class RolloutTests(ReleaseFixture):
                 container["image"] = NEW
 
         self.change = change
-        fake, code, _, err = self.run_release("helm-first")
-        self.assertEqual(0, code, err)
+        fake, _ = self.successful_release("helm-first")
         raw = "DEPOSITAR_APP_EVENTS_RAW_TEXT"
         self.assertEqual("0", settings(fake.live[ROUTED])[raw])
 
@@ -245,14 +228,11 @@ class RolloutTests(ReleaseFixture):
             fake.live[ROUTED]["spec"]["progressDeadlineSeconds"] = 600
 
         self.change = unchanged
-        fake, code, _, err = self.run_release("helm-first")
-        self.assertEqual(0, code, err)
+        fake, _ = self.successful_release("helm-first")
         self.assertEqual([], fake.routed_specs)
 
     def test_capacity_refusal_precedes_upgrade(self):
-        fake, code, out, _ = self.run_release("low-cpu")
-        self.assertEqual(1, code)
-        self.assertEqual([], fake.mutations)
+        out, _ = self.refused_release("low-cpu")
         self.assertIn('"reasons": ["cpu"]', out)
 
     def test_only_what_is_missing_or_different_needs_room(self):
@@ -439,8 +419,7 @@ class RolloutTests(ReleaseFixture):
                 )
 
     def test_waits_for_new_endpoint_under_live_grace_budget(self):
-        fake, code, out, err = self.run_release("slow-endpoint")
-        self.assertEqual(0, code, err)
+        fake, out = self.successful_release("slow-endpoint")
         self.assertEqual(2, fake.endpoint_reads)
         peer, port = fake.connect.call_args.args
         self.assertEqual(("192.0.2.10", 8000), (peer, port))
@@ -460,19 +439,16 @@ class RolloutTests(ReleaseFixture):
             ("failed-leftover", 1),
         ):
             with self.subTest(mode=mode):
-                fake, code, _, err = self.run_release(mode)
-                self.assertEqual(0, code, err)
+                fake, _ = self.successful_release(mode)
                 self.assertEqual(reads, fake.endpoint_reads)
 
     def test_helm_finishes_first(self):
-        fake, code, _, err = self.run_release("helm-first")
-        self.assertEqual(0, code, err)
+        fake, _ = self.successful_release("helm-first")
         self.assertEqual(["helm", "api"], fake.order)
         self.assertEqual({NEW}, images(fake.live[ROUTED]))
 
     def test_api_finishes_first(self):
-        fake, code, _, err = self.run_release("api-first")
-        self.assertEqual(0, code, err)
+        fake, _ = self.successful_release("api-first")
         self.assertEqual(["api", "helm"], fake.order)
 
     def test_run_deadline_refuses_before_mutation(self):

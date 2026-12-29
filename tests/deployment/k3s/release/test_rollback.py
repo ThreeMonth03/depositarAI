@@ -201,46 +201,25 @@ class RollbackTests(ReleaseFixture):
             with self.subTest(field=field):
 
                 def change(fake):
-                    rollback = fake.rollback
+                    fake.current[field] = value
 
-                    def restore(args):
-                        result = rollback(args)
-                        fake.current[field] = value
-                        return result
-
-                    self.enterContext(patch.object(fake, "rollback", restore))
-
-                self.change = change
+                self.change_after("rollback", change)
                 self.assert_full_rollback("late-failure", result="failed")
 
     def test_rollback_checks_the_service_after_helm_restores_it(self):
         def change(fake):
-            rollback = fake.rollback
+            fake.live_slot = "seed"
 
-            def restore(args):
-                result = rollback(args)
-                fake.live_slot = "seed"
-                return result
-
-            self.enterContext(patch.object(fake, "rollback", restore))
-
-        self.change = change
+        self.change_after("rollback", change)
         _, code, _, err = self.run_release("late-failure")
         self.assertEqual(release.HALFWAY, code)
         self.assertIn("release_rollback=failed (Helm rollback", err)
 
     def test_rollback_refuses_an_intervening_routed_change(self):
         def change(fake):
-            rollout = fake.rollout
+            fake.live[ROUTED]["metadata"]["uid"] = "replaced"
 
-            def replace():
-                result = rollout()
-                fake.live[ROUTED]["metadata"]["uid"] = "replaced"
-                return result
-
-            self.enterContext(patch.object(fake, "rollout", replace))
-
-        self.change = change
+        self.change_after("rollout", change)
         fake, code, _, err = self.run_release("late-failure")
         self.assertEqual(release.HALFWAY, code)
         self.assertIn("refused (routed Deployment identity or settings)", err)
@@ -248,16 +227,9 @@ class RollbackTests(ReleaseFixture):
 
     def test_rollback_refuses_a_revision_in_an_unexpected_state(self):
         def change(fake):
-            rollout = fake.rollout
+            fake.current["info"] = {"status": "pending-rollback"}
 
-            def interrupt():
-                result = rollout()
-                fake.current["info"] = {"status": "pending-rollback"}
-                return result
-
-            self.enterContext(patch.object(fake, "rollout", interrupt))
-
-        self.change = change
+        self.change_after("rollout", change)
         fake, code, _, err = self.run_release("late-failure")
         self.assertEqual(release.HALFWAY, code)
         self.assertIn("refused (rollback Helm status)", err)
@@ -326,11 +298,15 @@ class RollbackTests(ReleaseFixture):
         self.assertEqual(release.HALFWAY, code)
         self.assertIn("routed API rollback read-back", err)
 
-    def test_rollback_checks_the_selector_before_comparing_the_spec(self):
+    def misrouted_candidate(self):
         transaction = release.Release("fixture", "fixture", SLOT)
+        transaction.route = ("service", {commands.SLOT: SLOT})
         row = deployment(ROUTED, OLD, slot=SLOT)
         row["spec"]["selector"]["matchLabels"][commands.SLOT] = "seed"
-        transaction.route = ("service", {commands.SLOT: SLOT})
+        return transaction, row
+
+    def test_rollback_checks_the_selector_before_comparing_the_spec(self):
+        transaction, row = self.misrouted_candidate()
         with (
             patch.object(transaction, "rollout"),
             patch.object(rollout.time, "monotonic", return_value=0),
@@ -342,10 +318,7 @@ class RollbackTests(ReleaseFixture):
             transaction.verify_routed_rollback(row, 1000)
 
     def test_the_rollback_plan_refuses_a_misrouted_candidate(self):
-        transaction = release.Release("fixture", "fixture", SLOT)
-        transaction.route = ("service", {commands.SLOT: SLOT})
-        row = deployment(ROUTED, OLD, slot=SLOT)
-        row["spec"]["selector"]["matchLabels"][commands.SLOT] = "seed"
+        transaction, row = self.misrouted_candidate()
         saved = {"version": 6, "info": {"status": "deployed"}, "manifest": ""}
         current = {**saved, "version": 7}
         with (

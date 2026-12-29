@@ -38,8 +38,7 @@ class RecoveryTests(RefreshFixture):
                 code, report = self.run_cli(flag)
                 self.assertEqual(1, code)
                 self.assertEqual("no_previous_catalog", report["reason"])
-        self.assertFalse((self.root / record.STATE).exists())
-        self.assertFalse(self.patches)
+        self.assert_no_journal_or_switch()
 
     def test_install_and_hourly_check_after_a_lost_return(self):
         self.run_window()

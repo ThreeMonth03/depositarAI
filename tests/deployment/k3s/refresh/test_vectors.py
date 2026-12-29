@@ -262,40 +262,30 @@ class UnversionedRecipeRefreshTests(RefreshFixture):
             self.embedding_inputs,
         )
 
+    def assert_night_refused(self, reason):
+        with self.assertRaisesRegex(catalog_errors.CatalogBuildError, reason):
+            self.run_window()
+        self.assert_rolled_back()
+        self.assertEqual([], self.patches)
+        self.assertEqual([], self.embedding_inputs)
+        self.assertEqual({self.seed.index}, self.indexes.keys())
+
     @patch.object(build_index, "ALWAYS_ALLOWED", 0)
     def test_unversioned_recipe_refuses_recomputation_above_five_percent(self):
         self.extent(EXTENT_A)
         self.rows[0]["title"] = "Revised first title"
         self.rows[1]["notes"] = "Revised second dataset notes"
-        with self.assertRaisesRegex(
-            catalog_errors.CatalogBuildError, "catalog_datasets_to_embed_limit"
-        ):
-            self.run_window()
-
-        self.assert_rolled_back()
-        self.assertEqual([], self.patches)
-        self.assertEqual([], self.embedding_inputs)
-        self.assertEqual({self.seed.index}, self.indexes.keys())
-
-    def assert_reuse_refused(self):
-        self.extent(EXTENT_A)
-        with self.assertRaisesRegex(
-            catalog_errors.CatalogBuildError,
-            "catalog_vector_reuse_evidence_invalid",
-        ):
-            self.run_window()
-        self.assert_rolled_back()
-        self.assertEqual([], self.patches)
-        self.assertEqual([], self.embedding_inputs)
-        self.assertEqual({self.seed.index}, self.indexes.keys())
+        self.assert_night_refused("catalog_datasets_to_embed_limit")
 
     def test_a_writable_index_provides_no_vectors(self):
         self.seed.definition["settings"]["index"]["blocks.write"] = "false"
-        self.assert_reuse_refused()
+        self.extent(EXTENT_A)
+        self.assert_night_refused("catalog_vector_reuse_evidence_invalid")
 
     def test_an_index_with_other_vectors_provides_none(self):
         self.cfg["seed"]["vectors_sha256"] = "0" * 64
-        self.assert_reuse_refused()
+        self.extent(EXTENT_A)
+        self.assert_night_refused("catalog_vector_reuse_evidence_invalid")
 
 
 class LargeRecord(bytes):

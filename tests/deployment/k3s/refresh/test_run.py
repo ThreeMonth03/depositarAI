@@ -42,16 +42,14 @@ class RunTests(RefreshFixture):
     def test_a_quiet_night_rejects_a_hole_or_wrong_digest(self):
         self.extent(EXTENT_A)
         self.set_window()
-        code, result = self.run_cli("--record-scheduled-result")
-        self.assertEqual((0, "unchanged"), (code, result["status"]))
+        result = self.run_scheduled(0, "unchanged")
         active = self.state()["active"]
         last = json.loads((self.root / "last-run.json").read_bytes())
         key = self.rows[-1]["id"]
         self.seed.documents[key]["depositar_document_sha256"] = "0" * 64
         for day in (16, 17):
             self.set_window(day)
-            code, result = self.run_cli("--record-scheduled-result")
-            self.assertEqual((1, "failed"), (code, result["status"]))
+            result = self.run_scheduled(1, "failed")
             self.assertEqual("refresh_index_mismatch", result["reason"])
             self.assertIn("next_step", result)
             self.assertEqual(active, self.state()["active"])
@@ -152,8 +150,7 @@ class RunTests(RefreshFixture):
         self.assertEqual(1, code)
         self.assertIn("catalog", report["next_step"])
         self.assertNotIn(str(self.root), json.dumps(report))
-        self.assertFalse((self.root / record.STATE).exists())
-        self.assertFalse(self.patches)
+        self.assert_no_journal_or_switch()
 
     def test_wrong_checkout_identifies_both_revisions_before_sync(self):
         self.set_window()
@@ -164,8 +161,7 @@ class RunTests(RefreshFixture):
         self.assertIn("checkout", report["next_step"])
         self.assertIn("active catalog", report["next_step"])
         self.assertNotIn("private-value", json.dumps(report))
-        self.assertFalse((self.root / record.STATE).exists())
-        self.assertFalse(self.patches)
+        self.assert_no_journal_or_switch()
 
     def test_window_closed_after_lock_has_its_own_scheduled_reason(self):
         self.set_window()
@@ -174,13 +170,11 @@ class RunTests(RefreshFixture):
             self.wall + timedelta(minutes=2),
             self.wall + timedelta(minutes=2),
         ]
-        code, report = self.run_cli("--record-scheduled-result")
-        self.assertEqual((1, "failed"), (code, report["status"]))
+        report = self.run_scheduled(1, "failed")
         self.assertEqual("start_window_missed_after_lock", report["reason"])
         public = json.loads((self.root / "last-run.json").read_bytes())
         self.assertEqual(report["reason"], public["reason"])
-        self.assertFalse((self.root / record.STATE).exists())
-        self.assertFalse(self.patches)
+        self.assert_no_journal_or_switch()
 
     def test_late_start_leaves_seed_and_state_untouched(self):
         self.assertEqual(
@@ -199,26 +193,16 @@ class RunTests(RefreshFixture):
             ((), 0, "skipped"),
         ):
             with self.subTest(args=args):
-                self.assertEqual(
-                    (
-                        code,
-                        {
-                            "status": status,
-                            "reason": "outside_start_window",
-                            "idle_api": "skipped",
-                            **(
-                                {
-                                    "kubeconfig": {
-                                        "code": "refresh_token_expiry_unknown"
-                                    }
-                                }
-                                if args
-                                else {}
-                            ),
-                        },
-                    ),
-                    self.run_cli(*args),
-                )
+                expected = {
+                    "status": status,
+                    "reason": "outside_start_window",
+                    "idle_api": "skipped",
+                }
+                if args:
+                    expected["kubeconfig"] = {
+                        "code": "refresh_token_expiry_unknown"
+                    }
+                self.assertEqual((code, expected), self.run_cli(*args))
         self.assertFalse((self.root / record.STATE).exists())
 
     def test_busy_lock_uses_shared_cli_skip_receipt(self):

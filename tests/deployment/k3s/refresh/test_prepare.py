@@ -79,8 +79,7 @@ class FieldLossTests(RefreshFixture):
                 process_step="",
             )
         self.set_window()
-        code, result = self.run_cli("--record-scheduled-result")
-        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        result = self.run_scheduled(0, "refreshed")
         self.assertEqual(
             result["bundle_id"], self.state()["active"]["bundle_id"]
         )
@@ -103,7 +102,6 @@ class FieldLossTests(RefreshFixture):
         for row in self.rows:
             row.update(title="New title", license_title="CC-BY 3.0")
         self.set_window()
-        code, result = self.run_cli("--record-scheduled-result")
-        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        result = self.run_scheduled(0, "refreshed")
         self.assertNotIn("lost_entries", result)
         self.assertNotIn("next_step", result)

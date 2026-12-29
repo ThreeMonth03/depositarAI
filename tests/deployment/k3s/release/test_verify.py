@@ -65,8 +65,7 @@ class VersionTests(ReleaseFixture):
 
     def test_version_retries_answers_from_the_incumbent_pod(self):
         stale = (BASELINE, BASELINE)
-        _, code, out, err = self.run_release("helm-first", answers=stale)
-        self.assertEqual(0, code, err)
+        _, out = self.successful_release("helm-first", answers=stale)
         self.assertIn("routed_version_attempts=3", out)
         self.assertIn("routed_version_stale_answers=2", out)
         self.assertIn("routed_version_first_error=none\n", out)
