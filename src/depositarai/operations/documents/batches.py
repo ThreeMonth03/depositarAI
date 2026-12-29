@@ -25,7 +25,7 @@ from depositarai.operations.documents import (
     source,
 )
 from depositarai.operations.metadata_sync import storage
-from depositarai.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import paths_overlap, repository_root
 from depositarai.serialization import strict_json
 
 MAX_PLAN_BYTES = 8 * 1024**2
@@ -463,11 +463,7 @@ def prepare(
     )
     state_root = controller._external_root(state_root)
     bundle_path = Path(bundle_path)
-    if (
-        state_root == bundle_path
-        or state_root in bundle_path.parents
-        or bundle_path in state_root.parents
-    ):
+    if paths_overlap(state_root, bundle_path):
         raise controller.ProfileError("document_state_overlaps_catalog")
     created = True
     with _state(state_root, create=True) as (_, descriptor):
