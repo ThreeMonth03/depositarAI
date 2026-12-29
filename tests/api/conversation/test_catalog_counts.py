@@ -88,11 +88,20 @@ class CatalogQuestions(unittest.TestCase):
             self.engine.turn(TurnRequest(**fields), "test", session=session)
         )
 
-    def ask(self, query, kind="count", topic=None, roles=None, **fields):
+    def ask(
+        self,
+        query,
+        kind="count",
+        topic=None,
+        roles=None,
+        back_to=None,
+        **fields,
+    ):
         self.backend.plan = {
             "kind": kind,
             "topic": topic,
             "roles": roles or {},
+            **({"back_to": back_to} if back_to else {}),
         }
         self.backend.calls.clear()
         reply = self.run_turn(query=query, top_k=1, **fields)
@@ -2202,6 +2211,78 @@ class CatalogQuestions(unittest.TestCase):
                 self.assertEqual(within, "PDF" in answer(reply))
                 for word in (saved if within else topic).split():
                     self.assertIn(word, answer(reply))
+
+    def test_a_count_can_return_to_an_earlier_search(self):
+        self._titles(["濕地 wetland", "風速", "濕地 wetland", "", "濕地 鳥類"])
+        wind = SearchState(topic="風速", formats={"include": ["XLSX"]})
+        for topic, query, roles, found in (
+            ("濕地", "濕地那次有幾筆", {}, 3),
+            ("濕地", "回到濕地，有幾筆是 CSV？", {"1": "only"}, 1),
+            ("wetland", "Back to the wetlands, how many datasets?", {}, 2),
+        ):
+            with self.subTest(query=query):
+                earlier = SearchState(topic=topic)
+                reply = self.ask(
+                    query,
+                    roles=roles,
+                    state=wind,
+                    earlier_searches=[earlier],
+                    back_to=1,
+                )
+                self.assertEqual(topic, reply.state.topic)
+                self.assertNotIn("XLSX", str(reply.state))
+                self.assertIn(str(found), answer(reply))
+                self.assertNotIn("風速", answer(reply))
+
+    def test_a_return_leaves_the_count_on_the_page_behind(self):
+        """Its words and its filters belong to the search in force."""
+        self._titles(["rainfall", "", "otters"])
+        rain = self.ask("How many rainfall PDF datasets?", topic="rainfall")
+        self.assertIn("rainfall", rain.count_selection.forms)
+        reply = self.ask(
+            "how many were in the otter search",
+            state=rain.state,
+            previous_count=rain.count_selection,
+            earlier_searches=[
+                SearchState(topic="otters", formats={"include": ["CSV"]})
+            ],
+            back_to=1,
+        )
+        self.assertIn("1 dataset matches", answer(reply))
+        self.assertNotIn("rainfall", answer(reply))
+        self.assertEqual("otters", reply.state.topic)
+        self.assertEqual(["CSV"], reply.state.formats.include)
+        self.assertEqual("otters", reply.count_selection.forms[0])
+
+    def test_a_count_with_an_open_role_still_brings_the_search_back(self):
+        otters = SearchState(topic="水獺", formats={"include": ["CSV"]})
+        self.backend.plan = {
+            "kind": "count",
+            "topic": None,
+            "back_to": 1,
+            "roles": {"1": "unsure"},
+        }
+        reply = self.run_turn(
+            query="水獺那次有幾筆跟 2020 年有關",
+            state=SearchState(topic="風速"),
+            earlier_searches=[otters],
+        )
+        self.assertEqual(otters, reply.state)
+        self.assertEqual("未套用的條件：2020 年。", reply.notices[0])
+
+    def test_words_beside_a_return_are_searched_and_not_counted(self):
+        self.backend.plan = {
+            "kind": "count",
+            "topic": "鳥類",
+            "back_to": 1,
+        }
+        reply = self.run_turn(
+            query="濕地那次有幾筆講鳥類",
+            state=SearchState(topic="風速"),
+            earlier_searches=[SearchState(topic="濕地")],
+        )
+        self.assertEqual("濕地 鳥類", reply.state.topic)
+        self.assertEqual("refine", reply.plan.action)
 
     def test_references_and_values_cannot_start_an_independent_count(self):
         state = SearchState(topic="rain", formats={"include": ["PDF"]})

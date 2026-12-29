@@ -283,6 +283,8 @@ class _CountScope(NamedTuple):
     filters: SearchState
     within: SearchState | None
     quoted: tuple[str, ...]
+    # The count on the page, if this one goes on with it.
+    saved: CountSelection | None = None
 
 
 def _record_request(request: TurnRequest, read: MessageReading, reply: Reply):
@@ -323,11 +325,10 @@ def _count_decision(
         return scope
     if topic is None or _needs_search(query, read, reply, topic):
         return "search"
-    if within and request.previous_count:
-        within = _replace_counted_fields(
-            request.previous_count, within, scope, read, reply
-        )
-    return _CountScope(scope, within, quoted)
+    saved = request.previous_count if within and not reply.base else None
+    if within and saved:
+        within = _replace_counted_fields(saved, within, scope, read, reply)
+    return _CountScope(scope, within, quoted, saved)
 
 
 def _replace_counted_fields(
@@ -355,7 +356,9 @@ def _replace_counted_fields(
 
 
 def _needs_search(query: str, read: MessageReading, reply: Reply, topic: str):
-    if reply.kind != "count":
+    # The search that comes back has the subject. The words that name it are
+    # no other one.
+    if reply.kind != "count" or reply.base:
         return False
     if reply.topic and stated_places(reply.topic).get(reply.topic):
         return True
@@ -385,6 +388,16 @@ def misread_count(request: TurnRequest, read: MessageReading, reply: Reply):
         and cues.asks_direct_value(query)
         and sum(m.field == "place" for m in read.condition_mentions) < 2
     )
+
+
+def searched_if_uncountable(
+    request: TurnRequest, read: MessageReading, reply: Reply
+):
+    """Show the search that comes back, even if its count is unclear."""
+    counts = reply.kind in COUNT_KINDS and reply.base
+    if counts and _count_decision(request, read, reply) == "search":
+        return replace(reply, kind="refine")
+    return reply
 
 
 def can_search(judged: Judged, reply: Reply, query: str):
@@ -495,12 +508,9 @@ def _count_filters(
     return applied.state.updated({"topic": with_anchor_names(topic, anchors)})
 
 
-async def _count_subject(
-    turn: TurnContext[TurnRequest],
-    count: _CountScope,
-    saved: CountSelection | None,
-):
+async def _count_subject(turn: TurnContext[TurnRequest], count: _CountScope):
     """Keep the same interpretation of the subject across dependent counts."""
+    saved = count.saved
     quoted = saved.quoted if saved and not count.quoted else count.quoted
     if not saved or saved.reference:
         ids = await references.reference(turn.settings, count.filters.topic)
@@ -514,10 +524,8 @@ async def _count_subject(
 
 async def _count_forms(turn: TurnContext[TurnRequest], count: _CountScope):
     """Return the forms actually counted and whether translation failed."""
-    if (
-        count.within
-        and (saved := turn.request.previous_count)
-        and (not count.quoted or set(count.quoted) <= set(saved.quoted))
+    if (saved := count.saved) and (
+        not count.quoted or set(count.quoted) <= set(saved.quoted)
     ):
         return tuple(saved.forms), saved.translation_failed
     topic = _unquoted(count.filters.topic)
@@ -770,8 +778,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         scope = count.filters
         if is_area_preference(scope.place):
             scope = scope.with_place(as_browse(scope).place)
-        saved = turn.request.previous_count if count.within else None
-        subject, failed = await _count_subject(turn, count, saved)
+        subject, failed = await _count_subject(turn, count)
         within = count.within
         if within and is_area_preference(within.place):
             within = within.with_place(None)
@@ -793,7 +800,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             lang=lang,
             kind=cast(CountKind, reply.kind),
             translation_failed=failed,
-            added_fields=_added_fields(scope, saved),
+            added_fields=_added_fields(scope, count.saved),
         )
         return answer + translation_note(failed, lang), selection, scan
 

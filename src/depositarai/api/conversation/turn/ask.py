@@ -542,8 +542,11 @@ def _returned(
     topic = checked_query(raw["topic"]) if raw["topic"] else None
     if _is_foreign(topic, query, base.topic, shown):
         topic = None
-    kind = raw["kind"] if raw["kind"] in COUNT_KINDS else "refine"
-    return Reply(kind, _joined(base.topic, topic), raw["roles"], base=base)
+    topic = _joined(base.topic, topic)
+    # A count knows only the subject of that search. More words need a search.
+    counts = raw["kind"] in COUNT_KINDS and not topic
+    kind = raw["kind"] if counts else "refine"
+    return Reply(kind, topic, raw["roles"], base=base)
 
 
 def _question(

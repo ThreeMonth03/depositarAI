@@ -24,6 +24,7 @@ from .catalog_counts import (
     can_search,
     catalog_kinds,
     misread_count,
+    searched_if_uncountable,
 )
 from .catalog_counts import count_scope as count_scope
 from .context import PLAIN_RESERVE_S, TurnContext
@@ -438,7 +439,10 @@ def _for_its_search(
     if reply.base:
         read = ReadMessage.read_again(turn, read, reply.base)
     roles = fitted_roles(reply.roles, read.condition_mentions, read.state)
-    return value._replace(read=read), replace(reply, roles=roles)
+    reply = searched_if_uncountable(
+        turn.request, read, replace(reply, roles=roles)
+    )
+    return value._replace(read=read), reply
 
 
 def _as_edit(reply: Reply, state: SearchState, edits_only: bool):
