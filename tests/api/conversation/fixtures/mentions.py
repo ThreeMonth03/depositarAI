@@ -9,7 +9,9 @@ CLOCK = {
 
 
 def read(query, context=CLOCK):
+    """Leave out the names that only the planner can call a condition."""
     return [
         (mention.field, mention.text, mention.values, mention.cue)
         for mention in read_mentions(query, context)
+        if not mention.bare
     ]

@@ -1,5 +1,6 @@
 """Read each written condition once, with the value the state would hold."""
 
+import re
 from dataclasses import replace
 from itertools import permutations
 
@@ -108,15 +109,15 @@ def test_publisher_phrase_keeps_its_words_and_longest_label(
         ("北岸中心發布的潮位", ["北岸中心股份有限公司", "北岸中心"]),
         ("找台北市政府發布的空氣品質", ["台北市政府", "臺北市政府"]),
         ("published by Bay Lab", ["Bay Lab", "BAY LAB"]),
-        ("published by Bay Lab or East Lab", ["Bay Lab", "East Lab"]),
         ("published by Bay Lab or East Lab", ["Bay Lab"]),
-        ("published by Bay Lab and East Lab", ["Bay Lab", "East Lab"]),
+        ("published by Bay Lab, or East Lab", ["Bay Lab"]),
+        ("tides not by Bay Lab or East Lab", ["Bay Lab"]),
         ("published by EastBay Lab", ["Bay Lab"]),
         ("published by theBay Lab", ["Bay Lab"]),
         ("published by East Bay Lab", ["Bay Lab"]),
         ("published by Bay Lab West", ["Bay Lab"]),
-        ("臺南市政府或中央研究院發布的潮位", ["臺南市政府", "中央研究院"]),
         ("臺南市政府或中央研究院發布的潮位", ["中央研究院"]),
+        ("臺南市政府、中央研究院發布的潮位", ["中央研究院"]),
         ("published by Bay Labs", ["Bay Lab"]),
         ("published by Bay Lab_2", ["Bay Lab"]),
         ("published by Unknown", ["published by", "Bay Lab"]),
@@ -147,16 +148,13 @@ def test_unresolved_publisher_keeps_the_notice(query, labels):
     [
         "生態檢核資料",
         "生態檢核發布的資料",
-        "history of Bay Lab",
-        "soil from Bay Lab",
         "《published by Bay Lab》",
         "《臺南市政府發布的潮位》",
         "2020 年發布的資料",
-        "去年台北市政府發布的空氣品質，花蓮，CSV",
         "clear the publisher filter",
     ],
 )
-def test_only_a_surviving_publisher_phrase_uses_labels(query):
+def test_quotes_and_unlisted_names_stay_out(query):
     labels = ["Bay Lab", "臺南市政府", "臺北市政府"]
     assert read_mentions(
         query, CLOCK, publisher_labels=labels
@@ -199,15 +197,12 @@ def test_known_spelling_before_a_verb_keeps_the_whole_span(
 @pytest.mark.parametrize(
     "query",
     [
-        "找台大或ODC發布的資料",
-        "找台大、ODC發布的資料",
         "找《台大發布的資料》",
         "找「台大」發布的資料",
         "找台大校園樹木",
         "找XODC發布的資料",
         "找另一個ODC提供的資料",
         "找台大發布或ODC提供的資料",
-        "Find tides published by ODC or 台大",
     ],
 )
 def test_publisher_stays_open_for_topics_quotes_and_alternatives(query):
@@ -218,6 +213,21 @@ def test_publisher_stays_open_for_topics_quotes_and_alternatives(query):
         m.field == "publisher"
         for m in read_mentions(query, publisher_names=names)
     )
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "找台大或ODC發布的資料",
+        "找台大、ODC發布的資料",
+        "Find tides published by ODC or 台大",
+    ],
+)
+def test_alternatives_with_verified_short_names(query):
+    labels = ["國立臺灣大學 (台大)", "Ocean Data Center (ODC)"]
+    (item,) = read_mentions(query, publisher_labels=labels)
+    assert item.field == "publisher"
+    assert set(item.values) == set(labels)
 
 
 def test_refusal_before_a_short_name_cannot_include_the_publisher():
@@ -261,12 +271,164 @@ def test_a_condition_after_a_comma_keeps_the_publisher(query):
 
 
 @pytest.mark.parametrize("joined", ["、", "，或", "和", " 或 "])
-def test_a_list_after_the_verb_keeps_the_publishers_open(joined):
-    found = read_mentions(
-        f"水利署發布{joined}臺南市政府的雨量",
-        publisher_labels=["水利署", "臺南市政府"],
+def test_a_list_after_the_verb_needs_the_next_name(joined):
+    query = f"水利署發布{joined}臺南市政府的雨量"
+    known = read_mentions(query, publisher_labels=["水利署", "臺南市政府"])
+    assert [item.values for item in known] == [("水利署",), ("臺南市政府",)]
+    (item,) = read_mentions(query, publisher_labels=["水利署"])
+    assert (item.field, item.text) == ("other", "水利署發布")
+
+
+PUBLISHERS = (
+    *("Moon Lab", "Moon Lab East", "Bay Lab", "East Lab", "Café"),
+    *("Water", "English", "Data", "Taipei 2022", "Ocean Data Center (ODC)"),
+    *("海星研究所", "研究所", "臺北市政府", "環境部", "農業部", "臺南"),
+    *("甲院", "乙院", "丙院", "112~113年高雄市生態檢核工作計畫"),
+)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("Sea levels in 2021, by Moon Lab", ["Moon Lab"]),
+        ("海溫，海星研究所的資料，CSV", ["海星研究所"]),
+        ("history of Moon Lab East", ["Moon Lab East"]),
+        ("去年，112~113年高雄市生態檢核工作計畫", [PUBLISHERS[-1]]),
+        ("published by the Moon Lab", ["published by the Moon Lab"]),
+        # Only a whole word is a name, but a Han character can touch it.
+        ("Moon Labs, XMoon Lab, Moon Lab2", []),
+        ("Caféine, ÉCafé, Café2", []),
+        ("Café的菜單", ["Café"]),
+        ("İzmir tides by Moon Lab", ["Moon Lab"]),
+        # A short name can be an ordinary word. A title beside it helps.
+        ("tides by ODC", []),
+        ("tides by Moon Lab or ODC", ["Moon Lab or ODC"]),
+        ("tides by ODC or Moon Lab", ["ODC or Moon Lab"]),
+        # Names with only list signs between them are one choice.
+        ("Moon Lab, Bay Lab and East Lab", ["Moon Lab, Bay Lab and East Lab"]),
+        ("農業部或是環境部的空氣品質", ["農業部或是環境部"]),
+        ("農業部或者環境部的空氣品質", ["農業部或者環境部"]),
+        ("甲院、乙院、丙院發布的潮位", ["甲院、乙院、丙院發布"]),
+        ("不要甲院、乙院、丙院發布的", ["不要甲院、乙院、丙院發布"]),
+        ("甲院發布、CSV", ["甲院發布"]),
+        ("Moon Lab and the tides of East Lab", ["Moon Lab", "East Lab"]),
+        # A comma alone can also end a clause.
+        ("tides by Moon Lab, water", ["Moon Lab", "water"]),
+        ('Moon Lab, "Bay Lab" or East Lab', ["Moon Lab", "East Lab"]),
+        ("臺北市政府、高雄市的雨量，不要環境部的", ["臺北市政府", "環境部"]),
+        (
+            "tides by Moon Lab or not by East Lab",
+            ["Moon Lab", "not by East Lab"],
+        ),
+        # The same name again gets no second number.
+        ("water, Water and more water", ["water"]),
+        ("Moon Lab tides, published by Moon Lab", ["published by Moon Lab"]),
+        # Other conditions explain the words of these names.
+        ("rainfall in Taipei 2022", []),
+        ("臺南的雨量", []),
+        ("臺北市政府或臺南的雨量", ["臺北市政府"]),
+        ("English data", []),
+        ("tides in English", []),
+        ("臺北市政府附近的公廁", []),
+        # A publishing word asks for the publisher.
+        ("published by Taipei 2022", ["published by Taipei 2022"]),
+        ("published by English", ["published by English"]),
+        ("臺南發布的雨量", ["臺南發布"]),
+        ('"Moon Lab" tides', []),
+    ],
+)
+def test_which_publishers_a_message_names(query, expected):
+    found = read_mentions(query, CLOCK, publisher_labels=PUBLISHERS)
+    names = [item for item in found if item.field == "publisher"]
+    assert [item.text for item in names] == expected
+    # The visitor asks for the publisher with these words.
+    asking = re.compile("published by|not by|發布")
+    assert not any(item.bare and asking.search(item.text) for item in names)
+    assert all(item.bare or asking.search(item.text) for item in names)
+    for item in found:
+        assert query[slice(*item.span)] == item.text
+
+
+def test_words_of_publishing_without_a_publisher_give_no_notice():
+    assert read_mentions("paintings not by hand") == ()
+    # The verb says when, or its publisher starts with a place.
+    for query, field, text in (
+        ("2020年發布的雨量", "time", "2020年"),
+        ("中和區公所發布的公告", "place", "中和區"),
+    ):
+        (item,) = read_mentions(query)
+        assert (item.field, item.text) == (field, text)
+
+
+def test_a_name_with_two_owners_joins_no_list():
+    names = {"moon lab": ("Moon Lab",), "wind lab": ()}
+    (item,) = read_mentions("Wind Lab or Moon Lab", publisher_names=names)
+    assert (item.text, item.values) == ("Moon Lab", ("Moon Lab",))
+    (item,) = read_mentions(
+        "tides published by Moon Lab or Wind Lab", publisher_names=names
     )
-    assert not any(item.field == "publisher" for item in found)
+    assert item.field == "other"
+
+
+def test_a_title_counts_beside_its_short_name():
+    names = dict.fromkeys(("moon lab", "ml"), ("Moon Lab",))
+    for query in ("ML or Moon Lab", "ML is the Moon Lab"):
+        (item,) = read_mentions(query, publisher_names=names)
+        assert item.text.endswith("Moon Lab")
+        assert item.values == ("Moon Lab",)
+        assert item.bare
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("Tides, in English only", ["English"]),
+        ("氣溫，英文版", ["英文"]),
+        ("English or Chinese", ["English", "Chinese"]),
+        ("answer in English", ["English"]),
+        ("Englishman", []),
+        # The place comes first in 臺中文化資產.
+        ("臺中文化資產", []),
+        ("中文、中文、中文", ["中文"]),
+    ],
+)
+def test_a_bare_language_is_only_offered(query, expected):
+    found = [m for m in read_mentions(query) if m.field == "language"]
+    assert [item.text for item in found] == expected
+    assert all(item.bare for item in found)
+    for item in found:
+        assert {"include", "topic"} <= {*allowed_roles(item, SearchState())}
+
+
+def test_the_other_conditions_of_a_name_keep_their_numbers():
+    found = read_mentions(
+        "water and soil in Taipei, 2020, CSV, by Moon Lab, 臺中文化資產",
+        publisher_labels=["Water", "Soil", "Moon Lab"],
+    )
+    assert [(item.field, item.values) for item in found] == [
+        ("publisher", ("Water", "Soil")),
+        ("place", ("county:63000",)),
+        ("time", ("2020", "2020")),
+        ("formats", ("CSV",)),
+        ("publisher", ("Moon Lab",)),
+        ("place", ("county:66000",)),
+    ]
+
+
+def test_an_alternative_with_its_own_refusal_is_no_wish():
+    found = read_mentions(
+        "tides by Moon Lab or not by East Lab",
+        publisher_labels=["Moon Lab", "East Lab"],
+    )
+    wanted, refused = found
+    assert "include" in allowed_roles(wanted, SearchState())
+    assert "include" not in allowed_roles(refused, SearchState())
+    # With a verb in the second part, the first refusal covers no whole list.
+    (item,) = read_mentions(
+        "tides not by Moon Lab, or published by East Lab",
+        publisher_labels=["Moon Lab", "East Lab"],
+    )
+    assert item.field == "other"
 
 
 def test_publisher_label_can_include_a_comma_and_a_place():
@@ -544,16 +706,10 @@ def test_the_nearest_place_leaves_the_topic_in_both_scripts(name):
 @pytest.mark.parametrize(
     "query",
     [
-        "published by Bay Lab, or East Lab",
-        "published by East Lab, or Bay Lab",
-        "not by Bay Lab or East Lab",
-        "not by East Lab or Bay Lab",
         "published by Bay Lab or published by East Lab",
         "找臺南市政府發布的資料或臺北市政府發布的資料",
         "找臺北市政府發布的資料或臺南市政府發布的資料",
         "不要臺北市政府發布或臺南市政府提供的資料",
-        "找臺南市政府或臺北市政府發布的資料",
-        "找臺南市政府、臺北市政府發布的資料",
     ],
 )
 def test_publisher_alternatives_leave_one_notice(query):
@@ -567,6 +723,29 @@ def test_publisher_alternatives_leave_one_notice(query):
     )
     assert result.state.publisher is None
     assert len(result.notices) == 1
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "published by Bay Lab, or East Lab",
+        "published by East Lab, or Bay Lab",
+        "not by Bay Lab or East Lab",
+        "not by East Lab or Bay Lab",
+        "published by Bay Lab and East Lab",
+        "找臺南市政府或臺北市政府發布的資料",
+        "找臺南市政府、臺北市政府發布的資料",
+    ],
+)
+def test_known_alternatives_share_one_role(query):
+    labels = ["Bay Lab", "East Lab", "臺南市政府", "臺北市政府"]
+    (item,) = read_mentions(query, publisher_labels=labels)
+    assert item.field == "publisher"
+    assert item.values == tuple(
+        sorted((name for name in labels if name in query), key=query.index)
+    )
+    if query.startswith("not"):
+        assert "include" not in allowed_roles(item, SearchState())
 
 
 def test_two_verbs_share_one_publisher():
@@ -607,10 +786,10 @@ def test_explicit_publisher_place_is_not_a_location(query):
     assert not item.values
 
 
-def test_spaced_names_still_share_one_notice():
+def test_spaced_names_share_one_choice():
     query = "找 ODC 或 NTU 發布的資料"
     (item,) = read_mentions(query, publisher_labels=["ODC", "NTU"])
-    assert item.field == "other"
+    assert item.values == ("ODC", "NTU")
 
 
 def test_explicit_publisher_after_a_place_keeps_only_the_first_place():

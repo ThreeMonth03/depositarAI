@@ -18,6 +18,7 @@ from depositarai.api.conversation.format_wording import (
 from depositarai.catalog.choices import CHOICES, CatalogField
 from depositarai.catalog.names import language_names, one_of
 from depositarai.catalog.policy import INFERRED_LANGUAGES
+from depositarai.catalog.search_terms import word_edges
 
 from .file_polarity import _LIST
 from .wording import _CANCEL, _KEEP, _LINK, _NEGATED, _REST, is_connecting
@@ -253,6 +254,11 @@ _LANGUAGE_CODES = {
     )
     for code in INFERRED_LANGUAGES
 }
+_LANGUAGE_WORD = re.compile(
+    "|".join(word_edges(w, w) for w, codes in _LANGUAGE_NAMES.items() if codes)
+    or "(?!)",
+    re.I,
+)
 _PREFIX = one_of(LANGUAGES["prefix"])
 _WRITING = one_of(LANGUAGES["writing"])
 _LABEL = one_of(LANGUAGES["label"])
@@ -334,6 +340,12 @@ def _standalone_language(query: str):
             continue
         if is_connecting(before) and is_connecting(after):
             yield match.span(), _language_codes(query, *match.span())
+
+
+def language_words(query: str):
+    """Find each language name, which can also belong to the subject."""
+    for match in _LANGUAGE_WORD.finditer(query):
+        yield match.span(), _LANGUAGE_NAMES[match[0].lower()]
 
 
 def is_language_name(text: str):

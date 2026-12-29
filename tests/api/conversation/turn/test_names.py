@@ -96,7 +96,7 @@ def values(field: str, query: str):
         yield from _places(field, query)
     else:
         for mention in read_mentions(query, CLOCK):
-            if mention.field == field:
+            if mention.field == field and not mention.bare:
                 yield " ".join(mention.values) or "notice"
 
 

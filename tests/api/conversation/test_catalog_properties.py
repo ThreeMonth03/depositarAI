@@ -229,9 +229,9 @@ def test_a_missing_subject_only_retries_a_first_search_with_filters():
         (reply, start, "river levels"),
         (reply, start, "CSV"),
     ):
-        assert not planning._doubt(
-            answer, first, message, state, read_mentions(message)
-        )
+        found = read_mentions(message)
+        answer = replace(answer, mentions=found)
+        assert not planning._doubt(answer, first, message, state, found)
 
 
 def test_an_unhelpful_retry_cannot_discard_the_original_filter():

@@ -2,7 +2,7 @@
 
 import dataclasses
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, NamedTuple, TypeVar
 
@@ -106,6 +106,8 @@ class Mention:
     reversed_range: bool = dataclasses.field(default=False, compare=False)
     # A feature can name an area and still belong to the subject.
     anchor: Anchor | None = None
+    # A catalog name without words that ask for it. It can be the subject.
+    bare: bool = dataclasses.field(default=False, compare=False)
 
     def overlaps(self, other: "Mention"):
         """Whether both were read from some of the same words."""
@@ -119,6 +121,7 @@ class Found(NamedTuple):
     cue: Cue = ""
     signed: bool = False
     anchor: Anchor | None = None
+    bare: bool = False
 
 
 Item = TypeVar("Item", Operand, Found)
@@ -156,6 +159,26 @@ def choice_refusal(before: str, after: str):
 def numbered(mentions: Sequence[Mention]) -> dict[str, Mention]:
     """Give each mention the number that the planner knows it by."""
     return {str(number): item for number, item in enumerate(mentions, 1)}
+
+
+def conditions_of(
+    mentions: Sequence[Mention], roles: Mapping[str, str]
+) -> tuple[tuple[Mention, ...], dict[str, str]]:
+    """Leave out the bare names that the planner doesn't use as conditions.
+
+    Then they are only words of the message, as if no catalog had them. A name
+    that the search keeps has no role, because the wording settles it.
+    """
+    kept = [
+        (item, roles.get(key))
+        for key, item in numbered(mentions).items()
+        if not item.bare
+        or roles.get(key, "keep" if item.cue == "keep" else "unsure")
+        not in {"topic", "unsure"}
+    ]
+    items = tuple(item for item, _ in kept)
+    given = zip(numbered(items), (role for _, role in kept), strict=True)
+    return items, {key: role for key, role in given if role}
 
 
 _MINUS = re.compile(rf"{TOKEN_START}-$")

@@ -1,20 +1,19 @@
 """Read the publishers that a message names, in both languages."""
 
 import re
-from collections.abc import Mapping, Sequence
+from bisect import bisect_left
+from collections.abc import Collection, Iterable, Mapping, Sequence
 
 from depositarai.api.conversation.dates.calendar_masking import same_clause
 from depositarai.api.conversation.dates.calendar_ranges import (
     _RANGE_EXCLUSION_SUFFIX,
 )
 from depositarai.catalog.publishers import publisher_key
+from depositarai.catalog.search_terms import word_edges
 
 from .file_polarity import separates_values, starts_list
 from .mention_parts import Found, choice_refusal, unread
-from .wording import (
-    is_connecting,
-    refusal,
-)
+from .wording import is_connecting
 
 _ASKING = re.compile(
     r"(?:[請请]|[幫帮](?:我|忙)|我[想要]*|想|要|[尋寻]?找|[搜查][尋寻詢询]?)*"
@@ -58,21 +57,104 @@ _PUBLISHED_DATA = re.compile(r"\s*(?:的\s*)?(?:[資资]料集?|[數数][據据]
 _ALTERNATIVE = re.compile(r"\s*(?:[,，]\s*)?(?:\b(?:or|and)\b|或|、)", re.I)
 
 
-def read_publishers(
+def listed_publishers(
+    source: str,
     text: str,
-    conditions: Sequence[Found],
-    publisher_names: Mapping[str, tuple[str, ...]],
+    origin: Sequence[int],
+    names: Mapping[str, tuple[str, ...]],
 ):
-    found = []
+    """Find the longest names of the catalog in the visitor's own words.
+
+    A verified short name can be an ordinary word, so only a title is bare.
+    """
+    for (start, end), name in _whole_names(source, names):
+        span = bisect_left(origin, start), bisect_left(origin, end)
+        values = names[name]
+        title = bool(values) and name == publisher_key(values[0])
+        if text[slice(*span)].strip():
+            yield Found(span, "publisher", values, bare=title)
+
+
+def joined(text: str, names: Iterable[Found]):
+    """Make one choice of the names with only list signs between them.
+
+    They are alternatives, because a dataset has one publisher. A comma can
+    also end a clause, so it needs a list behind it, as in A, B and C.
+    """
+    result: list[Found] = []
+    for item in reversed([*names]):
+        last = result[-1] if result else item
+        between = text[item.span[1] : last.span[0]]
+        if (
+            item.values
+            and last.values
+            and separates_values(between)
+            and (between.strip() != "," or len(last.values) > 1)
+        ):
+            item = result.pop()._replace(
+                span=(item.span[0], last.span[1]),
+                values=tuple(dict.fromkeys(item.values + last.values)),
+                bare=item.bare or last.bare,
+            )
+        result.append(item)
+    return result[::-1]
+
+
+def _whole_names(text: str, names: Collection[str]):
+    key = publisher_key(text)
+    # Lowercasing İ adds a character. Keep offsets in the visitor's text.
+    offsets = [i for i, char in enumerate(text) for _ in char.lower()]
+    lengths = sorted(set(map(len, names)), reverse=True)
+    stop = 0
+    for start in range(len(key)):
+        if start < stop:
+            continue
+        for length in lengths:
+            name = key[start : start + length]
+            if name in names and re.compile(
+                word_edges(name, re.escape(name))
+            ).match(key, start):
+                stop = start + len(name)
+                yield (offsets[start], offsets[stop - 1] + 1), name
+                break
+
+
+def standing(text: str, names: Iterable[Found], conditions: Sequence[Found]):
+    """Choose the names that no other condition explains.
+
+    臺中 cuts through 中文 in 臺中文化, and a place and a year cover each word
+    of a publisher called Taipei 2022. The same name gets one number.
+    """
+    read = {(item.field, item.values) for item in conditions}
+    for item in names:
+        start, end = item.span
+        beside = [
+            other.span
+            for other in conditions
+            if other.span[0] < end and start < other.span[1]
+        ]
+        own = set(range(start, end)).difference(*(range(*s) for s in beside))
+        if (
+            (item.field, item.values) not in read
+            and all(start <= a and b <= end for a, b in beside)
+            and any(text[at].isalnum() for at in own)
+        ):
+            # A short name doesn't stand for the title that follows it.
+            if item.bare:
+                read.add((item.field, item.values))
+            yield item
+
+
+def read_publishers(
+    text: str, conditions: Sequence[Found], names: Sequence[Found]
+):
+    """Read each phrase that says who published the data."""
+    names, found = joined(text, names), []
     for start, match in publishers(text):
         if match["en"]:
-            item = _english_publisher(
-                text, start, match, conditions, publisher_names
-            )
+            item = _english_publisher(text, start, match, conditions, names)
         else:
-            item = _chinese_publisher(
-                text, start, match, conditions, publisher_names
-            )
+            item = _chinese_publisher(text, start, match, conditions, names)
         if item:
             found.append(item)
     return unread(_publisher_lists(text, found), [])
@@ -114,60 +196,43 @@ def _chinese_publisher(
     start: int,
     match: re.Match[str],
     conditions: Sequence[Found],
-    names: Mapping[str, tuple[str, ...]],
+    names: Sequence[Found],
 ):
     end = match.start("verb")
-    clause, _ = same_clause(text[:end], "")
-    lead = publisher_start(clause)
-    phrase = clause[lead:].lstrip()
-    begin = end - len(phrase)
+    stop = len(text[:end].rstrip())
+    item = next((m for m in names if m.values and m.span[1] == stop), None)
+    first = item.span[0] if item else end
+    clause, _ = same_clause(text[:first], "")
+    phrase = clause[publisher_start(clause) :].lstrip()
+    begin = first - len(phrase)
     # An enumeration comma joins names, even though it ends a date clause.
     if text[:begin].rstrip().endswith("、"):
         prior, _ = same_clause(text[: begin - 1], "")
         begin -= len(prior) + 1 - publisher_start(prior)
         return Found((begin, _data_end(text, match.end())), "other")
     # 水利署發布，CSV starts another condition; 水利署發布、環境部 a list.
-    if starts_list(text[match.end() :].lstrip(" ,，")):
+    # If the reader knows what follows, it gets a number of its own.
+    if starts_list(text[match.end() :].lstrip(" ,，")) and not any(
+        separates_values(text[match.end() : known.span[0]])
+        for known in (*names, *conditions)
+    ):
         return Found((begin, match.end()), "other")
-    item = _chinese_name(phrase, begin, match.end(), names) if names else None
     if item:
-        return item
-    if "或" in phrase and (match["zh"] or names):
+        prefix = phrase.rstrip().removesuffix("由")
+        if phrase.endswith(" ") and not _publisher_lead(prefix):
+            begin, prefix = first, ""
+        if _publisher_lead(prefix):
+            return item._replace(
+                span=(begin, match.end()),
+                cue=choice_refusal(prefix, ""),
+                bare=False,
+            )
+    if _ALTERNATIVE.search(text, begin, end):
         return Found((begin, _data_end(text, match.end())), "other")
-    if explicit := re.search(r"(?:^|\s)(由\s*\S+)\s*$", phrase):
+    if explicit := re.search(r"(?:^|\s)(由\s*\S+)\s*$", text[begin:end]):
         return Found((begin + explicit.start(1), match.end()), "other")
-    if match["zh"]:
-        notice = Found((max(start, begin), match.end()), "other")
-        if unread([notice], conditions):
-            return notice
-    return None
-
-
-def _chinese_name(
-    phrase: str, begin: int, end: int, names: Mapping[str, tuple[str, ...]]
-):
-    known = _known_names(phrase, names)
-    if not known:
-        return None
-    # Try the full label first. A space can separate a place or a
-    # format from the publisher, but can also occur inside its name.
-    for offset in (0, *(space.end() for space in re.finditer(r"\s+", phrase))):
-        prefix = phrase[:offset].rstrip()
-        if re.search(r"(?:或|、|\bor)\s*由?$", prefix, re.I):
-            break
-        part = phrase[offset:].rstrip()
-        if not part:
-            break
-        if prefix.endswith("由"):
-            continue
-        part = re.sub(r"^由\s+", "由", part)
-        candidate = Found((begin + offset, end), "other")
-        resolved = _publisher(part, candidate, known)
-        if resolved.values:
-            if offset and refusal(prefix, ""):
-                return resolved._replace(cue="undecided")
-            return resolved
-    return None
+    notice = Found((max(start, begin), match.end()), "other")
+    return notice if match["zh"] and unread([notice], conditions) else None
 
 
 def _english_publisher(
@@ -175,7 +240,7 @@ def _english_publisher(
     start: int,
     match: re.Match[str],
     conditions: Sequence[Found],
-    labels: Mapping[str, tuple[str, ...]],
+    names: Sequence[Found],
 ):
     begin = match.start("en")
     end = match.end()
@@ -189,64 +254,29 @@ def _english_publisher(
     if end < match.end():
         name = re.sub(r"\s+(?:and|or)$", "", name, flags=re.I)
     limit = begin + len(name)
-    label = _longest_label(text, begin, limit, labels)
-    stop = label[0] if label else limit
+    item = next(
+        (
+            m
+            for m in names
+            if begin <= m.span[0] <= limit
+            and _publisher_lead(text[begin : m.span[0]])
+        ),
+        None,
+    )
+    stop = item.span[1] if item else limit
     if link := _ALTERNATIVE.match(text, stop):
         _, rest = same_clause("", text[link.end() :])
         return Found((start, link.end() + len(rest.rstrip())), "other")
-    if match["not"]:
-        return (
-            Found((start, limit), "other")
-            if re.search(r"\bor\b", name, re.I)
-            else None
-        )
-    if label:
-        _, values = label
-        item = Found((start, stop), "other")
-        if len(values) == 1:
-            return item._replace(field="publisher", values=values)
-        return item
-    known = _known_names(name, labels)
-    return _publisher(name, Found((start, limit), "other"), known)
-
-
-def _longest_label(
-    text: str, begin: int, limit: int, labels: Mapping[str, tuple[str, ...]]
-):
-    # A comma or a trailing cue can belong to a longer catalog label.
-    # Try whole labels from the same start, longest first.
-    for stop in range(len(text), begin, -1):
-        if stop < len(text) and text[stop] not in " ,;.!?":
-            continue
-        if stop < limit and not publisher_tail(text[stop:limit]):
-            continue
-        if (values := labels.get(publisher_key(text[begin:stop]))) is not None:
-            return stop, values
-    return None
-
-
-def _known_names(phrase: str, names: Mapping[str, tuple[str, ...]]):
-    """Find the catalog names at the end of the phrase, the longest first."""
-    name = publisher_key(phrase.rstrip())
-    ends = (name[start:] for start in range(len(name)))
-    return {end: names[end] for end in ends if end in names}
-
-
-def _publisher(phrase: str, item: Found, known: Mapping[str, tuple[str, ...]]):
-    """Keep the notice unless a whole name identifies one catalog value."""
-    name = publisher_key(phrase.rstrip())
-    for end, values in known.items():
-        if name.endswith(end):
-            prefix = name.removesuffix(end).removesuffix("由")
-            if len(values) != 1 or not _publisher_lead(prefix):
-                return item
-            # 不要臺南市政府發布 includes the refusal in the notice span.
-            return item._replace(
-                field="publisher",
-                values=values,
-                cue=choice_refusal(prefix, ""),
-            )
-    return item
+    if (
+        item
+        and item.values
+        and (stop >= limit or publisher_tail(text[stop:limit]))
+    ):
+        cue = "undecided" if match["not"] else ""
+        return item._replace(span=(start, stop), cue=cue, bare=False)
+    if match["not"] and not re.search(r"\bor\b", name, re.I):
+        return None
+    return Found((start, limit), "other")
 
 
 def _publisher_lead(prefix: str):

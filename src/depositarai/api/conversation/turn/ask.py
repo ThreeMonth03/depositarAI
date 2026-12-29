@@ -36,7 +36,7 @@ from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
 from .file_polarity import may_refuse
-from .mention_parts import MAX_MENTIONS, Mention, numbered
+from .mention_parts import MAX_MENTIONS, Mention, conditions_of, numbered
 from .place_mentions import names_place
 from .prompts import (
     COUNTS,
@@ -59,6 +59,8 @@ from .roles import (
 from .topic_text import (
     corrected_words,
     linked_subject,
+    named_in,
+    only_conditions,
     own_words,
     switched_words,
     words_beside,
@@ -121,6 +123,8 @@ class Reply:
     base: SearchState | None = None
     # New words that would make the subject too long for one search.
     left_out: str = ""
+    # What the roles number, without the names that are only words.
+    mentions: tuple[Mention, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -343,12 +347,35 @@ def read_reply(
     )
     if not matches_schema(raw, schema):
         raise ValueError("the reply does not match the schema")
+    raw["roles"] = _with_names_as_words(raw, query, mentions)
+    mentions, raw["roles"] = conditions_of(mentions, raw["roles"])
     reply = _decided(raw, query, state, mentions, shown, reading)
+    reply = replace(reply, mentions=mentions)
     topic = reply.topic or ""
     if len(topic) <= MAX_QUERY_CHARS:
         return reply
     words = topic[len((reply.base or state).topic) :].strip()
     return replace(reply, topic=None, left_out=words)
+
+
+def _with_names_as_words(
+    raw: Mapping[str, Any], query: str, mentions: tuple[Mention, ...]
+) -> dict[str, str]:
+    """Believe the topic of a plan before its wish for a catalog name.
+
+    In history of Moon Lab, the name is part of the subject. A message that
+    has only conditions has no subject, so its topic just repeats them.
+    """
+    topic, roles = raw["topic"], raw["roles"]
+    if not topic or only_conditions(query, mentions):
+        return roles
+    return roles | {
+        key: "topic"
+        for key, item in numbered(mentions).items()
+        if (item.bare or item.field == "licence")
+        and roles.get(key) in {"include", "also", "only"}
+        and named_in(item.text, topic)
+    }
 
 
 def _decided(

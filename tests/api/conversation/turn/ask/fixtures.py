@@ -43,5 +43,5 @@ def commit_reply(query, state, *, kind, topic, roles):
     """Read a reply like `replied`, and apply it to the search."""
     reply = replied(query, state, {}, kind=kind, topic=topic, roles=roles)
     return apply_roles(
-        state, read_mentions(query), reply.roles, reply.topic, reply.kind
+        state, reply.mentions, reply.roles, reply.topic, reply.kind
     )

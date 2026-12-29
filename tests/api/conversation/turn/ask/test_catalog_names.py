@@ -1,0 +1,96 @@
+"""Check when a catalog name in the topic of a plan is no filter."""
+
+import json
+
+import pytest
+
+from depositarai.api.conversation.turn.ask import read_reply
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.wire.types import SearchState
+
+PUBLISHERS = ("Moon Lab", "East Lab", "Water", "海星研究所", "甲院")
+
+
+def conditions(query, topic, role="include", **filters):
+    """Read a plan that gives this role to every name of the message."""
+    state = SearchState.model_validate(filters)
+    found = read_mentions(query, publisher_labels=PUBLISHERS)
+    roles = {
+        str(number): role if item.field != "time" else "include"
+        for number, item in enumerate(found, 1)
+    }
+    raw = json.dumps({"topic": topic, "kind": "new_search", "roles": roles})
+    reply = read_reply(raw, query, state, found, {})
+    names = [item.text for item in reply.mentions]
+    return dict(zip(names, reply.roles.values(), strict=True))
+
+
+@pytest.mark.parametrize(
+    ("query", "topic", "expected"),
+    [
+        # The name is a part of the subject.
+        ("history of Moon Lab", "history of Moon Lab", {}),
+        ("海星研究所的歷史", "海星研究所的歷史", {}),
+        ("臺灣的中文教學現況", "中文教學現況", {}),
+        ("moon lab staff numbers", "Moon Lab staff", {}),
+        ("Moon Lab or East Lab history", "Moon Lab or East Lab history", {}),
+        ("甲院或海星研究所的沿革", "甲院或海星研究所的沿革", {}),
+        # The name says who published the data, or in which language.
+        ("tides by Moon Lab", "tides", {"Moon Lab": "include"}),
+        ("氣溫，英文版", "氣溫", {"英文": "include"}),
+        (
+            "tides by Moon Lab or East Lab",
+            "tides",
+            {"Moon Lab or East Lab": "include"},
+        ),
+        # Each name counts for itself, and only as a whole word.
+        ("water levels by Moon Lab", "water levels", {"Moon Lab": "include"}),
+        ("waterfalls by Water", "waterfalls", {"Water": "include"}),
+        # The message has only conditions, so the topic just repeats them.
+        ("Moon Lab", "Moon Lab", {"Moon Lab": "include"}),
+        (
+            "海星研究所的資料",
+            "海星研究所的資料",
+            {"海星研究所": "include"},
+        ),
+        # These words ask for the publisher, whatever the topic says.
+        (
+            "tides published by Moon Lab",
+            "tides published by Moon Lab",
+            {"published by Moon Lab": "include"},
+        ),
+        ("tides by Moon Lab", None, {"Moon Lab": "include"}),
+        # Another condition keeps its own rules.
+        ("floods of 2020", "floods of 2020", {"2020": "include"}),
+    ],
+)
+def test_the_topic_of_a_plan_decides_about_a_name(query, topic, expected):
+    assert conditions(query, topic) == expected
+
+
+def test_a_licence_in_the_topic_is_a_subject():
+    assert conditions("what CC BY means", "what CC BY means") == {
+        "CC BY": "topic"
+    }
+    assert conditions("tides, CC BY", "tides") == {"CC BY": "include"}
+
+
+@pytest.mark.parametrize(
+    ("query", "name"),
+    [
+        ("tides not from Moon Lab", "Moon Lab"),
+        ("不要海星研究所的潮位", "海星研究所"),
+    ],
+)
+def test_an_exclusion_stays_one_with_the_name_in_the_topic(query, name):
+    assert conditions(query, query, "exclude") == {name: "exclude"}
+
+
+@pytest.mark.parametrize("role", ["also", "only"])
+def test_a_name_beside_the_filter_in_force_yields_to_the_topic(role):
+    held = {"mode": "any", "include": ["East Lab"], "exclude": []}
+    query = "history of Moon Lab"
+    assert conditions(query, query, role, publisher=held) == {}
+    assert conditions("tides by Moon Lab", "tides", role, publisher=held) == {
+        "Moon Lab": role
+    }

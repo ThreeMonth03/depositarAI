@@ -24,6 +24,7 @@ from .condition_names import (
     choice_words,
     kept_fields,
     language_values,
+    language_words,
     lifted_fields,
     unknown_limits,
 )
@@ -42,7 +43,12 @@ from .mention_parts import (
 from .operands import Operand, written_operands
 from .period_mentions import _times, _with_civil_dates
 from .place_mentions import INFORMAL_REGION, read_places
-from .publisher_mentions import read_publishers
+from .publisher_mentions import (
+    joined,
+    listed_publishers,
+    read_publishers,
+    standing,
+)
 from .time_cues import asks_only_for_period
 from .wording import exclusion_spans
 
@@ -64,7 +70,8 @@ def read_mentions(
     may have its own role; a repeated place name gets one. The context is
     the caller's verified clock. Without it, a relative period has no values.
     The year is the one in force, which 第二季 or 3月 refers to.
-    Only a publisher phrase can use the current catalog labels.
+    A name from the catalog counts wherever it stands. Without publishing
+    words it is bare, and only the planner can say that it is a condition.
     """
     # A citation's access date and the groups of a UUID are metadata.
     if citation_id(query) or CKAN_UUID.fullmatch(query.lower()):
@@ -74,13 +81,14 @@ def read_mentions(
     text, origin = _with_civil_dates(with_breaks(text), context, year)
     if publisher_names is None:
         publisher_names = names_from_labels(publisher_labels)
-    found = _found(text, context, publisher_names)
+    unquoted = cues._without_quoted_text(text)
+    names = [*listed_publishers(query, unquoted, origin, publisher_names)]
+    found = _found(text, context, names)
     if (paired := paired_fields(text)) and not _is_one_period(found):
         found = [
             item._replace(values=()) if item.field in paired else item
             for item in found
         ]
-    unquoted = cues._without_quoted_text(text)
     found = list(_with_directions(text, sorted(found)))
     # The period and place readers also recognize 以外 as a suffix.
     # In 除了 X 以外，也要 Y it introduces a second value.
@@ -97,7 +105,7 @@ def read_mentions(
         _signed(unquoted, item, following)
         for item, following in zip(found, [*found[1:], None], strict=False)
     ]
-    joined = [
+    listed = [
         first.field == last.field
         and separates_values(text[first.span[1] : last.span[0]])
         for first, last in pairwise(found)
@@ -109,9 +117,10 @@ def read_mentions(
             item.values,
             item.cue,
             anchor=item.anchor,
+            bare=item.bare,
             source=query,
             span=(origin[item.span[0]], origin[item.span[1] - 1] + 1),
-            run=joined[:index].count(False),
+            run=listed[:index].count(False),
             signed=item.signed,
             alone=len(found) == 1 and _is_whole_wish(text, item),
             reversed_range=item.field == "time"
@@ -143,7 +152,7 @@ def _is_one_period(found: Sequence[Found]):
 def _found(
     text: str,
     context: dict[str, str] | None,
-    publisher_names: Mapping[str, tuple[str, ...]],
+    names: Sequence[Found],
 ):
     operands = written_operands(text)
     unquoted = cues._without_quoted_text(text)
@@ -161,11 +170,19 @@ def _found(
     found = [*times, *_files(text, files, refused)]
     found = [item for item in found if item.values or unread([item], kept)]
     conditions = [*found, *chosen, *places_named, *kept]
-    phrases = read_publishers(unquoted, conditions, publisher_names)
+    languages = [
+        Found(span, "language", codes, bare=True)
+        for span, codes in language_words(unquoted)
+    ]
+    asked = [*_other_conditions(unquoted, conditions)]
+    phrases = read_publishers(unquoted, conditions, names)
+    others = [*phrases, *conditions, *asked, *languages]
+    bare = joined(text, standing(text, names, others))
+    phrases += [item for item in bare if item.bare]
     # A place or format inside the label belongs to the publisher.
     found = unread(found, phrases)
     found += phrases
-    found += unread([*chosen, *_other_conditions(unquoted, conditions)], found)
+    found += unread([*chosen, *asked], found)
     named = unread(places_named, [*found, *kept])
     lifted = lifted_fields(unquoted, [item.span for item in named])
     found += named
@@ -177,7 +194,8 @@ def _found(
             found.append(Found(span, field, cue="any"))
     found += kept
     found = [_without_owned_doubt(text, item, found) for item in found]
-    return found + _without_values(unknown_limits(unquoted), found, "other")
+    found += _without_values(unknown_limits(unquoted), found, "other")
+    return found + [*standing(text, languages, found)]
 
 
 def _without_owned_doubt(text: str, item: Found, found: Sequence[Found]):

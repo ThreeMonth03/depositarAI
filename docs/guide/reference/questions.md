@@ -216,6 +216,13 @@ Every change of the code must keep these rules:
    the reader looks for one whole catalog name. The planner gets the phrase and
    possible roles. It sees “one selected” for a saved filter, without the catalog label. It may read a language or a licence, because these names are
    our own, and the numbered titles on the page, as data.
+5. **A name alone is only an offer.** The full name of a publisher and the name of a language
+   get a number wherever they stand, as in “tides by Bay Lab” or 「氣溫，英文版」 (temperatures,
+   in English). They can also be the subject, as in “history of Bay Lab”. Only the planner can
+   tell. If it doesn't call the name a condition, the turn goes on as if the name had no number,
+   and no notice names it. The same happens if the planner calls the name a condition but also
+   writes it in its topic, unless the message has nothing but conditions. A place, a year or a
+   format wins if it explains the words as well.
 
 ## A question about a dataset
 
