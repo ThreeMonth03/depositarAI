@@ -57,8 +57,8 @@ An operator can't change these, because the chart has no setting for them. The p
 privacy tells visitors most of these numbers. The Python programs read them from
 [`limits.json`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/limits.json).
 `tests/test_limits.py` compares that file with this table, with the limits of the web page and
-with most other places that repeat a number. After a change, it names each copy that you have to
-change too.
+with most other places that repeat a number. After a change, run `make format`, which renews the
+copy of the web page. The test then names each copy that you have to change yourself.
 
 **A longer question needs more than a change of this file.** The reranker takes 512 characters too
 (`reranker/contract.py`). The model for the [subject check](questions.md#when-a-message-is-refused)

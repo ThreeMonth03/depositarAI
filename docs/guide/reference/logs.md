@@ -147,7 +147,7 @@ what the visitor did afterwards, and writes `result_click` and `feedback`.
 | `warnings` | Which parts of the search failed: `vector_recall_unavailable`, `rerank_busy`, `rerank_timeout`, `rerank_unavailable`, `translation_unavailable` or `condition_filter_unavailable`. With `conditions_omitted` or `place_exclusion_unapplied`, a filter was left out. Without any of these, an empty list means that nothing was found. `unknown_condition_results_retained` isn't a failure: some descriptions don't say whether they meet a filter. |
 | `stage`, `cause` | Only from the API: [where a search stopped](#why-a-search-failed), and why it had no plan |
 | `scope_outcome` | `search`, `out_of_scope` or `unsafe`. For an answer without a new search, it is the `reason`, such as `catalog_metadata`. It is `null` for other replies. |
-| `scope_verdict`, `second_opinion` | Only from the API: what the [subject check](questions.md#when-a-message-is-refused) and the answer model said, or `failed` if the answer model didn't answer. If the answer model does the subject check too, the first one follows from the second. |
+| `scope_verdict`, `second_opinion` | Only from the API: what the [subject check](questions.md#when-a-message-is-refused) and the answer model said, or `failed` if the answer model didn't answer. The first one is the verdict after [rules](questions.md#when-a-message-is-refused) for titles, code and **Search anyway** have corrected it. If the answer model does the subject check too, the first one follows from the second. |
 | `scope_override` | The visitor searched in spite of a refusal. |
 | `plan_action` | `new_search`, `refine`, `ask_about_identified_record` or `needs_file_contents` |
 | `applied_conditions` | The conditions of the search |

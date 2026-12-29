@@ -555,6 +555,9 @@ A new address such as `/api/example` needs a change in five places:
    defense counts in [collector.alloy].
 5. [endpoints.ts]: call it from the page.
 
+An address outside `/api/` also needs a `location` in the files beside [audit-route.conf], and an
+entry in `BACKEND_PATHS` of `tests/support/web_spec_server.py`, which serves the browser tests.
+
 Then renew the TypeScript types with `make format` and run the tests.
 `test_routes.py` compares Django's addresses and methods with the gateway's.
 `test_request_layers.py` checks the log classes, the browser check and the

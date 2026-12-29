@@ -465,6 +465,8 @@ formats CSV ('CSV',)
    如果你新增了分類，也要檢查 [collector.alloy] 裡統計防護事件的清單。
 5. [endpoints.ts]：從網頁呼叫它。
 
+`/api/` 以外的網址還需要在 [audit-route.conf] 同一個資料夾的設定裡加入 `location`，也要加進 `tests/support/web_spec_server.py` 的 `BACKEND_PATHS`，瀏覽器測試會使用這個伺服器。
+
 接著執行 `make format` 更新 TypeScript 型別，再執行測試。`test_routes.py` 會比對 Django 和 API 閘道的網址及方法。
 `test_request_layers.py` 會檢查紀錄檔分類、瀏覽器驗證和請求大小上限：
 
@@ -561,4 +563,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: e40b38fc2499 -->
+<!-- English: 06137a80a7e1 -->

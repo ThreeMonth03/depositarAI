@@ -165,11 +165,11 @@ publisher has the most datasets, or which years they cover.
 3. Look at the end of the list. If there is more, buttons there show weaker matches and load up
    to ten more results.
 
-If you see **Is a dataset missing here?** after an empty or weak list, the link
-opens a draft email with the catalog version and, if the search has one, its reference.
-Your question isn't in it, so add what you were looking for before sending. While the site
-keeps its records, the reference can help the operator find your question. If you don't want
-that, delete the line.
+If you see **Is a dataset missing here?** after an empty or weak list, the link opens a draft email
+with the catalog version and, if the search has one, its reference. Your question isn't in it, so
+add what you were looking for before sending. While the site keeps its records, the reference can
+help the operator find your question. Each question has one of its own. If there is none, write when
+you searched. If you don't want that, delete the line.
 
 The site searches descriptions, not values. It can find out who measures the temperature of a
 river, but not how warm it was yesterday. After such a question, **Where to look** can name up to

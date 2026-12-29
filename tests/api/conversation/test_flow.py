@@ -748,6 +748,9 @@ def test_the_handbook_names_the_code_in_each_file(suffix):
     sources["types.py"] = _guide_symbols(
         Path("src/depositarai/api/conversation/wire/types.py")
     )
+    sources["web_spec_server.py"] = _guide_symbols(
+        Path("tests/support/web_spec_server.py")
+    )
     missing = []
     # FastAPI examples are on the left of the last table.
     examples = re.sub(r"^\|[^|]+\|", "|", page, flags=re.M)
