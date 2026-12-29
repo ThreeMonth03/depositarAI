@@ -105,10 +105,6 @@ class PendingExtractionFixture(RefreshFixture):
     document_count = 200
     least = 0
 
-    @classmethod
-    def setUpClass(cls):
-        cls.enterClassContext(cls.shared_seed())
-
     def setUp(self):
         super().setUp()
         self.cfg["files"] = {}

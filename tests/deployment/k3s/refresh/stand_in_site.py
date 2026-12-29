@@ -1,5 +1,6 @@
 """A site whose cluster, index and source of data stand in for real ones."""
 
+import atexit
 import copy
 import gzip
 import json
@@ -91,32 +92,39 @@ CAPACITY = {
     "largest_memory_surge": {"cpu_m": 2000, "memory_mi": 512},
 }
 
+# Tests copy these sites, and never change them.
+STARTING_SITES = {}
+
 
 class RefreshFixture(unittest.TestCase):
     document_count = 8
     seed_producer = policy.recipe_source_identity(identity.RECIPE_VERSION)
     record_seed_embedding = True
 
-    seed_template = None
-
     @classmethod
     def setUpClass(cls):
-        cls.enterClassContext(cls.shared_seed())
+        """Take the starting catalog. One process builds each kind once."""
+        kind = (
+            cls.document_count,
+            cls.seed_producer,
+            cls.record_seed_embedding,
+            cls.prepare_rows,
+            cls.seed_vectors,
+        )
+        if kind not in STARTING_SITES:
+            folder = TemporaryDirectory()
+            atexit.register(folder.cleanup)
+            STARTING_SITES[kind] = cls.starting_site(Path(folder.name))
+        cls.seed_template = STARTING_SITES[kind]
 
     @classmethod
-    @contextmanager
-    def shared_seed(cls):
-        """Build the starting catalog once, before any failure is armed."""
-        with TemporaryDirectory() as directory:
-            site = cls()
-            site.root = Path(directory)
-            site.prepare_rows()
-            site.build_seed()
-            cls.seed_template = site
-            try:
-                yield
-            finally:
-                cls.seed_template = None
+    def starting_site(cls, root):
+        """Build the starting catalog before any failure is armed."""
+        site = cls()
+        site.root = root
+        site.prepare_rows()
+        site.build_seed()
+        return site
 
     def prepare_rows(self):
         self.rows = [dataset(i) for i in range(1, self.document_count + 1)]
@@ -169,10 +177,7 @@ class RefreshFixture(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.prepare_rows()
-        if self.seed_template is None:
-            self.build_seed()
-        else:
-            self.copy_seed(self.seed_template)
+        self.copy_seed(self.seed_template)
         bundle = self.bundle
         key = self.root / "key"
         key.write_text(KEY)

@@ -341,23 +341,24 @@ class Night(RefreshFixture):
 
 
 @pytest.fixture(scope="module", autouse=True)
-def seed():
-    with Night.shared_seed():
-        site = Night()
-        try:
-            site.setUp()
-            site.set_window()
-            with private_io.locked_directory(site.root) as fd:
-                refresh_export._write(site.cfg, fd, keep_current=False)
-            template = Night.seed_template
-            shutil.copytree(
-                refresh_export.offered(site.root).parent,
-                refresh_export.offered(template.root).parent,
-            )
-        finally:
-            site.doCleanups()
-        baseline = Operations()
-        yield baseline, exercise(baseline)
+def seed(tmp_path_factory):
+    # This site gets a download too, so no other test may copy it.
+    template = Night.starting_site(tmp_path_factory.mktemp("seed"))
+    Night.seed_template = template
+    site = Night()
+    try:
+        site.setUp()
+        site.set_window()
+        with private_io.locked_directory(site.root) as fd:
+            refresh_export._write(site.cfg, fd, keep_current=False)
+        shutil.copytree(
+            refresh_export.offered(site.root).parent,
+            refresh_export.offered(template.root).parent,
+        )
+    finally:
+        site.doCleanups()
+    baseline = Operations()
+    return baseline, exercise(baseline)
 
 
 def exercise(operations: Operations):
