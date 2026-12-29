@@ -151,6 +151,18 @@ class NightlyVisibilityTests(RefreshFixture):
         self.assertEqual("refreshed", self.run_window()["status"])
         self.check_return(False)
 
+    def test_a_page_change_alone_keeps_the_old_copy_hidden(self):
+        self.withdraw_first()
+        key = self.rows[0]["id"]
+        self.rows[0]["version"] = "2"
+        self.assertEqual("refreshed", self.run_window()["status"])
+        journal = self.state()
+        old = watchdog.catalog_datasets(journal["previous"])[key]
+        new = watchdog.catalog_datasets(journal["active"])[key]
+        self.assertEqual(old.document, new.document)
+        self.assertNotEqual(old.presentation, new.presentation)
+        self.check_return(True, waiting=1)
+
     def test_changed_text_waits_for_the_routed_catalog(self):
         self.withdraw_first()
         self.rows[0]["notes"] = "New public description"

@@ -173,6 +173,19 @@ class ManualChangeTests(VisibilityFixture):
         flush.assert_called_once()
         self.assertEqual(1, len(self.calls))
 
+    def test_an_inaccessible_download_folder_blocks_the_withdrawal(self):
+        self.existing_download()
+        with (
+            patch.object(
+                watchdog.private_io,
+                "open_directory_path",
+                side_effect=PermissionError,
+            ),
+            self.assertRaises(PermissionError),
+        ):
+            watchdog.run({"root": self.root}, watchdog.WITHDRAW, IDS[0])
+        self.assertEqual([], self.calls)
+
     def test_a_changed_list_replaces_the_file_for_download(self):
         file = self.existing_download()
 

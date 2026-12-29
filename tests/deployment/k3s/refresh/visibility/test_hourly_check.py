@@ -351,6 +351,24 @@ class HourlyCheckTests(VisibilityFixture):
         self.assertEqual(1, result["waiting_for_refresh"])
         self.assertEqual({IDS[0]: "private", IDS[1]: "private"}, self.listed())
 
+    def test_a_programming_error_reading_the_standby_stops_the_check(self):
+        self.check(["second", "third"], [visibility.PRIVATE])
+        self.calls.clear()
+        route = watchdog.RoutedInputs(
+            self.active, "eligibility-fixture", {"fetched_at": 50}
+        )
+        with (
+            patch.object(watchdog, "routed_inputs", return_value=route),
+            patch.object(
+                watchdog,
+                "catalog_datasets",
+                side_effect=[datasets(CATALOG), RuntimeError],
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            self.check(CATALOG.values(), [visibility.PUBLIC])
+        self.assertEqual([], self.calls)
+
     def test_confirmations_are_bounded_per_check(self):
         with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
             report = self.check(["first"], [visibility.NOT_FOUND])
