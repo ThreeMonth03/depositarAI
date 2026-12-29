@@ -40,7 +40,6 @@ from depositarai.http_server.request_audit import (
     mark_event,
 )
 from depositarai.website_backend.app import create_app as website
-from depositarai.website_backend.identity import EDGE_PEER_NETWORKS
 from depositarai.website_backend.sessions import SessionError, Sessions
 from tests.support.dataset_fixtures import IDS, KEY, ConversationFixture
 from tests.support.private_files import private_text
@@ -293,7 +292,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
         upstream = FakeUpstream()
         with patch.dict(os.environ, {"DEPOSITAR_APP_EVENTS": "0"}):
             app = website(self.web_settings, upstream)
-        peer = str(EDGE_PEER_NETWORKS[0][1])
+        peer = "10.0.0.27"
         client = self.client(app, edge_headers(), peer=peer)
         session = await client.post("/api/session", json={})
         for version, outcome, signal in (

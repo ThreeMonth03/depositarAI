@@ -19,6 +19,7 @@ from depositarai.conditions.query import (
     classify_parts,
     supplemental_formats,
 )
+from depositarai.environment import is_commit
 from depositarai.reranker.contract import (
     REPLAY_FIELDS,
     ReplayCoverageError,
@@ -421,9 +422,7 @@ def check_turn(
         issues.append("session_version_mismatch")
     issues.extend(_state_condition_issues(state, status, expected_normalized))
     revision = result.get("revision")
-    if type(revision) is not str or not re.fullmatch(
-        r"[0-9a-f]{40}", revision
-    ):
+    if type(revision) is not str or not is_commit(revision):
         issues.append("revision_invalid")
         revision = None
     report["revision"] = revision

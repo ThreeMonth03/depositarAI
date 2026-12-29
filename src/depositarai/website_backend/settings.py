@@ -83,10 +83,7 @@ class WebSettings:
         https = scheme.lower() == "https"
         if https:
             validate_origin("https://" + peer, "WEB_UPSTREAM")
-        if (
-            scheme.lower() != "https"
-            and self.upstream != "http://conversation-api:8000"
-        ):
+        elif self.upstream != "http://conversation-api:8000":
             raise ValueError(
                 "WEB_UPSTREAM: expected https, or the Service of the API"
             )
@@ -115,44 +112,37 @@ class WebSettings:
 
     @classmethod
     def from_environment(cls):
-        upstream_ca_file = os.environ.get("WEB_UPSTREAM_CA_FILE")
-        session_password = os.environ.get("WEB_SESSION_REDIS_PASSWORD_FILE")
-        projected_notice_root = os.environ.get("WEB_PROJECTED_NOTICE_ROOT")
-        summary_mode = os.environ.get("WEB_SUMMARY_MODE_FILE")
         return cls(
             os.environ.get("WEB_ORIGIN", ""),
             os.environ.get("WEB_UPSTREAM", ""),
             Path("/run/secrets/api_key"),
             os.environ.get("SOURCE_REVISION", "development"),
+            # An empty name is a mistake that must not switch the check off.
             edge_secret_file=(
                 Path(os.environ["WEB_EDGE_SECRET_FILE"])
                 if "WEB_EDGE_SECRET_FILE" in os.environ
                 else None
             ),
-            upstream_ca_file=Path(upstream_ca_file)
-            if upstream_ca_file
-            else None,
-            trace_root=(
-                Path(os.environ["WEB_SHARED_SEARCHES_ROOT"])
-                if os.environ.get("WEB_SHARED_SEARCHES_ROOT")
-                else None
-            ),
+            upstream_ca_file=_path("WEB_UPSTREAM_CA_FILE"),
+            trace_root=_path("WEB_SHARED_SEARCHES_ROOT"),
             trace_limits=trace_limits(os.environ),
             session_redis_host=os.environ.get("WEB_SESSION_REDIS_HOST"),
-            session_redis_password_file=(
-                Path(session_password) if session_password else None
+            session_redis_password_file=_path(
+                "WEB_SESSION_REDIS_PASSWORD_FILE"
             ),
             public_origin=os.environ.get("WEB_PUBLIC_ORIGIN"),
-            projected_notice_root=(
-                Path(projected_notice_root) if projected_notice_root else None
-            ),
-            summary_mode_file=Path(summary_mode) if summary_mode else None,
+            projected_notice_root=_path("WEB_PROJECTED_NOTICE_ROOT"),
+            summary_mode_file=_path("WEB_SUMMARY_MODE_FILE"),
             operator=read_operator(os.environ),
             records=RecordSettings.from_environment(os.environ),
             services=read_services(os.environ),
             extensions=read_settings(os.environ.get("WEB_EXTENSIONS_FILE")),
             features=read_features(os.environ),
         )
+
+
+def _path(name: str):
+    return Path(value) if (value := os.environ.get(name)) else None
 
 
 def trace_limits(environment: Mapping[str, str]):

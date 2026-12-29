@@ -46,6 +46,7 @@ class SettingsTests(unittest.TestCase):
             ("SEARCH_API_RERANK_ENABLED", "geheim", "expected 0 or 1"),
             ("SEARCH_API_MANIFEST_SHA256", "geheim", "expected 64 .* 0-9a-f"),
             ("SOURCE_REVISION", "geheim", "expected development or 40 .*"),
+            ("SOURCE_REVISION", "a" * 41, "expected development or 40 .*"),
         ):
             with (
                 self.subTest(name=name, value=value),

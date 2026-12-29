@@ -5,6 +5,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from depositarai.api.shared.config import Settings
+from depositarai.environment import is_commit
 from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
@@ -36,7 +37,7 @@ def publish_replay(result: dict[str, Any], settings: Settings):
     ):
         return
     match = re.fullmatch(r"sha256-([0-9a-f]{64})", settings.bundle_path.name)
-    if match is None or not re.fullmatch(r"[0-9a-f]{40}", settings.revision):
+    if match is None or not is_commit(settings.revision):
         return
     versions = replay.pop("versions")
     if len(versions) != 1 or None in versions:

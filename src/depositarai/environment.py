@@ -32,6 +32,18 @@ def number_fault(value: Any, low: int, high: int):
     return f"expected a whole number from {low} to {high}, found {found}"
 
 
+def read_switch(environment: Mapping[str, str], name: str, default: str = "0"):
+    value = environment.get(name, default)
+    if value not in {"0", "1"}:
+        raise ValueError(f"{name}: expected 0 or 1")
+    return value == "1"
+
+
+def is_commit(text: str):
+    """Tell a commit from "development", which a copy from source reports."""
+    return re.fullmatch(r"[0-9a-f]{40}", text) is not None
+
+
 def trace_ttl_seconds(environment: Mapping[str, str], default: int):
     """Read the retention set on the website for the release journal."""
     raw = environment.get("WEB_TRACE_TTL_SECONDS")
