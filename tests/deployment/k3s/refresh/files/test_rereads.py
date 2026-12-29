@@ -13,6 +13,7 @@ from depositarai.operations.documents import (
     file_turns,
     pending_extraction,
 )
+from tests.support.private_files import private_text
 
 from .stand_in_reader import (
     ROBOTS,
@@ -302,9 +303,10 @@ class RereadTests(PendingExtractionFixture):
             "status": "unreadable",
             "reason": "parse_error",
         }
-        path = self.root / pending_extraction.MEMORY
-        path.write_text(json.dumps({"tried": {pdf["id"]: failed_read}}))
-        path.chmod(0o600)
+        private_text(
+            self.root / pending_extraction.MEMORY,
+            json.dumps({"tried": {pdf["id"]: failed_read}}),
+        )
         self.answer = Mock(side_effect=TimeoutError)
         result, _ = self.night()
         self.assertEqual(1, result["files"]["reread"])
@@ -317,9 +319,10 @@ class RereadTests(PendingExtractionFixture):
         first, second = file_entry(1), file_entry(2)
         self.add_files(first)
         self.add_files(second)
-        path = self.root / pending_extraction.MEMORY
-        path.write_text(json.dumps({"tried": TOO_SLOW_FOR_VERSION_4}))
-        path.chmod(0o600)
+        private_text(
+            self.root / pending_extraction.MEMORY,
+            json.dumps({"tried": TOO_SLOW_FOR_VERSION_4}),
+        )
 
         def stopped(raw):
             raise TimeoutError

@@ -17,6 +17,7 @@ from depositarai.operations.deployment.refresh import record as journal
 from depositarai.operations.deployment.refresh import status
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from tests.support.handbook import PAGES
+from tests.support.private_files import private_text
 
 from .stand_in_list import IDS
 
@@ -45,13 +46,11 @@ def withdraw(tmp_path, monkeypatch, capsys):
     def run(
         answer="", *, record=None, missing=None, dataset_id=IDS[0], **settings
     ):
-        key.write_text("a" * 64)
-        key.chmod(0o600)
+        private_text(key, "a" * 64)
         files = {"root": str(root), "api_key": str(key), "kubeconfig": "k"}
         config.write_text(json.dumps({"seed": {}} | files | settings))
         if record is not None:
-            (root / journal.STATE).write_text(json.dumps(record))
-            (root / journal.STATE).chmod(0o600)
+            private_text(root / journal.STATE, json.dumps(record))
         kubectl = tools / "kubectl"
         kubectl.write_text(f"#!/bin/sh\necho '{answer}' >&2\nexit 1\n")
         kubectl.chmod(0o700)

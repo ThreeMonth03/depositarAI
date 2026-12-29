@@ -27,6 +27,7 @@ from depositarai.operations.deployment.refresh import (
 from depositarai.operations.documents import pending_extraction
 from depositarai.operations.metadata_sync import transport
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
+from tests.support.private_files import private_text
 
 from .stand_in_reader import (
     ROBOTS,
@@ -591,9 +592,7 @@ class NextNightTests(PendingExtractionFixture):
 
 
 def test_a_failed_download_still_stops_the_reader(monkeypatch, tmp_path):
-    key = tmp_path / "key"
-    key.write_text("a" * 64)
-    key.chmod(0o600)
+    key = private_text(tmp_path / "key", "a" * 64)
     cluster = refresh_cluster.Cluster(
         {"api_key": str(key), "kubeconfig": "test"}, 50
     )

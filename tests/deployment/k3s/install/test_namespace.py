@@ -9,6 +9,7 @@ from depositarai.operations.deployment.install import namespace, run
 from depositarai.operations.deployment.refresh.record import FOLDER_LABEL
 from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.k3s.chart.render import validate
+from tests.support.private_files import private_text
 
 from .stand_in_machine import as_new, installed, invoke, refused, render, space
 
@@ -106,8 +107,7 @@ def test_a_new_folder_takes_a_namespace_only_if_the_person_says_so(
     """After a repair, the namespace still has the Secrets of the old site."""
     machine.objects["secret", "password-of-the-old-site"] = {}
     assert "has things of others" in refused(file, machine)
-    (folder / "mark").write_text("new")
-    (folder / "mark").chmod(0o600)
+    private_text(folder / "mark", "new")
     installed(file)
     assert ("secret", "password-of-the-old-site") in machine.objects
 

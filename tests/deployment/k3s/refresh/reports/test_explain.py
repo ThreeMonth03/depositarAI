@@ -14,15 +14,14 @@ from depositarai.operations.deployment.refresh import cluster
 from depositarai.operations.deployment.refresh.explain import _WITHOUT_SEARCH
 from depositarai.transport.http import HTTPResponse
 from tests.support.dataset_fixtures import KEY
+from tests.support.private_files import private_text
 
 ADDRESS = "192.0.2.3"
 
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
-    key = tmp_path / "key"
-    key.write_text(KEY)
-    key.chmod(0o600)
+    key = private_text(tmp_path / "key", KEY)
     config = tmp_path / "refresh-settings.json"
     config.write_text(
         json.dumps({"kubeconfig": "config", "api_key": str(key)})

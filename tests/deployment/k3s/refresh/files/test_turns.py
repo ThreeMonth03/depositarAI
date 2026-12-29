@@ -10,6 +10,7 @@ from depositarai.catalog.resources import canonical_dataset_url
 from depositarai.operations.documents import file_turns
 from depositarai.operations.documents import pending_extraction as queue
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
+from tests.support.private_files import private_text
 
 from .stand_in_reader import (
     TOO_SLOW_FOR_VERSION_4,
@@ -379,9 +380,7 @@ def test_unread_files_precede_retries_without_reader_versions(tmp_path):
         }
         for file in (old, newer)
     }
-    path = tmp_path / "files.json"
-    path.write_text(json.dumps({"tried": tried}))
-    path.chmod(0o600)
+    private_text(tmp_path / "files.json", json.dumps({"tried": tried}))
     with queue._memory(tmp_path) as (memory, _):
         due = file_turns.waiting(
             files, {}, memory["tried"], date(2026, 12, 16)

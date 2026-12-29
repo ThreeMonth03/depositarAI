@@ -22,6 +22,7 @@ from depositarai.operations.deployment.release import (
 )
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release.slot import stored_slot
+from tests.support.private_files import private_text
 
 from .test_capacity import scheduled_pod
 
@@ -588,8 +589,7 @@ class ReleaseFixture(unittest.TestCase):
                 if binding is None
                 else binding
             )
-            journal.write_text(json.dumps(initial))
-            journal.chmod(0o600)
+            private_text(journal, json.dumps(initial))
             if self.after_helm:
                 fake.after_helm.side_effect = lambda: self.after_helm(journal)
             settings = root / "settings.json"

@@ -9,6 +9,7 @@ import pytest
 from depositarai.catalog import embedding
 from depositarai.operations.deployment.release import settings
 from scripts.ci.source.catalog_recipe_output import build_sample
+from tests.support.private_files import private_text
 
 
 def test_catalog_normalization_preserves_path_case_and_rejects_bad_paths(
@@ -71,9 +72,7 @@ def test_embedding_change_stops_before_settings_are_stored(
             "manifest": built["manifest_sha256"],
             "bundle_path": built["bundle_path"],
         }
-        journal = folder / "refresh.json"
-        journal.write_text(json.dumps({"active": active}))
-        journal.chmod(0o600)
+        private_text(folder / "refresh.json", json.dumps({"active": active}))
         files = ("--refresh-root", str(folder))
     if slot and slot != "first":
         # The chart still names the seed. Only the promoted catalog is mounted.

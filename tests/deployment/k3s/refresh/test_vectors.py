@@ -36,6 +36,7 @@ from depositarai.operations.deployment.refresh import (
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse
+from tests.support.private_files import private_text
 
 from .stand_in_site import (
     EXTENT_A,
@@ -81,10 +82,9 @@ class VectorSwitchTests(RefreshFixture):
         binding = self.root / self.routed / access.BINDING_NAME
         if self.routed == "seed":
             binding.parent.mkdir(exist_ok=True)
-            binding.write_text(
-                json.dumps(access._binding(bundle, store.index))
+            private_text(
+                binding, json.dumps(access._binding(bundle, store.index))
             )
-            binding.chmod(0o600)
         client = index.IndexClient.__new__(index.IndexClient)
         client.binding = load_binding(binding, bundle)
         client.bundle, client.excluded = bundle, set()

@@ -22,6 +22,7 @@ from depositarai.operations.deployment.release import (
 )
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.shared.paths import repository_root
+from tests.support.private_files import private_text
 
 from .stand_in_commands import (
     BASELINE,
@@ -82,8 +83,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
 
     def write_binding(self, revision):
         active = {"slot": SLOT, "revision": revision}
-        self.journal.write_text(json.dumps({"active": active}))
-        self.journal.chmod(0o600)
+        private_text(self.journal, json.dumps({"active": active}))
 
     def run_units(self, mode="--refresh-units", *comparison, paths=None):
         out, err = StringIO(), StringIO()

@@ -16,6 +16,7 @@ from depositarai.operations.deployment.refresh import (
 )
 from depositarai.operations.deployment.refresh import record
 from depositarai.transport.http import HTTPResponse, UrllibTransport
+from tests.support.private_files import private_text
 
 POD_IP = "10.91.0.11"
 KEY = "a" * 64
@@ -257,9 +258,7 @@ class ClusterCallTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
-        key = root / "key"
-        key.write_text(KEY)
-        key.chmod(0o600)
+        key = private_text(root / "key", KEY)
         self.pods_path = root / "pods.json"
         kubectl = root / "kubectl"
         fixture = Path(__file__).parents[1] / "fixtures/refresh_kubectl.sh"

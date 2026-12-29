@@ -15,6 +15,7 @@ from unittest.mock import patch
 from depositarai.operations.deployment.refresh import record as refresh_record
 from depositarai.operations.deployment.release import preflight
 from depositarai.operations.shared import persistent_usage
+from tests.support.private_files import private_text
 
 NOW = 2_000_000_000
 GIB = 1024**3
@@ -312,8 +313,7 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(owners[0]["mounts"], [str(self.cache / "embedding")])
         self.assertNotIn(str(self.cache), json.dumps(report))
         self.assertNotIn("workload", json.dumps(report))
-        self.evidence_path.write_text(json.dumps(self.evidence))
-        self.evidence_path.chmod(0o600)
+        private_text(self.evidence_path, json.dumps(self.evidence))
         output = StringIO()
         with (
             patch.object(preflight.time, "time", return_value=NOW),
@@ -331,8 +331,7 @@ class PreflightTests(unittest.TestCase):
         self.evidence["inventory"]["host"]["workloads"] = [
             workload("private", gpus=[GPUS[0]])
         ]
-        self.evidence_path.write_text(json.dumps(self.evidence))
-        self.evidence_path.chmod(0o600)
+        private_text(self.evidence_path, json.dumps(self.evidence))
         self.refusal_path.write_text("previous")
         with patch.object(preflight.time, "time", return_value=NOW):
             output = StringIO()
@@ -394,8 +393,7 @@ class ReleaseSlotTests(unittest.TestCase):
 
     def write_record(self, slot, **extra):
         record = {"active": {"slot": slot}, "service_uid": "fixture", **extra}
-        self.record.write_text(json.dumps(record))
-        self.record.chmod(0o600)
+        private_text(self.record, json.dumps(record))
 
     @staticmethod
     def service(slot):

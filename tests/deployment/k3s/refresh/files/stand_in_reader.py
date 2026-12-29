@@ -28,6 +28,7 @@ from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from depositarai.site import SITE
 from tests.deployment.k3s.refresh.stand_in_site import RefreshFixture
 from tests.metadata_sync.sync_fixture import dataset
+from tests.support.extraction import csv_result
 
 READER_IP = "192.0.2.12"
 ROBOTS = SITE.address + "/robots.txt"
@@ -83,19 +84,13 @@ def file_entry(number, **changes):
 
 def report_of(raw, text="", columns=(), **changes):
     """Answer as the program in the reader does."""
-    return {
-        "schema_version": 1,
-        "status": "ok",
-        "detected_mime": "text/csv" if columns else "application/pdf",
-        "input_sha256": hashlib.sha256(raw).hexdigest(),
-        "columns": list(columns),
-        "text": text,
-        "text_truncated": False,
-        "rows_observed": 1 if columns else None,
-        "rows_complete": False,
-        "may_require_ocr": False,
-        **changes,
-    }
+    pdf = {"detected_mime": "application/pdf", "rows_observed": None}
+    report = csv_result(
+        input_sha256=hashlib.sha256(raw).hexdigest(),
+        columns=list(columns),
+        text=text,
+    )
+    return report | ({} if columns else pdf) | changes
 
 
 class PendingExtractionFixture(RefreshFixture):

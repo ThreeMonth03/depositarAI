@@ -12,6 +12,7 @@ from depositarai.operations.deployment.refresh import (
     status,
 )
 from depositarai.operations.deployment.release import settings, units
+from tests.support.private_files import private_text
 
 COMMIT = "a" * 40
 SLOT = "b" * 16
@@ -71,8 +72,7 @@ class Site:
         )
 
     def write(self, path: Path, data: dict):
-        path.write_text(json.dumps(data))
-        path.chmod(0o600)
+        private_text(path, json.dumps(data))
 
     def run(self, args: list[str], **kwargs: object):
         tool, *words = args

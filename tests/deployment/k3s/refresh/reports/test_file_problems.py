@@ -16,11 +16,11 @@ from depositarai.operations.metadata_sync import transport
 from depositarai.site import SITE
 from tests.deployment.k3s.refresh.files.stand_in_reader import file_entry
 from tests.metadata_sync.sync_fixture import SyncFixture, dataset
+from tests.support.private_files import private_text
 
 
 def save(path: Path, data):
-    path.write_text(json.dumps(data))
-    path.chmod(0o600)
+    private_text(path, json.dumps(data))
 
 
 def attempt(file, status="failed", **changes):

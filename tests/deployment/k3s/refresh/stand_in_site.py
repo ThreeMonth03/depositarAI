@@ -68,6 +68,7 @@ from tests.catalog.test_access import AccessClient
 from tests.catalog.test_direct_writer import VECTOR, RecordingIndex
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.sync_fixture import dataset
+from tests.support.private_files import private_text
 
 SERVICE_IP = "10.91.0.10"
 POD_IP = "10.91.0.11"
@@ -179,9 +180,7 @@ class RefreshFixture(unittest.TestCase):
         self.prepare_rows()
         self.copy_seed(self.seed_template)
         bundle = self.bundle
-        key = self.root / "key"
-        key.write_text(KEY)
-        key.chmod(0o600)
+        key = private_text(self.root / "key", KEY)
         self.cfg = {
             "root": str(self.root),
             "api_key": str(key),

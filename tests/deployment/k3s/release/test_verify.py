@@ -12,6 +12,7 @@ from depositarai.operations.deployment.release import (
     verify,
 )
 from depositarai.operations.deployment.release import run as release
+from tests.support.private_files import private_text
 
 from .stand_in_commands import (
     BASELINE,
@@ -118,9 +119,7 @@ class VersionTests(ReleaseFixture):
     def test_install_checks_the_key_of_its_own_site_without_a_timer(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            key = root / "key"
-            key.write_text("a" * 64)
-            key.chmod(0o600)
+            key = private_text(root / "key", "a" * 64)
             (root / "refresh-settings.json").write_text(
                 json.dumps({"api_key": str(key)})
             )
@@ -153,8 +152,7 @@ class VersionTests(ReleaseFixture):
         }
 
         def read(secret, *, padding=""):
-            key.write_text(secret)
-            key.chmod(0o600)
+            private_text(key, secret)
             settings.write_text(json.dumps({"api_key": str(key)}) + padding)
             row = deployment(ROUTED, OLD, slot=SLOT)
             return verify._version_plan(row, MANIFEST, root)[0]
