@@ -5,11 +5,16 @@ from datetime import date
 
 import pytest
 
+from depositarai.api.conversation.planning import PlannerRetry
 from depositarai.api.conversation.turn import ask
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.ollama import OPTIONS
 from depositarai.operations.evaluation import model_swap, planner_trials
-from depositarai.operations.evaluation.planner_cases import Expected, groups
+from depositarai.operations.evaluation.planner_cases import (
+    Expected,
+    Trial,
+    groups,
+)
 from depositarai.operations.evaluation.turn_roles import RecordedTurn, replay
 from tests.support.dataset_fixtures import with_usual
 
@@ -239,16 +244,36 @@ def test_retry_and_rank_use_production_decisions():
     model = Planner([{"kind": "broken"}, list(answers())[54]])
     row = replay(model, first.turn, production=True)
     assert [call["second_try"] for call in row["calls"]] == [None, "unusable"]
-    assert planner_trials.score(row, first.expected).failures == []
+    score = planner_trials.score(row, first.expected)
+    assert (score.failures, score.unreadable) == ([], 1)
     recording = planner_trials.Recording(
         model_swap.Start.model_construct(request_count=0)
     )
     recording.record(0, first, row, "2026-01-01")
     assert not recording.cases[0].failed
+    assert recording.cases[0].unreadable
     rank = groups()["en"][9].trials[0]
     model = Planner([{"kind": "record_question"}])
     row = replay(model, rank.turn, production=True)
     assert row["record"] == 2
+
+
+def test_only_a_reply_that_nobody_can_read_counts_as_unreadable():
+    wanted = SearchState(topic="owls", formats={"include": ["CSV"]})
+    trial = Trial(
+        RecordedTurn(query="CSV about owls"),
+        Expected(wanted, kind="new_search"),
+    )
+    usable = {"kind": "new_search", "topic": "owls", "roles": {"1": "include"}}
+    model = Planner([{**usable, "topic": None}, usable])
+    row = replay(model, trial.turn, production=True)
+    assert [call["retry_reason"] for call in row["calls"]] == [
+        None,
+        PlannerRetry.NO_TOPIC,
+    ]
+    assert planner_trials.score(row, trial.expected).unreadable == 0
+    row = replay(Planner([usable]), trial.turn, production=True)
+    assert planner_trials.score(row, trial.expected).unreadable == 0
 
 
 def test_only_the_variant_shows_applied_effects():
@@ -413,7 +438,7 @@ def test_replacement_at_same_address_requires_fresh_requests(
 
     monkeypatch.setattr(UrllibTransport, "send", send)
     monkeypatch.setenv("SEARCH_API_ANSWER_ADDRESS", "http://127.0.0.1:11434")
-    for start, image in enumerate("aabb", 1):
+    for start, image in enumerate("aaabbb", 1):
         path = tmp_path / str(start)
         paths.append(path)
         args = [
@@ -424,7 +449,7 @@ def test_replacement_at_same_address_requires_fresh_requests(
             str(start),
         ]
         fixture = list(answers())
-        if start == 4:
+        if start == 6:
             fixture[0] = fixture[2]
         replies = iter(fixture)
         planner_trials.main(args)
@@ -441,11 +466,11 @@ def test_replacement_at_same_address_requires_fresh_requests(
         assert rows[1]["replies"][0]["text"]
         with pytest.raises(FileExistsError):
             planner_trials.main(args)
-    assert len(sent) == 432
+    assert len(sent) == 648
     assert report(capsys)[-1]["correct"] == 107
     first, *rest = model_swap.compare(paths)
     assert first["mark"] == "new_differs"
-    assert first["run"] == 4
+    assert first["run"] == 6
     assert all(row["mark"] == "same" for row in rest)
 
 

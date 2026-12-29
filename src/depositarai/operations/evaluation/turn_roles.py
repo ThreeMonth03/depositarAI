@@ -73,7 +73,12 @@ from depositarai.api.shared.backend_contract import (
     CallDeadline,
 )
 from depositarai.api.shared.config import Settings
-from depositarai.api.shared.model_slots import ModelSlots, current_model_slots
+from depositarai.api.shared.model_calls import ModelCalls
+from depositarai.api.shared.model_slots import (
+    ModelSlots,
+    current_model_slots,
+    model_caller,
+)
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.publishers import names_from_labels
@@ -179,6 +184,7 @@ class _Replay:
         self.hints = hints
         self.think = think
         self.slots = ModelSlots()
+        self.counts = ModelCalls()
         self.calls: list[dict[str, Any]] = []
 
     async def call(
@@ -189,7 +195,10 @@ class _Replay:
         request = PlannerRequest.model_validate(payload)
         if self.hints:
             request = _format_effects(request, self.read)
-        call: dict[str, Any] = {"second_try": request.second_try}
+        call: dict[str, Any] = {
+            "second_try": request.second_try,
+            "retry_reason": self.counts.retry_reason,
+        }
         self.calls.append(call)
         # ModelTransport uses the caller's deadline through the model slot.
         token = current_model_slots.set(self.slots)
@@ -245,9 +254,10 @@ class _Replay:
             started=now,
         )
         if exact is None:
-            _, decision = await PlanSearch().decide(
-                context, judged, turn.shown
-            )
+            with model_caller(None, self.counts):
+                _, decision = await PlanSearch().decide(
+                    context, judged, turn.shown
+                )
         else:
             decision = exact
         row = {

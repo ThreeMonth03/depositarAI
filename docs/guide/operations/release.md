@@ -471,6 +471,30 @@ back](#go-back). We compare each new image with the old one more closely before 
 [Compare a new model image](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#compare-a-new-model-image)
 shows how.
 
+For the comparison, ask the model itself through `kubectl port-forward`. Keep the weights,
+requests and settings fixed. Record the same cases after each fresh start.
+
+- **A language model:** start it three times per image. Before the cases, send a different prompt
+  on each start. Use the same three prompts on both images. Set the temperature to 0 and fix the seed.
+- **The reranker:** start it twice per image.
+
+| Model | What to check before accepting the image |
+| --- | --- |
+| Subject check | Each new start gives each question one of the JSON answers from before. |
+| Answer model | Each new start gives each question the choices and citations of an earlier answer. Free sentences may use other words. Check that each citation supports its sentence. Neither refusals nor unreadable replies may increase. |
+| Reranker | Keep the order, the shown datasets and their relevance. Each score may differ by at most 0.001. |
+| Embedding | Each number may differ by at most 0.00001. Keep the ten nearest datasets for each question in the same order. |
+
+Use [`model_swap`](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#compare-a-new-model-image)
+to compare the recordings. It counts reworded replies in `wording_changed`, and first replies of the
+planner that nobody could read in `unreadable_before` and `unreadable_after`.
+If it returns 2, correct the recordings and compare again.
+
+**If the command returns 1, [go back](#go-back) unless the release notes name the change.**
+Then continue only if every case is `same` or `new_differs`. Go back for `failed` or `old_differs`.
+The exception covers only the change in the notes, and rankings may change only within the limits
+that the notes give. Go back if any other check above fails.
+
 ### After a change of the embedding image
 
 The search compares the vectors of a question with those of the index. Both must come from the same
