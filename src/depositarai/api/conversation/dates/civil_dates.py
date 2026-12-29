@@ -188,7 +188,7 @@ _SHARED_YEAR_MONTH = re.compile(
     rf"(?:\s*(?P<day>{_NUMBER})\s*[日號号])?"
 )
 _SHARED_MONTH_DAY = re.compile(
-    rf"\s*(?:到|至|~|〜|–|—|-)\s*(?P<day>{_NUMBER})\s*[日號号]"
+    rf"\s*(?:到|至|~|～|〜|–|—|-)\s*(?P<day>{_NUMBER})\s*[日號号]"
 )
 _YEAR_TEXT = rf"(?:{_ERA}\s*)?{_NUMBER}\s*年"
 _LUNAR_MONTH = rf"(?:(?:閏|闰)\s*)?(?:正|冬|臘|腊|{_NUMBER})\s*月"
@@ -596,7 +596,9 @@ def _month_bounds(year: int, first: int, last: int):
 def _shared_end(query: str, match: re.Match[str]):
     """Find an end that leaves out the year, or the year and the month."""
     end = _SHARED_YEAR_MONTH.match(query, match.end())
-    if end is None and match["day"]:
+    iso = match["iso"] or ""
+    has_day = match["day"] or iso.count("-") == 2 or iso.count("/") == 2
+    if end is None and has_day:
         end = _SHARED_MONTH_DAY.match(query, match.end())
     return end
 
@@ -604,7 +606,7 @@ def _shared_end(query: str, match: re.Match[str]):
 def _shared_end_value(match: re.Match[str], end: re.Match[str], year: int):
     if end.re is _SHARED_YEAR_MONTH:
         return _civil_value(end, year)
-    month = _civil_value(match, year)[:7]
+    month = _civil_value(match, year).rsplit("-", 1)[0]
     return f"{month}-{number(end['day']):02d}"
 
 

@@ -78,16 +78,18 @@ def test_civil_period(query, phrase, first, last):
         ("2021年4月2日到6月", "2021-04-02", "2021-06"),
         ("2021年4月30日到4月30日", "2021-04-30", "2021-04-30"),
         ("2020年1月1日至2日", "2020-01-01", "2020-01-02"),
+        ("2020/01/01至2日", "2020-01-01", "2020-01-02"),
+        ("2020-01-01至2日", "2020-01-01", "2020-01-02"),
+        ("2020-2-1至2日", "2020-02-01", "2020-02-02"),
+        ("2020年1月1日～2日", "2020-01-01", "2020-01-02"),
         ("民國109年1月1日-31日", "2020-01-01", "2020-01-31"),
     ],
 )
 def test_shared_year_months_give_the_same_coverage_as_the_search(
     query, first, last
 ):
-    check_period(query, query, (first, last))
-    assert stated_civil_periods(query) == {
-        (date_bounds(first)[0], date_bounds(last)[1])
-    }
+    check_period(query, query.replace("～", "~"), (first, last))
+    check_file_period(query, first, last)
 
 
 @pytest.mark.parametrize(
@@ -113,6 +115,10 @@ def test_descending_expanded_periods(query, first, last):
 )
 def test_file_coverage_joins_expanded_periods(query, first, last):
     check_period(query, query, (first, last))
+    check_file_period(query, first, last)
+
+
+def check_file_period(query, first, last):
     row = Resource(
         name="rain.csv",
         format="CSV",
