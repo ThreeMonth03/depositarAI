@@ -29,6 +29,7 @@ from depositarai.operations.metadata_sync.options import SyncPolicy
 from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from tests.metadata_sync.fixtures import keyset_page
+from tests.support.extraction import csv_result
 
 DATASET = "00000000-0000-4000-8000-000000000001"
 RESOURCE = "11111111-1111-4111-8111-111111111111"
@@ -104,18 +105,11 @@ class ResourceEnrichmentTests(unittest.TestCase):
                 "source_sha256": "b" * 64,
             },
             "policy": {"encoding": "utf-8", "header_policy": "first_record"},
-            "result": {
-                "schema_version": 1,
-                "status": "ok",
-                "detected_mime": "text/csv",
-                "input_sha256": content,
-                "columns": ["uniqueColumn42"],
-                "text": "uniqueColumn42\nsecretValue",
-                "text_truncated": False,
-                "rows_observed": 1,
-                "rows_complete": False,
-                "may_require_ocr": False,
-            },
+            "result": csv_result(
+                input_sha256=content,
+                columns=["uniqueColumn42"],
+                text="uniqueColumn42\nsecretValue",
+            ),
         }
 
     def publish(self, profile: Mapping[str, Any] | None = None):

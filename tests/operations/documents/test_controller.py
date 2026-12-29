@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.operations.documents import controller, extractor, source
+from tests.support.extraction import csv_result
 
 from .operator_identity import ROOT_CASES, root_identity
 
@@ -35,18 +36,11 @@ class DocumentProfileTests(unittest.TestCase):
             "source_url_sha256": "c" * 64,
             "cache_hit": True,
         }
-        self.result = {
-            "schema_version": 1,
-            "input_sha256": self.sha,
-            "status": "ok",
-            "detected_mime": "text/csv",
-            "columns": ["pH"],
-            "text": "pH\n7.2",
-            "text_truncated": False,
-            "rows_observed": 1,
-            "rows_complete": False,
-            "may_require_ocr": False,
-        }
+        self.result = csv_result(
+            input_sha256=self.sha,
+            columns=["pH"],
+            text="pH\n7.2",
+        )
 
     def test_a_busy_resource_of_the_work_means_a_busy_state(self):
         with (

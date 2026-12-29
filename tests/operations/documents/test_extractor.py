@@ -14,6 +14,7 @@ from unittest.mock import call, patch
 
 from depositarai.catalog.build import normalize
 from depositarai.operations.documents import controller, extractor
+from tests.support.extraction import csv_result
 
 from .operator_identity import ROOT_CASES, root_identity
 
@@ -25,18 +26,11 @@ IMAGE = {
 
 
 def report(raw=b"station,pH\nA,7.2\n"):
-    return {
-        "schema_version": 1,
-        "status": "ok",
-        "detected_mime": "text/csv",
-        "input_sha256": hashlib.sha256(raw).hexdigest(),
-        "columns": ["station", "pH"],
-        "text": "station: A pH: 7.2",
-        "text_truncated": False,
-        "rows_observed": 1,
-        "rows_complete": False,
-        "may_require_ocr": False,
-    }
+    return csv_result(
+        input_sha256=hashlib.sha256(raw).hexdigest(),
+        columns=["station", "pH"],
+        text="station: A pH: 7.2",
+    )
 
 
 class FakeDocker:

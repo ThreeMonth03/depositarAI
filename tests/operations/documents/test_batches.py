@@ -19,6 +19,7 @@ from depositarai.operations.documents import (
     sets,
     source,
 )
+from tests.support.extraction import csv_result
 
 from .operator_identity import ROOT_CASES, root_identity
 
@@ -40,18 +41,11 @@ class BatchTests(unittest.TestCase):
         self.material.write_bytes(self.raw)
         self.material.chmod(0o600)
         self.sha = hashlib.sha256(self.raw).hexdigest()
-        self.result = {
-            "schema_version": 1,
-            "input_sha256": self.sha,
-            "status": "ok",
-            "detected_mime": "text/csv",
-            "columns": ["pH"],
-            "text": "pH: 7.2",
-            "text_truncated": False,
-            "rows_observed": 1,
-            "rows_complete": False,
-            "may_require_ocr": False,
-        }
+        self.result = csv_result(
+            input_sha256=self.sha,
+            columns=["pH"],
+            text="pH: 7.2",
+        )
         self.bundle, self.manifest, self.ids = self.build(2)
         self.selection = self.root / "selection.json"
         self.selection.write_text(json.dumps(self.ids))
