@@ -769,6 +769,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   queryLength: (max: number) => `Use ${max} characters or fewer.`,
   turnComplete: (text: string) => `Search complete. ${text}`,
   turnFound: (label: string) => `Search complete. ${label}.`,
+  turnListed: (label: string) => `${label} listed below.`,
   turnConditionsUnapplied: (text: string) =>
     `${text} New filters haven’t been applied.`,
   searchAnyway: (query: string) => `Search for “${query}” anyway`,
@@ -778,6 +779,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   viewNext: "View next results",
   undoChange,
   undoChangeLabel: (change: string) => `${undoChange} (${change})`,
+  openCount: "Show these datasets",
   restoreSearch,
   restoreSearchLabel: (version: number, description: string) =>
     `${restoreSearch} (number ${String(version)}): ${description}`,

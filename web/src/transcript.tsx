@@ -131,7 +131,12 @@ function searchAnnouncement(
 ) {
   const { emptyMessage, nothingClose, moreCount, countLabel } = sections;
   const text = nothingClose ? m.noCloseMatch(moreCount) : emptyMessage;
-  const count = text ? m.turnComplete(text) : m.turnFound(countLabel);
+  // It can hold the answer to "how many", of which the cards are a part.
+  const note = result.followup_notice;
+  const found = note
+    ? `${renderNotice(note, m.notices)} ${m.turnListed(countLabel)}`
+    : m.turnFound(countLabel);
+  const count = text ? m.turnComplete(text) : found;
   const omitted = omittedConditionNames(result);
   const warning = omitted.length
     ? m.sentenceEnd(m.filtersOmitted(shortConditionList(omitted)))
@@ -359,6 +364,7 @@ type TranscriptProps = Actions & {
   turns: ReturnType<typeof selectTurns>;
   setOpenResults: Dispatch<SetStateAction<Set<string>>>;
   versions: number[];
+  countVersion: number | undefined;
   progress: ReactNode;
   phase: string;
   helpReply?: SearchMessage;
@@ -377,6 +383,7 @@ export function Transcript({
   turns,
   setOpenResults,
   versions,
+  countVersion,
   progress,
   phase,
   helpReply,
@@ -461,9 +468,30 @@ export function Transcript({
     );
   }
 
+  // A count brings its datasets along. Where the list failed, or with an API
+  // from before that, the page asks for it.
+  function countAction(source: SearchMessage) {
+    const version = source.result?.count_version;
+    // The server keeps a count until it has answered the next question.
+    if (!version || version !== countVersion) return null;
+    return (
+      <button
+        type="button"
+        className="pill"
+        disabled={disabled}
+        onClick={() =>
+          void editConditions({ op: "restore", version }, (t) => t.openCount)
+        }
+      >
+        {m.openCount}
+      </button>
+    );
+  }
+
   function resultsFor(source: SearchMessage) {
     const view = results.get(source.id);
     if (view?.current) return currentResults(source, view);
+    if (source.result?.catalog_count) return countAction(source);
     if (!view && !source.savedSearch) return <AnswerFeedback />;
     const available = goesBack(source);
     if (!available && view?.replaced) return <AnswerFeedback />;

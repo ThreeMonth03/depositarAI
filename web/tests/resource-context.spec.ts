@@ -594,7 +594,10 @@ test("an answer shows each passage from the files as a quote", async ({
 
 function countPage() {
   return {
-    ...results({ cards: sampleCards(1), relevant_count: null }),
+    ...results({
+      cards: sampleCards(1),
+      relevant_count: null,
+    }),
     followup_notice: { text: "有 1 筆資料集符合：格式 CSV。" },
   };
 }
@@ -616,7 +619,11 @@ test("load more repeats a count with its saved scope", async ({ page }) => {
   });
   await ask(page, "有幾筆 CSV 資料集？");
   await expect(page.locator(".result-card")).toHaveCount(10);
-  await page.getByRole("button", { name: "載入更多結果" }).click();
+  // The cards are a part of the number, and a screen reader hears both.
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    `${notice.text} 下方列出 10 筆符合條件。`,
+  );
+  await page.getByRole("button", { name: "看更多結果" }).click();
   await expect(page.locator(".result-card")).toHaveCount(12);
   await expect(page.locator(".assistant").last()).toContainText(notice.text);
 });
@@ -631,9 +638,9 @@ test("a count shows the number and cards in one question", async ({ page }) => {
   await ask(page, "有幾筆 CSV 資料集？");
   await expect(page.locator(".result-card")).toHaveCount(1);
   await expect(page.locator(".assistant")).toContainText("有 1 筆資料集符合");
-  await expect(
-    page.getByRole("button", { name: /查看符合的資料集/ }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "看這些資料集" })).toHaveCount(
+    0,
+  );
   expect(questions).toBe(1);
 });
 
@@ -651,7 +658,7 @@ test("a failed follow-up keeps the count and its list", async ({ page }) => {
   await ask(page, "有幾筆 CSV 資料集？");
   await expect(page.locator(".result-card")).toHaveCount(1);
   await submitWithEnter(page, "有幾筆在宜蘭？");
-  await expect(activeAlert(page)).toContainText("暫時無法");
+  await expect(activeAlert(page)).toContainText("仍是先前的結果");
   await expect(page.locator(".assistant")).toContainText("有 1 筆資料集");
   await expect(page.locator(".result-card")).toHaveCount(1);
   await page.screenshot({
@@ -659,22 +666,32 @@ test("a failed follow-up keeps the count and its list", async ({ page }) => {
   });
 });
 
-test("an older API can still answer a count with text", async ({ page }) => {
-  await fixture(page, (route) =>
-    sendReply(route, {
-      ...textReply("ok", "There is one dataset."),
-      catalog_count: true,
-      count_version: 1,
-    }),
-  );
+test("a count that comes as text opens its datasets on request", async ({
+  page,
+}) => {
+  await fixture(page, async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.version === 0) {
+      await sendReply(route, {
+        ...textReply("ok", "There is one dataset."),
+        catalog_count: true,
+        count_version: 1,
+      });
+      return;
+    }
+    expect(body.edit).toEqual({ op: "restore", version: 1 });
+    await sendReply(
+      route,
+      results({ cards: sampleCards(1), relevant_count: null }),
+    );
+  });
   await page.goto("/?lang=en");
   await submitWithEnter(page, "How many datasets?");
   await expect(page.locator(".assistant")).toContainText(
     "There is one dataset.",
   );
-  await expect(
-    page.getByRole("button", { name: /View matching datasets/ }),
-  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Show these datasets" }).click();
+  await expect(page.locator(".result-card")).toHaveCount(1);
 });
 
 test("withdrawing a shared count keeps the visible list", async ({ page }) => {

@@ -576,6 +576,7 @@ function SearchApp() {
     trace,
     hasSession,
     isOwnRecord,
+    countVersion,
     withdrawTrace,
     notice,
     checkingReply,
@@ -790,6 +791,7 @@ function SearchApp() {
         turns={turns}
         setOpenResults={setOpenResults}
         versions={versions}
+        countVersion={countVersion}
         progress={progress}
         phase={phase}
         helpReply={help?.reply}

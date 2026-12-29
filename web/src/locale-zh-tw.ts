@@ -696,6 +696,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   queryLength: (max: number) => `每次請輸入 ${max} 個字以內。`,
   turnComplete: (text: string) => `搜尋已完成。${text}`,
   turnFound: (label: string) => `找到 ${label}。`,
+  turnListed: (label: string) => `下方列出 ${label}。`,
   turnConditionsUnapplied: (text: string) => `${text} 新條件尚未套用。`,
   searchAnyway: (query: string) => `仍要搜尋「${query}」`,
   earlierSearchQuestion: (topic: string) =>
@@ -704,6 +705,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   viewNext: "查看下一次的結果",
   undoChange,
   undoChangeLabel: (change: string) => `${undoChange}（${change}）`,
+  openCount: "看這些資料集",
   restoreSearch,
   restoreSearchLabel: (version: number, description: string) =>
     `${restoreSearch}（第 ${String(version)} 次）：${description}`,

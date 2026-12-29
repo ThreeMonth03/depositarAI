@@ -44,7 +44,7 @@ import {
 } from "./resume-after-reload";
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
-import { isOwnRecord, useDeletion } from "./shared-search";
+import { isOwnRecord, openCountVersion, useDeletion } from "./shared-search";
 import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
 
@@ -833,6 +833,7 @@ export function useSearchSession(
     trace,
     hasSession: opened !== null || !!recording.closing,
     isOwnRecord: isOwnRecord(recording.closing, opened, trace.status),
+    countVersion: openCountVersion(opened, trace.isWithdrawing),
     withdrawTrace: () => {
       if (recording.closing) {
         if (trace.error) void recording.withdraw(recording.closing);
