@@ -287,6 +287,7 @@ rawQuestionEvents: false
 # To count visits by country, turn on collectCountry in monitoring
 # and give both names here. This needs the public entry and no
 # entryPolicy.observability_access. Leave both empty to skip it.
+# Empty both and release the site before you remove the monitoring.
 countryCollector:
   namespace: ""  # The Kubernetes namespace of the monitoring.
   release: ""  # Its Helm release name.
