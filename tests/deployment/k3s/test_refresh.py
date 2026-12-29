@@ -2433,6 +2433,15 @@ class RefreshTests(RefreshFixture):
             "GET", f"/{self.seed.index}/_mapping"
         )
 
+    def test_preflight_says_that_the_settings_turn_the_refresh_off(self):
+        # install writes none of these for a site without a refresh.
+        for name in ("embedding", "ca", "admin_password"):
+            self.cfg.pop(name)
+        code, report = self.run_cli("--preflight")
+        self.assertEqual((1, "failed"), (code, report["status"]))
+        self.assertEqual("refresh_disabled", report["reason"])
+        self.assertIn("#see-what-is-running", report["next_step"])
+
     def test_interrupted_night_supersedes_the_last_success_in_preflight(self):
         self.set_window()
         self.run_cli("--scheduled")

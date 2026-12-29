@@ -102,6 +102,9 @@ def verify_index(client: OpenSearchClient, release: Mapping[str, Any]):
 def run_preflight(cfg: Mapping[str, Any], progress: refresh_status.Progress):
     """Verify refresh TLS, the routed API and index mapping read-only."""
     progress.stage = "initialize"
+    # Without a refresh, install leaves out the CA and the index password.
+    if "embedding" not in cfg:
+        return {"status": "failed", "reason": "refresh_disabled"}
     reader.limits(cfg)
     with private_io.locked_directory(Path(cfg["root"])) as fd:
         cluster = Cluster(cfg, time.monotonic() + 120)

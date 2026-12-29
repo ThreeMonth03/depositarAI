@@ -691,6 +691,7 @@ class CLIStartupTests(unittest.TestCase):
                 "kubeconfig": "fixture",
                 "api_key": str(root / "key"),
                 "ca": str(root / "ca"),
+                "embedding": {},
             }
             (root / "settings.json").write_text(json.dumps(settings))
             seen.unlink(missing_ok=True)

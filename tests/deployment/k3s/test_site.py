@@ -49,6 +49,7 @@ class Site:
         self.model_env = {}
         self.literal = False
         self.extra = False
+        self.kubeconfig = "/example/config"
         self.chart = yaml.safe_load(
             (settings.CHART / "Chart.yaml").read_bytes()
         )["name"]
@@ -82,7 +83,7 @@ class Site:
 
     def run(self, args: list[str], **kwargs: object):
         tool, *words = args
-        assert kwargs["env"]["KUBECONFIG"] == "/example/config"
+        assert kwargs["env"]["KUBECONFIG"] == self.kubeconfig
         if tool == "systemctl":
             assert "show" in words
             enabled = self.enabled
@@ -519,6 +520,24 @@ def test_releases_from_service(site, capsys):
         "Follow the parts of the handbook for releases."
         in capsys.readouterr().out
     )
+
+
+def test_site_names_the_file_that_led_it_to_the_cluster(
+    site, capsys, monkeypatch, tmp_path
+):
+    kube = tmp_path / ".kube"
+    kube.mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in ("depositarai", "config"):
+        (kube / name).touch()
+        monkeypatch.delenv("KUBECONFIG")
+        site.kubeconfig = str(kube / name)
+        assert report(capsys)["kubeconfig"] == site.kubeconfig
+    assert cli.main(["site"]) == 0
+    assert f"Kubeconfig {site.kubeconfig}\n" in capsys.readouterr().out
+    site.extra = True
+    assert cli.main(["site"]) == 1
+    assert f"Kubeconfig {site.kubeconfig}\n" in capsys.readouterr().out
 
 
 def test_two_sites_require_selection(site, capsys):

@@ -542,6 +542,7 @@ def _show(report: Mapping[str, Any]):
 
     method = report["method"]
     print(f"Follow the parts of the handbook for {method}.")
+    print(f"Kubeconfig {report['kubeconfig']}")
     print(f"Namespace {field('namespace')}  Release {field('release')}")
     print(f"Settings folder {field('settings_folder')}")
     print(
@@ -610,7 +611,9 @@ def _choose(args: argparse.Namespace) -> dict[str, Any]:
         os.environ["KUBECONFIG"] = str(
             other if not default.exists() and other.exists() else default
         )
-    return _select(namespace, args.release, config)
+    # With two files in ~/.kube, this one can lead to another cluster.
+    chosen = {"kubeconfig": os.environ["KUBECONFIG"]}
+    return chosen | _select(namespace, args.release, config)
 
 
 def _select(
@@ -666,5 +669,7 @@ def main(argv: Sequence[str] | None = None):
         for site in report.get("sites", []):
             print(f"Namespace {site['namespace']}  Release {site['release']}")
         show_health({})
+        if chosen := report.get("kubeconfig"):
+            print(f"Kubeconfig {chosen}")
         print(report["hint"])
     return int("method" not in report)
