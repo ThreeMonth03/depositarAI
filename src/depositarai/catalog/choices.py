@@ -160,7 +160,7 @@ CHOICES = (
         "license_id",
         common=True,
         unknown_if_missing=True,
-        gaps=("notspecified",),
+        gaps=("notspecified", "UNKNOWN"),
         # True for the licences that allow any use, also a commercial one.
         groups={"open": "isopen"},
         value_labels=_LICENCE_LABELS,

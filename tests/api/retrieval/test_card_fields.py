@@ -49,6 +49,7 @@ def test_a_card_and_the_filter_see_the_same_licence():
         ("station-1", "", False),
         ("open", "open", False),
         ("notspecified", "License not specified", False),
+        ("UNKNOWN", "UNKNOWN", False),
         ("", "", False),
     )
     built = SealedCatalogFixture(
@@ -95,6 +96,7 @@ def test_a_card_and_the_filter_see_the_same_licence():
         # The catalog drops markup.
         ({"text": "Terms of the station"}, "outside"),
         ({"text": "station-1"}, "outside"),
+        (None, "unknown"),
         (None, "unknown"),
         (None, "unknown"),
         (None, "unknown"),

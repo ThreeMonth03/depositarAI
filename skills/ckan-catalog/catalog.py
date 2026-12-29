@@ -257,7 +257,7 @@ def read_catalog():
             item["files"] = files[key]
             item["license_id"] = record.get("license_id")
             # A title such as "Not specified" cannot supply a missing ID.
-            if fold(item["license_id"]) in ("", "notspecified"):
+            if fold(item["license_id"]) in ("", "notspecified", "unknown"):
                 item["licence"] = item["license_id"] = None
             for name in ("language", "data_type"):
                 if not labels[key][name] and record.get(name):

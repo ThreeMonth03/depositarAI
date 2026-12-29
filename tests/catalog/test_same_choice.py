@@ -59,6 +59,7 @@ DATASETS: dict[str, dict[str, Any]] = {
         "license_id": "notspecified",
         "license_title": "Not specified",
     },
+    "unknown": {"license_id": "UNKNOWN", "license_title": "Unknown"},
     "blank": {
         "organization": {"title": " "},
         "license_id": " ",
@@ -217,6 +218,7 @@ def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
     ("filters", "name", "state"),
     [
         ({"licence": "cc-by"}, "unspecified", "unknown"),
+        ({"licence": "cc-by"}, "unknown", "unknown"),
         ({"licence": "cc-by"}, "blank", "unknown"),
         ({"licence": "cc-by"}, "nothing", "unknown"),
         ({"publisher": "Water Office"}, "nothing", "outside"),

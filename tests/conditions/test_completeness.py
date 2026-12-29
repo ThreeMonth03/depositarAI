@@ -28,6 +28,11 @@ def _file(name="data.csv", **changes):
 # the site found it. A tuple as the first value has the columns of a file.
 CASES = {
     "no licence": ({"license_id": "notspecified"}, "licence", "missing"),
+    "unknown licence": (
+        {"license_id": "UNKNOWN", "license_title": "UNKNOWN"},
+        "licence",
+        "missing",
+    ),
     # The mark alone names no terms.
     "open": (
         {"license_id": "notspecified", "isopen": True},
