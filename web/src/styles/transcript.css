@@ -41,6 +41,13 @@
   flex: none;
 }
 
+@media (max-width: 40rem), (pointer: coarse) {
+  .question-line > button {
+    /* A finger needs 44 px, but the bubble stays as high as its text. */
+    margin-block: calc((1lh - var(--target)) / 2);
+  }
+}
+
 .turn-heading {
   scroll-margin-block-start: var(--space-3);
 }
@@ -86,4 +93,8 @@
   color: var(--ink);
   margin: var(--space-2) 0 0;
   overflow-wrap: anywhere;
+}
+
+.turn-notice + .results {
+  margin-block-start: var(--space-6);
 }
