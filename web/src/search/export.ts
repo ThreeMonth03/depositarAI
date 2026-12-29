@@ -14,12 +14,14 @@ import {
   isPlaceKey,
   safeDatasetUrl,
 } from "../api/endpoints";
+import { isRecord } from "../api/errors";
 import { countyNames, datasetTitle, fileTitle } from "../card-facts";
 import limits from "../generated/limits";
 import { PUBLIC_WARNINGS } from "../generated/public-types";
 import { getMessages } from "../locale";
 import { isAreaPreference } from "../map-area";
 import { EXPANDED_RESULT_LIMIT } from "./result-limits";
+import { isWeakMatch } from "./result-sections";
 
 function citedFile(sentence: OverviewSentence, cards: Card[]) {
   const { sources, resource_id } = sentence;
@@ -120,9 +122,8 @@ export type ResultExportSnapshot = {
 export class ResultExportError extends Error {}
 
 function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new ResultExportError("invalid_metadata");
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) throw new ResultExportError("invalid_metadata");
+  return value;
 }
 
 function text(value: unknown, maximum: number): string {
@@ -344,9 +345,9 @@ export function createResultExport(
         relevance:
           relevant === null
             ? "not_judged"
-            : index < relevant
-              ? "relevant"
-              : "weak",
+            : isWeakMatch(index, relevant)
+              ? "weak"
+              : "relevant",
         licence: licence(card.licence),
         resource_count: card.file_count,
         file_access: card.file_access,

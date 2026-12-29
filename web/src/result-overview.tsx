@@ -9,9 +9,10 @@ import { Caret } from "./foldout-label";
 import type { CsvResourceContext } from "./generated/public-types";
 import { citationStart } from "./graphemes";
 import { localize, useLocale, useMessages } from "./locale";
+import { isPlainClick } from "./plain-click";
 import { cardAnchor, ResourceLanding } from "./result-cards";
 import type { OverviewView } from "./search/messages";
-import type { ResultSections } from "./search/result-sections";
+import { isWeakMatch, type ResultSections } from "./search/result-sections";
 import { overviewAnchor } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
 import {
@@ -23,7 +24,7 @@ import {
 function matchingFiles(cards: Card[], { primary, relevant }: ResultSections) {
   const files = new Map<string, CsvResourceContext>();
   for (const index of primary) {
-    if (relevant !== null && index >= relevant) continue;
+    if (isWeakMatch(index, relevant)) continue;
     for (const file of cards[index].resource_context) {
       if (file.format !== "CSV" || !file.matching_columns) continue;
       if (files.has(file.url) || !safeDatasetUrl(file.url)) continue;
@@ -160,9 +161,10 @@ function Citation({
         m.overviewSource(rank, cards[rank - 1]?.title ?? "") +
         (detail ? `. ${detail}` : "")
       }
-      onClick={({ currentTarget, ctrlKey, metaKey, shiftKey, altKey }) => {
-        if (ctrlKey || metaKey || shiftKey || altKey) return;
-        onRevealCard(currentTarget.hash.slice(1), sentence, currentTarget.id);
+      onClick={(event) => {
+        if (!isPlainClick(event)) return;
+        const { hash, id } = event.currentTarget;
+        onRevealCard(hash.slice(1), sentence, id);
       }}
     >
       [{rank}]

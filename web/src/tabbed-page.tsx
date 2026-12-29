@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { FindableGroup } from "./findable-group";
 import { useLocale, useMessages } from "./locale";
 import { PageLanguage } from "./page-parts";
+import { followHere } from "./plain-click";
 import { SiteFooter, SiteHeader } from "./site-chrome";
 
 export type Section = { id: string; heading: string; content: ReactNode };
@@ -16,20 +17,6 @@ export type PageGroup = {
   /** Addresses of sections that belong here, but that this site may not have. */
   otherAddresses?: readonly string[];
 };
-
-/** Take over a plain click, and leave clicks that open a new tab alone. */
-export function followHere(event: MouseEvent<HTMLAnchorElement>) {
-  if (
-    event.button ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  )
-    return false;
-  event.preventDefault();
-  return true;
-}
 
 /** Count the history entries that the tabs added since the page was opened. */
 export function tabSteps() {

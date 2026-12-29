@@ -3,9 +3,12 @@ import { expect, test } from "@playwright/test";
 import type { TurnResult } from "../src/api/endpoints";
 import { overviewSources } from "../src/api/turn";
 import { getLocale, getMessages, setLocale } from "../src/locale";
-import { missingDatasetLink } from "../src/search/missing-dataset-link";
 import { countAnswer } from "../src/search/notices";
-import { mapCounts, resultSections } from "../src/search/result-sections";
+import {
+  isWeakMatch,
+  mapCounts,
+  resultSections,
+} from "../src/search/result-sections";
 import { results, sampleCards } from "./english-fixture";
 
 test("the count names only what surely fits", async () => {
@@ -109,16 +112,14 @@ test("an empty keyword fallback can be retried with or without filters", async (
       cards: [],
       relevant_count: null,
       warnings: ["vector_recall_unavailable"],
-      data_version: "data-" + "a".repeat(24),
     }).search!;
-    const email = ["help", "example.test"].join("@");
     for (const applied_conditions of [search.applied_conditions, null]) {
       const empty = { ...search, applied_conditions };
       const sections = resultSections(empty);
       expect(sections.emptyMessage).toBe(
         "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
       );
-      expect(missingDatasetLink(empty, email)).toBeUndefined();
+      expect(sections.incomplete).toBe(true);
     }
     await setLocale("zh-TW");
     expect(resultSections(search).emptyMessage).toBe(
@@ -384,20 +385,15 @@ test("datasets that match every filter are only far from the topic", async () =>
   }
 });
 
-test("an incomplete check cannot claim no match or invite a report", async () => {
+test("an incomplete check cannot claim no match", async () => {
   const previous = getLocale();
-  const email = ["help", "example.test"].join("@");
-  const empty = results({
-    cards: [],
-    relevant_count: null,
-    data_version: "data-" + "a".repeat(24),
-  }).search!;
+  const empty = results({ cards: [], relevant_count: null }).search!;
   try {
     for (const locale of ["en", "zh-TW"] as const) {
       await setLocale(locale);
       const m = getMessages();
       expect(resultSections(empty).emptyMessage).toBe(m.noFilteredResults);
-      expect(missingDatasetLink(empty, email)).toBeDefined();
+      expect(resultSections(empty).incomplete).toBe(false);
       const partial = {
         ...empty,
         warnings: ["condition_filter_unavailable" as const],
@@ -410,7 +406,7 @@ test("an incomplete check cannot claim no match or invite a report", async () =>
         relevant_count: 0,
         warnings: ["vector_recall_unavailable" as const],
       };
-      expect(missingDatasetLink(weak, email)).toBeUndefined();
+      expect(resultSections(weak).incomplete).toBe(true);
       const original = results(empty);
       for (const result of [
         { ...original, status: "degraded" as const },
@@ -478,4 +474,13 @@ test("only a complete or degraded empty search offers other words", () => {
       }),
     ),
   ).toBe(false);
+});
+
+test("the datasets after those that fit are weaker matches", () => {
+  const weak = (relevant: number | null) =>
+    [0, 1, 2].map((index) => isWeakMatch(index, relevant));
+  expect(weak(1)).toEqual([false, true, true]);
+  expect(weak(0)).toEqual([true, true, true]);
+  // Without scores nothing is judged either way.
+  expect(weak(null)).toEqual([false, false, false]);
 });

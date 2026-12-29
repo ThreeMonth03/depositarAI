@@ -79,7 +79,6 @@ function conditionCaption(result: TurnResult): string | null {
 type PlaceEditor = {
   onEdit: SubmitEdit;
   disabled: boolean;
-  canChoosePlace: boolean;
 };
 
 function PlaceButtons({
@@ -137,7 +136,7 @@ function NoticeLines({
   const m = useMessages();
   return notices.map((notice, index) => {
     if (
-      editor?.canChoosePlace &&
+      editor &&
       hasNoticeCode(notice, "ambiguous_place") &&
       notice.params.codes?.length &&
       notice.params.codes.every((code) => areaLabel(`county:${code}`, m))

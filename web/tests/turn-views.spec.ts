@@ -449,7 +449,7 @@ test("views share one grouping and keep distinct newest turns", () => {
   const view = selectTurns(messages, new Set(["1"]));
   expect(visits).toBe(2);
   expect(view.latest).toBe(latest);
-  expect(view.conditionTurn).toBe(reply);
+  expect(view.latestReply).toBe(reply);
   expect(view.latestResult).toBe(second);
   expect(view.results.get("1")).toMatchObject({
     announce: false,

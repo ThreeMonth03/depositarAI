@@ -648,7 +648,7 @@ function SearchApp() {
     return (
       verification?.condition &&
       turns.latestResult &&
-      turns.conditionTurn?.conditionEditor
+      turns.latestReply?.conditionEditor
     );
   }
   const showConditionAccess = conditionAccess();

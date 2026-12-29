@@ -196,6 +196,7 @@ function DownloadItems({
   const [error, setError] = useState<
     "exportUnavailable" | "exportTooLarge" | "exportFailed" | ""
   >("");
+  // The menu can draw again on its own after the search has ended.
   const available = snapshot !== null && canExport?.(snapshot) === true;
 
   function download(format: "csv" | "json" | "ris") {

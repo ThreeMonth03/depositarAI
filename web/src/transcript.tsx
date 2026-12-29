@@ -413,7 +413,7 @@ export function Transcript({
   searchAnyway,
 }: TranscriptProps) {
   const m = useMessages();
-  const { messages, latest, latestResult, conditionTurn, results } = turns;
+  const { messages, latest, latestResult, latestReply, results } = turns;
   const undo = undoTarget(turns, versions);
   const goesBack = (source: SearchMessage) =>
     source !== latestResult && versions.includes(source.searchVersion ?? 0);
@@ -432,8 +432,8 @@ export function Transcript({
     });
   }
   function currentResults(source: SearchMessage, view: ResultView) {
-    const tools = conditionTurn?.conditionEditor;
-    const state = conditionTurn?.result?.state;
+    const tools = latestReply?.conditionEditor;
+    const state = latestReply?.result?.state;
     const question = view.editQuestion;
 
     return (
@@ -469,11 +469,10 @@ export function Transcript({
             ? {
                 state,
                 tools,
-                removedBox: conditionTurn.removedBox,
+                removedBox: latestReply.removedBox,
                 disabled,
                 notice: conditionNotice,
                 onEdit: editCurrent,
-                canChoosePlace: view.canChoosePlace,
               }
             : undefined
         }

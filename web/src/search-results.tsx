@@ -137,7 +137,6 @@ type ConditionEditor = {
   disabled: boolean;
   notice?: ReactNode;
   onEdit: SubmitEdit;
-  canChoosePlace: boolean;
 };
 
 function ListEnd({
@@ -151,7 +150,7 @@ function ListEnd({
 }) {
   const m = useMessages();
   const { showMore, sections } = view;
-  const retryCheck = sections.checkFailed && view.canChoosePlace;
+  const retryCheck = sections.checkFailed && view.isLatestReply;
   if (!editor || !(showMore || retryCheck)) return null;
   return (
     <button
@@ -819,7 +818,7 @@ export function Results({
         />
       </KeepListInPlace>
       <ResultNotices
-        editor={conditionEditor}
+        editor={view.isLatestReply ? conditionEditor : undefined}
         result={result}
         unconfirmed={filters.unconfirmed}
         canRestore={Boolean(canRestore)}

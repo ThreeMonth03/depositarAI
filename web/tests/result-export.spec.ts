@@ -894,6 +894,20 @@ test("expiry clears export state and each successful Blob URL is revoked once", 
   await expect(exportOption(page, "JSON")).toHaveCount(0);
 });
 
+test("the menu offers no file after an unnoticed end", async ({ page }) => {
+  await page.clock.install();
+  await mockWebsite(page);
+  await page.goto("/");
+  await ask(page, defaultQuestion);
+  await exportMenu(page).press("Enter");
+  await expect(exportOption(page, "CSV")).toBeEnabled();
+  // The time goes on without a timer, as in a computer that slept.
+  await page.clock.setSystemTime(Date.now() + 60 * 60_000);
+  await exportOption(page, "JSON").press("Enter");
+  await expect(activeAlert(page)).toBeVisible();
+  await expect(exportOption(page, "CSV")).toBeDisabled();
+});
+
 test("owner restoration clears a previously authorized export", async ({
   page,
 }) => {

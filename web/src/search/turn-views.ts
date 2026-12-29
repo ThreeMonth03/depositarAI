@@ -37,7 +37,8 @@ export type ResultView = {
   announce: boolean;
   canRetry: boolean;
   showMore: boolean;
-  canChoosePlace: boolean;
+  /** Whether it came with the newest reply, which holds the conditions. */
+  isLatestReply: boolean;
 };
 
 function canRequestSummary(overview: SearchMessage["overview"]) {
@@ -92,13 +93,13 @@ function topicOf({ state, status }: TurnResult, question = "") {
 
 function resultFilters(
   result: ResultView["result"],
-  conditionTurn?: SearchMessage,
+  latestReply?: SearchMessage,
   question?: string,
 ) {
   const { search } = result;
   const editor =
-    conditionTurn?.conditionEditor && conditionTurn.result
-      ? conditionTurn
+    latestReply?.conditionEditor && latestReply.result
+      ? latestReply
       : undefined;
   const { chips, appliedCount } = resultChips(
     result,
@@ -119,13 +120,13 @@ function resultFilters(
 function resultDetails(
   result: ResultView["result"],
   current: boolean,
-  conditionTurn?: SearchMessage,
+  latestReply?: SearchMessage,
   question?: string,
   typed?: string,
 ) {
   const filters = resultFilters(
     result,
-    current ? conditionTurn : undefined,
+    current ? latestReply : undefined,
     typed,
   );
   const { choices, topicOnlyOffer } = filters.relaxChoices;
@@ -167,10 +168,10 @@ function resultView(
   replaced: boolean,
   visible: boolean,
   announcing: SearchMessage | undefined,
-  conditionTurn: SearchMessage | undefined,
+  latestReply: SearchMessage | undefined,
 ): ResultView {
   const { search, status } = result;
-  const canChoosePlace = message === conditionTurn;
+  const isLatestReply = message === latestReply;
   const wording = editWording(message, result);
   return {
     result,
@@ -178,7 +179,7 @@ function resultView(
     ...resultDetails(
       result,
       current,
-      conditionTurn,
+      latestReply,
       wording.editQuestion,
       message.question,
     ),
@@ -188,8 +189,8 @@ function resultView(
     summaryLink: visible ? summaryLink(message) : undefined,
     announce: current && announceSummary(message, announcing),
     canRetry: current && canRequestSummary(message.overview),
-    showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),
-    canChoosePlace,
+    showMore: isLatestReply && status === "ok" && canLoadMore(message, search),
+    isLatestReply,
   };
 }
 
@@ -226,7 +227,8 @@ export function selectTurns(
   const announcing = latest?.superseded ? undefined : latest;
   const newestFirst = [...messages].reverse();
   const latestResult = newestFirst.find((item) => item.result?.search);
-  const conditionTurn = newestFirst.find((item) => item.role === "assistant");
+  // Only its filters can change. It can also be a text without a list.
+  const latestReply = newestFirst.find((item) => item.role === "assistant");
   let replaced = false;
   for (const message of newestFirst) {
     const { id, result } = message;
@@ -239,7 +241,7 @@ export function selectTurns(
       replaced,
       !replaced && (current || openResults.has(id)),
       announcing,
-      conditionTurn,
+      latestReply,
     );
     results.set(id, view);
     // Load more replaces the preceding list, even if it was open.
@@ -252,7 +254,7 @@ export function selectTurns(
     latestQuestion: editableQuestion(newestFirst),
     announcing,
     latestResult,
-    conditionTurn,
+    latestReply,
     results,
   };
 }
