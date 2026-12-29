@@ -34,10 +34,11 @@ export const english = ({ features }: Facts) => ({
       <p data-promise="link-leaves-no-question">
         The {features.literal_search ? "search text" : "question"} stands behind
         the “#” in the address, and browsers don’t send this part to the site.
-        The connection logs can show that somebody opened a page, but not this
-        text. There is a search record, as of any other search, once somebody
-        sends it. After the link is opened, the text disappears from the address
-        bar, but it may stay in the history of the browser.
+        If somebody opens the link, the connection logs can show that a page was
+        opened, but not this text. As for any other search, a search record is
+        made only when somebody sends it. After the link is opened, the text
+        disappears from the address bar, but it may stay in the history of the
+        browser.
       </p>
     </>
   ),

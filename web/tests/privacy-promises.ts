@@ -71,7 +71,7 @@ export const promisedWords = {
     "logs-without-address":
       "The logs contain no IP address, browser version, full address of a page, question or cookie.",
     "link-leaves-no-question":
-      "The question stands behind the “#” in the address, and browsers don’t send this part to the site. The connection logs can show that somebody opened a page, but not this text. There is a search record, as of any other search, once somebody sends it. After the link is opened, the text disappears from the address bar, but it may stay in the history of the browser.",
+      "The question stands behind the “#” in the address, and browsers don’t send this part to the site. If somebody opens the link, the connection logs can show that a page was opened, but not this text. As for any other search, a search record is made only when somebody sends it. After the link is opened, the text disappears from the address bar, but it may stay in the history of the browser.",
     "no-outside-service":
       "The search and the AI summary run on servers that we manage, and no question is sent to an outside AI service. The site has no advertising and uses no third-party analytics service.",
   },
