@@ -74,11 +74,16 @@ value() { # Read a value of the last release.
     jq -r "$1"
 }
 
-runs() { # Whether the site runs this version of the clone
+runs() { # Whether Helm and the website have this version, and Helm itself is the right one
   local installed version
   installed=$(value .sourceRevision)
   version=$(git -C "$HOME/depositarAI" rev-parse "$1")
   [[ $installed == "$version" ]]
+  kubectl --namespace "$SITE_NAMESPACE" get deployment web --output json |
+    jq --exit-status --arg version "$version" '.spec.template.spec.containers[0].env |
+      any(.name == "SOURCE_REVISION" and .value == $version)'
+  version=$(helm version --template '{{slice .Version 1}}')
+  grep --line-regexp "helm_version=$version" "$HOME/depositarAI/scripts/ci/install/tools.env"
 }
 
 index_ready() { # Whether the index gets ready within this time

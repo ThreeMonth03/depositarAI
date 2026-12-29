@@ -67,7 +67,7 @@ monitoring_logs() { # The page prints them for a Pod that doesn't start. Leave o
   monitoring_page '5. Install it' 2 | sed "s/$password/PASSWORD/g"
 }
 
-monitoring() {
+monitoring_before() {
   names
   monitoring_page 'Monitor a small site'
   earlier_chart "$HOME/earlier"
@@ -83,6 +83,12 @@ monitoring() {
   monitoring_page '5. Install it'
   alarm firing
   kept > "$HOME/kept"
+}
+
+monitoring() {
+  names
+  monitoring_page 'Monitor a small site'
+  trap monitoring_logs EXIT
   # Somebody can have lost the file with the settings.
   mv "$OBS_SITE_VALUES" "$HOME/lost.yaml"
   cd "$HOME/depositarAI"

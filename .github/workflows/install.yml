@@ -8,12 +8,16 @@ on:
   schedule:
     - cron: '23 5 * * 3'
   workflow_dispatch:
+    inputs:
+      update:
+        description: Install the version before first, and update it
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: install-${{ github.ref }}-${{ github.sha }}
+  group: install-${{ github.ref }}-${{ github.sha }}-${{ inputs.update }}
 
 jobs:
   install:
@@ -25,4 +29,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Install a site on an empty machine
+        env:
+          UPDATE: ${{ inputs.update }}
         run: bash scripts/ci/ci.sh install

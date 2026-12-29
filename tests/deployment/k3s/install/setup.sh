@@ -48,14 +48,19 @@ machine() { # As the page says, on a machine that has nothing of the site yet
   fi
   cd "$HOME/depositarAI"
   git fetch --quiet --tags origin
-  git switch --quiet --detach origin/main
-  bash scripts/operations/k3s-release-tools.sh "$HOME/depositarai-tools"
+  [[ ${UPDATE-} == true ]] || use origin/main
   follow 'Close the ports'
   sudo ufw status verbose
   follow 'Install Kubernetes'
   # k3s can't answer this in its first seconds.
   timeout 120 bash -c 'until sudo k3s secrets-encrypt status; do sleep 2; done' |
     grep -F 'Encryption Status: Enabled'
+}
+
+use() { # Take this version of the code, with its tools.
+  cd "$HOME/depositarAI"
+  git switch --quiet --detach "$1"
+  bash scripts/operations/k3s-release-tools.sh "$HOME/depositarai-tools"
 }
 
 settings() { # What a person writes into the example of a version. Only the last site has a refresh.
@@ -86,7 +91,7 @@ stand_ins() {
     sleep 1
   done
   listeners > "$HOME/listeners"
-  settings origin/main
+  settings HEAD
   install -m 0600 "$folder/model-key.txt" "$HOME/model-key.txt"
   names
   follow 'Store the key'
