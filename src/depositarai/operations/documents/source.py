@@ -286,17 +286,14 @@ def acquire(
     cache_root: str | Path,
     resource: Mapping[str, Any],
     *,
-    refresh: bool = False,
     now: int | None = None,
 ):
     """Reuse a verified fresh body, or acquire and publish one complete file.
 
     ``acquired_at`` is the original UTC epoch second on a cache hit. TTL reuse
-    does not claim that the source was checked again. Refresh replaces only the
-    source receipt; earlier content-addressed bodies remain available.
+    does not claim that the source was checked again. A later one replaces only
+    the source receipt; earlier content-addressed bodies remain available.
     """
-    if type(refresh) is not bool:
-        raise SourceError("document_source_options_invalid")
     now = int(time.time()) if now is None else now
     if type(now) is not int or now < 0:
         raise SourceError("document_source_clock_invalid")
@@ -310,7 +307,6 @@ def acquire(
                 raise SourceError("document_cache_clock_invalid")
             if (
                 record is None
-                or refresh
                 or now - record["acquired_at"] >= CACHE_TTL_SECONDS
             ):
                 hit = False

@@ -10,6 +10,7 @@ import yaml
 
 from depositarai import model_policy
 from depositarai.catalog import embedding
+from depositarai.operations.deployment import storage
 from depositarai.operations.deployment.install import inputs, run
 from depositarai.operations.deployment.release.retired_settings import RENAMES
 from tests.deployment.k3s.chart.render import (
@@ -19,6 +20,7 @@ from tests.deployment.k3s.chart.render import (
 
 from .stand_in_machine import (
     EXAMPLE,
+    installed,
     invoke,
     visitor_settings,
 )
@@ -118,6 +120,39 @@ def test_preview_asks_for_the_folder_that_is_missing(
     monkeypatch.setattr(shutil, "disk_usage", Mock(side_effect=OSError))
     _, out, _ = invoke(file, "--check")
     assert f"60 GB free for {folder}.\nThis folder can't be measured" in out
+
+
+@pytest.mark.parametrize("own_disk", [False, True])
+def test_install_finds_the_disk_of_images_that_only_root_may_enter(
+    machine, file, folder, monkeypatch, own_disk
+):
+    agent = folder.parent / "k3s/agent"
+    images = agent / "containerd"
+    images.mkdir(parents=True)
+    monkeypatch.setenv("K3S_IMAGE_STORE", str(images))
+    original = Path.stat
+
+    def stat(path, **options):
+        # CI runs the tests as root, whom no folder refuses.
+        if path == images:
+            raise PermissionError(13, "Permission denied", str(path))
+        return original(path, **options)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    mounts = folder.parent / "mountinfo"
+    disk = images if own_disk else "/"
+    mounts.write_text(f"1 1 8:1 / {disk} rw - ext4 disk rw\n")
+    monkeypatch.setattr(storage, "MOUNTS", mounts)
+    # With a disk of its own, the folder above says nothing about it.
+    measured = str(images if own_disk else agent)
+    _, out, _ = invoke(file, "--check")
+    assert f"12 GB for {measured}." in out
+    assert ("The images come to the same disk." in out) != own_disk
+    installed(file)
+    assert machine.image_disks == {
+        "model check": measured,
+        "release": measured,
+    }
 
 
 def test_preview_names_the_inaccessible_site_folder(

@@ -212,8 +212,9 @@ class PublicEntryStorageFailureTests(
         started = self.started_at("antibot")
         counters = self.redis("DBSIZE", succeeds=False)
         # Anubis keeps 10,000 checks, so these replace all the others.
+        # Anubis uses the network of the edge.
         self.run_beside(
-            "antibot", "network", "open_checks.py", "10000", timeout=180
+            "public-edge", "network", "open_checks.py", "10000", timeout=180
         )
         redeemed = self.probe("verify", oldest, {"redeem_only": True})
         self.assertEqual(redeemed["status"], 503)

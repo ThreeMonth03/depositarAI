@@ -27,39 +27,6 @@ ASSET_ROOT = repository_root() / "deploy/config/public-entry/antibot"
 POLICY = ASSET_ROOT / "policy.json"
 
 
-def _replace_directive(
-    nginx: str, old: str, new: str, *, required: bool = True
-):
-    if required and nginx.count(old) != 1:
-        raise ValueError("k3s_asset_contract_changed")
-    return nginx.replace(old, new)
-
-
-def _mtls_gateway(nginx: str, host: str, *, required: bool):
-    # Anubis listens within the edge sandbox.
-    nginx = nginx.replace("http://antibot:8923", "http://127.0.0.1:8923")
-    # Authenticate both ends of the hop to APISIX.
-    mount = tls.MOUNT_ROOT
-    nginx = _replace_directive(
-        nginx,
-        "set $gateway http://public-entry:9080;",
-        f"""set $gateway https://{host}:9443;
-        proxy_ssl_certificate {mount}/public-edge.pem;
-        proxy_ssl_certificate_key {mount}/public-edge.key;
-        proxy_ssl_trusted_certificate {mount}/ca.pem;
-        proxy_ssl_name public-entry;
-        proxy_ssl_server_name on;
-        proxy_ssl_verify on;""",
-        required=required,
-    )
-    return _replace_directive(
-        nginx,
-        "public-entry:9443 $http_authorization;",
-        f"{host}:9443 $http_authorization;",
-        required=required,
-    )
-
-
 def _abuse_assets(networks: Sequence[str]):
     base = (proxy_tls_config.ASSETS / proxy_tls_config.ABUSE_SCRIPT).read_text(
         encoding="utf-8"
@@ -88,26 +55,14 @@ def _abuse_assets(networks: Sequence[str]):
 
 def render_challenge_assets(
     public_origin: str,
-    proxy_sources: Sequence[str],
     *,
-    mode_enabled: bool,
-    audit_peer: str | None = None,
+    dns_resolver: str,
     abuse_allowlist: Sequence[str] = (),
     observability_access: bool = False,
-    mtls_gateway: str | None = None,
-    dns_resolver: str | None = None,
     title: str = "depositar AI",
 ):
     """Render Anubis and edge policy for the supplied ingress transport."""
     origin = urlsplit(public_origin)
-    if audit_peer is not None:
-        ipaddress.ip_network(audit_peer, strict=True)
-    for cidr in proxy_sources:
-        # Never interpolate unparsed configuration into nginx directives.
-        ipaddress.ip_network(cidr, strict=True)
-    trusted = "\n".join(
-        "    set_real_ip_from " + cidr + ";" for cidr in proxy_sources
-    )
     template = (ASSET_ROOT / "nginx.conf.template").read_text(encoding="utf-8")
     abuse_source, abuse_config = _abuse_assets(abuse_allowlist)
     for key, value in {
@@ -117,8 +72,8 @@ def render_challenge_assets(
         "FILE_RATE": str(FILE_LIMIT["rate"]),
         "FILE_BURST": str(FILE_LIMIT["burst"]),
         "POST_ONLY": "|".join(POST_ONLY_APIS),
-        "TRUSTED_PROXIES": trusted,
-        "AUDIT_PEER": f"        {audit_peer} 1;" if audit_peer else "",
+        "DNS": str(ipaddress.IPv4Address(dns_resolver)),
+        "TLS": tls.MOUNT_ROOT,
         "ABUSE": proxy_tls_config.abuse_config().replace(
             "@ABUSE_SCRIPT@", "/etc/nginx/abuse.js"
         ),
@@ -128,7 +83,7 @@ def render_challenge_assets(
             if observability_access
             else ""
         ),
-        "MODE_OPEN": MODE_OPEN_FILE if mode_enabled else "",
+        "MODE_OPEN": MODE_OPEN_FILE,
         "MAINTENANCE_CODE": MAINTENANCE_CODE,
         "MAINTENANCE_HTML": proxy_tls_config.status_page(
             title=title,
@@ -151,14 +106,6 @@ def render_challenge_assets(
     # Bind the policy to that asset so they also detect policy-only changes.
     policy_hash = hashlib.sha256(policy.encode("utf-8")).hexdigest()
     template = f"# Anubis policy SHA-256: {policy_hash}\n{template}"
-    if mtls_gateway is not None:
-        template = _mtls_gateway(
-            template, mtls_gateway, required=dns_resolver is not None
-        )
-    if dns_resolver is not None:
-        template = _replace_directive(
-            template, "resolver 127.0.0.11 ", f"resolver {dns_resolver} "
-        )
     return {
         "antibot-nginx.conf": template,
         "antibot-errors.conf": (ASSET_ROOT / "errors.conf").read_text(

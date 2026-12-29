@@ -7,11 +7,15 @@ a stand-in plays Anubis's verdict. No Redis, Anubis, website or GPU is used.
 """
 
 import json
+import os
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import pytest
 
+from depositarai.operations.deployment import tls
 from depositarai.operations.image_recipes import APISIX_IMAGE
 from depositarai.operations.shared.paths import repository_root
 
@@ -50,7 +54,11 @@ FIXTURE_SERVERS = (
         }
     }
     server {
-        listen 127.0.0.1:9080;
+        listen 127.0.0.1:9443 ssl;
+        ssl_certificate /fixture-tls/public-entry.pem;
+        ssl_certificate_key /fixture-tls/public-entry.key;
+        ssl_client_certificate /fixture-tls/ca.pem;
+        ssl_verify_client on;
         # Like APISIX, accept the client address only from the edge.
         set_real_ip_from 127.0.0.1;
         location / {
@@ -81,7 +89,9 @@ def _replace_in_location(text, name, old, new):
 def render_fixture():
     """Return the edge configuration and the rendered gateway routes."""
     plan = render_plan()
-    edge = plan["assets"]["antibot-nginx.conf"]
+    edge = plan["assets"]["antibot-nginx.conf"].replace(
+        tls.MOUNT_ROOT, "/fixture-tls"
+    )
     start = edge.index("    # Decision policy SHA-256")
     finish = edge.index("    server_tokens off;", start)
     edge = edge[:start] + "    access_log /dev/stdout abuse;\n" + edge[finish:]
@@ -120,8 +130,11 @@ def render_fixture():
         ),
         ("        if ($entry_invalid_headers = 1) { return 400; }\n", ""),
         ("    resolver 127.0.0.11 valid=10s ipv6=off;\n", ""),
-        ("http://public-entry:9080", "http://127.0.0.1:9080"),
-        ("http://antibot:8923", "http://127.0.0.1:8923"),
+        ("https://public-entry:9443", "https://127.0.0.1:9443"),
+        (
+            "public-entry:9443 $http_authorization",
+            "127.0.0.1:9443 $http_authorization",
+        ),
     ):
         edge = _replace(edge, old, new)
     # The pages and their files choose the next step in the same way.
@@ -166,6 +179,9 @@ def render_fixture():
 class ChallengeEdgeRuntimeTests(unittest.TestCase):
     def test_guest_identity_needs_a_verified_pass_and_a_trusted_network(self):
         edge, routes = render_fixture()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        tls.create_ca(root / "ca")
+        tls.issue_generation(root / "ca", root / "tls", tls.NATIVE_PEERS)
         start = (
             'printf "%s" "$DEPOSITAR_TEST_EDGE_CONF" > /tmp/nginx.conf'
             " && /usr/local/openresty/nginx/sbin/nginx -p /tmp/ -e stderr"
@@ -188,6 +204,9 @@ class ChallengeEdgeRuntimeTests(unittest.TestCase):
                 "runc",
                 "--network",
                 "none",
+                # The keys of the fixture are readable for their owner only.
+                "--user",
+                f"{os.geteuid()}:{os.getegid()}",
                 "--cpus",
                 "0.5",
                 "--memory",
@@ -215,6 +234,8 @@ class ChallengeEdgeRuntimeTests(unittest.TestCase):
                 "DEPOSITAR_TEST_ROUTES=" + json.dumps(routes),
                 "--mount",
                 f"type=bind,src={ROOT},dst=/source,readonly",
+                "--mount",
+                f"type=bind,src={root / 'tls'},dst=/fixture-tls,readonly",
                 "--entrypoint",
                 "/bin/sh",
                 APISIX_IMAGE,

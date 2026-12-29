@@ -329,7 +329,7 @@ def test_other_runs_on_main_wait_for_the_signature(registry_step):
     [
         [],
         ["unknown"],
-        ["tag", "extra"],
+        ["keys", "extra"],
         ["run", "lint"],
     ],
 )
@@ -343,7 +343,7 @@ def test_the_help_names_every_action(capsys):
     with pytest.raises(SystemExit):
         ci_image.arguments(["--help"])
     text = capsys.readouterr().out.replace(",", " ").replace(".", " ").split()
-    actions = {"test", "format", "dev", "publish", "keys", "tag", "build"}
+    actions = {"test", "format", "dev", "publish", "keys"}
     assert actions <= set(text)
 
 

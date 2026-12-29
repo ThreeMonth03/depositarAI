@@ -24,7 +24,8 @@ from tests.support.public_entry_compose import PublicEntryConfig
 pytestmark = pytest.mark.docker(job="entry-gateway-identity-and-updates")
 
 WEBSITE_ROLES = ("public-web", "public-frontend")
-ENTRANCE_ROLES = ("public-entry", "public-edge")
+# Anubis uses the network of the edge, so both are replaced together.
+ENTRANCE_ROLES = ("public-entry", "public-edge", "antibot")
 DEPENDENCIES = ("quota-redis", "public-entry", "fixture", "tls-front")
 
 

@@ -239,7 +239,7 @@ class RuntimeProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(
             OllamaAdapterError, "upstream_unavailable"
         ):
-            scope.classify("尋找公開的降雨資料集")
+            scope.assess("尋找公開的降雨資料集")
         for role, upstream in (
             ("scope", self.scope),
             ("planner", self.planner),

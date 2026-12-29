@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from depositarai.operations.deployment import storage
 from depositarai.operations.deployment.page import read_page
 from depositarai.operations.deployment.public_entry import quota
 from depositarai.operations.deployment.public_entry.policy import EntryQuotas
@@ -190,7 +191,7 @@ def _disk(values: Mapping[str, Any]):
         )
     else:
         lines.append(f"Its disk has {available / 10**9:.2f} GB free.")
-    store = Path(inputs.image_store())
+    store = storage.reachable_image_store()
     if _same_disk(folder, store):
         lines.append("The images come to the same disk.")
     else:

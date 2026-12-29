@@ -118,6 +118,7 @@ class Machine:
         self.checks = []
         self.changes = []
         self.programs = []
+        self.image_disks = {}  # the folder that each guard measures
         self.record = RECORD
         self.fails = False
         self.unpublished = False  # main has no images of this commit yet
@@ -146,6 +147,7 @@ class Machine:
             and Path(words[3]).name == "image-filesystem.py"
             and words[4] == "guard"
         ):
+            self.image_disks["model check"] = words[5]
             words = words[6:]
         if nightly.RELEASE in words:
             words = ["refresh_units", *words]
@@ -410,6 +412,7 @@ class Machine:
         # The folder stays locked as long as this program runs.
         [lock] = options["pass_fds"]
         assert options["env"]["SITE_FOLDER_LOCK_FD"] == str(lock)
+        self.image_disks["release"] = options["env"]["K3S_IMAGE_STORE"]
         made = json.loads(Path(words[6]).read_text())
         if self.fails or self.unpublished:
             return 1

@@ -49,14 +49,11 @@ def read_file(
     *,
     mode: int,
     max_bytes: int,
-    allow_empty: bool = False,
 ):
     """Read one operator-owned, single-link regular file and detect
     replacement.
     """
-    return _read_file(
-        parent_fd, name, mode, max_bytes, allow_empty=allow_empty
-    )
+    return _read_file(parent_fd, name, mode, max_bytes)
 
 
 def _read_file(
@@ -65,7 +62,6 @@ def _read_file(
     mode: int,
     max_bytes: int,
     *,
-    allow_empty: bool = False,
     links: int = 1,
 ):
     _name(name)
@@ -78,7 +74,7 @@ def _read_file(
         before = os.fstat(fd)
         if not is_private_file(before, (mode,), links):
             raise ValueError("private_io_file_unsafe")
-        if not (0 if allow_empty else 1) <= before.st_size <= max_bytes:
+        if not 1 <= before.st_size <= max_bytes:
             raise ValueError("private_io_file_size_invalid")
         chunks, size = [], 0
         while size <= max_bytes:

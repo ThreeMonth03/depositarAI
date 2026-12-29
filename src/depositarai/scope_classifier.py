@@ -569,9 +569,6 @@ class OllamaScopeClassifier:
         ):
             raise OllamaAdapterError("context_budget_exceeded")
 
-    def classify(self, query: str, *, initial_turn: bool = False) -> str:
-        return self.assess(query, initial_turn=initial_turn)["decision"]
-
     def assess(
         self,
         query: str,

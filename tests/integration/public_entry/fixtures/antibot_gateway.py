@@ -1,6 +1,7 @@
 """Record requests forwarded to the disposable public-entry gateway."""
 
 import json
+import ssl
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 calls = []
@@ -53,4 +54,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    HTTPServer(("0.0.0.0", 9080), Handler).serve_forever()
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(
+        "/fixture/tls/public-entry.pem", "/fixture/tls/public-entry.key"
+    )
+    context.load_verify_locations("/fixture/tls/ca.pem")
+    context.verify_mode = ssl.CERT_REQUIRED
+    server = HTTPServer(("0.0.0.0", 9443), Handler)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.serve_forever()

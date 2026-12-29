@@ -141,9 +141,7 @@ class PrivateIOTests(unittest.TestCase):
     def test_zero_limit_even_for_an_empty_file_is_invalid(self):
         self.private_file("empty", b"")
         with self.assertRaisesRegex(ValueError, "byte_limit_invalid"):
-            io.read_file(
-                self.fd, "empty", mode=0o600, max_bytes=0, allow_empty=True
-            )
+            self.read("empty", limit=0)
 
     def test_a_full_file_is_read_but_growth_is_refused(self):
         self.private_file("full", b"abc")

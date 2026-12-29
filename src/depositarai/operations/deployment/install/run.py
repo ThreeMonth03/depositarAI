@@ -23,7 +23,7 @@ from depositarai import private_io
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations import refresh_policy
-from depositarai.operations.deployment import site
+from depositarai.operations.deployment import site, storage
 from depositarai.operations.deployment.install import (
     agents,
     catalog,
@@ -568,7 +568,7 @@ def _release(
         check=False,
         env={
             **os.environ,
-            "K3S_IMAGE_STORE": inputs.image_store(),
+            "K3S_IMAGE_STORE": str(storage.reachable_image_store()),
             "SITE_FOLDER_LOCK_FD": str(lock),
         },
         # The folder stays locked until the release ends, also without us.

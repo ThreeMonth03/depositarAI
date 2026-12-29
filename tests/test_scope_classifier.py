@@ -286,7 +286,7 @@ class ScopeAdapterTests(unittest.TestCase):
             chat(SCOPE_MODEL, '{"decision":"search"}'),
         )
         classifier = OllamaScopeClassifier(transport=transport)
-        self.assertEqual("search", classifier.classify("找" * 512))
+        self.assertEqual("search", classifier.assess("找" * 512)["decision"])
 
     def test_scope_request_is_fixed_structured_toolless_and_digest_bound(self):
         transport = FakeTransport(
@@ -294,7 +294,9 @@ class ScopeAdapterTests(unittest.TestCase):
             chat(SCOPE_MODEL, '{"decision":"search"}', thinking=""),
         )
         classifier = OllamaScopeClassifier(transport=transport)
-        self.assertEqual("search", classifier.classify("找臺灣水質 CSV"))
+        self.assertEqual(
+            "search", classifier.assess("找臺灣水質 CSV")["decision"]
+        )
         self.assertEqual(2, len(transport.requests))
         tags_request = transport.requests[0]["request"]
         self.assertEqual("GET", tags_request.method)
@@ -356,7 +358,9 @@ class ScopeAdapterTests(unittest.TestCase):
                 classifier = OllamaScopeClassifier(transport=transport)
                 self.assertEqual(
                     "search" if retry else decision,
-                    classifier.classify("銅管回聲", initial_turn=initial),
+                    classifier.assess("銅管回聲", initial_turn=initial)[
+                        "decision"
+                    ],
                 )
                 calls = [
                     json.loads(row["request"].body)
@@ -386,7 +390,8 @@ class ScopeAdapterTests(unittest.TestCase):
         )
         classifier = OllamaScopeClassifier(transport=transport)
         self.assertEqual(
-            "out_of_scope", classifier.classify("銅管回聲", initial_turn=True)
+            "out_of_scope",
+            classifier.assess("銅管回聲", initial_turn=True)["decision"],
         )
 
     def test_wrong_digest_fails_before_chat(self):
@@ -394,7 +399,7 @@ class ScopeAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(
             OllamaAdapterError, "model_digest_mismatch"
         ):
-            OllamaScopeClassifier(transport=transport).classify("找水質資料")
+            OllamaScopeClassifier(transport=transport).assess("找水質資料")
         self.assertEqual(1, len(transport.requests))
 
     def test_scope_output_requires_exact_object_and_normal_completion(self):
@@ -416,9 +421,7 @@ class ScopeAdapterTests(unittest.TestCase):
                     chat(SCOPE_MODEL, content),
                 )
                 with self.assertRaises(OllamaAdapterError):
-                    OllamaScopeClassifier(transport=transport).classify(
-                        "找資料"
-                    )
+                    OllamaScopeClassifier(transport=transport).assess("找資料")
 
         transport = FakeTransport(
             tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
@@ -427,7 +430,7 @@ class ScopeAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(
             OllamaAdapterError, "incomplete_upstream_response"
         ):
-            OllamaScopeClassifier(transport=transport).classify("找資料")
+            OllamaScopeClassifier(transport=transport).assess("找資料")
 
     def test_unhashable_decisions_use_fixed_adapter_error(self):
         for decision in ([], {}):
@@ -444,7 +447,7 @@ class ScopeAdapterTests(unittest.TestCase):
                     transport=transport, clock=lambda: 100.0
                 )
                 with self.assertRaises(OllamaAdapterError) as caught:
-                    classifier.classify("找公開水質資料")
+                    classifier.assess("找公開水質資料")
                 failure = caught.exception
                 self.assertEqual(failure.code, "invalid_model_output")
                 self.assertNotIn(UPSTREAM_SECRET, str(failure))
@@ -463,7 +466,9 @@ class ScopeAdapterTests(unittest.TestCase):
                 classifier = OllamaScopeClassifier(
                     transport=transport, clock=lambda: 100.0
                 )
-                self.assertEqual(classifier.classify("找資料"), decision)
+                self.assertEqual(
+                    classifier.assess("找資料")["decision"], decision
+                )
                 self.assertEqual(len(transport.requests), 2)
         for decision in (None, True, False, 5, 0.5, "other"):
             with self.subTest(decision=decision):
@@ -475,7 +480,7 @@ class ScopeAdapterTests(unittest.TestCase):
                     transport=transport, clock=lambda: 100.0
                 )
                 with self.assertRaises(OllamaAdapterError) as caught:
-                    classifier.classify("找資料")
+                    classifier.assess("找資料")
                 self.assertEqual(caught.exception.code, "invalid_model_output")
                 self.assertEqual(len(transport.requests), 2)
 
@@ -497,9 +502,7 @@ class ScopeAdapterTests(unittest.TestCase):
                 with self.assertRaisesRegex(
                     OllamaAdapterError, "invalid_upstream_response"
                 ):
-                    OllamaScopeClassifier(transport=transport).classify(
-                        "找資料"
-                    )
+                    OllamaScopeClassifier(transport=transport).assess("找資料")
                 self.assertEqual(len(transport.requests), 1)
 
     def test_query_bounds_fail_before_any_transport_call(self):
@@ -507,7 +510,7 @@ class ScopeAdapterTests(unittest.TestCase):
             with self.subTest(query=query):
                 transport = FakeTransport()
                 with self.assertRaises(OllamaInputError):
-                    OllamaScopeClassifier(transport=transport).classify(query)
+                    OllamaScopeClassifier(transport=transport).assess(query)
                 self.assertEqual([], transport.requests)
 
     def test_closed_response_with_short_declared_body_still_fails_closed(self):
@@ -537,12 +540,12 @@ class ScopeAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(
             OllamaAdapterError, "invalid_upstream_response"
         ):
-            OllamaScopeClassifier(transport=transport).classify("找水質資料")
+            OllamaScopeClassifier(transport=transport).assess("找水質資料")
 
     def test_transport_and_upstream_body_are_sanitized(self):
         transport = FakeTransport(RuntimeError(UPSTREAM_SECRET))
         with self.assertRaises(OllamaAdapterError) as context:
-            OllamaScopeClassifier(transport=transport).classify("找資料")
+            OllamaScopeClassifier(transport=transport).assess("找資料")
         self.assertNotIn(UPSTREAM_SECRET, str(context.exception))
         self.assertIsNone(context.exception.__cause__)
 
@@ -556,7 +559,7 @@ class ScopeAdapterTests(unittest.TestCase):
             )
         )
         with self.assertRaises(OllamaAdapterError) as context:
-            OllamaScopeClassifier(transport=transport).classify("找資料")
+            OllamaScopeClassifier(transport=transport).assess("找資料")
         self.assertNotIn(UPSTREAM_SECRET, str(context.exception))
 
     def test_deadline_and_response_caps_fail_closed(self):
@@ -577,7 +580,7 @@ class ScopeAdapterTests(unittest.TestCase):
             transport=FakeTransport(consume_deadline), clock=clock
         )
         with self.assertRaisesRegex(OllamaAdapterError, "deadline_exceeded"):
-            selector.classify("找資料")
+            selector.assess("找資料")
 
         oversized = b"{" + b"x" * (128 * 1024) + b"}"
         selector = OllamaScopeClassifier(
@@ -589,7 +592,7 @@ class ScopeAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(
             OllamaAdapterError, "upstream_response_too_large"
         ):
-            selector.classify("找資料")
+            selector.assess("找資料")
 
     def test_provider_prompt_count_must_be_exact_and_leave_context_reserve(
         self,
@@ -610,7 +613,7 @@ class ScopeAdapterTests(unittest.TestCase):
                 with self.assertRaisesRegex(
                     OllamaAdapterError, "context_budget_exceeded"
                 ):
-                    selector.classify("找資料")
+                    selector.assess("找資料")
 
     def test_hidden_thinking_and_tool_calls_are_never_returned(self):
         classifier = OllamaScopeClassifier(
@@ -623,8 +626,8 @@ class ScopeAdapterTests(unittest.TestCase):
                 ),
             )
         )
-        result = classifier.classify("找資料")
-        self.assertEqual(result, "search")
+        result = classifier.assess("找資料")
+        self.assertEqual(result["decision"], "search")
         self.assertNotIn(UPSTREAM_SECRET, repr(result))
 
         bad = response(
@@ -645,7 +648,7 @@ class ScopeAdapterTests(unittest.TestCase):
             transport=FakeTransport(tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST), bad)
         )
         with self.assertRaises(OllamaAdapterError):
-            selector.classify("找資料")
+            selector.assess("找資料")
 
     def test_digest_and_chat_share_one_deadline_and_error_priority(self):
         malformed = HTTPResponse(500, (), b"invalid", "http://example.test/")
@@ -687,7 +690,7 @@ class ScopeAdapterTests(unittest.TestCase):
                 )
                 result, error_code = None, None
                 try:
-                    result = classifier.classify("找公開氣候資料")
+                    result = classifier.assess("找公開氣候資料")["decision"]
                 except OllamaAdapterError as error:
                     error_code = error.code
                 self.assertEqual((result, error_code), expected)
@@ -725,7 +728,7 @@ class ScopeAdapterTests(unittest.TestCase):
                     transport=transport, clock=lambda: 0
                 )
                 with self.assertRaises(OllamaAdapterError) as caught:
-                    classifier.classify("找公開氣候資料")
+                    classifier.assess("找公開氣候資料")
                 self.assertEqual(
                     caught.exception.code, "invalid_upstream_response"
                 )
@@ -776,7 +779,7 @@ class ScopeAdapterTests(unittest.TestCase):
                     transport=transport, clock=lambda: 0
                 )
                 with self.assertRaises(OllamaAdapterError) as caught:
-                    classifier.classify("找公開氣候資料")
+                    classifier.assess("找公開氣候資料")
                 self.assertEqual(caught.exception.code, expected)
                 self.assertEqual(
                     [row["request"].method for row in transport.requests],

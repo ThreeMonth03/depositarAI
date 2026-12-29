@@ -53,10 +53,8 @@ def _page_items(
 class _Pages:
     """Read pages, and smaller ones where a full page would be too large."""
 
-    def __init__(
-        self, fetch: PageFetch, rows: int, losses: dict[str, set[str]] | None
-    ):
-        self.fetch, self.rows = fetch, rows
+    def __init__(self, fetch: PageFetch, losses: dict[str, set[str]] | None):
+        self.fetch = fetch
         self.losses = losses
         # So many of the next records don't fit into one page together.
         self.crowded = 0
@@ -67,7 +65,7 @@ class _Pages:
         A record that is too large even alone comes back as its ID.
         """
         while True:
-            rows = (self.crowded + 1) // 2 or self.rows
+            rows = (self.crowded + 1) // 2 or PAGE_ROWS
             try:
                 page = self.fetch(cursor, rows, deadline)
             except MetadataSourceError as error:
@@ -226,17 +224,14 @@ def collect(
     fetch: PageFetch,
     deadline: float,
     *,
-    rows: int = PAGE_ROWS,
     skipped: dict[str, str] | None = None,
     losses: dict[str, set[str]] | None = None,
 ):
-    if type(rows) is not int or not 1 <= rows <= PAGE_ROWS:
-        raise MetadataSourceError("page size exceeds its cap")
     if skipped is None:
         skipped = {}
     seen: set[str] = set()
     try:
-        pages = _Pages(fetch, rows, losses)
+        pages = _Pages(fetch, losses)
         records, lowest, highest = _scan(pages, deadline, seen, skipped)
     except (ValueError, OSError, http.client.HTTPException) as error:
         if skipped:

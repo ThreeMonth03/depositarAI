@@ -151,6 +151,26 @@ def image_store():
     )
 
 
+def reachable_image_store():
+    """Return a folder on the disk of the images that this user can measure.
+
+    Only root may enter the folders of k3s. The folder above is on the same
+    disk, unless another one is mounted here.
+    """
+    folder = image_store()
+    while True:
+        try:
+            folder.stat()
+        except PermissionError:
+            folder = folder.resolve()
+            if folder not in _mounts():
+                folder = folder.parent
+                continue
+        except OSError:
+            pass
+        return folder
+
+
 def _paths(root: Path | None, volumes: dict[str, Path]) -> dict[str, Path]:
     paths = {}
     if root is not None:

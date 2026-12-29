@@ -37,17 +37,11 @@ class CollectTests(unittest.TestCase):
             return page
 
         clock = itertools.repeat(0) if ticks is None else iter(ticks)
-        with patch.object(time, "monotonic", side_effect=clock):
-            return scan.collect(fetch, 10, rows=rows)
-
-    def test_invalid_rows_refuse_before_fetch(self):
-        for rows in (True, False, 0, 501, "1", None):
-            with self.subTest(rows=rows):
-                with self.assertRaisesRegex(
-                    MetadataSourceError, "^page size exceeds its cap$"
-                ):
-                    self.collect([], rows=rows)
-                self.assertEqual([], self.calls)
+        with (
+            patch.object(time, "monotonic", side_effect=clock),
+            patch.object(scan, "PAGE_ROWS", rows),
+        ):
+            return scan.collect(fetch, 10)
 
     def test_expired_deadline_refuses_before_fetch(self):
         with self.assertRaisesRegex(
@@ -447,11 +441,12 @@ class CollectTests(unittest.TestCase):
             patch.object(ckan, "_fetch_result", side_effect=replies) as sent,
             patch.object(transport, "time") as clock,
             patch.object(time, "monotonic", return_value=0),
+            patch.object(scan, "PAGE_ROWS", 1),
         ):
             clock.monotonic.return_value = 0
             fetch, _ = scan_pair.paced_fetches(1000)
             with self.assertRaises(MetadataSourceError):
-                scan.collect(fetch, 1000, rows=1)
+                scan.collect(fetch, 1000)
         self.assertEqual(2, clock.sleep.call_count)
         queries = [call.args[0].full_url for call in sent.call_args_list]
         self.assertEqual(

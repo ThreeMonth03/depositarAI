@@ -41,7 +41,9 @@ class Observer(BaseHTTPRequestHandler):
             ):
                 self.send_error(400, "unexpected Anubis headers")
                 return
-        with closing(HTTPConnection("antibot", 8923, timeout=5)) as connection:
+        with closing(
+            HTTPConnection("127.0.0.1", 8923, timeout=5)
+        ) as connection:
             connection.request("GET", self.path, headers=dict(self.headers))
             with connection.getresponse() as upstream:
                 payload = upstream.read()

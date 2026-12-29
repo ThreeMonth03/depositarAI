@@ -167,7 +167,6 @@ class BatchTests(BatchFixture):
             "document_cache_clock_invalid",
             "document_source_clock_invalid",
             "document_source_fetch_failed",
-            "document_source_options_invalid",
             "document_source_tool_unavailable",
             "document_source_future_error",
         )

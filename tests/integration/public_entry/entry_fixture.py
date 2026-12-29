@@ -36,8 +36,7 @@ def stage_entry(config):
             os.close(
                 private_io.open_child_directory(output, name, create=True)
             )
-    if config.tightened_quotas:
-        modes.initialize(config.state_root)
+    modes.initialize(config.state_root)
     return rendered["compose"]
 
 

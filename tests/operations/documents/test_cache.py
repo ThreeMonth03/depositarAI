@@ -241,17 +241,13 @@ class DocumentCacheTests(unittest.TestCase):
             )
         self.assertEqual(record["bytes"], len(self.body))
 
-    def test_expiry_and_explicit_refresh_fetch_again(self):
+    def test_expiry_fetches_again(self):
         self.acquire(now=100)
         _, calls = self.acquire(now=100 + source.CACHE_TTL_SECONDS - 1)
         self.assertEqual(0, calls)
         result, calls = self.acquire(now=100 + source.CACHE_TTL_SECONDS)
         self.assertEqual(1, calls)
         self.assertEqual(100 + source.CACHE_TTL_SECONDS, result["acquired_at"])
-        _, calls = self.acquire(
-            now=100 + source.CACHE_TTL_SECONDS + 1, refresh=True
-        )
-        self.assertEqual(1, calls)
 
     def test_resource_changes_invalidate_but_unrelated_metadata_reuses(self):
         self.acquire(now=100)
@@ -278,7 +274,7 @@ class DocumentCacheTests(unittest.TestCase):
     def test_refresh_keeps_previous_content_objects(self):
         first, _ = self.acquire(now=100)
         self.body += b"B,7.3\n"
-        second, _ = self.acquire(now=101, refresh=True)
+        second, _ = self.acquire(now=100 + source.CACHE_TTL_SECONDS)
         self.assertNotEqual(first["local_path"], second["local_path"])
         self.assertTrue(first["local_path"].is_file())
         self.assertTrue(second["local_path"].is_file())
@@ -334,7 +330,9 @@ class DocumentCacheTests(unittest.TestCase):
                         source.SourceError, "^document_cache_body_invalid$"
                     ):
                         source.acquire(
-                            self.root, self.item, now=101, refresh=True
+                            self.root,
+                            self.item,
+                            now=100 + source.CACHE_TTL_SECONDS,
                         )
                     fetch.assert_not_called()
 
@@ -474,12 +472,11 @@ class DocumentCacheTests(unittest.TestCase):
                     source.acquire(self.root, self.item, now=100)
                 fetch.assert_not_called()
 
-    def test_clock_and_options_require_exact_types(self):
+    def test_clock_requires_exact_type(self):
         for options in (
             {"now": True},
             {"now": -1},
             {"now": 1.2},
-            {"refresh": 1},
         ):
             with (
                 self.subTest(options=options),

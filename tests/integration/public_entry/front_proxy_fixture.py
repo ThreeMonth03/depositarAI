@@ -18,8 +18,10 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import (
+    entry_settings,
     front_proxy_config,
     proxy_tls_config,
+    tls,
 )
 from depositarai.operations.shared.container_logging import logging_config
 from depositarai.operations.shared.paths import repository_root
@@ -35,7 +37,8 @@ ORIGIN_NAME = "origin.example.test"
 DOWNLOAD_PATH = "/_fixture-download"
 DOWNLOAD_BYTES = 8 * 1024 * 1024
 MATERIAL = ("server.crt", "server.key", "vm-ca.crt")
-FILES = ("nginx.conf", proxy_tls_config.FINGERPRINT_SCRIPT, *MATERIAL)
+HOP = ("office-origin-hop.pem", "office-origin-hop.key", "office-hop-ca.pem")
+FILES = ("nginx.conf", proxy_tls_config.FINGERPRINT_SCRIPT, *MATERIAL, *HOP)
 NGINX = "/usr/sbin/nginx"
 
 
@@ -152,6 +155,10 @@ class FrontProxyFixture:
             ],
             timeout=30,
         )
+        ca, hop = self.certs / "hop-ca", self.certs / "hop"
+        tls.create_ca(ca)
+        tls.issue_generation(ca, hop, tls.ENTRY_HOP_PEERS)
+        (hop / tls.CA_CERT).rename(hop / "office-hop-ca.pem")
         ca_bundle = self.certs / "origin/vm-ca.crt"
         with ca_bundle.open("ab") as bundle:
             bundle.write((self.certs / "ca/vm-next.crt").read_bytes())
@@ -179,7 +186,9 @@ class FrontProxyFixture:
     def docker(self, arguments):
         return self.fixture.command(["docker", *arguments]).stdout
 
-    def _prepare_origin(self, source, *, entry_port=8080):
+    def _prepare_origin(
+        self, source, *, entry_port=entry_settings.ENTRY_HOP_PORT
+    ):
         fingerprints = [
             sha256(
                 ssl.PEM_cert_to_DER_cert((self.certs / cert).read_text())
@@ -193,12 +202,15 @@ class FrontProxyFixture:
             destination.write_bytes(
                 (self.certs / "origin" / name).read_bytes()
             )
+        for name in HOP:
+            (directory / name).hardlink_to(self.certs / "hop" / name)
         config = proxy_tls_config.render_origin(
             self.public_origin,
             str(source),
             fingerprints,
-            str(self.subnet[3]),
+            "public-edge.fixture.test",
             entry_port,
+            entry_dns_resolver="127.0.0.11",
         )
         (directory / "nginx.conf").write_bytes(config)
         (directory / proxy_tls_config.FINGERPRINT_SCRIPT).write_bytes(
