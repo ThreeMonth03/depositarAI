@@ -401,11 +401,12 @@ class ProductDashboardTests(unittest.TestCase):
     def setUp(self):
         result = render()
         self.assertEqual(result.returncode, 0, result.stderr)
-        files = chart_files(kubernetes_yaml.objects(result.stdout))
-        self.panels = {
-            panel["id"]: panel
-            for panel in json.loads(files["product.json"])["panels"]
-        }
+        self.files = chart_files(kubernetes_yaml.objects(result.stdout))
+        self.panels = self.panels_of("product.json")
+
+    def panels_of(self, name):
+        panels = json.loads(self.files[name])["panels"]
+        return {panel["id"]: panel for panel in panels}
 
     def test_first_scrapes_and_resets(self):
         series = [
@@ -452,6 +453,46 @@ class ProductDashboardTests(unittest.TestCase):
                     ('{stage="conversation_plan",outcome="used"}', 1),
                 ],
             ),
+        ]
+        self.check_queries(series, checks, counts=True)
+
+    def test_a_first_refusal_or_click_counts(self):
+        series = [
+            (
+                "turns_total",
+                'outcome="rejected",refusal="off_topic"',
+                "_x59 1",
+            ),
+            ("interactions_total", 'action="helpful"', "1x60"),
+            ("interactions_total", 'action="not_helpful"', "_x59 1"),
+            ("interactions_total", 'action="result_click"', "_x57 1x2"),
+            ("feedback_replaced_total", 'action="helpful"', "_x59 1"),
+            ("feedback_replaced_total", 'action="not_relevant"', "_x59 1"),
+        ]
+        checks = [
+            (2, 0, [('{refusal="off_topic"}', 1)]),
+            (
+                7,
+                0,
+                [
+                    ('{action="helpful"}', -1),
+                    ('{action="not_helpful"}', 1),
+                    ('{action="result_click"}', 1),
+                    ('{action="not_relevant"}', -1),
+                ],
+            ),
+        ]
+        self.check_queries(series, checks, counts=True)
+
+    def test_the_first_requests_from_a_country_count(self):
+        self.panels = self.panels_of("country.json")
+        series = [
+            ("country_requests_total", 'country="TW"', "1x60"),
+            ("country_requests_total", 'country="JP"', "_x59 3"),
+        ]
+        checks = [
+            (1, 0, [('{country="TW"}', 0), ('{country="JP"}', 3)]),
+            (2, 0, [('{country="TW"}', 1), ('{country="JP"}', 3)]),
         ]
         self.check_queries(series, checks, counts=True)
 

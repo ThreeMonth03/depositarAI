@@ -31,7 +31,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (country) (increase(depositar_country_requests_total[1h]))",
+          "expr": "sum by (country) ((increase(depositar_country_requests_total[1h]) or 0 * first_over_time(depositar_country_requests_total[1h])) + (first_over_time(depositar_country_requests_total[1h]) unless depositar_country_requests_total offset 1h or 0 * first_over_time(depositar_country_requests_total[1h])))",
           "legendFormat": "{{country}}",
           "datasource": {
             "type": "prometheus",
@@ -64,7 +64,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "topk(10, sum by (country) (increase(depositar_country_requests_total[24h])))",
+          "expr": "topk(10, sum by (country) ((increase(depositar_country_requests_total[24h]) or 0 * first_over_time(depositar_country_requests_total[24h])) + (first_over_time(depositar_country_requests_total[24h]) unless depositar_country_requests_total offset 24h or 0 * first_over_time(depositar_country_requests_total[24h]))))",
           "legendFormat": "{{country}}",
           "datasource": {
             "type": "prometheus",
