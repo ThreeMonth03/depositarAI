@@ -51,10 +51,11 @@ A message goes through several steps. [flow.yaml] lists them in order. For each 
 class that does the work, and the step that follows each possible result. The summary has a list of
 its own, because it is a request of its own.
 
-[flow.py] has `Piece`, the base class of all steps. A step declares what it takes (`Input`), what it
-can return (`Output`) and which models it may ask (`possible_models`). To change the flow, change an
-arrow in `flow.yaml`, or name another class there. When the API starts, it checks that each step gets
-the type that it takes. [A site can do the same](#add-a-step-of-your-own) without a change here.
+[flow.py] has `Piece`, the base class of all steps. A step declares what it takes (`Input`) and what
+it can return (`Output`). `possible_models` names models only for the picture. It doesn't limit which
+ones the step asks. To change the flow, change an arrow in `flow.yaml`, or name another class there.
+When the API starts, it checks that each step gets the type that it takes. [A site can do the
+same](#add-a-step-of-your-own) without a change here.
 
 The first row of `message` and `literal` names two entries. `entry: {message: read, edit: edit}`
 sends a message to `ReadMessage`, and a changed filter to `EditConditions`. For the picture,
@@ -312,11 +313,11 @@ the data into a file beside your code, and start `install` again whenever it cha
 
 #### Change the question
 
-[short_names.py] writes out the short name of a project, so that a search for "WQ-7" looks for "water
-quality monitoring". It has two steps. `ForSearch` stands before `ReadMessage`. The AI summary of a
-new search gets the words as the visitor typed them, so `ForSummary` changes them again before
-`CollectRecords`. Copy the file into your folder, put your names into `NAMES`, and begin both lists of
-your `flow.yaml` like this:
+[short_names.py] writes out the short name of a project, so that a search for "WQ-7" looks for
+"water quality monitoring". It has two steps. `ForSearch` stands before `ReadMessage`, so your
+agents read the long name too. The AI summary of a new search gets the words as the visitor typed
+them, so `ForSummary` changes them again before `CollectRecords`. Copy the file into your folder,
+put your names into `NAMES`, and begin both lists of your `flow.yaml` like this:
 
 ```yaml
 message:
@@ -334,7 +335,9 @@ summary:
 ```
 
 In `literal`, `ForSearch` leads to `topic`, and there is no summary. Write this test into
-`~/my-site/test_short_names.py`. It checks the question that our steps and the summary get:
+`~/my-site/test_short_names.py`. It checks the question that our steps and the summary get. The words
+for the index come from the answer model, and its stand-in here always chooses 氣候. So also try a
+search on your site:
 
 ```python
 from pathlib import Path

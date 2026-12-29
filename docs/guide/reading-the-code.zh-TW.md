@@ -42,7 +42,7 @@
 
 一則訊息會經過幾個步驟。[flow.yaml] 依序列出這些步驟，並寫明每個步驟由哪個類別執行，以及每種結果之後接哪個步驟。摘要是另一個請求，因此有自己的清單。
 
-[flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）、可能傳回的結果（`Output`），以及可能詢問的模型（`possible_models`）。若要更改流程，請修改 `flow.yaml` 中的連線，或在那裡寫上另一個類別。搜尋 API 啟動時，會檢查每個步驟收到的資料型別是否正確。[網站也可以有自己的步驟](#add-a-step-of-your-own)，不必修改本專案。
+[flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）和可能傳回的結果（`Output`）。`possible_models` 只用來在流程圖上標示步驟可能詢問的模型，不會限制步驟詢問哪些模型。若要更改流程，請修改 `flow.yaml` 中的連線，或在那裡寫上另一個類別。搜尋 API 啟動時，會檢查每個步驟收到的資料型別是否正確。[網站也可以有自己的步驟](#add-a-step-of-your-own)，不必修改本專案。
 
 `message` 和 `literal` 的第一列會指定兩個起點。`entry: {message: read, edit: edit}` 會將訊息交給 `ReadMessage`，將條件變更交給 `EditConditions`。畫圖時，`next` 指定每種結果會交給哪個步驟。如果有多種結果，你可以在步驟的類別中用 `usual` 標示一般搜尋會走的路線。以下是另外兩種情況：
 
@@ -270,7 +270,7 @@ class CountOurs(MessagePiece):
 <a id="change-the-question"></a>
 #### 改寫問題
 
-[short_names.py] 會將計畫的簡稱換成全名，因此訪客輸入「WQ-7」時，網站會搜尋「water quality monitoring」。檔案中有兩個步驟。`ForSearch` 放在 `ReadMessage` 之前。新搜尋的 AI 摘要取得的仍是訪客原本輸入的文字，所以要由 `ForSummary` 在 `CollectRecords` 之前再換一次。請將檔案複製到你的資料夾，在 `NAMES` 填入你的簡稱和全名，並將 `flow.yaml` 中兩份清單的開頭改成這樣：
+[short_names.py] 會將計畫的簡稱換成全名，因此訪客輸入「WQ-7」時，網站會搜尋「water quality monitoring」。檔案中有兩個步驟。`ForSearch` 放在 `ReadMessage` 之前，因此你的代理也會讀到全名。新搜尋的 AI 摘要取得的仍是訪客原本輸入的文字，所以要由 `ForSummary` 在 `CollectRecords` 之前再換一次。請將檔案複製到你的資料夾，在 `NAMES` 填入你的簡稱和全名，並將 `flow.yaml` 中兩份清單的開頭改成這樣：
 
 ```yaml
 message:
@@ -287,7 +287,7 @@ summary:
   # Then all rows of summary
 ```
 
-在 `literal` 清單中，`ForSearch` 的下一步是 `topic`，而且沒有摘要。將以下測試寫入 `~/my-site/test_short_names.py`，就能檢查內建步驟和摘要取得的問題：
+在 `literal` 清單中，`ForSearch` 的下一步是 `topic`，而且沒有摘要。將以下測試寫入 `~/my-site/test_short_names.py`，就能檢查內建步驟和摘要取得的問題。送往索引的字詞由回答模型決定，而測試中的替身一律選「氣候」，因此也請在你的網站上實際搜尋一次：
 
 ```python
 from pathlib import Path
@@ -561,4 +561,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: c48ed96bac1f -->
+<!-- English: e40b38fc2499 -->

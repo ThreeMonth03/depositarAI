@@ -176,8 +176,10 @@ def route(
 def search(site: ConversationEngine, query: str, **fields: Any):
     """Send a message. Return the question that our steps read, and the reply.
 
-    fields are more fields of TurnRequest, such as locale. The question is
-    None if a step of the site answers before ours.
+    fields are more fields of TurnRequest, such as locale. Leave top_k out,
+    because the catalog here always finds five datasets. The question is None
+    if a step of the site answers before ours. The answer model chooses the
+    words for the index. Its stand-in takes them from site.backend.plan.
     """
     calls = site.backend.calls
     calls.clear()
