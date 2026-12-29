@@ -1,10 +1,12 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import type { useConversation } from "./conversation";
-import { readReload, rememberForReload } from "./resume-after-reload";
+import {
+  type Handle,
+  readReload,
+  rememberForReload,
+} from "./resume-after-reload";
 import type { useRunningRequest } from "./running-request";
-
-type Handle = NonNullable<ReturnType<typeof readReload>>;
 
 /** The POST and pagehide can both precede the next React render. */
 export function useReloadStorage(

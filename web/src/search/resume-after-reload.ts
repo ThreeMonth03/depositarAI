@@ -13,7 +13,7 @@ import { isResultLimit } from "./result-limits";
 export const warningMs = limits.searchWarningSeconds * 1000;
 const key = "depositar.search";
 
-type Handle = {
+export type Handle = {
   token: string;
   expiresAt: number;
   lookup?: TurnLookup;
@@ -259,6 +259,10 @@ function restoreSession(
     summaryOnRequest: summary === "offered" || recovered.summaryOnRequest,
   };
 }
+
+export type ResumedSearch = NonNullable<
+  Awaited<ReturnType<typeof resumeSearch>>
+>;
 
 export async function resumeSearch(saved: Handle, signal: AbortSignal) {
   signal.throwIfAborted();

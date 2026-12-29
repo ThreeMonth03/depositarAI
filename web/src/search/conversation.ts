@@ -11,7 +11,7 @@ import { createResultExport } from "./export";
 import { lastSearchReply, type SearchMessage } from "./messages";
 import { isValueSearch } from "./notices";
 import { useOverviews } from "./overview";
-import type { resumeSearch } from "./resume-after-reload";
+import type { ResumedSearch } from "./resume-after-reload";
 import { useSharedSearch } from "./shared-search";
 import {
   manualEdit,
@@ -114,9 +114,7 @@ export function useConversation() {
     setConversation((prev) => emptyConversation(prev.epoch + 1));
   }
 
-  function restore(
-    saved: NonNullable<Awaited<ReturnType<typeof resumeSearch>>>,
-  ) {
+  function restore(saved: ResumedSearch) {
     const { session, searches, expiresAt, reply, topK } = saved;
     const opened = { session, expiresAt, extensions: saved.extensions };
     activeExport.current = null;

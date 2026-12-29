@@ -11,8 +11,9 @@ import {
   UnconfirmedTurn,
   withReference,
 } from "../api/errors";
-import type { ConditionEdit, TurnReconciliation } from "../api/turn";
+import type { TurnReconciliation } from "../api/turn";
 import { decodeReply, openSession, sendTurn } from "../api/turn";
+import type { Reject, SubmitEdit } from "../condition-editor";
 import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
 import { useRetryCountdown } from "../search-progress";
@@ -38,7 +39,9 @@ import {
 import { useReloadStorage } from "./reload-storage";
 import {
   checkUntil,
+  type Handle,
   readReload,
+  type ResumedSearch,
   resumeSearch,
   searchEnded,
 } from "./resume-after-reload";
@@ -82,7 +85,7 @@ function lookupMessage(sent?: TurnReconciliation): LocalizedText {
 }
 
 function restoredNotice(
-  saved: NonNullable<Awaited<ReturnType<typeof resumeSearch>>>,
+  saved: ResumedSearch,
   refreshing: boolean,
   cancelled: boolean,
 ): Notice {
@@ -174,12 +177,12 @@ export function useSearchSession(
   );
 
   /** Keep the search that has to load before another question. */
-  function keepReload(handle?: typeof reload) {
+  function keepReload(handle?: Handle) {
     storage.saveHandle(handle);
     setReload(handle);
   }
 
-  function clearSession(keepTexts = true, saved?: typeof reload) {
+  function clearSession(keepTexts = true, saved?: Handle) {
     checking.current?.controller.abort();
     checking.current = null;
     stopped.cancel();
@@ -193,7 +196,7 @@ export function useSearchSession(
     else box.forget();
   }
 
-  function restore(saved: Parameters<typeof history.restore>[0]) {
+  function restore(saved: ResumedSearch) {
     history.restore(saved);
     if (saved.reply) box.answer();
     else box.putBack();
@@ -209,7 +212,7 @@ export function useSearchSession(
       );
   }
 
-  async function resume(handle: NonNullable<typeof reload>, cancelled = false) {
+  async function resume(handle: Handle, cancelled = false) {
     if (isBusy()) return;
     const operation = {
       kind: "resume" as const,
@@ -390,7 +393,7 @@ export function useSearchSession(
   async function submit(
     query: LocalizedText,
     options: AttemptOptions & { fromBox?: boolean } = { agent, fromBox: true },
-    onReject?: (message: LocalizedText, until?: number | null) => boolean,
+    onReject?: Reject,
   ): Promise<boolean> {
     const message = submission(localize(query), options);
     if (!message) return false;
@@ -659,11 +662,7 @@ export function useSearchSession(
     return applied;
   }
 
-  function applyFailure(
-    attempt: Attempt,
-    err: unknown,
-    onReject?: (message: LocalizedText, until?: number | null) => boolean,
-  ) {
+  function applyFailure(attempt: Attempt, err: unknown, onReject?: Reject) {
     const current = attempt.session;
     if (current)
       recording.update(current, traceOf(err), attempt.traceGeneration);
@@ -850,10 +849,9 @@ export function useSearchSession(
     agent,
     setAgent: box.setAgent,
     searchInstead: (query: string) => submit(query, { agent: "search" }),
-    editConditions: (
-      edit: ConditionEdit,
-      label: LocalizedText,
-      onReject?: (message: LocalizedText, until?: number | null) => boolean,
-    ) => submit(label, { edit, agent }, onReject),
+    editConditions: ((edit, label, onReject) =>
+      submit(label, { edit, agent }, onReject)) satisfies SubmitEdit,
   };
 }
+
+export type SearchSession = ReturnType<typeof useSearchSession>;

@@ -26,7 +26,7 @@ import {
   previousQuestion,
   questionStatus,
 } from "./search/question-texts";
-import { useSearchSession } from "./search/session";
+import { type SearchSession, useSearchSession } from "./search/session";
 import { followUpPlaceholder, selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import {
@@ -61,6 +61,8 @@ type Composer = {
   getText: () => string | undefined;
 };
 
+type Control = RefObject<Composer | null>;
+
 type Queue = {
   sendWhenReady: string | undefined;
   setSendWhenReady: (pending: string | undefined) => void;
@@ -76,13 +78,13 @@ function SearchComposer({
   setFilled,
   onSubmit,
 }: {
-  control: RefObject<Composer | null>;
+  control: Control;
   queue: Queue;
   label?: string;
   disabled: boolean;
-  drafting: Search["drafting"];
+  drafting: SearchSession["drafting"];
   placeholder: string;
-  setFilled: Search["setFilled"];
+  setFilled: SearchSession["setFilled"];
   onSubmit: (text: string) => void;
 }) {
   const m = useMessages();
@@ -212,17 +214,14 @@ function SearchComposer({
   );
 }
 
-type Search = ReturnType<typeof useSearchSession>;
-type Control = RefObject<Composer | null>;
-
 function useSearchFocus(
   composer: Control,
-  draft: Search["draft"],
+  draft: SearchSession["draft"],
   epoch: number,
   running: boolean,
   showHelp: boolean,
   replied: boolean,
-  { alternate, swap }: Pick<Search, "alternate" | "swap">,
+  { alternate, swap }: Pick<SearchSession, "alternate" | "swap">,
 ) {
   const pending = useRef(false);
   const retry = useRef<HTMLButtonElement>(null);
@@ -348,15 +347,15 @@ function SearchBox({
   composer: Control;
   queue: Queue;
   words: ReturnType<typeof searchWords>;
-  drafting: Search["drafting"];
-  alternate: Search["alternate"];
+  drafting: SearchSession["drafting"];
+  alternate: SearchSession["alternate"];
   switchText: () => void;
   agents: Access["agents"];
   agent?: string;
-  setAgent: Search["setAgent"];
-  setFilled: Search["setFilled"];
+  setAgent: SearchSession["setAgent"];
+  setFilled: SearchSession["setFilled"];
   disabled: boolean;
-  submit: Search["submit"];
+  submit: SearchSession["submit"];
   hasConversation: boolean;
   fillQuery: (query: string) => void;
 }) {
@@ -436,14 +435,14 @@ function SearchBox({
 }
 
 type NoticeProps = {
-  notice: Search["notice"];
+  notice: SearchSession["notice"];
   catalogFile: boolean;
   canKeepText: boolean;
   resetButton?: ReactNode;
   disabled: boolean;
   deletionWarning: boolean;
   checkingReply: boolean;
-  checkReply: Search["checkReply"];
+  checkReply: SearchSession["checkReply"];
   restart: RefObject<HTMLButtonElement | null>;
   retry: RefObject<HTMLButtonElement | null>;
   onRestart: () => void;
@@ -515,7 +514,7 @@ function ResetActions({
 }
 
 function NoticeActions(
-  props: NoticeProps & { notice: NonNullable<Search["notice"]> },
+  props: NoticeProps & { notice: NonNullable<SearchSession["notice"]> },
 ) {
   const { notice, disabled, retry, onRetry } = props;
   const m = useMessages();
