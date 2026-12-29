@@ -19,7 +19,7 @@ import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
 import { useRetryCountdown } from "../search-progress";
 import { useAccess } from "./access";
-import type { Attempt, AttemptOptions, NewAttempt, Retry } from "./attempt";
+import type { Attempt, AttemptOptions, NewAttempt } from "./attempt";
 import {
   isRecordingDeclined,
   isRefusedAsWritten,
@@ -48,57 +48,16 @@ import {
 } from "./resume-after-reload";
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
+import type { Notice } from "./session-notices";
+import {
+  lookupMessage,
+  reloadFailed,
+  restoredNotice,
+  turnLimit,
+} from "./session-notices";
 import { isOwnRecord, openCountVersion, useDeletion } from "./shared-search";
 import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
-
-type Notice = {
-  message: LocalizedText;
-  tone: "error" | "info";
-} & (
-  | { retry?: Retry; reset?: never; resume?: never }
-  | {
-      // The attempt whose answer can still be looked for.
-      reset: { lookup?: Attempt };
-      retry?: never;
-      resume?: boolean;
-    }
-);
-
-function reloadFailed(sendWhenReady = false): Notice {
-  return {
-    message: (m) =>
-      sendWhenReady
-        ? m.reloadUnavailable + " " + m.accessNotSent
-        : m.reloadUnavailable,
-    tone: "error",
-    reset: {},
-    resume: true,
-  };
-}
-
-function lookupMessage(sent?: TurnReconciliation): LocalizedText {
-  if (!sent || "reply" in sent) return (m) => m.replyUnknown;
-  if ("committedVersion" in sent) return (m) => m.turnResultMissing;
-  if (sent.uncommitted === "unknown") return (m) => m.replyUnknown;
-  if (sent.uncommitted === "not_admitted") return (m) => m.turnNotAdmitted;
-  return (m) => m.turnUnavailable;
-}
-
-function restoredNotice(
-  saved: ResumedSearch,
-  refreshing: boolean,
-  cancelled: boolean,
-): Notice {
-  if (cancelled) return { tone: "info", message: (m) => m.stoppedUnsent };
-  if (saved.reply) return { tone: "info", message: (m) => m.replyRecovered };
-  if (saved.topK && !saved.summary)
-    return { tone: "info", message: lookupMessage(saved.sent) };
-  return {
-    message: (m) => (refreshing ? m.searchUpdated : m.resumedSearch),
-    tone: "info",
-  };
-}
 
 export function useSearchSession(
   showHelp: boolean,
@@ -287,18 +246,6 @@ export function useSearchSession(
     clearSession(keepTexts);
     if (access.status === "verify") access.recheck();
     deletion.start(target, opening, withdrawal, recording);
-  }
-
-  function turnLimit(current: Session, outcome: Notice | null = null) {
-    if (current.version < current.max_turns) return outcome;
-    return {
-      message: (m) =>
-        outcome
-          ? `${localize(outcome.message, m)} ${m.turnLimit}`
-          : m.turnLimit,
-      tone: "error",
-      reset: {},
-    } satisfies Notice;
   }
 
   function stopRecovery() {
