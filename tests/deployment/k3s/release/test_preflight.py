@@ -158,6 +158,24 @@ class PreflightTests(unittest.TestCase):
         del quota["project"]["inodes"]
         self.check("preflight_evidence_incomplete")
 
+    def test_cache_and_quota_need_complete_current_evidence(self):
+        cache = self.evidence["cache"]
+        quota = cache["quota"]
+        for row in (cache, quota):
+            row["extra"] = 1
+            self.check("preflight_evidence_incomplete")
+            del row["extra"]
+        for field in ("writer_uid", "writer_gid"):
+            original = cache[field]
+            cache[field] = 0
+            self.check("preflight_evidence_incomplete")
+            cache[field] = original
+        for observed in (NOW + 1, NOW - preflight.MAX_AGE - 1):
+            quota["observed_at"] = observed
+            self.check("preflight_evidence_incomplete")
+        quota["observed_at"] = NOW - preflight.MAX_AGE
+        self.check("ok")
+
     def test_real_used_bytes_and_storage_identity(self):
         (self.cache / "previous").write_bytes(b"retained")
         report, _ = self.check("ok")
@@ -491,6 +509,17 @@ class ReleaseSlotTests(unittest.TestCase):
         self.write_record(self.promoted, service_uid="replaced")
         self.assert_slot_refusal(self.release(self.promoted, self.promoted))
         self.tls.assert_not_called()
+
+    def test_only_the_api_service_selects_the_slot(self):
+        api = self.service(self.promoted)
+        other = self.service(None)
+        other["metadata"]["name"] = "web"
+        deployment = {**api, "kind": "Deployment"}
+        self.assertTrue(
+            preflight._refresh_slot_matches(
+                [other, deployment, api], self.root, lambda *_: api
+            )
+        )
 
     def test_a_switch_back_to_the_same_slot_needs_the_latest_record(self):
         self.write_record(
