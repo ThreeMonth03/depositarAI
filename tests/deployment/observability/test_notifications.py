@@ -10,7 +10,8 @@ import yaml
 
 from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.observability.mounts import ALERTS, mounted_files
-from tests.deployment.observability.test_chart import (
+
+from .chart import (
     CHART,
     HELM,
     KUBE_VERSION,
@@ -18,8 +19,8 @@ from tests.deployment.observability.test_chart import (
     ROOT,
     command,
     render,
-    workload,
 )
+from .mounts import workload
 
 PING = "https://hc-ping.com/"
 SECRET = "fixture-healthchecks"

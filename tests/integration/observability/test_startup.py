@@ -8,13 +8,14 @@ import pytest
 import yaml
 
 from depositarai.operations.shared import kubernetes_yaml
+from tests.deployment.observability.chart import render
 from tests.deployment.observability.mounts import (
     ALERTS,
     Files,
     mounted_files,
     provisioned,
+    workload,
 )
-from tests.deployment.observability.test_chart import render, workload
 from tests.deployment.observability.test_notifications import (
     EVERY_RULE,
     WITH_SECRET,

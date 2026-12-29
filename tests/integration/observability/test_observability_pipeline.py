@@ -34,14 +34,16 @@ from depositarai.operations.deployment.entry_settings import (
     enable_country_observations,
 )
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.observability.test_chart import (
+from tests.deployment.observability.chart import (
     CHART,
     HELM,
-    assert_loki_retention,
-    assert_prometheus_retention,
     chart_files,
     command,
     render,
+)
+from tests.deployment.observability.retention import (
+    assert_loki_retention,
+    assert_prometheus_retention,
 )
 from tests.integration.observability.abuse_fixture import (
     ALLOY,

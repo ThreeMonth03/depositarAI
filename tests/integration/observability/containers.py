@@ -8,12 +8,13 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from secrets import token_hex
 
+from tests.deployment.observability.chart import disk
 from tests.deployment.observability.mounts import (
     Files,
     mounted_files,
     provisioned,
+    workload,
 )
-from tests.deployment.observability.test_chart import disk, workload
 from tests.deployment.observability.test_product_health_alerts import (
     make_certificate,
 )

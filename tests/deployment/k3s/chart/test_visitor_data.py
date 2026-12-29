@@ -14,7 +14,7 @@ from depositarai.website_backend.visitor_data import (
     read_features,
     read_services,
 )
-from tests.deployment.observability.test_chart import render as monitoring
+from tests.deployment.observability.chart import render as monitoring
 
 from .render import CHART, NAMESPACE, helm
 from .test_models import SITE, outside, setting
