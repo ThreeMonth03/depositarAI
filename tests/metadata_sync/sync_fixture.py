@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from functools import partial
 from pathlib import Path
 
 from depositarai.operations.metadata_sync import sync as syncer
-from tests.support.ckan import keyset_page
-from tests.support.ckan import sync_dataset as dataset
+from tests.support import ckan
+
+dataset = partial(ckan.dataset, notes="Public dataset metadata")
 
 
 class SyncFixture(unittest.TestCase):
@@ -25,7 +27,7 @@ class SyncFixture(unittest.TestCase):
 
     def fetch(self, after_id, rows, deadline):
         self.calls.append((after_id, rows, deadline))
-        return keyset_page(self.rows, after_id, rows)
+        return ckan.keyset_page(self.rows, after_id, rows)
 
     def sync(self, **options):
         return syncer.sync(self.cache, fetch=self.fetch, **options)
