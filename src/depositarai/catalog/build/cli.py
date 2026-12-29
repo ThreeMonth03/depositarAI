@@ -37,12 +37,7 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     arguments = parser().parse_args(argv)
     try:
-        if arguments.command == "build":
-            result = builder.build_bundle(
-                arguments.input, arguments.output_root
-            )
-        else:
-            raise policy.BundleError("unsupported command")
+        result = builder.build_bundle(arguments.input, arguments.output_root)
     except (policy.BundleError, OSError) as exc:
         print("catalog bundle build failed: %s" % exc, file=sys.stderr)
         return 1
