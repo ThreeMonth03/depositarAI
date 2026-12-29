@@ -4,12 +4,27 @@ import unittest
 from unittest.mock import patch
 
 from depositarai.api.shared.model_transport import ModelTransport
-from depositarai.api.shared.service_address import service_address
+from depositarai.api.shared.service_address import (
+    reranker_service,
+    service_address,
+)
 from depositarai.model_policy import OLLAMA_BASE_URL
 from depositarai.transport.http import HTTPRequest, HTTPResponse
 
 
 class ModelTransportTests(unittest.TestCase):
+    def test_only_the_two_rerankers_can_use_the_ranking_port(self):
+        self.assertEqual("reranker", reranker_service.get())
+        with patch("socket.getaddrinfo") as resolve:
+            for name in ("reranker", "reranker-2"):
+                with self.assertRaisesRegex(ValueError, "ambiguous"):
+                    service_address(name, 8001)
+                with self.assertRaisesRegex(ValueError, "unapproved"):
+                    service_address(name, 11434)
+            with self.assertRaisesRegex(ValueError, "unapproved"):
+                service_address("reranker-3", 8001)
+            self.assertEqual(2, resolve.call_count)
+
     def test_dns_only_accepts_one_private_address_of_allowlisted_service(self):
         with patch(
             "socket.getaddrinfo",

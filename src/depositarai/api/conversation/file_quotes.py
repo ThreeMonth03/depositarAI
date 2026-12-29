@@ -35,7 +35,11 @@ from depositarai.catalog.public_values import public_value
 from depositarai.catalog.search_terms import column_search_terms, search_terms
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.query_text import read_query
-from depositarai.reranker.contract import MAX_CANDIDATES, REQUEST_DEADLINE_S
+from depositarai.reranker.contract import (
+    DEVICE,
+    MAX_CANDIDATES,
+    REQUEST_DEADLINE_S,
+)
 
 from . import catalog_records, cues
 from .context import TurnContext
@@ -59,7 +63,7 @@ TRANSLATION_S = 3
 MAX_PASSAGES = 12
 # A call of the reranker reads twenty and takes over a second. More than four
 # calls could miss its deadline, and then the shared words choose.
-MAX_RANKED = 4 * MAX_CANDIDATES
+MAX_RANKED = (1 if DEVICE == "cpu" else 4) * MAX_CANDIDATES
 # No cut runs through a word, a number, a date or a range.
 _LETTER = "[a-zA-ZÀ-ɏ]"
 _WHOLE = (
@@ -308,7 +312,9 @@ async def _translate(
     if not needed:
         return ()
     left = deadline - time.monotonic()
-    if left < TRANSLATION_S + REQUEST_DEADLINE_S + CHOICE_RESERVE_S:
+    # On the CPU, ranking gets what remains after reading and translating.
+    ranking = 0 if DEVICE == "cpu" else REQUEST_DEADLINE_S
+    if left < TRANSLATION_S + ranking + CHOICE_RESERVE_S:
         return ()
     try:
         return await topic_forms(turn, topic, TRANSLATION_S) or ()

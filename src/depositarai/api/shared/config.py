@@ -18,6 +18,7 @@ from depositarai.environment import (
 NUMBERS = {
     # Match catalog.query.MAX_TOP_K without loading the catalog at startup.
     "rerank_candidates": 20,
+    "reranker_copies": 2,
     "turn_slots": 4,
     "scope_slots": 2,
     "answer_slots": 2,
@@ -45,6 +46,7 @@ class Settings:
     scope_slots: int = 1
     answer_slots: int = 1
     literal_search: bool = False
+    reranker_copies: int = 1
 
     def __post_init__(self):
         for name, high in NUMBERS.items():

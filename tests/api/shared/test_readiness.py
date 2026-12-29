@@ -667,6 +667,47 @@ class WorkerReadinessTests(unittest.TestCase):
             {"ready": True, "documents": 5, "reranker_ready": False},
         )
 
+    def test_one_ready_copy_of_the_reranker_is_enough(self):
+        settings = replace(self.settings, reranker_copies=2)
+        send = self.health.return_value.send
+        ready = send.return_value
+        for copies in ((True, False), (False, True), (False, False)):
+            with self.subTest(copies=copies):
+                self.peer.reset_mock()
+                send.side_effect = [
+                    ready if copy else TimeoutError() for copy in copies
+                ]
+                result = backend_operations.run("ready", {}, settings)
+                self.assertTrue(result["ready"])
+                self.assertIs(result["reranker_ready"], any(copies))
+                asked = [call("reranker", 8001), call("reranker-2", 8001)]
+                self.assertEqual(
+                    self.peer.call_args_list, asked[: 2 - copies[0]]
+                )
+
+    def test_the_wrong_reranker_cannot_make_a_site_ready_to_rank(self):
+        send = self.health.return_value.send
+        good = send.return_value
+        for change in (
+            {"status": 503},
+            {"url": good.url + "/other"},
+            {"body": b'{"ready":true,"model_revision":"old"}'},
+            {"body": b"{"},
+        ):
+            with self.subTest(change=change):
+                send.return_value = SimpleNamespace(**(vars(good) | change))
+                result = backend_operations.run("ready", {}, self.settings)
+                self.assertTrue(result["ready"])
+                self.assertFalse(result["reranker_ready"])
+
+    def test_readiness_checks_an_external_reranker_at_its_own_address(self):
+        address = "https://rank.example.org"
+        self.health.return_value.send.return_value.url = address + "/healthz"
+        with patch.dict("os.environ", SEARCH_API_RERANKER_ADDRESS=address):
+            result = backend_operations.run("ready", {}, self.settings)
+        self.assertTrue(result["reranker_ready"])
+        self.peer.assert_not_called()
+
     def test_ready_reads_settings_once_in_required_probe_order(self):
         events = Mock()
         original = self.settings
@@ -674,6 +715,7 @@ class WorkerReadinessTests(unittest.TestCase):
         class ObservedSettings:
             literal_search = False
             eligibility_root = None
+            reranker_copies = 1
 
             @property
             def bundle_path(self):

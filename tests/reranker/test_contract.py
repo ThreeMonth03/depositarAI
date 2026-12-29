@@ -7,71 +7,10 @@ from depositarai.reranker import contract
 
 
 class ContractTests(unittest.TestCase):
-    def test_prompt_and_metadata_projection(self):
+    def test_the_model_reads_the_question_before_the_passage(self):
         self.assertEqual(
             contract.prompt("query", "doc"), "question:query \n \n passage:doc"
         )
-        card = {
-            "title": "title",
-            "notes": "n" * 20000,
-            "tags": ["tag"],
-            "organization_title": "org",
-            "resource_formats": ["PDF"],
-            "resource_context": [],
-        }
-        self.assertEqual(
-            contract.passage(card),
-            (
-                "Title: title\n"
-                "Formats: PDF\n"
-                "Tags: tag\n"
-                "Organization: org\n"
-                "Description: " + "n" * 20000
-            )[:8192],
-        )
-
-    def test_grounded_resource_content_precedes_long_metadata_notes(self):
-        card = {
-            "title": "title",
-            "notes": "metadata " * 4000,
-            "tags": ["tag"],
-            "organization_title": "org",
-            "resource_formats": ["CSV", "PDF"],
-            "resource_context": [
-                {
-                    "resource_id": "00000000-0000-0000-0000-000000000001",
-                    "name": "Observation table",
-                    "format": "CSV",
-                    "url": (
-                        "https://data.depositar.io/dataset/a/resource/00000000-0000-0000-0000-000000000001"
-                    ),
-                    "columns": ["station", "water temperature"],
-                    "excerpt": "",
-                },
-                {
-                    "resource_id": "00000000-0000-0000-0000-000000000002",
-                    "name": "Observation report",
-                    "format": "PDF",
-                    "url": (
-                        "https://data.depositar.io/dataset/a/resource/00000000-0000-0000-0000-000000000002"
-                    ),
-                    "columns": [],
-                    "excerpt": "Measured coastal water temperature.",
-                },
-            ],
-        }
-        passage = contract.passage(card)
-        self.assertEqual(len(passage), contract.MAX_PASSAGE_CHARS)
-        self.assertLess(
-            passage.index("CSV columns:"), passage.index("Description:")
-        )
-        self.assertLess(
-            passage.index("PDF excerpt:"), passage.index("Description:")
-        )
-        self.assertIn("station, water temperature", passage)
-        self.assertIn("Measured coastal water temperature.", passage)
-        self.assertNotIn("https://", passage)
-        self.assertNotIn("00000000-", passage)
 
     def test_permutation_rejects_duplicates_missing_boolean_and_extra_output(
         self,
@@ -122,6 +61,21 @@ class ContractTests(unittest.TestCase):
         self.assertLessEqual(
             len(json.dumps(contract.rank_scores([-123.456789] * 20))),
             contract.MAX_RESPONSE_BYTES,
+        )
+
+    def test_only_the_producer_rounds_before_ordering(self):
+        raw = [1.00001, 1.00004]
+        reply = contract.rank_scores(raw)
+        self.assertEqual(
+            ([0, 1], [1.0, 1.0]), contract.validate_ranking(reply, 2)
+        )
+        with self.assertRaisesRegex(ValueError, "order disagrees"):
+            contract.validate_ranking({**reply, "scores": raw}, 2)
+        self.assertEqual(
+            [1, 0],
+            contract.validate_order(
+                {**reply, "scores": raw, "order": [1, 0]}, 2
+            ),
         )
 
     def test_lock_wait_and_inference_fit_the_request_deadline(self):

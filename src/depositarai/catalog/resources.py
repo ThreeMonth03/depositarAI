@@ -1,6 +1,6 @@
 """Public CKAN links, resource cards and edition labels.
 
-Shared by the catalog, retrieval, the reranker contract and public cards.
+Shared by the catalog, retrieval, the reranker's passages and public cards.
 """
 
 from __future__ import annotations

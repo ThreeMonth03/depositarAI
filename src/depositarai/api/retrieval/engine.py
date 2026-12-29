@@ -17,6 +17,7 @@ from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.session_cache import SessionCache
 from depositarai.eligibility import EligibilityError
+from depositarai.reranker.contract import DEVICE
 
 from .candidates import (
     SearchHints,
@@ -40,19 +41,32 @@ _PLAIN = contextvars.ContextVar("plain_search", default=False)
 _NO_HINTS = SearchHints()
 
 
+def _recall_limit(pool_limit: int, *, rank: bool):
+    if not rank:
+        # One more candidate tells whether there are more.
+        return pool_limit + 1
+    # A hit high in just one branch can fall below the pool in fusion. On the
+    # CPU, the reranker has no time for more.
+    return pool_limit * (1 if DEVICE == "cpu" else 2)
+
+
 class RetrievalEngine:
     def __init__(self, backend: LocalBackend | None, settings: Settings):
         self.backend, self.settings = backend, settings
         self.retrieval_slots = ConcurrencyLimit(max(2, settings.turn_slots))
         # Injected adapters may still need a local group limit. Production
         # claims the shared runner at the actual HTTP exchange.
-        rerank_slots = (
-            None
-            if getattr(backend, "model_slots", None)
-            else ConcurrencyLimit(1)
-        )
         self.session_cache = SessionCache()
-        self.reranker = Reranker(rerank_slots, self.session_cache)
+        if model_slots := getattr(backend, "model_slots", None):
+            self.reranker = Reranker(
+                None,
+                self.session_cache,
+                settings.reranker_copies,
+                model_slots.record_failed_copy,
+                model_slots.reranker_on_hold,
+            )
+        else:
+            self.reranker = Reranker(ConcurrencyLimit(1), self.session_cache)
         self.facets = FacetLabels(settings)
         # Separate, so plain searches never take an admitted turn's room.
         self.plain_slots = ConcurrencyLimit(PLAIN_SEARCH_CAPACITY)
@@ -145,9 +159,7 @@ class RetrievalEngine:
         if self.settings.rerank_enabled:
             pool_limit = max(pool_limit, self.settings.rerank_candidates)
         rank = self.settings.rerank_enabled and not plain
-        # A hit high in just one branch can fall below the pool in fusion.
-        # Otherwise, one more candidate tells whether there are more.
-        recall_limit = 2 * pool_limit if rank else pool_limit + 1
+        recall_limit = _recall_limit(pool_limit, rank=rank)
         try:
             capacity = nullcontext() if plain else self.retrieval_slots.claim()
             async with capacity:

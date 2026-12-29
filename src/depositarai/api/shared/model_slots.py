@@ -28,6 +28,7 @@ from .backend_contract import (
 )
 from .model_calls import ModelCalls, current_calls, planning
 from .model_service import server
+from .service_address import RERANKERS, reranker_service
 from .stages import ReplyOutcome
 
 LOGGER = logging.getLogger(__name__)
@@ -131,15 +132,22 @@ class ModelSlot:
             del self._public[waiter.network]
             self._public[waiter.network] = line
 
+    def _held(self, now: float):
+        while self._held_until and self._held_until[0] <= now:
+            heappop(self._held_until)
+        return len(self._held_until)
+
+    def on_hold(self):
+        with self._changed:
+            return self._held(time.monotonic()) == self.capacity
+
     def _acquire(self, waiter: Waiter, deadline: CallDeadline, expires: float):
         while True:
             now = time.monotonic()
             remaining = min(deadline.remaining(), expires - now)
             if remaining <= 0:
                 raise BackendTimeout("model slot deadline exceeded")
-            while self._held_until and self._held_until[0] <= now:
-                heappop(self._held_until)
-            occupied = self._active + len(self._held_until)
+            occupied = self._active + self._held(now)
             if occupied < self.capacity and self._next() is waiter:
                 return
             if self._held_until:
@@ -201,11 +209,20 @@ class ModelSlots:
         self._slots = _one_per_server(
             answer=answer, summary=answer, scope=scope, rerank=1, embedding=1
         )
+        # Each copy works alone, so the second has a slot of its own.
+        self._second_reranker = ModelSlot(1)
         self._lock = Lock()
         self._running: dict[ModelLease, tuple[str, float, float]] = {}
         self._unconfirmed: Counter[str] = Counter()
         self._failed: Counter[str] = Counter()
         self._replies: Counter[tuple[str, ReplyOutcome]] = Counter()
+        self._copies_failed: Counter[str] = Counter()
+
+    def record_failed_copy(self, copy: str, kind: str):
+        """Count a call that one of two copies of the reranker gave back."""
+        with self._lock:
+            self._copies_failed[copy] += 1
+        log_diagnostic(LOGGER, "reranker_copy_failed", copy=copy, kind=kind)
 
     def record_reply(self, stage: str, outcome: ReplyOutcome):
         with self._lock:
@@ -255,6 +272,11 @@ class ModelSlots:
                     f'depositar_model_replies_total{{stage="{stage}",'
                     f'outcome="{outcome}"}} {count}\n'
                 )
+            samples.extend(
+                f'depositar_reranker_copy_failed_total{{copy="{copy}"}} '
+                f"{count}\n"
+                for copy, count in self._copies_failed.items()
+            )
         return "".join(samples)
 
     def separate_scope(self):
@@ -263,6 +285,19 @@ class ModelSlots:
         return scope is not self._slots["answer"] and (
             scope is not self._slots["summary"]
         )
+
+    def _reranker_slot(self, copy: str):
+        if copy == RERANKERS[1]:
+            return self._second_reranker
+        return self._slots["rerank"]
+
+    def reranker_on_hold(self, copy: str):
+        return self._reranker_slot(copy).on_hold()
+
+    def _slot(self, role: str):
+        if role == "rerank":
+            return self._reranker_slot(reranker_service.get())
+        return self._slots[role]
 
     def exchange(
         self,
@@ -277,7 +312,7 @@ class ModelSlots:
     ):
         if held_model.get() is not None:
             raise RuntimeError("nested model slot")
-        slot = self._slots[role]
+        slot = self._slot(role)
         arrived = time.monotonic()
         expires = min(deadline.expires, arrived + timeout)
         wait_until = (

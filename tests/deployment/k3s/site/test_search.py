@@ -155,6 +155,29 @@ def test_unavailable_search_blocks_summary_even_with_reranker(site, capsys):
     assert "Summary: unavailable (models.reranker.enabled=true)" in out
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "search"),
+    [
+        (True, True, "words, meaning Unknown, reranker\n"),
+        (False, True, "words, meaning Unknown, reranker. Check reranker.\n"),
+        (True, False, "words, meaning Unknown, reranker. Check reranker-2.\n"),
+        (True, None, "words, meaning Unknown, reranker. Check reranker-2.\n"),
+        (False, False, "words, meaning Unknown\n"),
+    ],
+)
+def test_site_names_the_copy_of_the_reranker_that_is_not_ready(
+    site, capsys, first, second, search
+):
+    site.install = False
+    site.model_env["SEARCH_API_RERANKER_COPIES"] = "2"
+    site.health.update({"opensearch-search": True, "reranker": first})
+    if second is not None:
+        site.health["reranker-2"] = second
+    assert report(capsys)["health"]["reranker"] is (first or bool(second))
+    assert cli.main(["site"]) == 0
+    assert f"Search: {search}" in capsys.readouterr().out
+
+
 def test_ready_reranker_and_unknown_embedding(site, capsys):
     site.install = False
     site.health.update(reranker=True, **{"opensearch-search": True})

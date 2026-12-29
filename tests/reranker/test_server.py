@@ -5,9 +5,10 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from depositarai.reranker import contract
+from depositarai.reranker import contract, server
 from depositarai.reranker.server import InferenceSlot
 
 from .fixtures import HTTPFixture
@@ -18,6 +19,19 @@ class InferenceSlotTests(unittest.TestCase):
         slot = InferenceSlot()
         self.assertFalse(slot.acquire(deadline=time.monotonic() - 1))
         self.assertFalse(slot.locked())
+
+    def test_cpu_watchdog_allows_the_full_request_and_one_second(self):
+        handler = server.Handler.__new__(server.Handler)
+        handler.server = SimpleNamespace(
+            inference=InferenceSlot(), lock_wait=contract.LOCK_WAIT_S
+        )
+        with (
+            patch.object(handler, "_disconnected", return_value=False),
+            patch.object(server, "REQUEST_DEADLINE_S", 60),
+            patch.object(server.threading, "Timer") as timer,
+            handler._claim_batch(float("inf"), first=True),
+        ):
+            self.assertEqual(timer.call_args.args[0], 61)
 
 
 class HTTPTests(HTTPFixture):

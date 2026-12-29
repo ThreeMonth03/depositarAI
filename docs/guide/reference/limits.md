@@ -60,8 +60,9 @@ privacy tells visitors most of these numbers. The Python programs read them from
 with most other places that repeat a number. After a change, run `make format`, which renews the
 copy of the web page. The test then names each copy that you have to change yourself.
 
-**A longer question needs more than a change of this file.** The reranker takes 512 characters too
-(`reranker/contract.py`). The model for the [subject check](questions.md#when-a-message-is-refused)
+**A longer question needs more than a change of this file.** The reranker reads the search words
+first and then the dataset, 512 tokens in all (`reranker/model.py`). More search words leave less
+room for the dataset. The model for the [subject check](questions.md#when-a-message-is-refused)
 has room for any 512 characters, but for few more, and a longer message ends with `unavailable`
 (`SCOPE_NUM_CTX` in `model_policy.py`). A request has room for about 1,300 Chinese characters (4 KiB
 in `website_backend/boundary.py`, in each nginx and in APISIX, which counts the quotas).
@@ -229,7 +230,7 @@ These limits protect the machine. A change of them needs a new release. The file
 | `TURN_DEADLINE_S` | One search, with the wait | `api/shared/admission.py` |
 | `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
 | `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/overview.py` |
-| `REQUEST_DEADLINE_S` | The reranker, with all its attempts | `reranker/contract.py` |
+| `REQUEST_DEADLINE_S` | The reranker, with all its attempts. On the CPU, it has more time. | `reranker/contract.py` |
 | `MAX_INPUT_BYTES` | A PDF or CSV file that the [nightly refresh](../operations/nightly-refresh.md#files-of-new-datasets) reads: 64 MiB. `profile-resources` takes up to 16 MiB | `operations/documents/extractor.py` |
 
 The time limits lie inside each other, so that the inner program always gives up first
@@ -332,6 +333,6 @@ During a release, the old and the new search API use the same reranker. If it is
 the API asks up to three more times, and then goes on with the order of
 the two searches. The reply has one of the warnings `rerank_busy`, `rerank_timeout` or
 `rerank_unavailable`. A few of these during a release are normal. If they stay, look at
-the GPU.
+the card or [the CPU](../operations/models.md#the-reranker-on-the-cpu).
 
 [same address]: ../operations/models.md#models-at-the-same-address

@@ -1,6 +1,7 @@
 """Check the reply, and what the site refuses to put into one."""
 
 import copy
+from unittest.mock import patch
 
 from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.engine import RetrievalEngine
@@ -79,6 +80,10 @@ class RetrievalTests(RetrievalCase):
         self.backend.calls.clear()
         await self.search(top_k=20)
         self.assertEqual(self.backend.calls[0][1]["top_k"], 40)
+        self.backend.calls.clear()
+        with patch("depositarai.api.retrieval.engine.DEVICE", "cpu"):
+            await self.search(top_k=20)
+        self.assertEqual(self.backend.calls[0][1]["top_k"], 20)
 
     async def test_empty_results_do_not_call_reranker_or_pad_cards(self):
         self.backend.retrieval = report("氣候", count=0)

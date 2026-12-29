@@ -22,12 +22,21 @@ def cpu_ranker():
     ranker.torch = SimpleNamespace(
         cuda=SimpleNamespace(OutOfMemoryError=CUDAOutOfMemoryError)
     )
+    ranker.tokenizer = Mock(
+        side_effect=lambda texts, **_: {"input_ids": [[t] for t in texts]}
+    )
     ranker._score_batch = Mock(
         side_effect=lambda _query, docs, _deadline: [
             i + 1 for i in range(len(docs))
         ]
     )
     return ranker
+
+
+def batch_text(encoded, indices):
+    prompts = [encoded["input_ids"][i][0] for i in indices]
+    query = prompts[0].split(" \n \n passage:")[0].removeprefix("question:")
+    return query, [text.split("passage:")[1] for text in prompts]
 
 
 def batch_clock(test, *extra_modules):

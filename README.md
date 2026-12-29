@@ -40,8 +40,8 @@ This shows the pages, but no real search. These are the ways to run it:
 | | On your machine, as above | [With your own catalog](docs/guide/operations/install.md) | Our own site |
 | --- | --- | --- | --- |
 | Datasets | A few invented ones | Yours, from a CKAN site | Those of [depositar](https://data.depositar.io) |
-| Who reads the questions | Nobody. The answers are prepared. | The AI service that you choose, or a model on your own Ollama | Models on our own machine |
-| AI summary | Prepared | Only with [the reranker on an NVIDIA card](docs/guide/operations/models.md#use-your-own-card-for-the-reranker) | Yes |
+| Who reads the questions | Nobody. The answers are prepared. | The AI service that you choose, or a model that you run yourself | Models on our own machine |
+| AI summary | Prepared | With the reranker [on a card](docs/guide/operations/models.md#use-your-own-card-for-the-reranker) or [on the CPU](docs/guide/operations/models.md#the-reranker-on-the-cpu) | Yes |
 | What it takes | A few minutes | About an hour of your time, then some hours of computing | Four graphics cards |
 
 ## Where to go on

@@ -44,11 +44,12 @@ class ModelIdentityTests(unittest.TestCase):
                 finally:
                     path.write_bytes(content)
 
-    def test_verified_snapshot_uses_local_bpe_and_eager_fp32(self):
+    def test_verified_snapshot_uses_local_bpe_and_eager_fp16(self):
         torch = SimpleNamespace(
             cuda=SimpleNamespace(
                 is_available=lambda: True, device_count=lambda: 1
             ),
+            float16=object(),
             float32=object(),
             set_num_threads=Mock(),
             set_num_interop_threads=Mock(),
@@ -76,7 +77,7 @@ class ModelIdentityTests(unittest.TestCase):
             self.directory,
             local_files_only=True,
             trust_remote_code=True,
-            dtype=torch.float32,
+            dtype=torch.float16,
             attn_implementation="eager",
             use_safetensors=True,
         )

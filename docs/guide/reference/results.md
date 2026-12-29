@@ -146,8 +146,8 @@ one:
 2. Reciprocal rank fusion (RRF) joins the lists. It looks only at the positions, so a
    dataset that stands high in both lists comes first.
 3. The reranker reads the topic and the text of up to 40 datasets, and gives each one
-   a score. The best 20 stay. The page gets the first `top_k` of them, and the numbers beside
-   the filters count only these.
+   a score. On the CPU, it reads only the first 20. The best 20 stay. The page gets the first
+   `top_k` of them, and the numbers beside the filters count only these.
 
 In its own language, the topic can have [words of the message](questions.md#words-that-the-topic-lost)
 after it. The translations don't get them.

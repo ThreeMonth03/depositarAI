@@ -12,6 +12,11 @@ from typing import Any
 from depositarai.api.retrieval.card_fields import card_coverage
 from depositarai.api.retrieval.conditions import public_conditions
 from depositarai.api.retrieval.results import ValidatedSearch
+from depositarai.api.shared.rerank_replay import (
+    PASSAGE_VERSION,
+    passage,
+    replay_release_id,
+)
 from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import (
     classify_parts,
@@ -20,13 +25,10 @@ from depositarai.conditions.query import (
 from depositarai.operations.shared.paths import repository_root
 from depositarai.quality import evaluator
 from depositarai.reranker.contract import (
+    MODEL_DIGESTS,
     MODEL_ID,
     MODEL_REVISION,
-    MODEL_SHA256,
-    PASSAGE_VERSION,
     PROMPT_SHA256,
-    passage,
-    replay_release_id,
     text_sha256,
 )
 from tests.support.dataset_fixtures import (
@@ -203,6 +205,7 @@ class ReviewFixture(unittest.TestCase):
             bundle_id="1" * 64,
             manifest_sha256="b" * 64,
             documents=[dict(result(1, 1.0), dataset_id=key) for key in IDS],
+            condition_metadata={key: condition_document() for key in IDS},
         )
 
     def assessed_turn(
@@ -239,7 +242,7 @@ class ReviewFixture(unittest.TestCase):
                 "catalog_manifest_sha256": self.bundle.manifest_sha256,
                 "model_id": MODEL_ID,
                 "model_revision": MODEL_REVISION,
-                "model_sha256": MODEL_SHA256,
+                "model_sha256": MODEL_DIGESTS["float16"],
                 "prompt_sha256": PROMPT_SHA256,
                 "release_id": replay_release_id(
                     self.bundle.bundle_id, search["revision"]
@@ -274,7 +277,7 @@ class ReviewFixture(unittest.TestCase):
 
     def evaluate_turn(self, value):
         captured = capture(value)
-        self.bundle.condition_metadata = value["source_metadata"]
+        self.bundle.condition_metadata |= value["source_metadata"]
         report = evaluator.evaluate(
             captured, plan_for(captured), bundle=self.bundle
         )

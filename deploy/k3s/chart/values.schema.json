@@ -40,9 +40,10 @@
       "additionalProperties": false,
       "properties": {
         "cpu": {"type": "string", "pattern": "^[1-9][0-9]*m?$"},
-        "memory": {"type": "string", "pattern": "^[1-9][0-9]*[MG]i$"}
+        "memory": {"$ref": "#/definitions/size"}
       }
     },
+    "size": {"type": "string", "pattern": "^[1-9][0-9]*[MG]i$"},
     "address": {
       "type": "string",
       "pattern": "^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.~-]+)*/?)?$"
@@ -137,7 +138,9 @@
           "properties": {
             "enabled": {"type": "boolean"},
             "address": {"$ref": "#/definitions/address"},
-            "device": {"$ref": "#/definitions/device"}
+            "device": {
+              "allOf": [{"$ref": "#/definitions/device"}], "pattern": "^([^,]*|(0|[1-9][0-9]*),(0|[1-9][0-9]*)|GPU-[^,]+,GPU-[^,]+)$"
+            }
           }
         },
         "embedding": {
@@ -302,9 +305,9 @@
           "pattern": "^[a-z0-9_/-]*$"
         },
         "className": {"x-owner": "retired", "const": ""},
-        "index": {},
-        "sessions": {},
-        "visitorCounters": {}
+        "index": {"$ref": "#/definitions/size"},
+        "sessions": {"$ref": "#/definitions/size"},
+        "visitorCounters": {"$ref": "#/definitions/size"}
       }
     },
     "entry": {

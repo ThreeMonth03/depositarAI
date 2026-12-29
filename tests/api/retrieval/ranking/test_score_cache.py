@@ -79,6 +79,21 @@ class RetrievalTests(RetrievalCase):
             [("氣候", 1), ("氣候", 1), ("氣候", 2)], self.rerank_calls()
         )
 
+    async def test_equal_cached_scores_keep_the_current_passage_order(self):
+        rank = self.engine.reranker.rank_passages
+        scope = (SESSION, "catalog")
+        self.backend.rerank = rank_scores([1, 1])
+        texts = ["water", "water"]
+        await rank(
+            texts, ["river", "lake"], self.backend.call, float("inf"), scope
+        )
+        order, _ = await rank(
+            texts, ["lake", "river"], self.backend.call, float("inf"), scope
+        )
+        self.assertEqual(
+            ([0, 1], [("water", 2)]), (order, self.rerank_calls())
+        )
+
     async def test_disagreement_only_clears_the_sessions_ranking(self):
         cache = self.engine.session_cache
         other = dataclasses.replace(SESSION, key="e" * 64)

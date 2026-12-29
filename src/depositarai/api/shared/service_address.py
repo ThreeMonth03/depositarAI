@@ -2,15 +2,20 @@
 
 import ipaddress
 import socket
+from contextvars import ContextVar
 
 from depositarai.transport.http import is_private_ipv4
+
+RERANKERS = ("reranker", "reranker-2")
+# The copy that a call goes to. It follows the task into the worker thread.
+reranker_service = ContextVar("reranker_service", default=RERANKERS[0])
 
 
 def service_address(host: str, port: int) -> str:
     if (host, port) not in {
         ("scope-model", 11434),
         ("answer-model", 11434),
-        ("reranker", 8001),
+        *((name, 8001) for name in RERANKERS),
         ("opensearch-search", 9200),
         ("filtered-embedding", 11434),
     }:

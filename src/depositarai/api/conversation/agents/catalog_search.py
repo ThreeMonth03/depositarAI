@@ -24,12 +24,17 @@ class CatalogSearch(Tool):
     class Input(Form):
         query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
 
-    async def search(self, request: Input, turn: TurnContext):
-        """Search within the deadline and the queues of the turn."""
+    async def search(
+        self, request: Input, turn: TurnContext, *, deadline: float
+    ):
+        """Search within the deadline and the queues of the turn.
+
+        Leave the tool a second to return the index order if ranking times out.
+        """
         found = await turn.retrieval.search(
             RetrievalRequest(query=request.query, top_k=MAX_FOUND),
             turn.request_id,
-            request_deadline=turn.deadline,
+            request_deadline=min(turn.deadline, deadline),
         )
         if found["status"] != "ok":
             raise BackendFailure("the search doesn't work at the moment")

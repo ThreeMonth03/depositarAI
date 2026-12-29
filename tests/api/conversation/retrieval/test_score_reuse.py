@@ -17,8 +17,9 @@ from depositarai.api.shared.admission import (
 )
 from depositarai.api.shared.backend import BackendTimeout
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.rerank_replay import passage
 from depositarai.api.shared.session_cache import SIZES
-from depositarai.reranker.contract import PROMPT_SHA256, passage, rank_scores
+from depositarai.reranker.contract import PROMPT_SHA256, rank_scores
 from tests.support.dataset_fixtures import (
     IDS,
     ConversationFixture,

@@ -76,7 +76,7 @@
 {{- fail (keys $faults | sortAlpha | join "\n") }}
 {{- end }}
 {{- range $group, $containers := $groups }}
-{{- $primary := get $contracts $group }}
+{{- $primary := get $contracts (first $containers) }}
 {{- $claim := get $storage $group }}
 {{- $privateFiles := $primary.privateInputs }}
 {{- $trace := and $.Values.sharedSearches.enabled (eq $group "web") }}
@@ -167,14 +167,17 @@ spec:
       {{- $gpuLabel := $.Values.placement.gpuNodeLabel }}
       {{- $dataLabel := $.Values.placement.dataNodeLabel }}
       {{- /* The chart is pinned to one node below, so these labels may be missing. */}}
-      {{- if or $primary.gpu (ternary $gpuLabel $dataLabel (hasKey $primary "cards")) }}
+      {{- /* The rule in deploy/k3s/gpu asks for both labels with this class. */}}
+      {{- $approved := or $primary.gpu (and $primary.cards (eq $.Values.placement.gpuRuntimeClass "depositarai-nvidia")) }}
+      {{- if or $approved (ternary $gpuLabel $dataLabel (hasKey $primary "cards")) }}
       nodeSelector:
-        {{- if $primary.gpu }}
+        {{- if $approved }}
         depositarai-gpu-handoff: approved
         depositarai-gpu-product: approved
-        {{- else if $primary.cards }}
+        {{- end }}
+        {{- if and $primary.cards $gpuLabel }}
         depositarai-gpu: {{ $gpuLabel | quote }}
-        {{- else }}
+        {{- else if not (or $approved $primary.cards) }}
         depositarai-data: {{ $dataLabel | quote }}
         {{- end }}
       {{- end }}
@@ -223,6 +226,9 @@ spec:
         {{- $_ := set $contract.env "OLLAMA_NUM_PARALLEL" (toString $ai.scope_ollama_parallel) }}
         {{- else if eq $name "answer-model" }}
         {{- $_ := set $contract.env "OLLAMA_NUM_PARALLEL" (toString $ai.answer_ollama_parallel) }}
+        {{- else if and (eq $name "reranker") $contract.cards }}
+        {{- $cards := splitList "," $contract.cards }}
+        {{- $_ := set $contract "cards" (ternary (last $cards) (first $cards) (eq $group "reranker-2")) }}
         {{- end }}
         {{- if eq $name "public-edge" }}
         {{- $_ := set $contract "probeHost" (get (urlParse $.Values.entry.origin) "host") }}

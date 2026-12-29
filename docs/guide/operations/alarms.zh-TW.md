@@ -208,9 +208,9 @@ kubectl --namespace "$OBS_NAMESPACE" get pods
 
 ### Search workload has unready or missing Pods
 
-**意思。** OpenSearch 或搜尋 API 已有兩分鐘未就緒。信中的 `workload` 說明是哪一個。
+**意思。** OpenSearch、搜尋 API 或任一份重排模型已有兩分鐘未就緒。信中的 `workload` 說明是哪一個。
 
-**是否緊急？** 持續數分鐘以上時，須立即處理。剛重新啟動時，短暫出現屬於正常情形。
+**是否緊急？** 持續數分鐘以上時，須立即處理。剛重新啟動時，短暫出現屬於正常情形。重排模型（`reranker`、`reranker-2`）可以等到下一個上班日再處理：沒有它時，結果維持索引的順序，也沒有摘要。如果另一份仍正常運作，訪客通常只是等候較久；若它來不及排完，結果與沒有重排模型時相同。重排模型的 Deployment 若遭刪除，則不會發出警報。
 
 **首先，** 在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，並找出未就緒的 Pod。接著查看它等待的原因，以及前一個 Pod 結束的原因：
 
@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 4b2b5c1df5a3 -->
+<!-- English: 9b95660ca0bc -->

@@ -49,9 +49,9 @@ conversation-api:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
     DEPOSITAR_SITE: '{{ include "depositarai.source" . }}'
     SEARCH_API_RERANK_ENABLED: "1"
-    # For five cards, each ordinary branch takes up to 20 per wording.
+    # For five results, each ordinary branch takes up to 20 per wording.
     # Fusion keeps up to 40 for scoring so a hit from one branch has a chance.
-    # Keep up to 20 candidates, then return up to five cards.
+    # Keep up to 20 candidates, then show up to five.
     SEARCH_API_RERANK_CANDIDATES: "20"
     SEARCH_API_MANIFEST_SHA256: '{{ .Values.identity.manifest }}'
     SEARCH_API_BUNDLE_PATH: '/catalog/sha256-{{ .Values.identity.bundle }}'
@@ -132,8 +132,7 @@ reranker:
   port: 8001
   http: /healthz
   tmp: 512Mi
-  env:
-    DEPOSITAR_SITE: '{{ include "depositarai.source" . }}'
+  env: {}
   mounts:
     modelCache: {reranker: /model}
 # Computes vectors for the catalog and queries. The search API sends text

@@ -21,12 +21,12 @@ from depositarai.api.retrieval.search_run import SearchRun
 from depositarai.api.shared.admission import ScoreCacheSessionKey
 from depositarai.api.shared.backend import BackendTimeout
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.rerank_replay import passage
 from depositarai.reranker import model
 from depositarai.reranker.contract import (
     INFERENCE_BUDGET_S,
     MAX_CANDIDATES,
     REQUEST_DEADLINE_S,
-    passage,
     prompt,
 )
 from depositarai.reranker.server import Server
@@ -79,6 +79,7 @@ class TimedRankingBackend(ConversationFixture):
             cuda=SimpleNamespace(OutOfMemoryError=MemoryError),
         )
         self.ranker.tokenizer = Mock(side_effect=self.tokenize)
+        self.ranker.tokenizer.pad.side_effect = self.pad
         self.ranker.model = Mock(side_effect=self.forward)
 
     def monotonic(self):
@@ -89,13 +90,23 @@ class TimedRankingBackend(ConversationFixture):
         prompts: Sequence[str],
         *,
         padding: bool = False,
-        padding_side: str = "left",
         truncation: bool = False,
         max_length: int | None = None,
-        return_tensors: str | None = None,
     ):
+        if padding:
+            raise ValueError("expected unpadded prompts")
         limit = max_length if truncation else None
-        rows = [text.split()[:limit] for text in prompts]
+        return {"input_ids": [text.split()[:limit] for text in prompts]}
+
+    @staticmethod
+    def pad(
+        encoded: dict[str, list[list[str | None]]],
+        *,
+        padding: bool,
+        padding_side: str,
+        return_tensors: str,
+    ):
+        rows = [row.copy() for row in encoded["input_ids"]]
         width = max(map(len, rows))
         if padding:
             for row in rows:

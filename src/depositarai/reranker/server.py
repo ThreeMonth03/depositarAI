@@ -4,7 +4,7 @@ generation.
 Releases running side by side share a FIFO inference slot. Queueing and
 inference count against each request's deadline. An expired or disconnected
 request can hold the slot only until its current micro-batch returns. A
-process watchdog remains in place for stuck CUDA work.
+process watchdog remains in place for work that is stuck.
 """
 
 # The request handler names the type of its own server.
@@ -16,9 +16,12 @@ import select
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socket import socket
 from socket import timeout as SocketTimeout
+from typing import Any
 
 from depositarai.serialization import strict_json
 
@@ -28,18 +31,19 @@ from .contract import (
     MAX_REQUEST_BYTES,
     METRICS_HEADER,
     MODEL_DIGEST_HEADER,
+    MODEL_DIGESTS,
     MODEL_REVISION,
-    MODEL_SHA256,
+    PRECISION,
     PROMPT_DIGEST_HEADER,
     PROMPT_SHA256,
     REQUEST_DEADLINE_S,
     validate_order,
     validate_request,
 )
-from .model import batch_metrics
+from .model import Ranker, batch_metrics
 
 
-class SlotBusy(Exception):
+class SlotBusyError(Exception):
     """The initial slot wait elapsed before any scoring began."""
 
 
@@ -51,7 +55,12 @@ class InferenceSlot:
         self._waiting = deque()
         self._held = False
 
-    def acquire(self, *, deadline=None, cancelled=None):
+    def acquire(
+        self,
+        *,
+        deadline: float | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ):
         turn = object()
         with self._changed:
             self._waiting.append(turn)
@@ -61,7 +70,12 @@ class InferenceSlot:
                 self._waiting.remove(turn)
                 self._changed.notify_all()
 
-    def _wait(self, turn, deadline, cancelled):
+    def _wait(
+        self,
+        turn: object,
+        deadline: float | None,
+        cancelled: Callable[[], bool] | None,
+    ):
         while True:
             if cancelled is not None and cancelled():
                 raise TimeoutError("ranking cancelled")
@@ -88,7 +102,7 @@ class InferenceSlot:
 
     __enter__ = acquire
 
-    def __exit__(self, *_exception):
+    def __exit__(self, *_exception: object):
         self.release()
 
 
@@ -97,13 +111,15 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 4
     lock_wait = LOCK_WAIT_S
 
-    def __init__(self, address, ranker):
+    def __init__(self, address: tuple[str, int], ranker: Ranker):
         self.ranker = ranker
         self.slots = threading.BoundedSemaphore(4)
         self.inference = InferenceSlot()
         super().__init__(address, Handler)
 
-    def process_request(self, request, client_address):
+    def process_request(
+        self, request: socket | tuple[bytes, socket], client_address: Any
+    ):
         if not self.slots.acquire(blocking=False):
             self.shutdown_request(request)
             return
@@ -113,13 +129,17 @@ class Server(ThreadingHTTPServer):
             self.slots.release()
             raise
 
-    def process_request_thread(self, request, client_address):
+    def process_request_thread(
+        self, request: socket | tuple[bytes, socket], client_address: Any
+    ):
         try:
             super().process_request_thread(request, client_address)
         finally:
             self.slots.release()
 
-    def handle_error(self, request, client_address):
+    def handle_error(
+        self, request: socket | tuple[bytes, socket], client_address: Any
+    ):
         pass  # Never log request data or exception details.
 
 
@@ -133,13 +153,22 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
         self.connection.settimeout(3)
 
-    def log_message(self, format, *args):
+    def log_message(self, format: str, *args: object):
         pass
 
-    def send_error(self, code, message=None, explain=None):
+    def send_error(
+        self, code: int, message: str | None = None, explain: str | None = None
+    ):
         self.reply(code, {"error": "invalid_request"})
 
-    def reply(self, status, value, *, ranking=False, metrics=None):
+    def reply(
+        self,
+        status: int,
+        value: dict[str, Any],
+        *,
+        ranking: bool = False,
+        metrics: list[list[int]] | None = None,
+    ):
         body = json.dumps(value, allow_nan=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -147,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Connection", "close")
         if ranking:
-            self.send_header(MODEL_DIGEST_HEADER, MODEL_SHA256)
+            self.send_header(MODEL_DIGEST_HEADER, MODEL_DIGESTS[PRECISION])
             self.send_header(PROMPT_DIGEST_HEADER, PROMPT_SHA256)
         if metrics:
             self.send_header(METRICS_HEADER, json.dumps(metrics))
@@ -190,7 +219,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("invalid ranking deadline")
         return min(cap, int(value) / 1000)
 
-    def _read_request(self, length, deadline):
+    def _read_request(self, length: int, deadline: float):
         body = bytearray()
         while len(body) < length:
             left = deadline - time.monotonic()
@@ -224,11 +253,11 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(status, value, ranking=status == 200, metrics=metrics)
         return None
 
-    def _rank_before(self, query, passages, deadline):
+    def _rank_before(self, query: str, passages: list[str], deadline: float):
         started = False
 
         @contextmanager
-        def batch_slot(expires):
+        def batch_slot(expires: float):
             nonlocal started
             with self._claim_batch(expires, first=not started):
                 started = True
@@ -240,14 +269,14 @@ class Handler(BaseHTTPRequestHandler):
             )
             validate_order(value, len(passages))
             self._require_active(deadline)
-            return 200, value
-        except SlotBusy:
+        except SlotBusyError:
             return 503, {"error": "busy"}
         except TimeoutError:
             return 504, {"error": "timeout"}
         except Exception:  # noqa: BLE001
             # Return fixed HTTP status and body for unexpected model failures.
             return 503, {"error": "ranking_unavailable"}
+        return 200, value
 
     def _disconnected(self):
         poll = select.poll()
@@ -256,12 +285,12 @@ class Handler(BaseHTTPRequestHandler):
         poll.register(self.connection, select.POLLRDHUP)
         return bool(poll.poll(0))
 
-    def _require_active(self, deadline):
+    def _require_active(self, deadline: float):
         if time.monotonic() >= deadline or self._disconnected():
             raise TimeoutError("ranking expired or cancelled")
 
     @contextmanager
-    def _claim_batch(self, deadline, *, first):
+    def _claim_batch(self, deadline: float, *, first: bool):
         self._require_active(deadline)
         wait_until = (
             min(deadline, time.monotonic() + self.server.lock_wait)
@@ -271,12 +300,14 @@ class Handler(BaseHTTPRequestHandler):
         slot = self.server.inference
         if not slot.acquire(deadline=wait_until, cancelled=self._disconnected):
             self._require_active(deadline)
-            raise SlotBusy()
+            raise SlotBusyError
         try:
             self._require_active(deadline)
-            # Keep ownership until this micro-batch has unwound. An
-            # executing CUDA forward cannot safely be interrupted.
-            watchdog = threading.Timer(9, os._exit, args=(70,))
+            # Keep ownership until this micro-batch has unwound. A forward
+            # cannot safely be interrupted.
+            watchdog = threading.Timer(
+                REQUEST_DEADLINE_S + 1, os._exit, args=(70,)
+            )
             watchdog.daemon = True
             watchdog.start()
             try:
@@ -288,7 +319,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    from .model import Ranker
 
     Server(("0.0.0.0", 8001), Ranker("/model")).serve_forever(
         poll_interval=0.5

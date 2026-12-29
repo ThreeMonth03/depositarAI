@@ -119,7 +119,7 @@
 {{- end -}}
 {{- end -}}
 
-{{/* Like Site.source(), leave the page title to the website. */}}
+{{/* Like Site.settings(), leave the page title to the website. */}}
 {{- define "depositarai.source" -}}
 {{- $text := include "depositarai.site" . -}}
 {{- $site := fromJson $text -}}
@@ -288,6 +288,10 @@ securityContext:
     {{- range $key, $value := $c.env }}
     - name: {{ $key }}
       value: {{ tpl $value $root | quote }}
+    {{- end }}
+    {{- if $c.threadsAsLimit }}
+    - name: OMP_NUM_THREADS
+      valueFrom: {resourceFieldRef: {resource: limits.cpu}}
     {{- end }}
   resources:
     requests:

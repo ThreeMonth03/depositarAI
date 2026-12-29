@@ -4,13 +4,13 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple, TypeVar
 
-from depositarai.catalog.bundle import CatalogBundle
-from depositarai.reranker.contract import (
+from depositarai.api.shared.rerank_replay import (
     REPLAY_FIELDS,
     ReplayCoverageError,
     rebuild_replay,
     validate_replay_candidates,
 )
+from depositarai.catalog.bundle import CatalogBundle
 
 from .contract import (
     JUDGE_FAILURES,

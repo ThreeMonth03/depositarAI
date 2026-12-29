@@ -1,9 +1,10 @@
-"""Pinned FP32 NVIDIA cross-encoder, fully resident on exactly one GPU."""
+"""Pinned NVIDIA cross-encoder, on exactly one GPU or on the CPU."""
 
 import hashlib
+import os
 import time
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
 from importlib import import_module
@@ -12,7 +13,14 @@ from pathlib import Path
 from time import perf_counter_ns
 from typing import Protocol, Self, TypedDict, Unpack, runtime_checkable
 
-from .contract import INFERENCE_BUDGET_S, MODEL_SHA256, prompt, rank_scores
+from .contract import (
+    DEVICE,
+    INFERENCE_BUDGET_S,
+    MODEL_SHA256,
+    PRECISION,
+    prompt,
+    rank_scores,
+)
 
 INFERENCE_BATCH_SIZE = 4
 BATCH_TIMING_WINDOW = 32
@@ -21,6 +29,7 @@ BATCH_COLD_START_S = 0.75
 BATCH_MIN_ESTIMATE_S = 0.05
 BATCH_MAX_ESTIMATE_S = 3.0
 REQUEST_PROBE_INTERVAL_S = 30
+_CPUS = Path("/sys/devices/system/cpu")
 batch_metrics: ContextVar[list[list[int]] | None] = ContextVar(
     "reranker_batch_metrics", default=None
 )
@@ -66,11 +75,13 @@ class _CUDA(Protocol):
 @runtime_checkable
 class _Torch(Protocol):
     cuda: _CUDA
-    float32: object
 
     def set_num_threads(self, count: int) -> None: ...
     def set_num_interop_threads(self, count: int) -> None: ...
     def inference_mode(self) -> AbstractContextManager[object]: ...
+
+
+_Encoded = Mapping[str, list[list[int]]]
 
 
 class _Tokenizer(Protocol):
@@ -83,9 +94,17 @@ class _Tokenizer(Protocol):
         texts: list[str],
         *,
         padding: bool,
-        padding_side: str,
         truncation: bool,
         max_length: int,
+    ) -> _Encoded: ...
+
+    def pad(
+        self,
+        encoded: _Encoded,
+        /,
+        *,
+        padding: bool,
+        padding_side: str,
         return_tensors: str,
     ) -> Mapping[str, _Tensor]: ...
 
@@ -151,32 +170,49 @@ def _load_dependencies() -> tuple[_Torch, _TokenizerFactory, _ModelFactory]:
     return torch, tokenizer, model
 
 
-def verify_model(directory):
+def verify_model(directory: str | Path):
     for name, expected in MODEL_HASHES.items():
-        digest = hashlib.sha256()
         with (Path(directory) / name).open("rb") as handle:
-            for block in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(block)
+            digest = hashlib.file_digest(handle, "sha256")
         if digest.hexdigest() != expected:
             raise ValueError("model identity mismatch")
 
 
-def _require_time(deadline):
+def _count_cores() -> int:
+    """Count a core once, even if this process may use two of its threads."""
+    cores: set[str | int] = set()
+    for cpu in os.sched_getaffinity(0):
+        siblings = _CPUS / f"cpu{cpu}/topology/core_cpus_list"
+        try:
+            cores.add(siblings.read_text())
+        except OSError:
+            cores.add(cpu)
+    return len(cores)
+
+
+def _require_time(deadline: float):
     if time.monotonic() >= deadline:
         raise TimeoutError("ranking budget exceeded")
 
 
 class Ranker:
-    def __init__(self, directory):
+    def __init__(self, directory: str | Path):
         verify_model(
             directory
         )  # Includes local custom code; before loading it.
         torch, tokenizer_factory, model_factory = _load_dependencies()
 
-        if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
-            raise RuntimeError("exactly one GPU required; no CPU fallback")
+        threads = 8
+        if DEVICE == "cpu":
+            limit = int(os.environ.get("OMP_NUM_THREADS", threads))
+            # Two threads on one core were slower than a single one.
+            threads = min(limit, _count_cores())
+        elif not torch.cuda.is_available() or torch.cuda.device_count() != 1:
+            raise RuntimeError(
+                "exactly one GPU required, or RERANKER_DEVICE=cpu"
+            )
         self.torch = torch
-        torch.set_num_threads(8)
+        torch.set_num_threads(threads)
         torch.set_num_interop_threads(1)
         # The snapshot supplies a BPE tokenizer JSON and needs no AutoConfig.
         self.tokenizer = tokenizer_factory.from_pretrained(
@@ -189,38 +225,39 @@ class Ranker:
                 directory,
                 local_files_only=True,
                 trust_remote_code=True,
-                dtype=torch.float32,
+                dtype=getattr(torch, PRECISION),
                 attn_implementation="eager",
                 use_safetensors=True,
             )
             .eval()
-            .to("cuda:0")
+            .to(DEVICE)
         )
         self.model.config.use_cache = False
         self.model.config.pad_token_id = self.tokenizer.pad_token_id
-        if any(str(p.device) != "cuda:0" for p in self.model.parameters()):
-            raise RuntimeError("model is not fully on GPU")
+        if any(str(p.device) != DEVICE for p in self.model.parameters()):
+            raise RuntimeError(f"model is not fully on {DEVICE}")
         self._batch_times: dict[int, deque[tuple[float, float]]] = {}
         self._request_rejected_since: float | None = None
         # Health becomes available only after CUDA/model warm-up has succeeded.
+        # On the CPU, only the start probe of the chart limits its time.
         self.rank("Where is Taipei?", ["Taipei is in Taiwan."])
         self._batch_times.clear()
 
-    def _score_batch(self, query, documents, deadline):
+    def _score_batch(
+        self, encoded: _Encoded, indices: list[int], deadline: float
+    ):
         # The pinned model masks padding in attention and pooling. Right
         # padding preserves each real token's original position.
-        batch = self.tokenizer(
-            [prompt(query, document) for document in documents],
+        batch = self.tokenizer.pad(
+            {key: [rows[i] for i in indices] for key, rows in encoded.items()},
             padding=True,
             padding_side="right",
-            truncation=True,
-            max_length=512,
             return_tensors="pt",
         )
         _require_time(deadline)
         metrics = batch_metrics.get()
         mask = batch["attention_mask"] if metrics is not None else None
-        batch = {key: value.to("cuda:0") for key, value in batch.items()}
+        batch = {key: value.to(DEVICE) for key, value in batch.items()}
         _require_time(deadline)
         tick = perf_counter_ns() if hasattr(mask, "sum") else None
         try:
@@ -238,7 +275,7 @@ class Ranker:
                 if type(count) is int:
                     metrics.append([count, elapsed])
 
-    def _estimate_batch(self, size, now):
+    def _estimate_batch(self, size: int, now: float):
         times = self._batch_times.get(size)
         cutoff = now - BATCH_TIMING_MAX_AGE_S
         while times and times[0][0] <= cutoff:
@@ -249,7 +286,7 @@ class Ranker:
         p95 = durations[ceil(0.95 * len(durations)) - 1]
         return min(BATCH_MAX_ESTIMATE_S, max(BATCH_MIN_ESTIMATE_S, p95))
 
-    def _estimate_request(self, count, now):
+    def _estimate_request(self, count: int, now: float):
         full_batches, tail = divmod(count, INFERENCE_BATCH_SIZE)
         estimate = full_batches * self._estimate_batch(
             INFERENCE_BATCH_SIZE, now
@@ -258,7 +295,7 @@ class Ranker:
             estimate += self._estimate_batch(tail, now)
         return estimate
 
-    def _admit_request(self, count, deadline):
+    def _admit_request(self, count: int, deadline: float):
         now = time.monotonic()
         deadline = min(deadline, now + INFERENCE_BUDGET_S)
         estimate = self._estimate_request(count, now)
@@ -275,13 +312,15 @@ class Ranker:
         self._request_rejected_since = now
         return deadline
 
-    def _score_admitted_batch(self, query, documents, deadline):
-        size = len(documents)
+    def _score_admitted_batch(
+        self, encoded: _Encoded, indices: list[int], deadline: float
+    ):
+        size = len(indices)
         estimate = self._estimate_batch(size, time.monotonic())
         started = time.monotonic()
         if deadline - started < estimate:
             raise TimeoutError("ranking budget exceeded")
-        scores = self._score_batch(query, documents, deadline)
+        scores = self._score_batch(encoded, indices, deadline)
         finished = time.monotonic()
         times = self._batch_times.get(size)
         if times is None:
@@ -289,34 +328,89 @@ class Ranker:
         times.append((finished, finished - started))
         return scores
 
-    def rank(self, query, passages, *, deadline=None, batch_slot=nullcontext):
+    def _encode(self, query: str, passages: Sequence[str]):
+        # The reranker gets 512 tokens for the whole question and passage
+        # together. The model card uses 512 in its example and reports tests
+        # up to 8192. Before changing the cap, compare retained evidence,
+        # GPU memory and batch time. Also change the score cache identity
+        # in api/retrieval/rerank.py. The same text can now score differently.
+        return self.tokenizer(
+            [prompt(query, text) for text in passages],
+            padding=False,
+            truncation=True,
+            max_length=512,
+        )
+
+    def _rank_alone(
+        self,
+        query: str,
+        passages: Sequence[str],
+        deadline: float,
+        batch_slot: Callable[[float], AbstractContextManager[object]],
+    ):
+        """Score one passage at a time while the rest can still fit."""
+        scores: list[float] = []
+        started = 0.0
+        encoded: _Encoded = {}
+        for index in range(len(passages)):
+            with batch_slot(deadline):
+                now = time.monotonic()
+                left = len(passages) - index
+                if not index:
+                    started = now
+                    encoded = self._encode(query, passages)
+                elif now + (now - started) / index * left > deadline:
+                    raise TimeoutError("ranking budget exceeded")
+                value = self._score_batch(encoded, [index], deadline)
+                if len(value) != 1:
+                    raise ValueError("invalid logits")
+                scores.extend(value)
+        _require_time(deadline)
+        return rank_scores(scores)
+
+    def rank(
+        self,
+        query: str,
+        passages: Sequence[str],
+        *,
+        deadline: float | None = None,
+        batch_slot: Callable[
+            [float], AbstractContextManager[object]
+        ] = nullcontext,
+    ):
         """Score passages within the request's monotonic deadline."""
-        scores = []
-        start, batch_size = 0, INFERENCE_BATCH_SIZE
         deadline = float("inf") if deadline is None else deadline
-        started = False
+        if DEVICE == "cpu":
+            return self._rank_alone(query, passages, deadline, batch_slot)
+        scores = [0.0] * len(passages)
+        start, batch_size = 0, INFERENCE_BATCH_SIZE
+        encoded: _Encoded = {}
+        order: list[int] = []
         while start < len(passages):
-            documents = passages[start : start + batch_size]
-            try:
-                # Yield the slot between forwards, including OOM retries.
-                with batch_slot(deadline):
-                    # The slot serializes admission state and timing samples.
-                    if not started:
-                        deadline = self._admit_request(len(passages), deadline)
-                        started = True
-                    value = self._score_admitted_batch(
-                        query, documents, deadline
+            # Yield the slot between forwards, including OOM retries.
+            with batch_slot(deadline):
+                if not order:
+                    deadline = self._admit_request(len(passages), deadline)
+                    encoded = self._encode(query, passages)
+                    order = sorted(
+                        range(len(passages)),
+                        key=lambda i: -len(encoded["input_ids"][i]),
                     )
-            except self.torch.cuda.OutOfMemoryError:
-                if len(documents) == 1:
-                    raise
-                # Unwind the failed forward before reusing GPU memory. Keep
-                # the original deadline and retry from the same passage.
-                batch_size = 1
-                continue
-            if len(value) != len(documents):
+                indices = order[start : start + batch_size]
+                try:
+                    value = self._score_admitted_batch(
+                        encoded, indices, deadline
+                    )
+                except self.torch.cuda.OutOfMemoryError:
+                    if len(indices) == 1:
+                        raise
+                    # Retry the same tokens under the original deadline.
+                    batch_size = 1
+                    continue
+            if len(value) != len(indices):
                 raise ValueError("invalid logits")
-            scores.extend(value)
-            start += len(documents)
+            for index, score in zip(indices, value, strict=True):
+                scores[index] = score
+            start += len(indices)
         _require_time(deadline)
         return rank_scores(scores)

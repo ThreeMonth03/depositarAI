@@ -14,10 +14,10 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | Value | What to give it |
 |---|---|
 | `operator` | For visitors, give your name and an email address for questions about their data. Add an HTTPS address in `security` for security reports or use the same email address. |
-| `site` | [The CKAN catalog](guide/operations/another-ckan-site.md) to search. Give its settings here or as JSON. Without them the site searches depositar. |
+| `site` | [The CKAN catalog](guide/operations/another-ckan-site.md) to search. `install` refuses a new site without it. |
 | `page` | [The title, logo, language and examples](guide/operations/another-ckan-site.md#the-title-the-logo-and-the-examples) that visitors see. |
 | `storage.folder` | A folder on this machine for data and passwords. For a first install it must be empty or contain only the `models` folder with [your model files](../deploy/models/README.md). Never change the folder or the sizes under `storage` afterwards. The sizes don't limit the disk, so a new site can leave them out. |
-| `placement` | If you use Kubernetes labels, give their values in `dataNodeLabel` and `gpuNodeLabel`. For named cards, change `gpuRuntimeClass` only if your machine uses a name other than `nvidia`. |
+| `placement` | If you use Kubernetes labels, give their values in `dataNodeLabel` and `gpuNodeLabel`. For named cards, change `gpuRuntimeClass` only if your machine uses a name other than `nvidia`, or [if your cluster has our rule about the GPUs](development/OUR_SITE.md#give-the-reranker-a-second-card). |
 | `models` | [Where each model runs](guide/operations/models.md). The example uses the answer model for the subject check and skips the reranker and AI summary. |
 | `identity.embeddingManifest` | Leave it empty, and `install` uses the model we chose. [r07](../deploy/models/README.md#use-r07-instead) is the only other one that the programs accept. Give the SHA-256 of its manifest, the file that lists its parts. A model of your own needs [a change of the code](development/MAINTAINING.md#adopt-or-change-a-model). |
 | `agents.folder` | The folder with [your own agents, tools and search steps](guide/operations/your-own-agents.md#give-the-files-to-the-site), if you have any. |
@@ -79,7 +79,8 @@ binding, because these belong to no namespace. Here is what each generated value
 | `SEARCH_API_EMBEDDING_MANIFEST_SHA256` | the digest in the code | SHA-256 of the embedding model that must be running |
 | `SEARCH_API_BUNDLE_PATH` | `/catalog` | Folder of the catalog bundle |
 | `SEARCH_API_RERANK_ENABLED` | `0`, chart `1` | `1` turns the reranker on |
-| `SEARCH_API_RERANK_CANDIDATES` | `10`, chart `20` | How many results the search keeps for a page at least, 1 to 20. The reranker sorts up to twice as many, so 40 with the setting of the chart. |
+| `SEARCH_API_RERANK_CANDIDATES` | `10`, chart `20` | How many results the search keeps for a page at least, 1 to 20. The reranker sorts up to twice as many, so 40 with the setting of the chart, or 20 on the CPU. |
+| `SEARCH_API_RERANKER_COPIES` | `1` | `2` if a second copy of the reranker, `reranker-2`, [has a card too](guide/operations/models.md#use-a-second-copy-of-the-reranker) (`models.reranker.device`) |
 | `SEARCH_API_TURN_SLOTS` | `1` | Searches at the same time, 1 to 4 (`aiConcurrency.max_inflight_turns`) |
 | `SEARCH_API_SCOPE_SLOTS`, `SEARCH_API_ANSWER_SLOTS` | `1` | Calls to each language model at the same time, 1 or 2 (`aiConcurrency`) |
 | `SEARCH_API_SCOPE_USE` | none | `answer` if the answer model does [the subject check](guide/operations/models.md#let-the-answer-model-do-the-subject-check) (`models.scope.use`) |

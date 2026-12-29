@@ -14,8 +14,8 @@ Some things don't work yet, so this site is for trying and not for visitors:
 - **Only some contents of files.** On the first day, the search knows the titles and descriptions.
   Every night adds [the texts of some CSV and PDF files](nightly-refresh.md#files-of-new-datasets),
   but only of files that are on the CKAN site itself.
-- **No AI summary without a graphics card.** The reranker, a model that sorts the results
-  again, chooses the datasets for it. It needs a card from NVIDIA.
+- **Only a slow AI summary without a graphics card.** The reranker chooses the datasets for it. You
+  can [run it on the CPU](models.md#the-reranker-on-the-cpu), but 20 datasets took it half a minute.
 - **Places only in Taiwan.** The search doesn't know the towns and regions of other countries, so it
   looks for their names only as text.
 - **Unknown quality.** We have measured the search only with our own models and with depositar. We

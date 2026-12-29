@@ -7,7 +7,7 @@ site, you say where each of them runs. This is what you can use today:
 |---|---|---|
 | Answer model | Reads each question, and writes the AI summary | [Two cards in this machine](#use-two-cards-in-one-machine), [a service on the internet](#use-a-service-on-the-internet), or [an Ollama you already run](#use-a-model-on-your-own-ollama) |
 | Subject check | Says whether a message asks for data | [The answer model](#let-the-answer-model-do-the-subject-check), or another model of the same two kinds |
-| Reranker | Sorts the results again, and chooses the datasets for the summary | Ours, [on your own card](#use-your-own-card-for-the-reranker), or [none](#do-without-the-reranker) |
+| Reranker | Sorts the results again, and chooses the datasets for the summary | Ours, [on your own card](#use-your-own-card-for-the-reranker), [on the CPU](#the-reranker-on-the-cpu), or [none](#do-without-the-reranker) |
 | Embedding | Finds texts with the same meaning | Ours, on the CPU. `install` downloads it. |
 
 The chart starts our own models by default. We haven't published the file for the subject check,
@@ -44,15 +44,23 @@ Then follow [steps 1 to 3 for the reranker](#use-your-own-card-for-the-reranker)
 that a Pod sees both cards, and they get the reranker's files. After you replace a card, check the
 numbers with `nvidia-smi -L` again. Keep both cards free for the site.
 
-Replace the whole `models` section in `site.yaml` and add these two lines under the existing
-`requests`. Keep its other six lines. Here the answer model uses card 0 and the reranker card 1.
+**We haven't tried this on two cards.** So the 14 GB that the answer model needs on a single card
+are an estimate. The reranker needs 2.7 GB on the other one. If a file or a card is missing,
+`install` says so before the long steps.
+
+Replace the whole part `models` in `site.yaml`. Here the answer model uses card 0 and the reranker
+card 1:
 
 ```yaml
 models:
   answer: {device: "0"}
   scope: {use: answer}
   reranker: {device: "1"}
-requests:
+```
+
+Then add these two lines at the end of the part `requests`, below its other six:
+
+```yaml
   answer-model: {cpu: 500m, memory: 4Gi}
   reranker: {cpu: 500m, memory: 4Gi}
 ```
@@ -73,7 +81,7 @@ the summary. No question goes to a model service outside the site.
    the digest, a JSON reply and that the whole model fits on the GPU. If it fails, the release
    is already there. Check the cards and try `install` again.
 4. [Test the models](#test-the-models) and try a search with a summary. Use `nvidia-smi`
-   to check which card each process uses. We haven't tried this setup on two cards.
+   to check which card each process uses.
 
 ### Memory for this example
 
@@ -83,7 +91,7 @@ estimates of use in GB, with no memory reservation or limit on either card.
 | Pod | System RAM requested (MiB) | Limit (MiB) | Card memory |
 |---|---:|---:|---|
 | answer-model | 4,096 | 16,384 | Card 0, about 14 GB, estimated |
-| reranker | 4,096 | 20,480 | Card 1, 5.1 GB measured |
+| reranker | 4,096 | 20,480 | Card 1, 2.7 GB measured |
 | filtered-embedding | 1,024 | 8,192 | CPU |
 | opensearch-search | 3,072 | 8,192 | — |
 | conversation-api | 1,024 | 2,048 | — |
@@ -94,14 +102,10 @@ estimates of use in GB, with no memory reservation or limit on either card.
 | resource-extractor, only when reading files | 512 | 2,048 | — |
 | Each extra search API during refresh or an update | 1,024 | 2,048 | — |
 
-The first index uses just OpenSearch and the embedding, with 4,096 MiB requested and 16,384 MiB
-in limits. The 16 GB in the installation guide is for the machine with an outside service and
-no reranker. Its running Pods request 5,504 MiB and have 19,200 MiB in limits. The 5.7 GB there
-was measured on the whole machine with a stand-in for the models.
-
-For two cards, leave room for k3s, the operating system and the refresh too. With one extra API
-and the reader, the requests alone reach 15,232 MiB. Without the example requests, the running Pods ask for
-7 cores and 56,064 MiB. Run `install --check` to see the requests for your settings.
+With one extra API and the reader, the requests reach 15,232 MiB, so the machine [needs more than 16
+GB](install.md#what-you-need). That much is enough only without cards, where the running Pods request
+5,504 MiB. A limit is the most that a Pod may take. Without the example requests, Kubernetes reserves
+7 cores and all 56,064 MiB. `install --check` shows the requests for your settings.
 
 ## Use a service on the internet
 
@@ -305,12 +309,13 @@ two](#choose-the-card-or-the-cpu). We have tried the `/v1` of Ollama only with a
 - Ollama asks nobody for a key, so there is no `keySecret`. Let only the search API reach it.
 
 `models.reranker.address` is for our own reranker image on another machine, for example
-`http://reranker.models.svc:8001`.
+`http://reranker.models.svc:8001`. With an address, the search uses the
+time limits of a card, even if the other machine uses its CPU.
 
 ## Use your own card for the reranker
 
 With the reranker, your site shows an AI summary. A service or your own Ollama still answers the
-questions. The reranker needs one card from NVIDIA with 5.1 GB of free memory. We haven't tried
+questions. The reranker needs one card from NVIDIA with 2.7 GB of free memory. We haven't tried
 these steps on a machine that was set up with `install`, because our own site hands out its cards in
 another way. So we name no versions for Ubuntu, and the check in step 2 shows whether yours work.
 
@@ -326,6 +331,12 @@ another way. So we name no versions for Ubuntu, and the check in step 2 shows wh
     nvidia-smi
     nvidia-smi -L
     ```
+
+    The image of the reranker contains CUDA 12.6, and we run it on the GTX 1080 Ti. A card so new that
+    it needs a later CUDA doesn't work with it.
+
+    For a language model on a card of the GTX 10 series or older, [Ollama needs driver 570 or
+    newer](https://docs.ollama.com/gpu).
 
 2. Restart k3s, because it looks for this toolkit [only when it
    starts](https://docs.k3s.io/advanced). Then let a small Pod list the cards. It gets them in the
@@ -346,8 +357,7 @@ another way. So we name no versions for Ubuntu, and the check in step 2 shows wh
    of your checkout.
 
 4. Change the settings of your site. This is the whole part `models` with a service for the
-   questions. Under `requests`, one line is new. Without it, Kubernetes keeps 20 GB of memory free
-   for the reranker, and it never starts on a smaller machine:
+   questions:
 
     ```yaml
     models:
@@ -359,10 +369,13 @@ another way. So we name no versions for Ubuntu, and the check in step 2 shows wh
         provider: Example Ltd.
       scope: {use: answer}
       reranker: {enabled: true, device: "0"}
+    ```
 
-    requests:
+    Then add this line at the end of the part `requests`. Without it, Kubernetes keeps 20 GB of
+    memory free for the reranker, which never starts on a smaller machine:
+
+    ```yaml
       reranker: {cpu: 500m, memory: 4Gi}
-      # The other lines stay as they are.
     ```
 
 5. [Start `install` again](install.md#start-the-installation), and search for a
@@ -375,8 +388,8 @@ another way. So we name no versions for Ubuntu, and the check in step 2 shows wh
     ```
 
 [The test of the models](#test-the-models) leaves out the reranker. Don't apply the files in
-`deploy/k3s/gpu/` to the cluster. They are for a site that lets Kubernetes choose the cards, and
-they forbid cards that you name yourself.
+`deploy/k3s/gpu/` to the cluster. They are for our own site with its four cards, and they forbid
+cards that you name yourself.
 
 ## Test the models
 
@@ -431,23 +444,68 @@ before that, or for one hour at most.
 |---|---|
 | empty | For the embedding, the CPU. For the others, the [GPU plug-in](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#hand-out-the-graphics-cards) chooses two cards for the answer model and one for each of the others. This works only with four cards, so name them on any other machine. It also needs the `depositarai-nvidia` RuntimeClass and both node labels `depositarai-gpu-handoff` and `depositarai-gpu-product` set to `approved`. |
 | `"0"`, `"1,2"`, `GPU-…` | The cards with these numbers or names, as `nvidia-smi -L` lists them. Several models can share one. |
+| `"2,3"` for the reranker | [One copy on each of the two cards](#use-a-second-copy-of-the-reranker). |
 | `all` | All cards. For the reranker, this works only on a machine with one card. |
-| `cpu` | No card. The present image of the reranker can't do this. |
+| `cpu` | No card. The reranker is [slow there](#the-reranker-on-the-cpu). For a search, the answer model and the subject check are too slow there, so in this machine they need a card. |
 
 With named cards, Kubernetes doesn't count who uses which. So name them for every model that uses
-one, and check yourself that the memory is enough. The reranker needs exactly one card, so the chart
-refuses a list for it.
+one, and check yourself that the memory is enough.
 
 | Model | Memory on a card | On the CPU |
 |---|---|---|
 | Subject check | 5.8 GB | About 6 GB, a guess. With four cores of a Xeon E5-2620 v4, half of the messages took more than 52 seconds, but a search waits only 30. |
-| Answer model | Up to 7.2 GB on each of two cards. On one card about 14 GB, a guess. | More than 16 GB, a guess, so raise `limits.answer-model.memory`. We guess that it is too slow for a search. |
-| Reranker | 5.1 GB | Not possible yet |
+| Answer model | Up to 7.2 GB on each of two cards. On one card about 14 GB, a guess. | 14.7 GB. On four cores of a Core i7-7700K, a search with a summary took over 100 seconds, so it is too slow. |
+| Reranker | 2.7 GB, in 16 bits | 5.6 GB, in 32 bits. On the same processor, 20 datasets took 33 seconds. With very long descriptions, the results keep the order of the index. |
 | Embedding | Its file has 0.3 GB. We haven't tried a card, and don't know whether its vectors are the same there. | The normal place |
 
 What isn't called a guess was measured, on GTX 1080 Ti cards. Together the first three need about
-25 GB, so one card with 24 GB is too small for them. `limits` changes the most CPU and memory that a
+23 GB. We haven't tried them on one card with 24 GB. `limits` changes the most CPU and memory that a
 model may use.
+
+## Use a second copy of the reranker
+
+A search sorts up to 40 datasets, in parts of at most 20 in one language. With two cards for the
+reranker, a copy on each takes the next part. This example is for a machine with four cards:
+
+```yaml
+models:
+  answer: {device: "0,1"}
+  scope: {use: answer}
+  reranker: {device: "2,3"}
+```
+
+Name both cards by number, or both by UUID. The second copy needs 2.7 GB on its card. It also
+reserves as much memory of the machine as the first one: 4,096 MiB with the
+[requests of the example](#memory-for-this-example), and 20,480 MiB without them.
+
+- **Speed:** 40 datasets in one language need about half the time. A search with a single part isn't
+  faster. We have only calculated this, and not yet measured it on real cards.
+- **A copy fails:** the other one does its part too. If the time is too short for that, the results
+  keep the order of the index, and there is no summary.
+- **A copy hangs:** until its Pod is no longer ready, the same happens to each search that gives it
+  a part, as with a single copy.
+
+A site with a single card runs one copy, because a second one there would only take its turns with
+the first.
+
+## The reranker on the CPU
+
+The reranker works without a card, but slowly. On four cores of a Core i7-7700K, 20 datasets of
+about 300 tokens each took 33 seconds. With 512 tokens, the most that it reads of one, the time
+wasn't enough.
+
+Follow [steps 3 to 5](#use-your-own-card-for-the-reranker) with `device: cpu` in step 4, and leave
+out the line for `requests`. The chart then reserves 6 GiB of memory, because the model needs 5.6 GB
+on the CPU.
+
+The reranker uses one thread for each core of the processor, but not more than
+`limits.reranker.cpu` rounded up. A second thread on the same core made it slower. It reads one
+passage at a time, up to 20 datasets or 20 passages from files. It gets up to 60 seconds for
+datasets instead of 8, leaving 5 seconds for the reply. If the rest looks too slow, the search keeps
+the index order. For passages from files it gets at most 12 seconds.
+
+By default, one search runs at a time, and others wait at most 30 seconds
+before a first question can get a [plain search](../architecture.md#from-a-question-to-a-list).
 
 ## Do without the reranker
 
@@ -477,7 +535,7 @@ Pods that use it don't get ready. What visitors notice depends on the model:
 
 | Model on this card | What visitors get | Until the new card is there |
 |---|---|---|
-| Reranker | The results in the order of the index, and no summary | [Do without it](#do-without-the-reranker) |
+| Reranker | The results in the order of the index, and no summary. With [a second copy](#use-a-second-copy-of-the-reranker), usually only a longer wait | [Do without it](#do-without-the-reranker) |
 | Answer model | A plain search for a first question. A follow-up works only if it changes nothing but the filters. With `scope: {use: answer}`, no results at all | [Use a service](#use-a-service-on-the-internet), or [search without a language model](#search-without-a-language-model) |
 | Subject check | No results, only a message that the search doesn't work | [Let the answer model do it](#let-the-answer-model-do-the-subject-check) |
 
