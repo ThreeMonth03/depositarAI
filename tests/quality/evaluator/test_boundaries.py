@@ -2,7 +2,7 @@
 
 import unittest
 
-from depositarai.quality import evaluator
+from depositarai.quality.turn_check import check_turn
 from tests.quality.fixtures import turn
 
 
@@ -21,7 +21,7 @@ class QualityBoundaryTests(unittest.TestCase):
             (invalid_cards, "cards_invalid", True),
         ):
             with self.subTest(code=code):
-                report, state = evaluator.check_turn(value, 1, previous)
+                report, state = check_turn(value, 1, previous)
                 self.assertEqual(report["issues"], [code])
                 expected = (
                     value["response"]["result"]["state"]
@@ -41,7 +41,7 @@ class QualityBoundaryTests(unittest.TestCase):
             unapplied_time={"text": "農曆正月"},
         )
         result["search"]["status"] = "unavailable"
-        report, state = evaluator.check_turn(value, 2, None)
+        report, state = check_turn(value, 2, None)
         self.assertEqual(
             report["issues"],
             [

@@ -101,7 +101,7 @@ class QualityTests(unittest.TestCase):
             self.assertEqual(issues, result["issues"])
 
     def test_count_answers_use_the_first_notice_or_the_text_reply(self):
-        from depositarai.quality.evaluator import check_turn
+        from depositarai.quality.turn_check import check_turn
         from tests.quality.fixtures import non_search, turn
 
         text = non_search("ok", "catalog_count")

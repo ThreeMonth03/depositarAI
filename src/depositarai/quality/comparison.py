@@ -20,7 +20,8 @@ from .contract import (
     unresolved_counts,
     validate_cases,
 )
-from .evaluator import check_turn, ranked_ids, relevance_prefix
+from .relevance import ranked_ids, relevance_prefix
+from .turn_check import check_turn
 
 DISCOUNTS = tuple(1 / log2(rank + 1) for rank in range(1, 11))
 IDEAL = tuple(fsum(DISCOUNTS[:n]) for n in range(11))
