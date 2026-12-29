@@ -12,7 +12,7 @@
 | 有一個模型允許，訊息為什麼仍被拒絕？ | `test_an_overruled_refusal_leads_to_a_search_or_a_refusal` | [test_second_opinion.py] |
 | 資料集改了標題，哪些內容需要重新計算？ | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_vectors.py] |
 | 新增一種篩選條件要改哪裡？ | `test_one_more_choice_filters_without_a_new_index` | [test_choices.py] |
-| 「第二筆」是指哪一張卡片？ | `test_the_second_one_is_the_second_card_of_the_page` | [test_website.py] |
+| 「第二筆」是指哪一張卡片？ | `test_the_second_one_is_the_second_card_of_the_page` | [test_card_order.py] |
 | 舊的摘要會出現在新的搜尋下面嗎？ | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_website_overview.py] |
 
 ## 一次搜尋的每一步
@@ -341,7 +341,7 @@ def test_both_read_the_long_name(monkeypatch):
 | 如果訪客要找最新的資料、指定了地點，或載入更多結果，再將部分資料集移到前面 | `_ordered` | [answer.py] |
 | 網站伺服器把相關且符合所有條件的資料集移到最前面 | `as_shown` | [turn_replies.py] |
 
-最後，網站伺服器移除瀏覽器不需要的欄位（[public_reply.py] 的 `browser_turn`），網頁再顯示卡片。下一個問題可以直接提到卡片。「第二筆」指的是網頁上的第二張卡片，即使搜尋 API 把它排在第三。`tests/website_backend/test_website.py` 的 `test_the_second_one_is_the_second_card_of_the_page` 說明了整個過程。細節請見[結果如何排序和摘要](reference/results.md)。
+最後，網站伺服器移除瀏覽器不需要的欄位（[public_reply.py] 的 `browser_turn`），網頁再顯示卡片。下一個問題可以直接提到卡片。「第二筆」指的是網頁上的第二張卡片，即使搜尋 API 把它排在第三。`tests/website_backend/turn/test_card_order.py` 的 `test_the_second_one_is_the_second_card_of_the_page` 說明了整個過程。細節請見[結果如何排序和摘要](reference/results.md)。
 
 ### AI 摘要
 
@@ -395,7 +395,7 @@ def test_both_read_the_long_name(monkeypatch):
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | 先看 [message.py] 的 `JudgeMessage` 中兩個模型的判斷，再看 [planning.py] 的搜尋計畫。計畫失敗時，可能恢復原本的拒絕。 | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | 先[用指令詢問網站](operations/messages.md#a-dataset-doesnt-appear)（英文），找出資料集在哪一步消失。程式先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
-| 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[turn_replies.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
+| 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[turn_replies.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/turn/test_card_order.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
 | 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [plain_search.py] 的 `PlainSearch.run`。排隊名額已滿時，看 [engine.py] 的 `_claim_turn_or_reserve_plain_search`。紀錄檔中的 `conversation_degraded` 會寫出這次嘗試的原因。統計時只計入 `status=degraded` 且 `has_search=true` 的 `turn`。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 [website app.py] 所記錄的 `overview` 中查看原因。 | `tests/api/conversation/overview` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
@@ -542,7 +542,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
 [test_vectors.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/refresh/test_vectors.py
 [test_choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/catalog/test_choices.py
-[test_website.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py
+[test_card_order.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/turn/test_card_order.py
 [test_website_overview.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website_overview.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml

@@ -14,7 +14,7 @@ A test is often the shortest answer. Search the file for the name of the test.
 | Why was a message refused although one model allowed it? | `test_an_overruled_refusal_leads_to_a_search_or_a_refusal` | [test_second_opinion.py] |
 | What is computed again when the title of a dataset changes? | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_vectors.py] |
 | What do I change to add a filter? | `test_one_more_choice_filters_without_a_new_index` | [test_choices.py] |
-| Which card is "the second one"? | `test_the_second_one_is_the_second_card_of_the_page` | [test_website.py] |
+| Which card is "the second one"? | `test_the_second_one_is_the_second_card_of_the_page` | [test_card_order.py] |
 | Can an old summary appear below a new search? | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_website_overview.py] |
 
 ## One search, step by step
@@ -404,7 +404,7 @@ The website server then removes all fields that the browser doesn't need
 The next question can point to a card. "The second one" means the second card on the
 page, even if the search API returned it as the third.
 `test_the_second_one_is_the_second_card_of_the_page` in
-`tests/website_backend/test_website.py` shows how this fits together.
+`tests/website_backend/turn/test_card_order.py` shows how this fits together.
 [How results are ordered and summed up](reference/results.md) has the details.
 
 ### The AI summary
@@ -470,7 +470,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
 | A normal question was refused | Check both votes in `JudgeMessage` in [message.py] and the plan in [planning.py]. A failed plan can restore a refusal. | `tests/api/conversation/test_second_opinion.py` |
 | A dataset is missing | [Ask the site](operations/messages.md#a-dataset-doesnt-appear) where the dataset falls out. Then check `_retrieve_with_embedding` in [pipeline.py] and `render_cards` in [cards.py]. | `tests/api/retrieval` |
-| A strange order | `as_shown` in [turn_replies.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
+| A strange order | `as_shown` in [turn_replies.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/turn/test_card_order.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
 | Plain results without conditions | `PlainSearch.run` in [plain_search.py] after a failed plan, or `_claim_turn_or_reserve_plain_search` in [engine.py] when the queue is full. `conversation_degraded` gives the cause of an attempt. Count only turns with `status=degraded` and `has_search=true`. | `tests/api/conversation/test_degraded_search.py` |
 | No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview` in [website app.py]. | `tests/api/conversation/overview` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
@@ -651,7 +651,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
 [test_vectors.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/refresh/test_vectors.py
 [test_choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/catalog/test_choices.py
-[test_website.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py
+[test_card_order.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/turn/test_card_order.py
 [test_website_overview.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website_overview.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
