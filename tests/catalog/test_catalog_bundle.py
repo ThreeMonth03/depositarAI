@@ -2752,36 +2752,11 @@ class CatalogBundleTests(unittest.TestCase):
         ):
             builder.build_bundle(source, self.output)
 
-    def test_context_copy_precedes_ordered_normalization_and_duplicate_error(
-        self,
-    ):
-        from collections.abc import Mapping
-
-        rows = [_dataset(), _dataset(slug="duplicate-id")]
-        source = self.write_jsonl(rows, "phase-order.jsonl")
-        original_rows = json.dumps(rows, sort_keys=True)
-        selected = {UUID_1: []}
-        events, retained = [], []
+    @contextlib.contextmanager
+    def observe_build(self, events: list[str]):
+        retained = []
         open_root, open_lock = storage._open_output_root, storage._open_lock
         clean_package = catalog_metadata.clean_package
-
-        class Selection(Mapping):
-            def __iter__(self):
-                events.append("context-keys")
-                return iter(selected)
-
-            def __len__(self):
-                return len(selected)
-
-            def __getitem__(self, name: str):
-                events.append("context-value")
-                return selected[name]
-
-        def records():
-            for row in rows:
-                events.append("record")
-                yield row
-            events.append("records-exhausted")
 
         def normalize_record(
             row: Mapping[str, Any],
@@ -2809,12 +2784,51 @@ class CatalogBundleTests(unittest.TestCase):
                 storage, "_open_lock", side_effect=lock_descriptor
             ),
             mock.patch.object(
-                builder.snapshot, "load_source", return_value=records()
-            ),
-            mock.patch.object(
                 catalog_metadata,
                 "clean_package",
                 side_effect=normalize_record,
+            ),
+        ):
+            yield
+        self.assertEqual(len(retained), 2)
+        for descriptor in retained:
+            with self.assertRaises(OSError) as closed:
+                os.fstat(descriptor)
+            self.assertEqual(closed.exception.errno, errno.EBADF)
+
+    def test_context_copy_precedes_ordered_normalization_and_duplicate_error(
+        self,
+    ):
+        from collections.abc import Mapping
+
+        rows = [_dataset(), _dataset(slug="duplicate-id")]
+        source = self.write_jsonl(rows, "phase-order.jsonl")
+        original_rows = json.dumps(rows, sort_keys=True)
+        selected = {UUID_1: []}
+        events = []
+
+        class Selection(Mapping):
+            def __iter__(self):
+                events.append("context-keys")
+                return iter(selected)
+
+            def __len__(self):
+                return len(selected)
+
+            def __getitem__(self, name: str):
+                events.append("context-value")
+                return selected[name]
+
+        def records():
+            for row in rows:
+                events.append("record")
+                yield row
+            events.append("records-exhausted")
+
+        with (
+            self.observe_build(events),
+            mock.patch.object(
+                builder.snapshot, "load_source", return_value=records()
             ),
             mock.patch.object(storage, "_make_staging_directory") as staged,
             self.assertRaisesRegex(
@@ -2838,27 +2852,12 @@ class CatalogBundleTests(unittest.TestCase):
         )
         self.assertEqual(selected, {UUID_1: []})
         self.assertEqual(json.dumps(rows, sort_keys=True), original_rows)
-        self.assertEqual(len(retained), 2)
-        for descriptor in retained:
-            with self.assertRaises(OSError) as closed:
-                os.fstat(descriptor)
-            self.assertEqual(closed.exception.errno, errno.EBADF)
 
     def test_enrichment_fault_precedes_unknown_context_and_staging(self):
         source = self.write_jsonl([_dataset()], "enrichment-order.jsonl")
         selected = {UUID_1: [], RESOURCE_UUID: []}
-        events, retained = [], []
+        events = []
         failure = ValueError("synthetic enrichment failure")
-        clean_package = catalog_metadata.clean_package
-        open_root, open_lock = storage._open_output_root, storage._open_lock
-
-        def normalize_record(
-            row: Mapping[str, Any],
-            counters: MutableMapping[str, Any],
-            **options: Any,
-        ):
-            events.append("normalize")
-            return clean_package(row, counters, **options)
 
         def enrich(
             corpus: dict[str, Any],
@@ -2872,28 +2871,8 @@ class CatalogBundleTests(unittest.TestCase):
             self.assertFalse(sealed)
             raise failure
 
-        def root_descriptor(path: str):
-            descriptor = open_root(path)
-            retained.append(descriptor)
-            return descriptor
-
-        def lock_descriptor(descriptor: int):
-            lock = open_lock(descriptor)
-            retained.append(lock)
-            return lock
-
         with (
-            mock.patch.object(
-                storage, "_open_output_root", side_effect=root_descriptor
-            ),
-            mock.patch.object(
-                storage, "_open_lock", side_effect=lock_descriptor
-            ),
-            mock.patch.object(
-                catalog_metadata,
-                "clean_package",
-                side_effect=normalize_record,
-            ),
+            self.observe_build(events),
             mock.patch.object(
                 builder.normalize, "resource_enrichment", side_effect=enrich
             ),
@@ -2907,11 +2886,6 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(events, ["normalize", "enrich"])
         self.assertEqual(selected, {UUID_1: [], RESOURCE_UUID: []})
         staged.assert_not_called()
-        self.assertEqual(len(retained), 2)
-        for descriptor in retained:
-            with self.assertRaises(OSError) as closed:
-                os.fstat(descriptor)
-            self.assertEqual(closed.exception.errno, errno.EBADF)
 
     def test_text_phase_preserves_counters_and_exception_boundaries(self):
         counters = {}
