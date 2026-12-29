@@ -143,7 +143,8 @@ in the same way. When a quota for searches is used up, the reply has the error c
 `guest_quota_exceeded`, `pool_quota_exceeded` or `global_quota_exceeded`. For a new
 conversation it is `quota_exceeded`, whichever quota it was.
 
-This doubles the searches of one visitor. [Change a
+This doubles the searches of one visitor. The two lines with `guest` are enough for that. The others
+leave more room for several visitors in one network. [Change a
 setting](../operations/release.md#change-a-setting) says how the site gets it:
 
 ```yaml
@@ -155,7 +156,7 @@ entryPolicy:
   session_per_network: 80
 ```
 
-Each click on **New search** opens a new conversation, so the example doubles these too.
+Each click on **New search** opens a new conversation, so the example raises these too.
 
 The numbers must fit together. In the same time, a visitor may not have more than the
 network, and a network not more than a quarter of everybody. So 80 searches of a visitor in
