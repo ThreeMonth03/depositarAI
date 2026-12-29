@@ -28,6 +28,13 @@ class WorkflowSyntaxTests(unittest.TestCase):
         checkout, report = job["steps"]
         self.assertEqual("${{ github.sha }}", checkout["with"]["ref"])
         self.assertEqual("bash scripts/ci/ci.sh main-alert", report["run"])
+        watched = workflow["on"]["workflow_run"]["workflows"]
+        unattended = set()
+        for path in WORKFLOWS.glob("*.yml"):
+            other = yaml.load(path.read_text(), yaml.BaseLoader)
+            if {"push", "schedule"} & set(other["on"]):
+                unattended.add(other["name"])
+        self.assertEqual(unattended, set(watched))
 
     def test_each_specialist_gate_asks_about_its_own_job(self):
         gates = {
