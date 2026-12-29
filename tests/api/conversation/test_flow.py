@@ -234,6 +234,38 @@ def test_literal_search_pins_public_identifiers(monkeypatch):
     assert not backend.calls and not backend.opinion_calls
 
 
+def test_literal_repeat_keeps_the_cards_already_shown(monkeypatch):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    settings = replace(SETTINGS, literal_search=True, rerank_enabled=False)
+    backend = ConversationFixture()
+    backend.retrieval = report("water", count=2)
+    engine = ConversationEngine(settings, backend)
+    first = asyncio.run(
+        engine.turn(TurnRequest(query="water", top_k=2), "test")
+    )
+    assert first.search is not None
+    shown = [card.dataset_id for card in first.search.cards]
+    # The next recall starts with a different dataset.
+    found = report("water", count=len(shown) + 1)
+    first_row, second_row, _ = found["results"]
+    first_row["rank_fusion_score"] = 0.5
+    second_row["rank_fusion_score"] = 1.0
+    found["results"][:2] = [second_row, first_row]
+    backend.retrieval = found
+    repeat = ConditionEditRequest(
+        state=first.state,
+        edit={"op": "repeat"},
+        previous_dataset_ids=shown,
+        top_k=len(shown) + 1,
+    )
+    reply = asyncio.run(engine.turn(repeat, "test"))
+    assert reply.search is not None
+    assert [card.dataset_id for card in reply.search.cards] == [
+        *shown,
+        IDS[len(shown)],
+    ]
+
+
 def test_literal_search_has_no_summary_or_overflow_to_the_judge():
     from depositarai.api.shared.admission import Busy, FairQueue
 
