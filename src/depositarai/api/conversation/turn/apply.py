@@ -2,7 +2,7 @@
 
 import unicodedata
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -64,6 +64,7 @@ Placement = Literal["state", "topic", "text", "ended", "order", "notice"]
 _CHOICES = {choice.name: choice for choice in CHOICES}
 # The other conditions are one field each.
 _KEPT_NAMES = {"time": ("time", "unapplied_time"), "place": PLACE_FIELDS}
+_NO_LIMITS: Mapping[str, str] = {}
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ def apply_roles(
     roles: dict[str, str],
     topic: str | None,
     kind: str,
+    limits: Mapping[str, str] = _NO_LIMITS,
 ) -> Applied:
     """Commit the roles that the wording and the state can express.
 
@@ -104,7 +106,7 @@ def apply_roles(
     topic = _without_waivers(topic, slots, requested_roles, state.topic)
     topic = without_signed_lists(topic, slots, requested_roles)
     usable_roles = _settled_roles(slots, requested_roles, state, topic)
-    base, applied = _base(state, kind, slots, usable_roles)
+    base, applied = _base(state, kind, slots, usable_roles, limits)
     draft, edited = _with_conditions(base, slots, usable_roles)
     loose = (
         {}
@@ -114,7 +116,8 @@ def apply_roles(
     anchors = topic_anchors(slots.values())
     subject = _subject(topic, slots, usable_roles, loose, state.topic, anchors)
     has_new_area = any(slots[key].field == "place" for key in edited)
-    if loose or has_new_area:
+    leaves_area = limits.get("place") == "remove"
+    if loose or has_new_area or leaves_area:
         given = [item.text for item in slots.values() if item.field == "place"]
         subject = without_area(subject, state.place, given)
         draft, subject = _with_new_place(draft, subject, state.place, loose)
@@ -218,6 +221,7 @@ def _base(
     kind: str,
     slots: Mapping[str, Mention],
     usable_roles: Mapping[str, str],
+    limits: Mapping[str, str],
 ):
     """End the conditions in force, apart from those that the user keeps."""
     keeps = [key for key, role in usable_roles.items() if role == "keep"]
@@ -227,17 +231,29 @@ def _base(
         if slots[key].field == "all" and role == "remove"
     ]
     fields = [slots[key].field for key in keeps]
+    fields += [name for name, role in limits.items() if role == "keep"]
     if "all" in fields or kind == "refine" and not lifts:
-        return state, keeps
-    names = [
-        name for field in fields for name in _KEPT_NAMES.get(field, (field,))
-    ]
+        return _without_limits(state, limits), keeps
+    names = _state_names(fields)
     if state.has_map_area and not lifts:
         # The user sees the drawn area on the map, also in a new search.
         names += PLACE_FIELDS
     topic = state.topic if kind == "refine" else ""
     kept = {name: getattr(state, name) for name in names}
     return SearchState(topic=topic).updated(kept), keeps + lifts
+
+
+def _state_names(fields: Iterable[str]):
+    return [
+        name for field in fields for name in _KEPT_NAMES.get(field, (field,))
+    ]
+
+
+def _without_limits(state: SearchState, limits: Mapping[str, str]):
+    """End the limits that the planner removes without a phrase for them."""
+    ended = [field for field, role in limits.items() if role == "remove"]
+    kept = state.model_dump(exclude={*_state_names(ended)})
+    return SearchState.model_validate(kept)
 
 
 def _edited_placements(

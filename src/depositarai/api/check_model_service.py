@@ -70,8 +70,10 @@ def _first_search(client: AnswerModelClient):
 
 
 def _follow_up(client: AnswerModelClient):
-    """Ask for a reply with a field for each condition, title and search."""
-    query, state = "Only CSV files since 2020", SearchState(topic="rain")
+    """Ask for a reply with a field for each part that a search can have."""
+    query = "Only CSV files, and I don't mind the year"
+    year = {"start": "2020", "end": "2020"}
+    state = SearchState.model_validate({"topic": "rain", "time": year})
     before = Before(searches=[SearchState(topic="birds")])
     mentions = read_mentions(query)
     return generate(

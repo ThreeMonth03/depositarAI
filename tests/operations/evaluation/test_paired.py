@@ -36,7 +36,7 @@ class Model:
                 "done": True,
                 "done_reason": "length" if reply is None else "stop",
                 "message": {
-                    "content": model_reply(reply, body)
+                    "content": model_reply(reply, body["format"])
                     if "kind" in (reply or {})
                     else json.dumps(reply)
                 },

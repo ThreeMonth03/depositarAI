@@ -14,6 +14,7 @@ from depositarai.api.conversation.turn.ask import (
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import KINDS, ROLES, allowed_roles
 from depositarai.api.conversation.wire.types import SearchState
+from tests.support.dataset_fixtures import with_usual
 
 from .fixtures import IBIS, SHOWN, enums, replied
 
@@ -29,28 +30,32 @@ def kinds(schema):
 def test_first_value_of_every_enum_changes_nothing():
     assert KINDS[0] == "clarify"
     assert {values[0] for values in ROLES.values()} == {"unsure"}
-    mentions = read_mentions("2016年以後 花蓮 CSV .gpx 不限時間 不要 PDF")
-    schema = reply_schema(IBIS, mentions, {})
+    query = "2016年以後 花蓮 CSV .gpx 不限時間 不要 PDF"
+    schema = reply_schema(IBIS, read_mentions(query), {}, query=query)
     assert {values[0] for values in enums(schema)} == {"clarify", "unsure"}
 
 
 def test_order_hook_reaches_every_enum_without_changing_its_members():
-    mentions = read_mentions("2016年以後 花蓮 CSV")
-    plain = list(enums(reply_schema(IBIS, mentions, SHOWN)))
-    turned = list(
-        enums(reply_schema(IBIS, mentions, SHOWN, lambda v: v[::-1]))
-    )
+    query = "2016年以後 花蓮 CSV"
+    mentions = read_mentions(query)
+
+    def back(values):
+        return values[::-1]
+
+    given = IBIS, mentions, SHOWN
+    plain = list(enums(reply_schema(*given, query=query)))
+    turned = list(enums(reply_schema(*given, back, query=query)))
     assert len(plain) == 5
     assert turned == [values[::-1] for values in plain]
     # The planner reads the same order in the message.
-    request = planner_request("", IBIS, mentions, SHOWN, lambda v: v[::-1])
+    request = planner_request(query, *given, back)
     listed = json.loads(request.message)["conditions"].values()
     assert [item["roles"] for item in listed] == turned[2:]
 
 
 def test_schema_offers_no_operand_value():
-    mentions = read_mentions("2016年以後 花蓮 CSV")
-    schema = reply_schema(IBIS, mentions, {})
+    query = "2016年以後 花蓮 CSV"
+    schema = reply_schema(IBIS, read_mentions(query), {}, query=query)
     # The model writes the fields in this order, so its words come first.
     assert list(schema["properties"]) == ["topic", "kind", "roles"]
     offered = {value for values in enums(schema) for value in values}
@@ -135,8 +140,10 @@ def test_only_a_first_search_without_conditions_must_name_a_topic(
 ):
     mentions = read_mentions(query)
     roles = {str(n): "unsure" for n in range(1, len(mentions) + 1)}
-    text = json.dumps({"kind": kind, "roles": roles, "topic": topic})
     state = IBIS if kind == "refine" else SearchState()
+    reply = {"kind": kind, "roles": roles, "topic": topic}
+    schema = reply_schema(state, mentions, {}, query=query)
+    text = json.dumps(with_usual(reply, schema))
     if accepted:
         assert read_reply(text, query, state, mentions, {}).kind == kind
     else:

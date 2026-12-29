@@ -368,7 +368,7 @@ def replay(
         except ValueError:
             error = "planner_invalid_output"
     applied = apply_roles(
-        state, mentions, reply.roles, reply.topic, reply.kind
+        state, mentions, reply.roles, reply.topic, reply.kind, reply.limits
     )
     changes = condition_changes(turn.state, applied.state)
     return {

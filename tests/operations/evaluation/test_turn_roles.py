@@ -140,6 +140,23 @@ def test_old_turn_keeps_its_reading_and_marks_it(production):
 
 
 @pytest.mark.parametrize("production", [False, True])
+def test_replay_ends_a_limit_that_no_phrase_names(production):
+    turn = turn_roles.RecordedTurn(query="年代隨緣", state=STATE)
+    raw = json.dumps(
+        {
+            "kind": "refine",
+            "topic": None,
+            "roles": {},
+            "limits": {"period": "remove"},
+        }
+    )
+    row = turn_roles.replay(
+        FakePlanner(("ok", raw)), turn, production=production
+    )
+    assert row["state"]["time"] is None
+
+
+@pytest.mark.parametrize("production", [False, True])
 def test_empty_choice_changes_the_menu_and_the_search(production):
     turn = turn_roles.RecordedTurn.model_validate(
         {
@@ -173,6 +190,7 @@ def test_replay_uses_the_map_and_the_pending_question(production):
             "topic": "winter",
             "roles": {},
             "record": None,
+            "limits": {"period": "keep", "place": "keep"},
         }
     )
     planner = FakePlanner(("ok", raw))
@@ -387,9 +405,10 @@ def test_production_retries_an_unconfirmed_plan(envelope):
 
 @pytest.mark.parametrize("production", [False, True])
 def test_replay_offers_counts_with_and_without_a_search(production):
+    first = {"kind": "count", "topic": None, "roles": {}}
+    second = {**first, "record": None, "limits": {"period": "keep"}}
     planner = FakePlanner(
-        ("ok", json.dumps({"kind": "count", "topic": None, "roles": {}})),
-        ("ok", json.dumps({**REPLIES[1], "kind": "count", "roles": {}})),
+        ("ok", json.dumps(first)), ("ok", json.dumps(second))
     )
     for turn in (
         {"query": "How many datasets?"},

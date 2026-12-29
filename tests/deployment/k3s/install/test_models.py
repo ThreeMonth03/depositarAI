@@ -144,7 +144,7 @@ def test_a_good_service_gets_one_question_for_each_form(service, capsys):
         assert body["temperature"] == 0
     assert [fields(body) for _, _, body in service.requests] == [
         "reply",
-        "topic kind back_to record roles",
+        "topic kind back_to record roles limits",
         "asks_for",
         "topic_en",
         "status passages",
@@ -166,7 +166,7 @@ def fields(body):
     ("form", "name"),
     [
         ("reply", "a search"),
-        ("topic kind back_to record roles", "a follow-up"),
+        ("topic kind back_to record roles limits", "a follow-up"),
         ("asks_for", "the purpose of a message"),
         ("topic_en", "a translation"),
         ("status passages", "a quote"),
@@ -198,6 +198,23 @@ def test_each_refused_form_stops_the_installation(monkeypatch, form, name):
             == [form] * times
             == [one for one in asked if one == form]
         )
+
+
+def test_a_model_without_the_answers_about_limits_is_not_enough(monkeypatch):
+    def forgetful(_, request, **limits):
+        body = json.loads(request.body)
+        reply = good_reply(body)
+        if "limits" not in fields(body):
+            return reply
+        text = json.loads(reply.body)["choices"][0]["message"]["content"]
+        plan = json.loads(text)
+        del plan["limits"]
+        return completion(json.dumps(plan))
+
+    monkeypatch.setattr(UrllibTransport, "send", forgetful)
+    fault = "asked for a follow-up, the reply doesn't follow the JSON schema"
+    with pytest.raises(ValueError, match=fault):
+        models.check({"answer": role(Service())}, {}, Pod())
 
 
 def test_the_message_has_the_line_for_the_temperature(monkeypatch):

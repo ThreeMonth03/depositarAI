@@ -1,11 +1,9 @@
 """Check when a change of subject keeps or clears the filters."""
 
-import json
-
 import pytest
 
 from depositarai.api.conversation.turn.apply import apply_roles
-from depositarai.api.conversation.turn.ask import REPLACE, read_reply
+from depositarai.api.conversation.turn.ask import REPLACE
 from depositarai.api.conversation.turn.mention_parts import numbered
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState
@@ -116,7 +114,7 @@ def test_a_copied_message_leaves_only_the_subject(query, topic, kind):
     mentions = read_mentions(query)
     roles = dict.fromkeys(numbered(mentions), "include")
     raw = {"kind": REPLACE, "topic": query, "roles": roles}
-    reply = read_reply(json.dumps(raw), query, IBIS, mentions, {})
+    reply = replied(query, IBIS, {}, **raw)
     assert (reply.kind, reply.topic) == (kind, topic)
 
 

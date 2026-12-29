@@ -50,6 +50,7 @@ from .test_model_service import completion
 
 SERVICE = ModelService(ADDRESS, "test", temperature="none")
 FIRST, RAIN = SearchState(), SearchState(topic="rain")
+RAIN_IN_2019 = RAIN.updated({"time": {"start": "2019", "end": "2019"}})
 QUERY = "rain CSV 2022"
 NOTHING = planning.Before()
 BEFORE = planning.Before("Which year?", [SearchState(topic="birds")])
@@ -147,6 +148,7 @@ KINDS = {
     ),
     "plan with filters": plan(QUERY),
     "plan of a follow-up": plan(QUERY, RAIN, {1: "Birds"}, BEFORE),
+    "plan about a limit": plan("CSV, let the years go", RAIN_IN_2019),
     "largest plan": plan(
         "CSV PDF XLSX JSON XML SHP KML 2010 2011 2012 2013 2014 Taipei",
         RAIN,

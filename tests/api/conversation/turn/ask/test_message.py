@@ -73,26 +73,25 @@ def test_the_planner_sees_a_filter_but_no_words_of_the_catalog(choice):
         state = SearchState.model_validate(
             {"topic": "朱鷺", choice.name: group}
         )
-        # A message that names no such filter only needs our own words.
-        ours = {label: sent} if group == {"exclude": named} else {}
-        for message, filters in (
-            ("取消發布者限制，也要 CSV", {label: sent}),
-            ("any data type is fine", {label: sent}),
-            ("也要 CSV", ours),
-            ("那宜蘭呢", ours),
+        for message in (
+            "取消發布者限制，也要 CSV",
+            "any data type is fine",
+            "那宜蘭呢",
         ):
             mentions = read_mentions(message)
             request = planner_request(message, state, mentions, SHOWN)
             search = json.loads(request.message)["search"]
-            assert search == {"subject": "朱鷺", **filters}, message
+            assert search == {"subject": "朱鷺", label: sent}, message
             assert "rivers" not in request.model_dump_json()
             assert "河水" not in str(request)
 
 
 def test_the_wording_alone_keeps_a_limit():
-    mentions = read_mentions("改查水獺，年份照舊，也要 CSV")
-    sent = json.loads(turn_message("改查水獺", IBIS, mentions, {}))
-    roles = reply_schema(IBIS, mentions, {})["properties"]["roles"]
+    query = "改查水獺，年份照舊，也要 CSV"
+    mentions = read_mentions(query)
+    sent = json.loads(turn_message(query, IBIS, mentions, {}))
+    schema = reply_schema(IBIS, mentions, {}, query=query)
+    roles = schema["properties"]["roles"]
     assert [*sent["conditions"]] == roles["required"] == ["2"]
 
 

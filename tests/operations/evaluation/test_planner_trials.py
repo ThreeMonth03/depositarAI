@@ -9,6 +9,7 @@ from depositarai.api.conversation.wire.types import SearchState
 from depositarai.operations.evaluation import model_swap, planner_trials
 from depositarai.operations.evaluation.planner_cases import Expected, groups
 from depositarai.operations.evaluation.turn_roles import RecordedTurn, replay
+from tests.support.dataset_fixtures import with_usual
 
 ROLES = ("include",) * 6 + ("remove", "remove", "exclude", "only", "only")
 
@@ -124,14 +125,9 @@ class Planner:
         reply = next(self.replies)
         if isinstance(reply, BaseException):
             raise reply
-        answer = {"topic": None, "roles": {}, **reply}
-        if "record" in schema.get("anyOf", [schema])[0]["properties"]:
-            answer.setdefault("record", None)
-        else:
-            answer.pop("record", None)
         return {
             "status": "ok",
-            "visible_output": json.dumps(answer),
+            "visible_output": model_reply(reply, schema),
             "model_http_ms": 3,
         }
 
@@ -378,7 +374,8 @@ def test_replacement_at_same_address_requires_fresh_requests(
             }
         else:
             sent.append(request.body.decode())
-            raw = model_reply(next(replies), json.loads(request.body))
+            schema = json.loads(request.body)["format"]
+            raw = model_reply(next(replies), schema)
             body = {
                 "done": True,
                 "done_reason": "stop",
@@ -424,11 +421,8 @@ def test_replacement_at_same_address_requires_fresh_requests(
     assert all(row["mark"] == "same" for row in rest)
 
 
-def model_reply(reply, body):
-    answer = {"topic": None, "roles": {}, **reply}
-    schema = body["format"]
-    if "record" in schema.get("anyOf", [schema])[0]["properties"]:
-        answer.setdefault("record", None)
-    else:
+def model_reply(reply, schema):
+    answer = with_usual({"roles": {}, **reply}, schema)
+    if "record" not in schema.get("anyOf", [schema])[0]["properties"]:
         answer.pop("record", None)
     return json.dumps(answer)

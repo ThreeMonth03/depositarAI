@@ -98,10 +98,22 @@ def planner_reply(
                 for key, item in conditions.items()
             ]
         )
-    reply = {"topic": None, **plan, "roles": roles}
-    for name in {"record", "back_to"} & fields.keys():
-        reply.setdefault(name, None)
-    return _checked(reply, schema, outside)
+    return _checked(
+        with_usual({**plan, "roles": roles}, schema), schema, outside
+    )
+
+
+def with_usual(reply: dict[str, Any], schema: Any):
+    """Add the fields that the test leaves out, with their usual values."""
+    # Both forms of a reply without conditions have the same other fields.
+    fields = schema.get("anyOf", [schema])[0]["properties"]
+    usual: dict[str, Any] = dict.fromkeys(
+        {"topic", "record", "back_to"} & fields.keys()
+    )
+    if limits := fields.get("limits"):
+        role = "remove" if reply.get("kind") == "new_search" else "keep"
+        usual["limits"] = dict.fromkeys(limits["required"], role)
+    return usual | reply
 
 
 def _checked(reply: dict[str, Any], schema: Any, outside: bool):

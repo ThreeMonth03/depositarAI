@@ -47,6 +47,8 @@ def test_count_place_roles_and_record_choices(query, code, shown):
     topics = (None, state.topic, place.text, place.text.split()[0])
     for role, topic, record in product(roles, topics, (None, *shown)):
         raw = {"kind": "count", "topic": topic, "roles": {"1": role}}
+        # A count leaves the search as it is, whatever the planner answers.
+        raw["limits"] = {"period": "remove"}
         if shown:
             raw["record"] = record
         reply = read_reply(
@@ -56,6 +58,7 @@ def test_count_place_roles_and_record_choices(query, code, shown):
         if not record and role in {"include", "near"}:
             kind = "near" if role == "near" else "prefer"
             counted = SearchState(topic=state.topic, place=f"{kind}:{code}")
+        assert not reply.limits
         assert count_scope(request, reading, reply) == counted
 
 
