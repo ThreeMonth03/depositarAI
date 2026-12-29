@@ -10,6 +10,9 @@ import unittest
 import urllib.parse
 from unittest.mock import Mock, patch
 
+from hypothesis import assume, given
+from hypothesis import strategies as st
+
 from depositarai.api.retrieval import results
 from depositarai.api.retrieval.relevance import (
     relevance_cutoff,
@@ -69,11 +72,19 @@ class RetrievalResultTests(unittest.TestCase):
             ("臺 北 市 資料", "臺北市 資料"),
             ("河川 水質", "河川 水質"),
             ("A B 1 2 か な 한 글", "A B 1 2 か な 한 글"),
+            ("水-質", "水質"),
+            ("水、土、河 資料", "水土河 資料"),
         ):
             with self.subTest(raw=raw):
                 self.assertEqual(expected, normalize_query(raw))
                 self.assertEqual(expected, normalize_query(expected))
-        self.assertEqual("河 川", normalize_query("河，川"))
+        self.assertEqual("河川", normalize_query("河，川"))
+
+    @given(text=st.text('水質土 -、，()A1"\u3000', min_size=1, max_size=12))
+    def test_a_query_that_is_normalized_twice_stays_the_same(self, text):
+        assume(text.strip(' -、，()"\u3000'))
+        once = normalize_query(text)
+        self.assertEqual(once, normalize_query(once))
 
     def test_marks_without_words_cannot_supply_a_literal_search(self):
         for text in ("☀️", "\u0301", "…️"):

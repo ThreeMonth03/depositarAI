@@ -92,7 +92,10 @@ def normalize_query(value: str) -> str:
     # Join only runs of single characters. A space between two words
     # can mark a boundary, and punctuation still separates terms.
     normalized = _SPACED_HAN.sub(_join_han, normalized)
-    words = _literal_words(normalized)
+    # Single characters between punctuation look like such a run from here
+    # on. Join them too: the API and the index both normalize a query.
+    text = " ".join(_literal_words(normalized))
+    words = _SPACED_HAN.sub(_join_han, text).split()
     terms = [
         term.casefold() if term in _QUERY_OPERATOR_WORDS else term
         for term in words[:MAX_QUERY_TERMS]

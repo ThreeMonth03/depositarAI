@@ -176,6 +176,18 @@ class SealedSearch(unittest.TestCase):
 
 
 class AlternativeTests(SealedSearch):
+    def test_punctuation_between_han_characters_survives_worker_checks(self):
+        self.publish({"river": {"title": "河川水質"}})
+        for query, translation in (("水-質", None), ("water", "水-質")):
+            with self.subTest(query=query):
+                request = RetrievalRequest(query=query, query_zh=translation)
+                response = asyncio.run(
+                    self.engine.search.search(request, "test")
+                )
+                self.assertEqual("ok", response["status"])
+                [card] = response["cards"]
+                self.assertEqual("河川水質", card["title"])
+
     def test_excluded_versions_cannot_supply_alternatives(self):
         def dataset(name, title):
             return {
