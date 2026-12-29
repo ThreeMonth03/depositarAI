@@ -183,18 +183,35 @@ class _Capture:
             self.close()
             raise
 
+    def _records(self):
+        return {
+            entry["temporary"]: entry for entry in self.pending.values()
+        } | self.published
+
+    def _verify_directory(self, fd: int, records: Mapping[str, Any]):
+        self.parents.verify()
+        private_io.verify_directory(fd, self.destination)
+        _outside_git([*self.parents.fds, fd])
+        _require(set(os.listdir(fd)) == set(records), "output_changed")
+
+    def _verify_bytes(self, fd: int, name: str, entry: Mapping[str, Any]):
+        # Timestamp resolution cannot establish content integrity.
+        raw = private_io.read_file(
+            fd, name, mode=0o600, max_bytes=entry["maximum"]
+        )
+        _require(
+            len(raw) == entry["bytes"]
+            and hashlib.sha256(raw).hexdigest() == entry["sha256"],
+            "output_changed",
+        )
+
     def verify(self) -> int:
         fd = self._fd
         if fd is None:
             raise SharedBatchCaptureError("shared_batch_capture_closed")
         try:
-            self.parents.verify()
-            private_io.verify_directory(fd, self.destination)
-            _outside_git([*self.parents.fds, fd])
-            records = {
-                entry["temporary"]: entry for entry in self.pending.values()
-            } | self.published
-            _require(set(os.listdir(fd)) == set(records), "output_changed")
+            records = self._records()
+            self._verify_directory(fd, records)
             for name, entry in records.items():
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 _require(
@@ -203,30 +220,21 @@ class _Capture:
                     and private_io.identity(info) == entry["identity"],
                     "output_changed",
                 )
-                raw = private_io.read_file(
-                    fd, name, mode=0o600, max_bytes=entry["maximum"]
-                )
-                # Timestamp resolution cannot establish content integrity.
+                self._verify_bytes(fd, name, entry)
                 _require(
-                    len(raw) == entry["bytes"]
-                    and hashlib.sha256(raw).hexdigest() == entry["sha256"]
-                    and private_io.identity(
+                    private_io.identity(
                         os.stat(name, dir_fd=fd, follow_symlinks=False)
                     )
                     == entry["identity"],
                     "output_changed",
                 )
-            self.parents.verify()
-            private_io.verify_directory(fd, self.destination)
-            _outside_git([*self.parents.fds, fd])
-            _require(set(os.listdir(fd)) == set(records), "output_changed")
+            self._verify_directory(fd, records)
         except SharedBatchCaptureError:
             raise
         except (OSError, ValueError, TypeError):
             raise SharedBatchCaptureError(
                 "shared_batch_capture_directory_changed"
             ) from None
-
         return fd
 
     def write_json(
@@ -281,14 +289,7 @@ class _Capture:
         fd = self.verify()
         for name, entry in list(self.pending.items()):
             temporary = entry["temporary"]
-            raw = private_io.read_file(
-                fd, temporary, mode=0o600, max_bytes=entry["maximum"]
-            )
-            _require(
-                len(raw) == entry["bytes"]
-                and hashlib.sha256(raw).hexdigest() == entry["sha256"],
-                "output_changed",
-            )
+            self._verify_bytes(fd, temporary, entry)
             os.link(
                 temporary,
                 name,
@@ -309,14 +310,7 @@ class _Capture:
                 final_identity[:-1] == entry["identity"][:-1], "output_changed"
             )
             entry["identity"] = final_identity
-            final = private_io.read_file(
-                fd, name, mode=0o600, max_bytes=entry["maximum"]
-            )
-            _require(
-                len(final) == entry["bytes"]
-                and hashlib.sha256(final).hexdigest() == entry["sha256"],
-                "output_changed",
-            )
+            self._verify_bytes(fd, name, entry)
             os.fsync(fd)
             self.verify()
         self.verify()
@@ -329,10 +323,7 @@ class _Capture:
             # This FD belongs only to the newly created capture directory.
             if os.fstat(fd).st_uid == os.geteuid():
                 os.fchmod(fd, 0o700)
-            records = {
-                entry["temporary"]: entry for entry in self.pending.values()
-            } | self.published
-            for name, entry in records.items():
+            for name, entry in self._records().items():
                 try:
                     info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                     if (info.st_dev, info.st_ino) == entry["identity"][:2]:
