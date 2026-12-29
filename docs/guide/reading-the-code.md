@@ -472,7 +472,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | A dataset is missing | [Ask the site](operations/messages.md#a-dataset-doesnt-appear) where the dataset falls out. Then check `_retrieve_with_embedding` in [pipeline.py] and `render_cards` in [cards.py]. | `tests/api/retrieval` |
 | A strange order | `as_shown` in [turn_replies.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
 | Plain results without conditions | `PlainSearch.run` in [plain_search.py] after a failed plan, or `_claim_turn_or_reserve_plain_search` in [engine.py] when the queue is full. `conversation_degraded` gives the cause of an attempt. Count only turns with `status=degraded` and `has_search=true`. | `tests/api/conversation/test_degraded_search.py` |
-| No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview` in [website app.py]. | `tests/api/conversation/test_overview.py` |
+| No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview` in [website app.py]. | `tests/api/conversation/overview` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
 
 **Replaced or left out?** After a follow-up, the page says what the message did, for
