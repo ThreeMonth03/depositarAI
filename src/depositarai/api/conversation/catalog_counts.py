@@ -311,9 +311,7 @@ def _count_decision(
         return "refuse"
     if _copied_place(read, reply):
         reply = replace(reply, topic=None)
-    within = None
-    if current.has_search and not _independent_count(request, read, reply):
-        within = current
+    within = _search_to_count_in(request, read, reply)
     if within and (within.unapplied_time or within.place_choices):
         return "refuse"
     if _refuses_topic(query, read, reply.topic or current.topic):
@@ -329,6 +327,14 @@ def _count_decision(
     if within and saved:
         within = _replace_counted_fields(saved, within, scope, read, reply)
     return _CountScope(scope, within, quoted, saved)
+
+
+def _search_to_count_in(
+    request: TurnRequest, read: MessageReading, reply: Reply
+) -> SearchState | None:
+    if read.state.has_search and not _independent_count(request, read, reply):
+        return read.state
+    return None
 
 
 def _replace_counted_fields(
