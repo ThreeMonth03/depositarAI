@@ -46,7 +46,7 @@ numbers with `nvidia-smi -L` again. Keep both cards free for the site.
 
 **We haven't tried this on two cards.** So the 14 GB that the answer model needs on a single card
 are an estimate. The reranker needs 2.7 GB on the other one. If a file or a card is missing,
-`install` says so before the long steps.
+`install` says so before the long steps. It doesn't check whether something else uses a card.
 
 Replace the whole part `models` in `site.yaml`. Here the answer model uses card 0 and the reranker
 card 1:
@@ -449,7 +449,8 @@ before that, or for one hour at most.
 | `cpu` | No card. The reranker is [slow there](#the-reranker-on-the-cpu). For a search, the answer model and the subject check are too slow there, so in this machine they need a card. |
 
 With named cards, Kubernetes doesn't count who uses which. So name them for every model that uses
-one, and check yourself that the memory is enough.
+one, and check yourself that the memory is enough. If Kubernetes hands out the cards and another Pod
+has one, the release doesn't start. You learn that only after `install` has made the catalog.
 
 | Model | Memory on a card | On the CPU |
 |---|---|---|

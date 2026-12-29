@@ -107,7 +107,8 @@ def test_install_needs_a_listener_for_public_entry(machine, file, flags):
     del values["entry"]["proxy"], values["images"]
     file.write_text(yaml.safe_dump(values))
     code, _, err = invoke(file, *flags)
-    assert code == 1 and "entry.proxy" in err and "publicEntry" in err
+    assert code == 1 and "entry.proxy" in err
+    assert "For a private site, set publicEntry.enabled to false." in err
     assert not machine.changes
 
 

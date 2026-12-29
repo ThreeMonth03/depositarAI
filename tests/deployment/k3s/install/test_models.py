@@ -8,6 +8,7 @@ import subprocess
 import unittest
 from hashlib import sha256
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -19,6 +20,7 @@ from depositarai.operations.deployment.install import (
     inputs,
     models,
     network,
+    preview,
 )
 from depositarai.operations.deployment.refresh.record import FOLDER_LABEL
 from depositarai.operations.models import preparation
@@ -44,6 +46,7 @@ from .stand_in_machine import (
     FORMS,
     RELEASE,
     as_new,
+    download_reranker,
     installed,
     invoke,
     model_folder,
@@ -52,6 +55,7 @@ from .stand_in_machine import (
     refused_probe,
     render,
     replace_key,
+    reranker_on_a_card,
     templates,
     tree,
 )
@@ -64,6 +68,104 @@ class Pod:
 
     def ask(self, roles, service):
         return check_model_service.fault(roles, service, UrllibTransport())
+
+
+def test_named_cards_require_the_runtime_and_its_handler(monkeypatch):
+    place = models.Place("reranker", "nvidia", "0", 0)
+    monkeypatch.setattr(models, "places", lambda _: [place])
+    driver = Mock(
+        return_value=SimpleNamespace(
+            returncode=0, stdout="GPU 0: Example (UUID: GPU-0a)\n"
+        )
+    )
+    monkeypatch.setattr(models, "run_captured_command", driver)
+    status = {"runtimeHandlers": [{"name": "nvidia"}]}
+    with pytest.raises(ValueError, match="RuntimeClass nvidia"):
+        models.check_cards([], lambda *_: None, status)
+    driver.assert_not_called()
+    models.check_cards([], lambda *_: {"metadata": {}}, status)
+    driver.assert_called_once_with(("nvidia-smi", "-L"), timeout=60)
+    driver.side_effect = RuntimeError("unexpected driver failure")
+    with pytest.raises(RuntimeError):
+        models.check_cards([], lambda *_: {"handler": "nvidia"}, status)
+
+
+def test_the_preview_names_each_card_and_who_shares_it(monkeypatch):
+    places = [
+        models.Place("answer", "nvidia", "0,1", 0),
+        models.Place("scope", "nvidia", "all", 0),
+        models.Place("reranker", "nvidia", "1", 0),
+        models.Place("embedding", "", "", 0),
+    ]
+    monkeypatch.setattr(models, "places", lambda _: places)
+    lines = preview._models([])
+    assert lines[0] == (
+        "On this machine: the answer model on cards 0 and 1, "
+        "the subject check on all cards, the reranker on card 1, "
+        "the embedding model on the CPU."
+    )
+    assert len(lines) == 3
+    assert lines[1].startswith("On card 0, the answer model and ")
+    assert lines[2].startswith("On card 1, the answer model and ")
+    assert "the reranker" in lines[2] and "the reranker" not in lines[1]
+    places[0] = models.Place("answer", "nvidia", "all", 0)
+    assert preview._models([])[-1].startswith("On all cards, ")
+    places.pop(1)
+    places.pop(1)
+    assert len(preview._models([])) == 1
+    places[0] = models.Place("answer", "nvidia", "0,1", 0)
+    places.insert(1, models.Place("scope", "nvidia", "0,1", 0))
+    assert [line.split(",")[0] for line in preview._models([])[1:]] == [
+        "On card 0",
+        "On card 1",
+    ]
+    places[:2] = [
+        models.Place("answer", "nvidia", "", 1),
+        models.Place("scope", "nvidia", "", 1),
+    ]
+    assert len(preview._models([])) == 1
+
+
+def test_the_preview_warns_when_numbers_and_uuids_may_overlap(monkeypatch):
+    uuid = "GPU-00000000-0000-0000-0000-000000000001"
+    places = [
+        models.Place("answer", "nvidia", "0,1", 0),
+        models.Place("scope", "nvidia", uuid, 0),
+        models.Place("reranker", "nvidia", "0", 0),
+    ]
+    monkeypatch.setattr(models, "places", lambda _: places)
+    lines = preview._models([])
+    assert len(lines) == 3
+    assert any("On card 0" in line for line in lines)
+    assert sum("UUID" in line and "one card" in line for line in lines) == 1
+    places[1] = models.Place("scope", "nvidia", "all", 0)
+    assert not any("UUID" in line for line in preview._models([]))
+
+
+def test_the_preview_keeps_manual_withdrawals_visible():
+    refresh = {"enabled": False, "withdrawals": "manual"}
+    assert preview._refresh(refresh) == [
+        "Nothing updates the catalog by itself.",
+        "You must remove withdrawn datasets by hand.",
+    ]
+
+
+def test_a_cpu_needs_no_allocated_gpu(monkeypatch):
+    places = [
+        models.Place("embedding", "", "", 0),
+        models.Place("answer", "nvidia", "", 1),
+    ]
+    monkeypatch.setattr(models, "places", lambda _: places)
+    get = Mock(return_value={"handler": "nvidia"})
+    with pytest.raises(ValueError, match="must choose 1 card but has 0"):
+        models.check_cards([], get, {})
+    get.assert_called_once_with("runtimeclass", "nvidia")
+    places[-1] = models.Place("answer", "nvidia", "", 2)
+    with pytest.raises(ValueError, match="must choose 2 cards but has 0"):
+        models.check_cards([], get, {})
+    places.pop()
+    models.check_cards([], get, {})
+    assert get.call_count == 2
 
 
 class Service:
@@ -469,17 +571,53 @@ def test_two_cards_install_and_warm_only_the_answer(
     example = commands_under(
         "models.md", "Use two cards in one machine", "yaml"
     )
-    cards = yaml.safe_load(example)
+    requests = commands_under(
+        "models.md", "Use two cards in one machine", "yaml", block=2
+    )
     site = yaml.safe_load(file.read_text())
-    site["models"] = cards["models"]
-    site["requests"].update(cards["requests"])
-    file.write_text(yaml.safe_dump(site))
+    site["models"] = yaml.safe_load(example)["models"]
+    text = yaml.safe_dump({k: v for k, v in site.items() if k != "requests"})
+    # The reader puts the lines at the end of the part, as they are.
+    text += yaml.safe_dump({"requests": site["requests"]}) + requests
+    file.write_text(text)
     del machine.objects["secret", "model-key"]
     code, out, err = invoke(file, "--check")
     assert (code, err) == (0, "")
     assert "13696 MiB" in out and "15232 MiB" in out
     assert "3450 mCPU" in out and "74 GB" in out
-    assert "14000000000 bytes" in refused(file, machine)
+    assert (
+        "On this machine: the answer model on card 0, "
+        "the embedding model on the CPU, the reranker on card 1."
+    ) in out
+    assert "share" not in out
+    files = folder / "models/reranker"
+    missing = (
+        f"The reranker's files are missing or damaged in {files}: "
+        "model.safetensors"
+    )
+    assert missing in out and missing in refused(file, machine)
+    download_reranker(machine, folder, tmp_path)
+    monkeypatch.setattr(models, "ROOT", inputs.ROOT)
+    assert "model.safetensors" in refused(file, machine)
+    monkeypatch.setattr(models, "ROOT", tmp_path)
+    weights = files / "model.safetensors"
+    weights.unlink()
+    weights.symlink_to("config.json")
+    assert "model.safetensors" in refused(file, machine)
+    weights.unlink()
+    weights.write_bytes(b"weights\n")
+    assert files.stat().st_mode & 0o777 == 0o700
+    assert "files are missing or damaged" not in invoke(file, "--check")[1]
+    assert (
+        "Kubernetes has no RuntimeClass nvidia, which models.answer.device"
+        in refused(file, machine)
+    )
+    machine.objects["runtimeclass", "nvidia"] = {"handler": "nvidia"}
+    machine.cards = ["GPU-0a"]
+    no_card = "nvidia-smi doesn't list the card in models.reranker.device"
+    assert no_card in refused(file, machine)
+    machine.cards = ["GPU-0a", "GPU-1b"]
+    assert "bytes more for install" in refused(file, machine)
     shutil.disk_usage.return_value.free = 74_000_000_000
     fetch = unittest.mock.Mock()
     monkeypatch.setattr(preparation, "fetch", fetch)
@@ -547,6 +685,32 @@ def test_two_cards_install_and_warm_only_the_answer(
     assert "The site runs" not in out
 
 
+@pytest.mark.parametrize(
+    ("answer", "reranker", "place"),
+    [
+        ("0", "0", "On card 0"),
+        ("all", "1", "On card 1"),
+        ("0,1", "1,2", "On card 1"),
+        ("0,1", "2,1", "On card 1"),
+    ],
+)
+def test_check_says_that_two_models_share_a_card(
+    machine, file, answer, reranker, place
+):
+    values = yaml.safe_load(file.read_text())
+    values["models"] = {
+        "answer": {"device": answer},
+        "scope": {"use": "answer"},
+        "reranker": {"device": reranker},
+    }
+    file.write_text(yaml.safe_dump(values))
+    out = invoke(file, "--check")[1]
+    assert (
+        f"{place}, the answer model and the reranker share the memory. "
+        "Check that it is enough."
+    ) in out.splitlines()
+
+
 def test_no_key_goes_over_http_to_the_internet(machine, file):
     address = "http://models.example/v1"
     file.write_text(file.read_text().replace(f"https{address[4:]}", address))
@@ -554,7 +718,9 @@ def test_no_key_goes_over_http_to_the_internet(machine, file):
     assert machine.asked == []
 
 
-def test_disabled_summary_needs_no_key_or_question(machine, file, tmp_path):
+def test_disabled_summary_needs_no_key_or_question(
+    machine, file, folder, tmp_path
+):
     values = yaml.safe_load(file.read_text())
     roles = values["models"]
     roles["summary"] = roles["answer"] | {
@@ -574,7 +740,7 @@ def test_disabled_summary_needs_no_key_or_question(machine, file, tmp_path):
     assert "summary-key" not in machine.values["inputs"]["serviceKeys"]
     assert "summary-model-key" not in str(templates(machine, tmp_path, file))
 
-    roles["reranker"]["enabled"] = True
+    roles["reranker"] = reranker_on_a_card(machine, folder, tmp_path)
     file.write_text(yaml.safe_dump(values))
     assert "Summary service" in invoke(file, "--check")[1]
     installed(file)

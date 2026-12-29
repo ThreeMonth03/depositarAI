@@ -12,7 +12,7 @@
 #   # Give an HTTPS page for security reports. Otherwise use email.
 #   security: https://example.org/security
 
-# The CKAN catalog to search. Without site, the search uses depositar.
+# The CKAN catalog to search. Install refuses a new site without it.
 # See docs/guide/operations/another-ckan-site.md for the keys here and
 # under page.
 site:
@@ -72,8 +72,8 @@ models:
     # Use up to 120 characters. Use own only for your own private service.
     provider: Example Ltd.
   # Use the answer model to check whether a message asks for data.
-  # Without this choice the chart starts our separate model, which
-  # isn't available for download yet.
+  # Without this choice, install stops, because our own model for this
+  # isn't published. You can also give scope a service of its own.
   scope: {use: answer}
   # The reranker sorts the results again and chooses datasets for the
   # AI summary. With false, the site skips both steps and needs no card.

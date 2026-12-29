@@ -81,7 +81,7 @@ def test_the_timers_follow_the_start_in_the_settings(
         refresh_config.write_text(text.replace(REFRESH, change))
         status, out, err = invoke(refresh_config, "--check")
         assert (status, err) == (0, "")
-        assert f"The catalog is updated every day at {start} UTC." in out
+        assert f"The catalog is updated every day at {start} UTC, " in out
         assert f"every day at {start} UTC." in installed(refresh_config)
         assert json.loads(config.read_bytes())["start"] == start
         moved = {"19:30": start, "20:45": switch, "20:55": facts}
@@ -237,6 +237,19 @@ def test_vectors_of_another_image_keep_the_refresh_off(
         assert status == 1 and "the timers of the refresh don't start" in err
         assert machine.helm[-1] == "deployed" and not machine.timers
         assert (folder / units.COMPARED).read_text() == DIGEST
+
+
+def test_the_check_says_that_an_update_stops_the_refresh(
+    machine, file, refresh_config
+):
+    warning = "Warning: this version has another image of the embedding."
+    assert warning not in invoke(refresh_config, "--check")[2]
+    installed(refresh_config)
+    assert warning not in invoke(refresh_config, "--check")[2]
+    nightly.recipe_hash.published_recipes.return_value = {
+        "filtered-embedding": "a" * 64
+    }
+    assert warning in invoke(refresh_config, "--check")[2]
 
 
 def test_a_second_install_cannot_claim_the_timers_during_the_first(

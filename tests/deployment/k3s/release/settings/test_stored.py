@@ -1,5 +1,7 @@
 """The files for nginx and Redis that a release stores, and their names."""
 
+import json
+
 import pytest
 
 from depositarai.operations.deployment.release import settings
@@ -25,6 +27,37 @@ def test_empty_policy_renders_the_same_limits_as_defaults(site, capsys):
     empty = render_settings(capsys, entryPolicy={})[1]
     explicit = render_settings(capsys, entryPolicy=QUOTA_DEFAULTS)[1]
     assert empty == explicit
+
+
+def test_release_names_only_changed_catalog_keys(folder):
+    old = {
+        "address": "https://example.org",
+        "name": {"zh": "館藏", "en": "Library"},
+        "filter": "",
+        "fields": {},
+        "types": [],
+    }
+    installed = folder / "values.json"
+    installed.write_text(json.dumps({"sourceRevision": "a", "site": old}))
+    values = folder / "site.yaml"
+    new = {**old, "name": {"zh": "公開資料", "en": "Public Data"}}
+    options = ("-f", str(installed), "-f", str(values))
+    values.write_text(json.dumps({"site": new}))
+    with pytest.raises(ValueError, match="^Only install changes site.name"):
+        settings._release_values("site", folder, options)
+    new.update(
+        address="https://other.example.org",
+        filter="organization:parks",
+        types=["info"],
+        fields={"title": "extras.title"},
+    )
+    values.write_text(json.dumps({"site": new}))
+    with pytest.raises(ValueError) as error:
+        settings._release_values("site", folder, options)
+    assert str(error.value).startswith(
+        "site changed: address, filter, types, fields."
+    )
+    assert "other.example.org" not in str(error.value)
 
 
 def test_a_release_names_the_settings_after_their_content(site, capsys):

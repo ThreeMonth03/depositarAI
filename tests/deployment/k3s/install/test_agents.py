@@ -214,7 +214,9 @@ def test_a_site_without_a_language_model_runs_its_own_steps(
     del machine.objects["secret", "model-key"]
     status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
-    assert "literal (flow.yaml)" in out
+    assert "Your flow.yaml replaces our search steps for: literal." in (
+        out.splitlines()
+    )
     installed(file)
     text = render(tmp_path, machine.releases[-1][1], file)
     assert validate(text).returncode == 0
@@ -326,7 +328,7 @@ def test_preview_with_agents_does_not_need_their_keys(machine, file, agents):
     before = set(agents.iterdir())
     status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
-    assert "also checks the cluster, disk and models" in out
+    assert "also checks the cluster, the cards" in out
     assert set(agents.iterdir()) == before
     assert not machine.asked and not machine.changes
 
@@ -484,19 +486,18 @@ def test_preview_warns_about_unused_yaml(machine, file, agents, folder_name):
     assert "flows.yaml" in err and "flow.yaml" in err
     assert "extensons.yaml" in err and "extensions.yaml" in err
     assert "messages.yaml" not in err + out
-    for name in ("message", "literal", "summary"):
-        assert f"{name} (built-in)" in out
+    assert "search steps" not in out
     assert not machine.changes and not machine.asked
 
 
-def test_preview_names_the_source_of_each_flow(machine, file, agents):
+def test_preview_names_the_replaced_flows(machine, file, agents):
     default = yaml.safe_load(load.DEFAULT.read_bytes())
     flow = {name: default[name] for name in ("literal", "summary")}
     (agents / "flow.yaml").write_text(yaml.safe_dump(flow))
     status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
-    assert "message (built-in)" in out
-    assert "literal (flow.yaml)" in out and "summary (flow.yaml)" in out
+    line = "Your flow.yaml replaces our search steps for: literal, summary."
+    assert line in out.splitlines()
     assert "my_places" not in out and "maps-key" not in out
 
 
@@ -504,5 +505,4 @@ def test_preview_of_a_site_without_agents(machine, file):
     (file.parent / "flows.yaml").write_text("[broken")
     status, out, err = invoke(file, "--check")
     assert status == 0 and "flows.yaml" in err
-    for name in ("message", "literal", "summary"):
-        assert f"{name} (built-in)" in out
+    assert "search steps" not in out

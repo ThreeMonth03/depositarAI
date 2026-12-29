@@ -29,14 +29,15 @@ Some things don't work yet, so this site is for trying and not for visitors:
 | Part | Amount |
 | --- | --- |
 | Machine | Linux on x86-64, with 4 cores and 16 GB of memory. This is enough if the language models run elsewhere or you leave them out. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
+| Kubernetes | None yet. The steps install k3s with Kubernetes 1.36. The site doesn't work in a cluster of several machines or with another version. |
 | Disk | 60 GB free for the folder of the site at the first `install`, which refuses less. The images of the programs take 12 GB on the disk of k3s, which must stay less than 80% full with them. If this is the same disk, they are part of the 60 GB. |
 | Rights | An ordinary account that may use `sudo` |
-| Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends the full text of every question there, without masking anything. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama), or [do without a language model](models.md#search-without-a-language-model). |
+| Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends the full text of every question there, without masking anything. You can also run [models of your own](models.md), or [do without a language model](models.md#search-without-a-language-model). |
 | Catalog | A CKAN site with at most 10,000 public datasets after filtering, reachable over `https` |
 
-For [two cards](models.md#use-two-cards-in-one-machine), leave 74 GB free after you get the
-reranker. With the extra API and file reader, the Pods request 3.45 cores and 15,232 MiB.
-Leave room for k3s and the operating system as well. With
+For [two cards](models.md#use-two-cards-in-one-machine), 4 cores and 16 GB of memory are too few,
+because the site alone reserves 3.45 cores and 15,232 MiB. We guess that 8 cores and 32 GB are enough,
+but nobody has tried it. Leave 74 GB free on the disk after you get the reranker. With
 [one card](models.md#use-your-own-card-for-the-reranker) you can run the reranker and show an
 AI summary.
 
@@ -181,7 +182,7 @@ export REFRESH_ROOT=/srv/depositarai    # the folder of the site, storage.folder
 REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
 export SITE_LEASE=/var/lib/depositarai-site.lock    # the lock file of the site lease
 [ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"
-as_refresh() { (cd ~/depositarAI && "$@"); }
+as_refresh() { (cd ~/depositarAI && "$@"); }    # runs a command in the folder of the code
 OBS_NAMESPACE= OBS_RELEASE=    # empty until you install the monitoring
 ```
 
@@ -268,12 +269,12 @@ models, unless you have [chosen r07](https://github.com/ThreeMonth03/depositarAI
 It checks only the form of a field path. To see where the paths lead, [try them on a page of your
 catalog](another-ckan-site.md#the-fields-of-your-site).
 
-The preview shows who can open the site, where questions go and when the catalog changes. It has
-the title of the page, the name and address of the catalog, the operator, the limits for visitors,
-and who runs each model service. It doesn't show the address or the name of a model, and never a
-password, key or token. Compare the CPU and memory requests with your machine. For the disks, it
-measures the folders that it names, so start it on the machine of the site. If a line surprises you,
-change the settings before you install.
+The preview shows who can open the site, where questions go, which model runs on which card and when
+the catalog changes. It has the title of the page, the name and address of the catalog, the
+operator, the limits for visitors, and who runs each model service. It doesn't show the address or
+the name of a model, and never a password, key or token. Compare the CPU and memory requests with
+your machine. For the disks, it measures the folders that it names, so start it on the machine of
+the site. If a line surprises you, change the settings before you install.
 
 If it stops, correct the named settings and try again. [Messages and codes](messages.md)
 explains the errors. The installation repeats these checks before it changes the site.
@@ -284,8 +285,9 @@ The command says what it is doing. Two things need you:
 
 - **It stops**, for any reason: start it again. It goes on where it was.
 - **It says `WARNING: 0 of 3,024 datasets`** after the line `Copying the metadata of all datasets.`:
-  a path in `site.yaml` is wrong, so the search won't know the descriptions or the values of a field.
-  Stop the command with Ctrl+C, correct the path, and [make the catalog
+  no dataset has a value at this path of `site.yaml`. Look at [some of your
+  datasets](another-ckan-site.md#the-fields-of-your-site). If they have no such value, go on. If it is
+  somewhere else, stop the command with Ctrl+C, correct the path, and [make the catalog
   anew](update-the-site.md#make-the-catalog-anew). To start `install` again isn't enough here,
   because it keeps the first copy.
 

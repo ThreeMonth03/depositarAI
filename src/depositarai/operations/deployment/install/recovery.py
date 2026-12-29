@@ -43,6 +43,20 @@ def _preflight(
     return installed, versions
 
 
+def _check_models_here(folder: Path, rows: Sequence[Mapping[str, Any]]):
+    """Look for the files and the cards before the first long step."""
+    missing = models.missing_files(folder, rows)
+    _require(not missing, missing)
+    nodes = _get("nodes")["items"]
+    here = Path("/etc/machine-id").read_text().strip()
+    _require(
+        [row["status"]["nodeInfo"]["machineID"] for row in nodes] == [here],
+        "the cluster must be this one machine, where the files are",
+    )
+    models.check_cards(rows, _get, nodes[0]["status"])
+    return nodes[0]["metadata"]["name"]
+
+
 def _check_models(
     roles: Mapping[str, Mapping[str, Any]],
     keys: Mapping[str, str],

@@ -59,7 +59,7 @@ from depositarai.operations.deployment.release.commands import (
 from depositarai.operations.deployment.release.retired_settings import migrate
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json, strict_json
-from depositarai.site import SiteError, catalog_source, site_settings
+from depositarai.site import SiteError, catalog_changes, site_settings
 
 CHART = repository_root() / "deploy/k3s/chart"
 
@@ -257,6 +257,7 @@ def site_overrides(
         ]
         raise ReleaseError("\n".join(lines))
     _normalize_site(given, options)
+    _check_catalog(given, locations)
     _logo_path(given, options)
     # The release may supply only a few overrides. Use chart defaults for
     # schema validation, without writing them into the installed values.
@@ -310,6 +311,22 @@ def restart_with_site(site: str | Mapping[str, Any] | None):
         os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
 
 
+def _check_catalog(values: Mapping[str, Any], locations: Mapping[str, str]):
+    """Name each wrong key of the CKAN site. The schema knows only its form."""
+    try:
+        page.read_catalog(values)
+    except SiteError as error:
+        lines = []
+        for index, line in enumerate(str(error).splitlines()):
+            key = re.split(": | is missing", line)[0]
+            path = error.paths[index] if error.paths else key
+            where = helm_errors.place(path, locations) or helm_errors.place(
+                key, locations
+            )
+            lines.append(line.replace(key, key + where, 1))
+        raise ReleaseError("\n".join(lines)) from None
+
+
 def _normalize_site(values: dict[str, Any], options: Sequence[str | Path]):
     """Use the same catalog and folder names for preview and release."""
     _catalog(values)
@@ -335,6 +352,10 @@ def _folders(values: dict[str, Any], options: Sequence[str | Path]):
         name = table.get("folder")
         if not isinstance(name, str) or not name:
             continue
+        if name.startswith("~"):
+            raise ReleaseError(
+                f"{section}.folder: write the full path in place of ~"
+            )
         if Path(name).is_absolute():
             table["folder"] = _folder_name(name)
         else:
@@ -629,10 +650,16 @@ def _release_values(
         )
     _check_start(installed, values)
     if installed and installed.get("sourceRevision"):
+        changed = catalog_changes(values.get("site"), installed.get("site"))
         _require(
-            catalog_source(installed.get("site"))
-            == catalog_source(values.get("site")),
-            "site changed. See update-the-site.md#make-the-catalog-anew.",
+            not changed,
+            f"site changed: {changed}. See update-the-site.md"
+            "#make-the-catalog-anew.",
+        )
+        _require(
+            site_settings(values.get("site"))
+            == site_settings(installed.get("site")),
+            "Only install changes site.name. See another-ckan-site.md.",
         )
         show_values(installed, values)
     if values.get("sourceRevision"):

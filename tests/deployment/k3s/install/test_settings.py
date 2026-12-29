@@ -15,8 +15,10 @@ from depositarai.operations.models.preparation import (
 from tests.deployment.k3s.chart.render import CHART
 
 from .stand_in_machine import (
+    BASE_MANIFEST,
     EXAMPLE,
     OFF,
+    R07_MANIFEST,
     installed,
     invoke,
     model_folder,
@@ -173,7 +175,7 @@ def test_every_part_of_a_site_with_r07_uses_it(
     choose_model(file, r07)
     with file.open("a") as settings_file:
         settings_file.write("inputs: {catalogDownload: cache}\n")
-    model_folder(folder / "models/embedding", "270m-q8-r07")
+    model_folder(folder / "models/embedding", b"r07")
     assert invoke(file, "--check")[0] == 0
     installed(file)
     inputs.import_embedding.assert_not_called()
@@ -211,20 +213,20 @@ def test_only_a_model_that_the_search_accepts(machine, file, digest, flags):
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])
 @pytest.mark.parametrize(
-    ("digest", "pin"),
+    ("digest", "weights"),
     [
-        (embedding.R07_MODEL_DIGEST, None),
-        (embedding.R07_MODEL_DIGEST, "270m-q8-local"),
-        (embedding.MODEL_DIGEST, "270m-q8-r07"),
+        (R07_MANIFEST, None),
+        (R07_MANIFEST, b"base"),
+        (BASE_MANIFEST, b"r07"),
     ],
 )
 def test_the_model_folder_has_the_model_of_the_settings(
-    machine, folder, file, digest, pin, flags
+    machine, folder, file, digest, weights, flags
 ):
     choose_model(file, digest)
     model = folder / "models/embedding"
-    if pin:
-        model_folder(model, pin)
+    if weights:
+        model_folder(model, weights)
     code, _, err = invoke(file, *flags)
     assert code == 1 and not machine.changes
     assert f"{model} doesn't have the model" in err
@@ -251,7 +253,12 @@ ON = {"enabled": True}
         (OWN, {"address": "http://models.library.svc"}, ON, True),
         (OWN, {"use": "answer"}, {"enabled": False}, False),
         ({**OWN, "device": "cpu"}, {"use": "answer"}, ON, False),
-        ({**OWN, "address": "http://models.library.svc"}, {}, ON, False),
+        (
+            {**OWN, "address": "http://models.library.svc"},
+            {"use": "answer"},
+            ON,
+            False,
+        ),
         (None, {}, ON, False),
     ],
 )
@@ -376,7 +383,7 @@ def test_site_keeps_aliases_and_merge_overrides(machine, file):
     )
     code, out, err = invoke(file, "--check")
     assert (code, err) == (0, "")
-    assert "updated every night" in out and "every hour" in out
+    assert "updated every day at 19:30 UTC" in out and "every hour" in out
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])

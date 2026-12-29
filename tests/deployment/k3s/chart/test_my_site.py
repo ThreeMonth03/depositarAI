@@ -1,12 +1,22 @@
 """Render both steps of an installation with deploy/k3s/my-site/site.yaml."""
 
 import json
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
+from depositarai.operations.deployment import site_yaml
+from depositarai.operations.deployment.release import (
+    commands,
+    helm_errors,
+    settings,
+)
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 from depositarai.site import read_site
@@ -194,6 +204,69 @@ class MySiteTests(unittest.TestCase):
         ):
             with self.subTest(option=option):
                 self.assert_refused(reason, "--set", option)
+
+    def test_an_error_in_a_list_points_to_the_setting_in_the_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            given = Path(folder) / "site.yaml"
+            given.write_text("page:\n  examples:\n    - title: Other\n")
+            locations = {}
+            site_yaml.checked_yaml(given, locations=locations)
+            self.assertEqual(
+                "site.yaml: line 3", locations["page.examples[0].title"]
+            )
+            given.write_text(
+                "page:\n  examples:\n    - title: A\n      title: B"
+            )
+            with self.assertRaisesRegex(ValueError, "line 4: title"):
+                site_yaml.checked_yaml(given)
+
+    def test_a_bad_catalog_reports_the_line_once_without_its_contents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            given = Path(folder) / "site.yaml"
+            given.write_text("site:\n  siteX: MARKER\n")
+            with self.assertRaises(ValueError) as error:
+                settings.site_overrides("site", ["-f", given], install=True)
+            text = str(error.exception)
+            self.assertIn("site (site.yaml: line 2): unknown key", text)
+            self.assertIn("'siteX'", text)
+            self.assertNotIn("MARKER", text)
+            given.write_text("site: broken\n")
+            with self.assertRaisesRegex(ValueError, "expected a table"):
+                settings.site_overrides("site", ["-f", given], install=True)
+            with (
+                patch.object(
+                    settings.page, "read_catalog", side_effect=RuntimeError
+                ),
+                self.assertRaises(RuntimeError),
+            ):
+                settings.site_overrides("site", ["-f", given], install=True)
+
+    def test_the_first_release_can_choose_its_catalog(self):
+        with tempfile.TemporaryDirectory() as folder:
+            given = Path(folder) / "site.yaml"
+            site = {
+                "address": "https://ckan.example.org",
+                "name": {"zh": "圖書館", "en": "Library"},
+            }
+            given.write_text(json.dumps({"site": site}))
+            values = settings._release_values(
+                "site", folder, ["-f", str(given)]
+            )
+            self.assertEqual(site["address"], values["site"]["address"])
+
+    def test_a_bad_key_at_the_root_has_no_parent_or_private_value(self):
+        error = b"at '': additional properties 'bad/value' not allowed"
+        advice = helm_errors.explain(error)
+        self.assertEqual("Unknown setting. Check the name.", advice)
+
+    def test_only_helm_errors_are_read_as_settings_errors(self):
+        error = subprocess.CalledProcessError(1, [], stderr=b"unavailable")
+        output = StringIO()
+        with redirect_stderr(output):
+            commands._diagnostic("kubectl", "get", error, True)
+        self.assertEqual(
+            "kubectl get stderr: unavailable\n", output.getvalue()
+        )
 
     def test_a_page_title_reaches_only_the_website(self):
         first = containers(render("--set-string", "page.title=First"))

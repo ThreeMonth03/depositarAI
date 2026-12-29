@@ -14,6 +14,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
+from depositarai.operations import recipe_hash
 from depositarai.operations.catalog import build_index, build_records
 from depositarai.operations.deployment.install import catalog, inputs
 from depositarai.operations.deployment.refresh import status
@@ -73,6 +74,21 @@ def holder():
     return roots.pop()
 
 
+def warn_about_vectors(folder: Path):
+    """Say before an update that it stops the refresh of this site."""
+    saved = catalog.read(folder, SETTINGS)
+    if not saved or "embedding" not in saved:
+        return
+    image = saved["embedding"]["services"]["ollama-embedding"]["image"]
+    recipe = recipe_hash.published_recipes()["filtered-embedding"]
+    if f":{recipe}@" not in image:
+        print(
+            "Warning: this version has another image of the embedding. After "
+            "the update, the refresh stays off until you make the catalog "
+            "anew. See update-the-site.md."
+        )
+
+
 def configure(
     folder: Path,
     namespace: str,
@@ -86,8 +102,13 @@ def configure(
     :param embedding: the model for a refresh, or None for manual use only
     :param refresh: the start of the refresh, and its limits for files
     """
-    site = os.environ.get("DEPOSITAR_SITE", "")
-    site = {"SITE_NAMESPACE": namespace, "DEPOSITAR_SITE": site}
+    source = os.environ.get("DEPOSITAR_SITE", "")
+    site = {"SITE_NAMESPACE": namespace, "DEPOSITAR_SITE": source}
+    # The previous installer compares the full settings of the first copy.
+    first = catalog.read(folder, catalog.RECORD)
+    if first and "site" in first and first["site"] != source:
+        first["site"] = source
+        build_records.write_record(folder, catalog.RECORD, first, replace=True)
     work, private = folder / "build" / record["bundle_id"], folder / "private"
     known = ("bundle_id", "bundle_path", "manifest", "documents", "revision")
     seed = {name: record[name] for name in known}

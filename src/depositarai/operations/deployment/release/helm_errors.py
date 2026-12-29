@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import sys
 from collections.abc import Iterator, Mapping
+from itertools import takewhile
 from typing import Any
 
 from depositarai.operations.shared.paths import repository_root
@@ -26,7 +27,13 @@ def _names(schema: Any) -> Iterator[str]:
             yield from _names(child)
 
 
+def place(path: str, locations: Mapping[str, str]) -> str:
+    """Name the file and the line of a setting, if it stands in a file."""
+    return f" ({locations[path]})" if path in locations else ""
+
+
 def _setting(path: str, reason: str, locations: Mapping[str, str]) -> str:
+    setting = path.removesuffix(": ")
     if "additional properties" in reason:
         # Only a simple key, never a pointer, URL or a pasted token.
         key = re.fullmatch(
@@ -34,10 +41,9 @@ def _setting(path: str, reason: str, locations: Mapping[str, str]) -> str:
             reason,
         )
         name = f" {key[1]}" if key else ""
-        place = (
-            f" ({locations[key[1]]})" if key and key[1] in locations else ""
-        )
-        return f"{path}Unknown setting{name}{place}. Check the name."
+        full = f"{setting}{name.replace(' ', '.')}".removeprefix(".")
+        line = place(full, locations) if key else ""
+        return f"{path}Unknown setting{name}{line}. Check the name."
     if path.endswith("keySecret: "):
         return (
             f"{path}use the Kubernetes Secret name. "
@@ -57,22 +63,33 @@ def _setting(path: str, reason: str, locations: Mapping[str, str]) -> str:
         return f"{path}set {missing} too."
     if "want boolean" in reason:
         return f"{path}use true or false."
+    return _wrong_value(path, reason, place(setting, locations))
+
+
+def _wrong_value(path: str, reason: str, line: str) -> str:
     if reason.startswith("value must be one of "):
-        # These come from our schema, too.
+        # These come from our schema, not from the settings.
         named = re.findall(r"'([\w-]+)'", reason)
         values = " or ".join(f"`{value}`" for value in named)
         empty = ", or leave it empty" if "''" in reason else ""
-        return f"{path}use {values}{empty}."
-    return f"{path}invalid setting. Check its value."
+        return f"{path}use {values}{empty}{line}."
+    advice = "Check its value."
+    if path.endswith(
+        ("memory: ", ".index: ", ".sessions: ", ".visitorCounters: ")
+    ):
+        advice = "Use whole Mi or Gi, such as 512Mi."
+    elif path.endswith("cpu: "):
+        advice = 'Use whole cores such as "1", or thousandths such as 250m.'
+    return f"{path}invalid setting{line}. {advice}"
 
 
 def _schema_error(
     pointer: str, reason: str, names: set[str], locations: Mapping[str, str]
 ) -> str:
-    # The place in a list is no name of the schema.
-    parts = [n for n in pointer.split("/")[1:] if not n.isdecimal()]
-    path = ".".join(parts) + ": " if parts else ""
-    return _setting(path if set(parts) <= names else "", reason, locations)
+    # Below a list or a table of the site's own names, name only that.
+    parts = takewhile(names.__contains__, pointer.split("/")[1:])
+    path = ".".join(parts)
+    return _setting(f"{path}: " if path else "", reason, locations)
 
 
 def _chart_fault(detail: str) -> str | None:

@@ -17,7 +17,7 @@ def test_chart_faults_reach_the_operator_without_values():
     result = helm(
         "--set",
         "publicEntry.enabled=true,entry.origin=bad,operator.name=,"
-        "logCleanupConfirmed=false,models.reranker.device=cpu",
+        "logCleanupConfirmed=false,models.reranker.device=0\\,1",
     )
     advice = helm_errors.explain(result.stderr.encode())
     guide = Path("docs/guide/operations/messages.md").read_text()
@@ -30,7 +30,7 @@ def test_chart_faults_reach_the_operator_without_values():
     assert all(message in advice for message in messages)
     assert "entry.origin must be" in advice
     assert "models.reranker.device" in advice
-    assert "bad" not in advice and "cpu" not in advice
+    assert "bad" not in advice and "0,1" not in advice
 
 
 @pytest.mark.parametrize(
@@ -150,3 +150,10 @@ def test_only_messages_of_our_chart_are_repeated():
     for line in (1, 99999):
         advice = helm_errors.explain(f"{error}:{line}:1): MARKER".encode())
         assert advice == "Helm rejected the settings. Check site.yaml."
+
+
+def test_a_name_from_the_settings_stays_private():
+    result = helm("--set-string", "requests.MARKER_MARKER.cpu=none")
+    advice = helm_errors.explain(result.stderr.encode())
+    assert "requests: invalid setting." in advice
+    assert "MARKER_MARKER" not in advice

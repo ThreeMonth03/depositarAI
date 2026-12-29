@@ -198,9 +198,10 @@ the end names no field that you need. It shows the 60 most common fields, and co
   after the day is left out, and the year 1 means that there is no date. If one date of a period
   can't be read, or the period ends before it starts, the search uses neither of its dates.
 
-After the copy, `install` counts the values again, now for all datasets. It warns if a path takes
-away values that were there before, and stops if more than half of the datasets have lost their
-title. So put the site's own field at the end of the list, such as `title` above.
+After the copy, `install` counts the values again, now for all datasets. It warns about dates in
+these fields that the search can't read. It also warns if a path takes away values that were there
+before, and stops if more than half of the datasets have lost their title. So put the site's own
+field at the end of the list, such as `title` above.
 
 The copy leaves out a dataset that the catalog can't read, for example with more than 1 MiB, 128
 tags or 256 files. The [report of the download](../reference/catalog.md#build-one-yourself) counts

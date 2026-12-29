@@ -10,19 +10,26 @@ from unittest.mock import patch
 import pytest
 import yaml
 
+from depositarai.catalog import embedding
+from depositarai.operations import recipe_hash
 from depositarai.operations.deployment.install import (
     catalog,
     inputs,
+    models,
     network,
     nightly,
     run,
 )
 from depositarai.operations.deployment.release import commands
 from depositarai.serialization import compact_json
+from tests.deployment.k3s.chart.render import DEPLOY
 
 from .stand_in_machine import (
+    BASE_MANIFEST,
     EXAMPLE,
     OFF,
+    R07_MANIFEST,
+    RECIPE,
     REFRESH,
     RELEASE,
     REVISION,
@@ -52,6 +59,9 @@ def file(tmp_path, folder):
 @pytest.fixture
 def machine(file, tmp_path):
     machine = Machine()
+    manifest = tmp_path / "deploy/models/serving-manifest.json"
+    manifest.parent.mkdir(parents=True)
+    shutil.copyfile(DEPLOY / "models/serving-manifest.json", manifest)
     result = tmp_path / "result/last-run.json"
     result.parent.mkdir()
     lingers = tmp_path / pwd.getpwuid(os.getuid()).pw_name
@@ -61,6 +71,7 @@ def machine(file, tmp_path):
     # Some systems let the group change every new file.
     before = os.umask(0o002)
     with (
+        patch.object(models, "ROOT", tmp_path),
         patch.dict(
             os.environ,
             DEPOSITAR_SITE=site,
@@ -74,6 +85,14 @@ def machine(file, tmp_path):
             "import_embedding",
             side_effect=lambda _, folder: model_folder(folder),
         ),
+        patch.object(
+            recipe_hash,
+            "published_recipes",
+            return_value={"filtered-embedding": RECIPE},
+        ),
+        patch.object(embedding, "MODEL_DIGEST", BASE_MANIFEST),
+        patch.object(embedding, "R07_MODEL_DIGEST", R07_MANIFEST),
+        patch.object(run, "MODEL_DIGEST", BASE_MANIFEST),
         patch.object(
             shutil,
             "disk_usage",

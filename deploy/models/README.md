@@ -156,13 +156,16 @@ release` and not `install`, no program looks into the folder. A release only sto
 
 ## Reranker
 
-Set `reranker_model_root` to the absolute path where the folder `reranker` belongs, for example
-`/srv/depositarai/models/reranker`. This makes the folder and downloads six files, about 2.5 GB:
+This downloads six files, about 2.5 GB. If your site has another folder than `/srv/depositarai`,
+change the first line. Only your account can read the files afterwards, as `install` wants it:
 
 ```bash
+reranker_model_root=/srv/depositarai/models/reranker
 (
   set -euo pipefail
-  install -d -m 0700 -- "$reranker_model_root"
+  umask 077
+  install -d -m 0700 "${reranker_model_root%/*}" "$reranker_model_root"
+  cd ~/depositarAI
   export DOWNLOAD_MAX_SECONDS=7200
   jq -r '.[] | select(.role == "reranker") |
     (.upstream_source | sub("/tree/"; "/resolve/")) as $folder |
@@ -179,8 +182,6 @@ Set `reranker_model_root` to the absolute path where the folder `reranker` belon
 - **A download stops.** Run the same command again. `fetch` keeps the files that are complete. The
   reranker starts from the beginning. `DOWNLOAD_MAX_SECONDS` is the time for one file, and `0`
   means no limit.
-- **`model_destination_directory_unsafe`:** each folder below `blobs` and `manifests` must belong to
-  you, with the mode `0700`.
 - **A file has the wrong size or digest.** Start again in a new folder. If it happens again, stop.
   The source has changed, or somebody has changed the file on the way.
 

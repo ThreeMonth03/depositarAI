@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from depositarai.site import safe_key
 from depositarai.yaml_keys import repeated_key
 
 if TYPE_CHECKING:
@@ -14,14 +14,6 @@ if TYPE_CHECKING:
 
 class SiteYamlError(ValueError):
     """A setting would be lost or the file could not be read."""
-
-
-def _name(node: Node) -> str:
-    # A complex key or a pasted URL can contain private data.
-    name = node.value
-    if isinstance(name, str) and re.fullmatch(r"[\w.-]{1,64}", name):
-        return name
-    return "key"
 
 
 def _check_choices(file: str, data: bytes):
@@ -47,10 +39,15 @@ def _check_choices(file: str, data: bytes):
         )
 
 
-def _location(file: str, key: Node, locations: dict[str, str] | None):
-    if locations is not None and isinstance(key.value, str):
-        line = key.start_mark.line + 1
-        locations[key.value] = f"{file}: line {line}"
+def _location(
+    file: str, path: str, key: Node, locations: dict[str, str] | None
+) -> str:
+    """Remember the line of a key by its path, such as page.title."""
+    if isinstance(key.value, str):
+        path = f"{path}.{key.value}".removeprefix(".")
+        if locations is not None:
+            locations[path] = f"{file}: line {key.start_mark.line + 1}"
+    return path
 
 
 def _check(file: str, root: Node, locations: dict[str, str] | None):
@@ -58,10 +55,10 @@ def _check(file: str, root: Node, locations: dict[str, str] | None):
 
     # Aliases can point back to an ancestor. Check each mapping once, before
     # flattening merges, so an explicit override of an inherited key is legal.
-    pending = [root]
+    pending = [("", root)]
     seen = set()
     while pending:
-        node = pending.pop()
+        path, node = pending.pop()
         if node in seen:
             continue
         seen.add(node)
@@ -70,14 +67,17 @@ def _check(file: str, root: Node, locations: dict[str, str] | None):
             if key is not None:
                 line = key.start_mark.line + 1
                 raise SiteYamlError(
-                    f"{file}: line {line}: {_name(key)} stands twice. "
-                    "Keep it once."
+                    f"{file}: line {line}: {safe_key(key.value)} "
+                    "stands twice. Keep it once."
                 )
             for key, value in reversed(node.value):
-                _location(file, key, locations)
-                pending.extend((value, key))
+                below = _location(file, path, key, locations)
+                pending.extend(((below, value), (below, key)))
         elif isinstance(node, yaml.SequenceNode):
-            pending.extend(reversed(node.value))
+            pending.extend(
+                (f"{path}[{index}]", item)
+                for index, item in reversed(list(enumerate(node.value)))
+            )
 
 
 def checked_yaml(
@@ -126,7 +126,7 @@ def checked_yaml(
             line = next(starts).start_mark.line + 1
         key = ""
         if isinstance(second, yaml.MappingNode) and second.value:
-            key = f"{_name(second.value[0][0])}: "
+            key = f"{safe_key(second.value[0][0].value)}: "
         raise SiteYamlError(
             f"{file}: line {line}: {key}second document. Use one document."
         )

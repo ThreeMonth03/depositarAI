@@ -117,7 +117,7 @@ Summary: off (models.reranker.enabled=false)
   this line names the last step.
 - **Search** lists the ways of searching that are ready: by words, by meaning, and with the
   reranker, which puts the results in order. If something is missing, the line names the Pod to
-  look at.
+  look at. With `Check reranker-2`, the other copy of the reranker does all the work.
   `literal search` means that the site works [without a language
   model](models.md#search-without-a-language-model).
 - **Summary** says whether visitors get an AI summary, and which setting decides that. It needs
@@ -142,15 +142,26 @@ it goes on where it was. If it stops with the same message, look here:
 | Message | What to do |
 | --- | --- |
 | `Unknown setting`, `invalid setting` | Check the name or value at the place shown. For `refresh`, write `enabled: true` or `enabled: false`. For a blank `models.answer`, write `null` to disable it or remove the line for the default. |
-| `site changed` | You have changed the part `site` of your settings, but the folder still has the catalog from before. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
-| `For publicEntry.enabled` | To test the listener, set `entry.proxy.precheck: true`. To open its port, set `entry.proxy.enabled: true` instead. For a private site, set `publicEntry.enabled: false`. |
+| `site changed` | The message names the changed keys under `site`. Restore them or [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `For a private site, set publicEntry.enabled to false` | The default is `true`. Only if you [open the site to visitors](open-to-visitors.md), turn on the listener instead: `entry.proxy.precheck: true` for a test, or `entry.proxy.enabled: true` to open its port. |
 | `public_entry_…` | The message names the setting of `entryPolicy` and says what it should be. A visitor may not have more searches than the network, and a network not more than a quarter of everybody. [Quotas](../reference/limits.md#quotas) has an example. |
 | `For entry.proxy.enabled` | Turn on `refresh.enabled` for the nightly update and the hourly check. If you remove withdrawn datasets by hand, write `refresh: {enabled: false, withdrawals: manual}` instead. |
 | `For inputs.foundFacts` | AI [looks for missing entries](nightly-refresh.md#let-ai-look-for-missing-entries) after the nightly refresh, and on the card of the answer model. So set `refresh.enabled: true`, and [run the answer model on this machine](models.md#use-two-cards-in-one-machine), or leave `inputs.foundFacts` out. |
 | `Check refresh-settings.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
-| `site file: …` | The message names the key under `site` that is wrong, and what it should be. [Use another CKAN site](another-ckan-site.md) explains the keys. |
+| `site.… (…): expected …`, `site.… is missing: …`, `site (…): unknown key …`, `site.fields (…): unknown field …`, `site.fields.…: leave out numbers` | [Use another CKAN site](another-ckan-site.md) explains the keys. |
+| `site is missing` | Write [the part `site`](another-ckan-site.md) into your settings. An older site can go on without it, and then searches depositar. |
+| `Under models, write scope: {use: answer}` | [Let the answer model do the subject check](models.md#let-the-answer-model-do-the-subject-check), or give `scope` a service of its own. |
+| `The reranker's files are missing or damaged in …` | [Download them](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#reranker), and start again. |
+| `Files of the Ollama store in models/api are missing or incomplete` | Restore the manifest and all its files. `install` compares only the sizes. [Get the models](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md) and start again. |
+| `Delete …, because its size isn't … bytes` | The file belongs to the answer model but isn't whole. Delete it, and `install` downloads it again. |
+| `Kubernetes has no RuntimeClass …` | For `nvidia`, [install the NVIDIA container toolkit and restart k3s](models.md#use-your-own-card-for-the-reranker). Otherwise, check the name in `placement.gpuRuntimeClass`. |
+| `The node has no runtime handler …` | For `nvidia`, [install the NVIDIA container toolkit and restart k3s](models.md#use-your-own-card-for-the-reranker). |
+| `Kubernetes must choose … but has …` | [Name the cards yourself](models.md#choose-the-card-or-the-cpu). |
+| `models.reranker.device must name one card, or two different cards, both by number or both by UUID` | [Choose one card](models.md#choose-the-card-or-the-cpu), or [two for two copies](models.md#use-a-second-copy-of-the-reranker). |
+| `… is empty, and nothing here chooses a card` | [Write the number of the card](models.md#choose-the-card-or-the-cpu) into this setting. |
+| `nvidia-smi doesn't list the card in …` | Compare the number with `nvidia-smi -L`. If this command shows nothing, repair the driver first. |
 | `site.fields.title removed the title of more than half the datasets` | Add the original title as the last path, for example `title: [title_translated.en, title]`. [Check the fields](another-ckan-site.md#the-fields-of-your-site) and start again. |
-| `storage.folder must name a folder of this machine` | Write the folder for the data into your settings, for example `/srv/depositarai`. |
+| `storage.folder must name a folder of this machine`, `write the full path in place of ~` | Write the folder for the data into your settings, for example `/srv/depositarai`. |
 | `inputs.… must be cache or empty` | `install` makes only the volume claim `cache` for these files. Write `cache` to turn it on, or leave the setting out. |
 | `the Secret … has no …` | [Store the key](install.md#store-the-key) again, with the name that stands in the settings. If the name begins with `catalogtls-`, somebody deleted a Secret of the site that runs. Then remove the programs with `helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"`, and start again. The data stays. With the [nightly refresh](install.md#the-refresh-at-night) on, [make the catalog anew](update-the-site.md#make-the-catalog-anew) instead. |
 | `the key in the Secret … isn't one word` | [Replace the key](models.md#replace-the-key-of-a-model-service) with one line of ASCII without spaces. |
@@ -169,11 +180,12 @@ it goes on where it was. If it stops with the same message, look here:
 | `Run install without --rotate first` | An installation hasn't finished. Finish it, and then [change the key](../operations.md#change-a-key). |
 | `The site needs the public entry for this key`, `The nightly refresh needs the same API key` | This site can't change this key. [The table](../operations.md#change-a-key) says which ones it can. |
 | `Choose a key made by install for this site` | The site uses a Secret that `install` didn't make, or the key isn't in the folder `private`. Replace the key where you made it. |
-| `helm … failed`, `kubectl … failed` | The line above it says why. After `certificate has expired` or `You must be logged in to the server`, [renew the certificates](update-the-site.md#renew-the-certificates). After `connection refused`, start Kubernetes with `sudo systemctl start k3s`. For `Check the Kubernetes certificate`, check the certificate and its issuer. For `timed out waiting` or `context deadline exceeded`, check the Pods. If Helm gives no cause, check the cluster and the settings. |
+| `helm … failed`, `kubectl … failed` | The line above it says why. For `Cannot start`, check that you can run the program. After `certificate has expired` or `You must be logged in to the server`, [renew the certificates](update-the-site.md#renew-the-certificates). After `connection refused`, start Kubernetes with `sudo systemctl start k3s`. For `Check the Kubernetes certificate`, check the certificate and its issuer. For `timed out waiting` or `context deadline exceeded`, check the Pods. If Helm gives no cause, check the cluster and the settings. |
 | `returned non-zero exit status` | A download or another program failed. The lines above it say why. |
-| `No such file or directory` | The message names a file or a program. If it is a program such as `helm`, [set the names](install.md#set-the-names) in this shell. If it is the folder of the site, [create it](install.md#install-kubernetes). |
-| `Permission denied`, `private_io_…`, `Cannot open the site folder …` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
-| `Need … bytes more for install` | The first start needs 60 GB free on the disk of `storage.folder`, and 74 GB if it [downloads the answer model](models.md#use-two-cards-in-one-machine) too. [Make room](recovery.md#the-data-of-the-site) there, or name a folder on another disk. |
+| `… isn't on your PATH` | [Set the names](install.md#set-the-names) in this shell. If that doesn't help, [get the tools](install.md#get-the-code-and-the-tools). |
+| `No such file or directory` | If the message names a program, such as `htpasswd`, [install the programs](install.md#install-the-programs). If it names the folder of the site, [create it](install.md#install-kubernetes). |
+| `Permission denied`, `private_io_…`, `model_source_…`, `model_destination_…`, `Cannot open the site folder …` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
+| `Need … bytes more for install` | The first start needs 60 GB free on the disk of `storage.folder`, and 74 GB if it [downloads the answer model](models.md#use-two-cards-in-one-machine) too. A site that is already there needs only the room for this model. [Make room](recovery.md#the-data-of-the-site) there, or name a folder on another disk. |
 | `No space left on device` | [Make room](recovery.md#full-storage). |
 | `start this as yourself, not as root` | Start it without `sudo`, because your account must own the files. |
 | `Another install or the nightly refresh works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Or [the refresh or its hourly check](install.md#the-refresh-at-night) runs. The check needs up to 21 minutes, and the refresh ends by 20:48 UTC [by default](../operations.md#what-runs-when). Wait for it. |
@@ -189,7 +201,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `invalid secret …`, `secret changed during read` | Somebody changed this password, or others can read the file. Put the old file back, with the mode 0600. |
 | `product_source_…` | The site runs only published code. `git status` in `~/depositarAI` shows what is different. |
 | `The index … is there, but … doesn't have all files about it` | Somebody deleted a part of the folder `build`. [Build the index again](recovery.md#the-index-is-gone-or-damaged). |
-| `identity.embeddingManifest must be`, `… doesn't have the model that identity.embeddingManifest names` | Without this setting, the site uses our choice, and `install` downloads it. For the other model, [put its file into the folder first](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#use-r07-instead). |
+| `identity.embeddingManifest must be`, `… doesn't have the model that identity.embeddingManifest names` | Without this setting, the site uses our choice, and `install` downloads it. If a file in the folder is missing or damaged, delete the folder, and `install` downloads the model again. For the other model, [put its file into the folder first](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#use-r07-instead). |
 | `The catalog needs a newer version of the program` | A newer version has built the catalog that the site uses now. [Restore the previous catalog](recovery.md#restore-the-previous-catalog) with that version first, or stay with it. |
 | `catalog_embedding_mismatch` | If the message names two models, look at `identity.embeddingManifest`, and correct it if it is wrong. If another version of the program has built the index, [go back](../operations.md#go-back) to that version. Only if this doesn't help, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `catalog_…` | The index or the model for the vectors didn't answer as it should. Wait until `kubectl --namespace "$SITE_NAMESPACE" get pods` shows all Pods as ready, and start again. If it stops again, [build the index again](recovery.md#the-index-is-gone-or-damaged). |
@@ -198,7 +210,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `the certificate of the index has ended` | The nightly refresh has already worked here, so the command can't start the index anew by itself. [Replace the certificate](certificates.md#replace-an-ended-certificate-of-the-index), and start again. |
 | `the machine isn't prepared for the nightly refresh` | Type the last two commands of [Install Kubernetes](install.md#install-kubernetes), and start again. |
 | `another site here has the nightly refresh` | Only one site of a machine can have it. For the others, write `refresh: {enabled: false}`. If the other site is gone, turn its timers off with `for name in refresh visibility find-facts; do systemctl --user disable --now "depositarai-k3s-$name.timer"; done`, and start again. An older site has no timer `find-facts`, so an error about it doesn't matter. |
-| `invalid public metadata cache marker` | The part `site` of your settings has changed. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `invalid public metadata cache marker` | Check `address`, `filter`, `types` and `fields` under `site`. If they changed, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `the timers of the refresh don't start` | Check the timers. The site may already run the new version. Read the lines above, repair the cause and start `install` again. Until the hourly check runs, [take datasets out yourself](withdraw-a-dataset.md). |
 | `the timer stays off until a comparison result names …` | The new version computes the vectors with another program than the one that made your index. A refresh would mix both, so it stays off. [Make the catalog anew](update-the-site.md#make-the-catalog-anew) when nobody needs the search for some hours. |
 | `k3s_refresh_journal_missing`, `k3s_refresh_journal_mismatch` | [Put the newest copy of `refresh.json` back](recovery.md#the-record-is-lost-or-old). Check the slot and the Service. A new cluster needs a [new folder](recovery.md#rebuild-from-empty-storage). |
@@ -244,11 +256,11 @@ ended](release.md#how-it-ended). This table explains the error above it.
 
 | The output names | What it means | What to do |
 | --- | --- | --- |
-| `has not published …`, `didn't sign …` | `main` hasn't built all images of this commit, or not yet. | After a `git pull`, try again in an hour. Otherwise, take a commit whose run of `Container image security` is green, or run it again for this one. It builds and signs what is missing. |
+| `has not published …`, `didn't sign …` | `main` hasn't built all images of this commit, or not yet. | If the commit is new, start again in an hour. Otherwise, [take the newest version](update-the-site.md#get-a-new-version), or a commit whose run of `Container image security` on GitHub is green. |
 | `Can't find the published images` with another reason | The machine doesn't reach `ghcr.io`. | Look at its network, and try again. |
 | `This checkout has local changes`, `Check out a commit of origin/main first` | The site runs only the published code of `main`. | `git status` shows what is different. |
 | `The site folder is locked` | Another program works on the site, for example the hourly check, which can take 21 minutes. | Try again when it has ended. To shut visitors out now, [show the maintenance page](open-to-visitors.md#shut-visitors-out-at-once). |
-| `site changed` | These settings name another CKAN site than the one whose catalog runs. | Put back the part `site`, or [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `site changed` | The running catalog used other values for the keys named in the message. | Restore those values or [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `Check the index dictionary` | The files with the lists of words aren't those of this version. | [Copy them](release.md#the-index-dictionary). |
 | `inputs.entryMode` | The ConfigMap with the switch of the entry is missing, can't be changed, or has a word in it that the entry doesn't know. | Compare its name. Its key `open` must say `normal` or `tightened`. |
 | `Image filesystem usage` | The disk with the images is too full. With 12 GB more, it must still be below 80%. | [Make room](recovery.md#the-disk-with-the-images). |
@@ -296,6 +308,7 @@ ended](release.md#how-it-ended). This table explains the error above it.
 | `set logCleanupConfirmed=true` | The privacy page promises that the machine deletes its old logs every day. The chart can't see whether it does, so you confirm it. | [See that the timer works](visitor-data.md#see-that-it-is-deleted), and [set the value](release.md#once-confirm-that-old-logs-are-deleted). |
 | `k3s_settings_failed`, and the name of a setting | This setting of the entry is missing or has the wrong form. The output says what it must look like. | Correct it in your settings file. [Let a few visitors in](open-to-visitors.md#let-a-few-visitors-in) has an example. This prints a fingerprint in the right form: `openssl x509 -in client.crt -outform DER \| sha256sum`. |
 | `k3s_settings_failed (values)` | Another value of the entry can't be read. The output doesn't repeat it, because it could be private. | Compare your settings with the [list of all settings](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md). |
+| `Only install changes site.name` | The nightly refresh keeps the name in settings of its own, and only `install` writes both. [Start `install` instead](another-ckan-site.md), or take the change out of your settings. |
 | `Only install changes refresh.start` | The time in your settings isn't the one that `install` has set, or 19:30 UTC if it has set none. | [Start `install` instead](nightly-refresh.md#choose-when-it-starts), or take the change out of your settings. |
 | A setting whose path isn't absolute | The refresh starts in another folder after each release, so a relative path would lead nowhere. | Write the full path into the settings of the refresh. |
 | `the refresh settings file is missing` | The service of the refresh names a settings file that isn't there. | Compare the path in the service with `REFRESH_CONFIG`. On a site from `install`, put the file back from a copy. If the refresh has never worked here, start `install` again instead, because it writes the file. |

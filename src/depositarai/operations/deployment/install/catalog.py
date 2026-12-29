@@ -41,7 +41,7 @@ from depositarai.operations.metadata_sync.options import SyncPolicy
 from depositarai.operations.metadata_sync.scan_pair import Reconciliation
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from depositarai.operations.metadata_sync.sync import sync
-from depositarai.site import SITE
+from depositarai.site import _DATES, SITE, catalog_source, has_value
 
 RECORD = "catalog.json"
 SERVICE = "service.json"
@@ -61,7 +61,12 @@ def download(folder: Path, revision: str, embedding_manifest: str):
     site = os.environ.get("DEPOSITAR_SITE", "")
     source = {"site": site, "recipe": RECIPE_VERSION}
     record = read(folder, RECORD)
-    if record and source.items() <= record.items():
+    if (
+        record
+        and record.get("recipe") == RECIPE_VERSION
+        and record.get("site") is not None
+        and catalog_source(record["site"]) == catalog_source(site)
+    ):
         refresh_binding.require_embedding(record, embedding_manifest)
         return record
     _check_public_names()
@@ -135,6 +140,15 @@ def usable_fields(record: Mapping[str, Any]):
     return usable
 
 
+def _is_date(value: Any) -> bool:
+    try:
+        temporal = metadata._normalize_temporal({"start_time": value}, {})
+        date_bounds(temporal["start"])
+    except ValueError:
+        return False
+    return True
+
+
 def _show_fields(
     records: Sequence[Mapping[str, Any]], losses: Mapping[str, set[str]]
 ):
@@ -149,6 +163,14 @@ def _show_fields(
             print(f"WARNING: {line} at `{path}`. Is this path right?")
         else:
             print(f"{field}: {line}.")
+        if field in _DATES:
+            found = [v for row in records if has_value(v := row.get(field))]
+            if wrong := sum(not _is_date(value) for value in found):
+                print(
+                    f"WARNING: {field}: The search can't read {wrong:,} of "
+                    f"{len(found):,} dates. "
+                    "It reads 2015, 2015-03 and 2015-03-01."
+                )
     show_losses(records, losses)
 
 
