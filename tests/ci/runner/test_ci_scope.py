@@ -77,7 +77,7 @@ class GitFixture:
             target.write_text(f"revision {self.revision}\n")
 
 
-WEBSITE_AND_SPECS = {"private-website", "website-browser"}
+WEBSITE_AND_SPECS = {"website-fixture", "website-browser"}
 
 
 class SpecialistChangedScopeTests(unittest.TestCase):
@@ -86,13 +86,13 @@ class SpecialistChangedScopeTests(unittest.TestCase):
     def test_only_explicitly_unrelated_paths_skip_specialist_builds(self):
         cases = (
             (["README.md", "docs/guide/architecture.md"], {"docs"}),
-            (["mkdocs.zh-TW.yml"], {"docs", "private-website"}),
+            (["mkdocs.zh-TW.yml"], {"docs", "website-fixture"}),
             (
                 ["web/src/App.tsx", "web/package-lock.json"],
                 WEBSITE_AND_SPECS,
             ),
             (["src/depositarai/catalog/query.py"], WEBSITE_AND_SPECS),
-            (["tests/ci/runner/test_ci_job.py"], {"private-website"}),
+            (["tests/ci/runner/test_ci_job.py"], {"website-fixture"}),
             (["scripts/ci/runner/ci_job.py"], {"docs", *WEBSITE_AND_SPECS}),
             ([".github/workflows/ci-image.yml"], WEBSITE_AND_SPECS),
             ([".github/workflows/ci.yml"], {"docs", *WEBSITE_AND_SPECS}),
@@ -110,7 +110,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         ):
             with self.subTest(paths=paths):
                 self.assertEqual(
-                    {"private-website"}, self.scope.required_jobs(paths)
+                    {"website-fixture"}, self.scope.required_jobs(paths)
                 )
 
     def test_shared_inputs_and_uncertain_diffs_keep_all_gates(self):
@@ -140,7 +140,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             {"docs"}, self.scope.required_jobs(["docs/guide/a b"])
         )
         self.assertEqual(
-            self.scope.required_jobs(["mkdocs/sub.yml"]), {"private-website"}
+            self.scope.required_jobs(["mkdocs/sub.yml"]), {"website-fixture"}
         )
 
     def test_push_keeps_every_gate_except_unrelated_handbook_work(self):
@@ -298,7 +298,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 )
 
     def test_a_real_diff_selects_the_jobs_of_its_paths(self):
-        website = {"private-website"}
+        website = {"website-fixture"}
         with tempfile.TemporaryDirectory(
             prefix="depositar-ci-fixture-"
         ) as raw:

@@ -193,6 +193,7 @@ def test_docs_scope_step(checkout, scope_paths, event, path, expected):
             "CI_BASE_SHA": base,
             "CI_HEAD_SHA": head,
             "GITHUB_EVENT_NAME": event,
+            "GITHUB_JOB": "docs",
             "GITHUB_OUTPUT": str(output),
         },
         check=True,

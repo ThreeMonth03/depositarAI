@@ -30,7 +30,7 @@ PATH_SCOPES = {
         ".github/**",
     ),
 }
-JOBS = frozenset({"private-website", *PATH_SCOPES})
+JOBS = frozenset({"website-fixture", *PATH_SCOPES})
 
 
 def _is_invalid_path(path: str) -> bool:
@@ -66,14 +66,14 @@ def validate_scopes(cwd: Path) -> None:
 
 
 def required_jobs(paths: list[str]) -> frozenset[str]:
-    required = set() if paths else {"private-website"}
+    required = set() if paths else {"website-fixture"}
     for path in paths:
         if _is_invalid_path(path):
             return JOBS
         if path == "README.md" or path.startswith("docs/"):
             continue
         # The website scope treats unknown paths as potential dependencies.
-        required.add("private-website")
+        required.add("website-fixture")
     required.update(
         job
         for job, patterns in PATH_SCOPES.items()

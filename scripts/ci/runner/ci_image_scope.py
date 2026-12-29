@@ -117,7 +117,7 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
     selectors = {
         "workflow": True,
         "pull_request": event == "pull_request",
-        "website": "private-website" in scoped_jobs,
+        "website": "website-fixture" in scoped_jobs,
         "docs": "docs" in scoped_jobs,
         "browser": "website-browser" in scoped_jobs,
     }
