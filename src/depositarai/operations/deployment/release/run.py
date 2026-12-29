@@ -15,6 +15,7 @@ from depositarai.operations.deployment.refresh.record import (
     as_owner,
     read_record,
 )
+from depositarai.operations.deployment.refresh.timing import start_time
 from depositarai.operations.deployment.release import refresh_binding
 from depositarai.operations.deployment.release import units as release_units
 from depositarai.operations.deployment.release.commands import (
@@ -498,9 +499,10 @@ def _release_refresh_units(*paths: str | Path):
     if len(paths) < 2:
         paths = (*release_units.installed_refresh(), *paths)
     python, config, *comparison = map(Path, paths)
-    rendered = release_units.render_units(checkout, python, config)
     _require(python.is_file() and os.access(python, os.X_OK), "refresh Python")
     binding = release_units.refresh_settings(config, bounded=False)
+    start = start_time(binding)
+    rendered = release_units.render_units(checkout, python, config, start)
     release_units.require_absolute_paths(binding)
     directory = release_units.user_unit_directory()
     revision = source_identity.require_clean_revision(checkout)
@@ -509,7 +511,9 @@ def _release_refresh_units(*paths: str | Path):
     )
     _require(active["revision"] == revision, "refresh binding revision")
     release_units.confirm_and_record_embedding_digest(binding, *comparison)
-    status, next_elapse = release_units.install_units(directory, rendered)
+    status, next_elapse = release_units.install_units(
+        directory, rendered, start
+    )
     print(f"refresh_units={status}")
     _print_receipt(
         refresh_source_revision=revision,

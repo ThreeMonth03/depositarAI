@@ -780,7 +780,9 @@ def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
         patch.object(nightly.subprocess, "run", return_value=done),
         patch.object(nightly.units, "switch_timers"),
     ):
-        nightly.configure(folder, "library", record, IMAGES, {"per_night": 0})
+        nightly.configure(
+            folder, "library", record, IMAGES, {"files": {"per_night": 0}}
+        )
     cfg = json.loads((folder / nightly.SETTINGS).read_text())
     seed = cfg["seed"]
     assert seed["slot"] == "first"

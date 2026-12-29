@@ -35,13 +35,14 @@ SETTINGS = "refresh-settings.json"
 MAX_BYTES = 32768
 # The timer in deploy/systemd starts the refresh at this time, in UTC. The
 # code counts all other times of the refresh from it, and the tests compare it
-# with the timer and with the maintenance window in the handbook.
+# with the timer and with the maintenance window in the handbook. A site can
+# choose another one with refresh.start.
 START = time(19, 30)
 
 
-def start_on(day: date):
+def start_on(day: date, start: time = START):
     """Return the time at which the refresh starts on that day."""
-    return datetime.combine(day, START, timezone.utc)
+    return datetime.combine(day, start, timezone.utc)
 
 
 @contextmanager

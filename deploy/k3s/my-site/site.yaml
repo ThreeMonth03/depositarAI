@@ -90,7 +90,8 @@ models:
 publicEntry: {enabled: false}
 
 # Update the catalog at 19:30 UTC and check for withdrawn datasets
-# every hour. Without this line the site keeps the first day's catalog.
+# every hour. For another time, add start: "07:30" to the braces.
+# Without this line the site keeps the first day's catalog.
 refresh: {enabled: true}
 
 # The privacy page says that no monitoring keeps logs. Set this to true

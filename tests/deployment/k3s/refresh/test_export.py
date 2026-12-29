@@ -421,6 +421,23 @@ class ExportTests(RefreshFixture):
                 module._write(self.cfg, fd, keep_current=False)
         self.assertFalse(file.exists())
 
+    def test_export_deadline_follows_the_start(self):
+        self.cfg["start"] = "07:30"
+        self.set_window()
+        self.wall = self.wall.replace(hour=7) + timedelta(minutes=74)
+        file = self.root / "config"
+        file.write_text(json.dumps(self.cfg))
+        with (
+            patch.object(refresh_export, "_write") as write,
+            redirect_stderr(StringIO()) as errors,
+        ):
+            refresh_export.write(file, {"status": "refreshed"})
+            write.assert_not_called()
+            self.assertIn("TimeoutError", errors.getvalue())
+            self.wall -= timedelta(seconds=1)
+            refresh_export.write(file, {"status": "refreshed"})
+            write.assert_called_once()
+
     def test_a_late_refresh_leaves_no_time_for_the_file(self):
         module = refresh_export
         config = self.root / "config"

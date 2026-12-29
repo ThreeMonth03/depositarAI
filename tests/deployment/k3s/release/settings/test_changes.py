@@ -5,6 +5,7 @@ import json
 import pytest
 
 from depositarai.operations.deployment.release import settings
+from depositarai.operations.deployment.release.commands import ReleaseError
 
 
 def test_the_changes_are_shown_before_a_release(site, capsys):
@@ -73,3 +74,25 @@ def test_a_release_names_the_values_that_change(tmp_path, capsys, flags):
     ]
     settings.show_values({"a": 1, "b": [0]}, {"a": True, "b": [False]})
     assert capsys.readouterr().out.split()[-2:] == ["a", "b"]
+
+
+def test_only_install_changes_the_start(tmp_path, monkeypatch):
+    stored, given = tmp_path / "values.json", tmp_path / "site.yaml"
+
+    def release(installed, start):
+        stored.write_text(json.dumps(installed))
+        given.write_text(f"refresh: {{enabled: true, start: '{start}'}}")
+        settings._release_values("site", tmp_path, ["-f", stored, "-f", given])
+
+    older = {"sourceRevision": "a" * 40}
+    seven = {**older, "refresh": {"enabled": True, "start": "07:30"}}
+    # An older version also took an empty refresh.
+    for installed in ({}, older, {**older, "refresh": None}):
+        release(installed, "19:30")
+        with pytest.raises(ReleaseError, match="^Only install changes"):
+            release(installed, "07:30")
+    release(seven, "07:30")
+    with pytest.raises(ReleaseError, match="^Only install changes"):
+        release(seven, "19:30")
+    monkeypatch.setenv("SITE_FOLDER_LOCK_FD", "4")
+    release({}, "07:30")

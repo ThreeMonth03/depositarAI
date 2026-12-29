@@ -20,10 +20,10 @@ from depositarai.operations.deployment.refresh import status
 from depositarai.operations.deployment.refresh.record import (
     API,
     SETTINGS,
-    START,
     STATE,
     first_state,
 )
+from depositarai.operations.deployment.refresh.timing import start_time
 from depositarai.operations.deployment.release import units
 from depositarai.operations.deployment.release.commands import _require
 from depositarai.operations.deployment.release.settings import get
@@ -78,13 +78,13 @@ def configure(
     namespace: str,
     record: Mapping[str, Any],
     embedding: Mapping[str, Any] | None,
-    files: Mapping[str, Any],
+    refresh: Mapping[str, Any],
 ):
     """Write the settings for withdrawals, and start timers if requested.
 
     :param record: the first catalog of the site, and the version that runs
     :param embedding: the model for a refresh, or None for manual use only
-    :param files: the limits for reading files of new datasets
+    :param refresh: the start of the refresh, and its limits for files
     """
     site = os.environ.get("DEPOSITAR_SITE", "")
     site = {"SITE_NAMESPACE": namespace, "DEPOSITAR_SITE": site}
@@ -110,15 +110,19 @@ def configure(
                 "admin_password": str(private / "index-admin"),
                 "ca": str(private / inputs.INDEX_CA),
                 "embedding": embedding,
-                "files": files,
+                "files": refresh["files"],
             }
         )
+        if "start" in refresh:
+            value["start"] = refresh["start"]
     build_records.write_record(folder, SETTINGS, value, replace=True)
     if embedding is None:
         if holder() == folder:
             units.switch_timers("disable")
         return
     _start(folder, namespace, seed, site)
+    start = start_time(refresh)
+    print(f"The site reads its catalog again every day at {start:%H:%M} UTC.")
 
 
 def _start(
@@ -151,4 +155,3 @@ def _start(
     reason = "the timers of the refresh don't start. The lines above say why"
     _require(not ended.returncode, reason)
     units.switch_timers("enable")
-    print(f"The site reads its catalog again every day at {START:%H:%M} UTC.")

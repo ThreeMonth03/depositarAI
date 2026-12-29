@@ -1,12 +1,21 @@
 """Admit a start and reserve time for verification and recovery."""
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from depositarai.operations.deployment.release.commands import _require
 
 from .record import (
+    START,
     start_on,
 )
+
+# At half past, the hourly check for withdrawn datasets has given back the lock
+# that the refresh and find-facts need. A later night would end on another day.
+STARTS = [f"{START.replace(hour=hour):%H:%M}" for hour in range(20)]
 
 PREPARE_BUDGET = timedelta(minutes=65)
 PROMOTE_AFTER, PROMOTE_BEFORE = timedelta(minutes=70), timedelta(minutes=75)
@@ -29,8 +38,20 @@ class RefreshWindow:
     promote_end: datetime
 
 
-def window(now: datetime):
-    start = start_on(now)
+def start_time(refresh: Mapping[str, Any] | None):
+    """Read the start from the settings of the site or of the refresh."""
+    if not refresh or "start" not in refresh:
+        return START
+    _require(
+        refresh["start"] in STARTS,
+        "refresh.start: expected a time in UTC at half past an hour, from "
+        f'"{STARTS[0]}" to "{STARTS[-1]}".',
+    )
+    return START.fromisoformat(refresh["start"])
+
+
+def window(now: datetime, refresh: Mapping[str, Any] | None = None):
+    start = start_on(now, start_time(refresh))
     if not start <= now < start + timedelta(minutes=2):
         return None
     return RefreshWindow(

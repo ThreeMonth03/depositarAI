@@ -5,8 +5,9 @@ import os
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from io import StringIO
+from itertools import groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -55,10 +56,11 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.write_binding(REVISION)
         self.checkout = repository_root()
         self.rendered = units.render_units(
-            self.checkout, Path(sys.executable), self.config
+            self.checkout, Path(sys.executable), self.config, START
         )
         self.next_elapse = f"Tue 2026-12-22 {START} UTC"
         self.active = False
+        self.steps = []
         self.reachable = True
         self.can_disable = True
         self.show_overrides = {}
@@ -88,6 +90,13 @@ class RefreshUnitReleaseTests(unittest.TestCase):
 
     def run_units(self, mode="--refresh-units", *comparison, paths=None):
         out, err = StringIO(), StringIO()
+        self.steps, replace_file = [], units._replace_file
+
+        def write(path, data):
+            if path.parent == self.unit_dir:
+                self.steps.append("write")
+            replace_file(path, data)
+
         if mode == "--check-refresh-units":
             paths = (str(self.root),)
         elif paths is None:
@@ -115,6 +124,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 return_value=REVISION,
             ),
             patch.object(units, "_run", side_effect=self.systemctl) as ctl,
+            patch.object(units, "_replace_file", write),
             redirect_stdout(out),
             redirect_stderr(err),
         ):
@@ -181,14 +191,15 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             human = human.get(args[0], args[0])
             return f"Original: {args[0]}\n   Human: {human}\n".encode()
         self.assertIn("--user", scope)
+        self.steps += [(action, *args)] * (not action.startswith("show"))
         if action == "show-environment" and not self.reachable:
             raise commands.ReleaseError("systemctl show-environment failed")
         if action == "daemon-reload":
             for name, desired in self.rendered.items():
                 self.assertEqual(desired, (self.unit_dir / name).read_bytes())
-        if action in {"enable", "disable"}:
-            if action == "disable" and not self.can_disable:
-                raise commands.ReleaseError("systemctl disable failed")
+        if action == "disable" and not self.can_disable:
+            raise commands.ReleaseError("systemctl disable failed")
+        if "--now" in args:
             self.active = action == "enable"
         if action == "show":
             selector, name = args
@@ -221,11 +232,11 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assertEqual(
             [
                 "show-environment",
-                "show",
-                *["stop"] * hourly,
+                *["show"] * len(units.SERVICES),
+                *["disable"] * hourly,
                 "daemon-reload",
                 *["show"] * 2 * len(units.SERVICES),
-                *["start"] * hourly,
+                *["enable", "start"] * hourly,
                 "enable",
                 "show",
             ],
@@ -273,6 +284,65 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         )
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "installed")
+
+    def use_start(self, start, facts):
+        """Let the settings name this start, and systemd know both times."""
+        self.config.write_text(json.dumps({**self.settings, "start": start}))
+        self.rendered = units.render_units(
+            self.checkout,
+            Path(sys.executable),
+            self.config,
+            time.fromisoformat(start),
+        )
+        self.show_overrides = {
+            units._timer(name): {
+                "UnitFileState": "enabled",
+                "TimersCalendar": (
+                    f"{{ OnCalendar=*-*-* {hour}:00 UTC ; next_elapse=n/a }}"
+                ),
+            }
+            for name, hour in (
+                (units.SERVICE, start),
+                (units.FIND_FACTS, facts),
+            )
+        }
+        self.next_elapse = f"Tue 2026-12-22 {start}:00 UTC"
+
+    def test_another_start_moves_both_timers_while_they_are_off(self):
+        self.write_installed(*list(self.rendered.values())[:2])
+        self.use_start("07:30", "08:55")
+        timers = (units.TIMER, units._timer(units.FIND_FACTS))
+        pause, reload = ("disable", "--now", *timers), ("daemon-reload",)
+        self.live_argv[units.SERVICE] = ["/previous"]
+        self.assertEqual(1, self.run_units()[0])
+        steps = [pause, "write", reload, ("enable", *timers)]
+        self.assertEqual(steps, [step for step, _ in groupby(self.steps)])
+        self.assertFalse(self.active)
+        # The next run finds the new files, and starts the timers.
+        self.live_argv = dict(self.argv)
+        code, out, err, _ = self.run_units()
+        self.assertEqual(0, code, err)
+        self.assert_receipt(out, "unchanged")
+        steps.remove("write")
+        steps.append(("start", *timers))
+        steps.append(("enable", "--no-reload", "--now", units.TIMER))
+        self.assertEqual(steps, self.steps)
+        self.next_elapse = "Tue 2026-12-22 19:30:00 UTC"
+        code, _, err, _ = self.run_units()
+        self.assertEqual((1, False), (code, self.active))
+        self.assertIn("is not the next 07:30 UTC", err)
+        # The next release finds nothing to change.
+        self.show_overrides = {}
+        code, out, err, _ = self.run_units("--check-refresh-units")
+        self.assertEqual((0, ['{"refresh_unit_drift": {}}']), (code, out), err)
+
+    def test_a_wrong_start_in_the_settings_file_is_named(self):
+        self.write_installed(*list(self.rendered.values())[:2])
+        self.config.write_text(json.dumps({**self.settings, "start": "07:15"}))
+        for mode in ("--check-refresh-units", "--refresh-units"):
+            code, out, err, _ = self.run_units(mode)
+            self.assertEqual((1, []), (code, out))
+            self.assertIn("(refresh.start: expected a time in UTC", err)
 
     def test_missing_refresh_settings_stop_both_unit_commands(self):
         self.write_installed(*list(self.rendered.values())[:2])
@@ -421,12 +491,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assert_receipt(out, "installed")
         self.assert_systemctl(ctl, hourly=True)
         self.assertEqual(
-            [HOURLY, HOURLY],
-            [
-                call.args[3][0]
-                for call in ctl.call_args_list
-                if call.args[2] in {"stop", "start"}
-            ],
+            [("disable", "--now", HOURLY), ("enable", HOURLY)],
+            [step for step in self.steps if step[-1] == HOURLY][:2],
         )
         self.assertEqual(self.rendered[units.VISIBILITY], service.read_bytes())
 
@@ -437,7 +503,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 patch.object(os, "cpu_count", return_value=count),
             ):
                 units_ = units.render_units(
-                    self.checkout, Path(sys.executable), self.config
+                    self.checkout, Path(sys.executable), self.config, START
                 )
                 for name in (units.SERVICE, units.VISIBILITY):
                     self.assertEqual(pinned, b"\nCPUAffinity=" in units_[name])
@@ -517,9 +583,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 self.assertIn(f"{name} {field}", err)
                 self.assertEqual([], out)
                 # Neither timer starts a unit that failed its check.
-                actions = {call.args[2] for call in ctl.call_args_list}
-                self.assertIn("stop", actions)
-                self.assertTrue(actions.isdisjoint({"enable", "start"}))
+                self.assertIn(("disable", "--now", HOURLY), self.steps)
+                self.assertEqual(("enable", HOURLY), self.steps[-1])
 
     def test_timer_mismatch_is_reported_even_when_disabling_fails(self):
         self.next_elapse = "n/a"

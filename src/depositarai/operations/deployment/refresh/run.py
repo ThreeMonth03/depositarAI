@@ -20,6 +20,7 @@ from depositarai.operations.catalog.errors import (
 )
 from depositarai.operations.deployment import certificate_check
 from depositarai.operations.deployment.release import capacity
+from depositarai.operations.deployment.release.commands import ReleaseError
 from depositarai.operations.documents.pending_extraction import (
     InvalidFileLimitError,
 )
@@ -65,6 +66,7 @@ from .timing import (
     RefreshWindow,
     StartWindowMissedError,
     promotion_deadline,
+    start_time,
     wait_for_promotion,
     window,
 )
@@ -146,7 +148,7 @@ def run(
     started = time.monotonic()
     now = datetime.now(timezone.utc)
     manual = rollback or restore or restart
-    schedule = None if manual else window(now)
+    schedule = None if manual else window(now, cfg)
     if not manual and schedule is None:
         return {"status": "skipped", "reason": "outside_start_window"}
     prepare_seconds = (
@@ -215,7 +217,7 @@ def _admit(
     progress: refresh_status.Progress,
     schedule: RefreshWindow,
 ):
-    if window(datetime.now(timezone.utc)) != schedule:
+    if window(datetime.now(timezone.utc), cfg) != schedule:
         raise StartWindowMissedError("start_window_missed_after_lock")
     # Cleanup spends the preparation budget, not the admission window.
     if "retiring" in state:
@@ -391,7 +393,9 @@ def main(argv: Sequence[str] | None = None):
     exit_code = 0
     config = None
     try:
-        config = strict_json(args.config.read_bytes())
+        given = strict_json(args.config.read_bytes())
+        start_time(given)
+        config = given
         if args.preflight:
             result = run_preflight(config, progress)
         else:
@@ -415,6 +419,8 @@ def main(argv: Sequence[str] | None = None):
     except Exception as error:  # noqa: BLE001
         # The CLI reports unexpected failures with a fixed result schema.
         result = _failed(error, progress.stage)
+        if config is None and isinstance(error, ReleaseError):
+            result["error_code"] = "k3s_refresh_start_invalid"
         exit_code = 1
     result = _report(args, config, progress, result)
     print(json.dumps(result), flush=True)
