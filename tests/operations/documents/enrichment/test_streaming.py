@@ -39,6 +39,17 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             ),
         )
 
+    def test_snapshot_order_does_not_change_the_sealed_source(self):
+        selected = self.publish_set(self.many_profiles(3, dataset_groups=3))
+        load = enrichment.snapshot.load_source
+
+        def reverse(path):
+            return reversed(list(load(path)))
+
+        with patch.object(enrichment.snapshot, "load_source", reverse):
+            _, report = self.load_set(selected)
+        self.assertEqual(3, report["included_count"])
+
     def test_failure_only_and_mixed_coverage_remain_visible(self):
         references = self.many_profiles(3)
         failure = {
@@ -132,6 +143,30 @@ class ResourceEnrichmentTests(ProfileImportFixture):
             _, report = self.load_set(path)
         self.assertEqual(21, report["included_count"])
         self.assertEqual(["read", "consume"] * 21, events)
+
+    def test_a_late_source_check_stops_before_reading_the_snapshot(self):
+        selected = self.publish_set(self.many_profiles(1))
+        with (
+            patch.object(enrichment.time, "monotonic", side_effect=[0, 1]),
+            patch.object(enrichment.snapshot, "load_source") as read,
+            self.assertRaisesRegex(
+                enrichment.EnrichmentError, "deadline_exceeded"
+            ),
+        ):
+            self.load_set(selected, deadline=1)
+        read.assert_not_called()
+
+    def test_a_late_last_profile_cannot_return_a_report(self):
+        selected = self.publish_set(self.many_profiles(1))
+        with (
+            patch.object(
+                enrichment.time, "monotonic", side_effect=[0, 0, 0, 1]
+            ),
+            self.assertRaisesRegex(
+                enrichment.EnrichmentError, "deadline_exceeded"
+            ),
+        ):
+            self.load_set(selected, deadline=1)
 
     def test_midstream_budgets_and_deadline_stop_before_later_files(self):
         references = self.many_profiles(3)

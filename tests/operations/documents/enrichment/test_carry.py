@@ -191,6 +191,15 @@ class ResourceEnrichmentTests(ProfileImportFixture):
                     "resource_context", carried["diff"]["changed"][0]["fields"]
                 )
 
+    def test_a_missing_dataset_cannot_carry_a_profile(self):
+        baseline = self.sync(
+            selection=ProfileSelection(
+                profile_set=self.single_set(self.publish())
+            )
+        )
+        self.rows[0]["id"] = "00000000-0000-4000-8000-000000000002"
+        self.assert_carry_counts(self.carry(baseline), 0, 1, 1)
+
     def test_profile_without_size_on_both_snapshots_is_not_carried(self):
         self.rows[0]["resources"][0].pop("size")
         self.base = self.sync()

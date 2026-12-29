@@ -169,6 +169,34 @@ class ResourceEnrichmentTests(ProfileImportFixture):
         with self.assertRaises(enrichment.EnrichmentError):
             self.load_set(self.single_set(link))
 
+    def test_profile_requires_the_declared_parser_and_policy(self):
+        for section, values in (
+            ("policy", {"encoding": "unknown"}),
+            ("policy", {"unexpected": True}),
+            ("policy", {"header_policy": []}),
+            ("extractor", {"source_sha256": 1}),
+            ("source", {"acquired_at": True}),
+        ):
+            with self.subTest(section=section, values=values):
+                profile = deepcopy(self.profile)
+                profile[section].update(values)
+                with self.assertRaisesRegex(
+                    enrichment.EnrichmentError, "provenance_invalid"
+                ):
+                    enrichment._profile_fields(
+                        profile, self.base["manifest_sha256"]
+                    )
+
+    def test_field_names_alone_are_not_a_provenance_record(self):
+        for key in ("source", "extractor"):
+            profile = {**self.profile, key: list(self.profile[key])}
+            with self.assertRaisesRegex(
+                enrichment.EnrichmentError, "provenance_invalid"
+            ):
+                enrichment._profile_fields(
+                    profile, self.base["manifest_sha256"]
+                )
+
     def test_profile_cannot_be_applied_to_an_independent_snapshot(self):
         changed = deepcopy(self.rows)
         changed[0]["name"] = "different-catalog"
