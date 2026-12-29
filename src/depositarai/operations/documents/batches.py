@@ -442,8 +442,6 @@ def prepare(
             bundle_path,
             manifest_sha256,
             identifiers,
-            max_resources=sets.MAX_SELECTED,
-            metadata_only=True,
         )
     except BundleError:
         raise BatchError("document_batch_plan_invalid") from None
@@ -676,8 +674,6 @@ def run(
                 bundle_path,
                 plan["catalog_manifest_sha256"],
                 [row["resource_id"] for row in plan["resources"]],
-                max_resources=sets.MAX_SELECTED,
-                metadata_only=True,
             )
         except BundleError:
             raise BatchError("document_batch_plan_changed") from None

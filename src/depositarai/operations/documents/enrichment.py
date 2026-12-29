@@ -190,8 +190,6 @@ def _grounded_selection(
             bundle_path,
             manifest_sha256,
             identifiers,
-            max_resources=sets.MAX_SELECTED,
-            metadata_only=True,
         )
     except controller.ProfileError as error:
         raise EnrichmentError(

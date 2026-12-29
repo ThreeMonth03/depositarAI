@@ -144,8 +144,6 @@ def _state(
         bundle,
         plan["catalog_manifest_sha256"],
         [row["resource_id"] for row in plan["resources"]],
-        max_resources=batches.sets.MAX_SELECTED,
-        metadata_only=True,
     )
     artifact = storage.bundle_source_sha256(
         bundle,

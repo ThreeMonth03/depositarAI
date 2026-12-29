@@ -108,13 +108,12 @@ def _selected_resources(
     bundle_path: str | Path,
     manifest_sha256: str,
     resource_ids: Sequence[str],
-    *,
-    max_resources: int = MAX_RESOURCES,
-    metadata_only: bool = False,
 ):
+    from .sets import MAX_SELECTED
+
     if (
         not isinstance(resource_ids, (list, tuple))
-        or not 1 <= len(resource_ids) <= max_resources
+        or not 1 <= len(resource_ids) <= MAX_SELECTED
         or any(
             type(value) is not str or CKAN_UUID.fullmatch(value) is None
             for value in resource_ids
@@ -128,9 +127,7 @@ def _selected_resources(
     bundle = CatalogBundle.load(
         bundle_path, expected_manifest_sha256=manifest_sha256
     )
-    if metadata_only and any(
-        row["resource_context"] for row in bundle.documents
-    ):
+    if any(row["resource_context"] for row in bundle.documents):
         raise ProfileError("document_selection_invalid")
     expanded = _catalog_artifact(
         bundle_path, manifest_sha256, "corpus.v2.jsonl.gz"
