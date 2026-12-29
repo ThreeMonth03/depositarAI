@@ -434,10 +434,10 @@ def cache_dir() -> Path:
 def main(argv: list[str]) -> int:
     opts = arguments(argv)
     try:
-        image_tag = tag(ROOT)
         if opts.action == "keys":
             print(f"image_key={image_key(ROOT)}")
         else:
+            image_tag = tag(ROOT)
             print(image_tag if opts.action == "tag" else build(image_tag))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"ci-image.sh: {error}", file=sys.stderr)
