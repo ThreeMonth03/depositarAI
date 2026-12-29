@@ -937,6 +937,18 @@ class HelmTests(unittest.TestCase):
             peer["podSelector"]["matchLabels"],
         )
 
+    def test_monitoring_needs_both_names_or_neither(self):
+        for supplied, missing in (
+            ("release", "namespace"),
+            ("namespace", "release"),
+        ):
+            with self.subTest(supplied=supplied):
+                result = helm(
+                    "--set-string", f"monitoringAccess.{supplied}=fixture"
+                )
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"monitoringAccess.{missing}", result.stderr)
+
     def test_refresh_user_gets_exactly_the_rights_it_uses(self):
         self.assertNotIn("rbac.authorization.k8s.io", self.render)
         self.assertEqual(self.render, helm("--set", "refresh=null").stdout)
