@@ -65,7 +65,7 @@ in the order of the night:
 | `disk_space` | It looked for room for a new catalog. | [The room on the disk](#make-room-on-the-disk) |
 | `sync_source` | It read the source, and some files of new datasets. | Whether the source answers. The next night does it again. |
 | `scheduler_capacity` | It looked for room for the new slot. | `reason` |
-| `prepare_candidate`, `retire_previous`, `stage_candidate` | It wrote the new catalog, deleted the slot before last, and built the new index. | The Pods `opensearch-search` and `filtered-embedding`, and the room on the disk |
+| `prepare_candidate`, `retire_previous`, `stage_candidate` | It wrote the new catalog, asked for the embedding model, deleted the slot before last, and built the new index. | The Pods `opensearch-search` and `filtered-embedding`, and the room on the disk |
 | `deploy_candidate`, `candidate_readiness` | It started the new search API. | `kubectl describe pod` of the newest `conversation-api` |
 | `wait_for_promotion` to `commit`, `recover` | It moved the searches, or went back. | Whether there is [a `pending` slot](recovery.md#finish-an-interrupted-refresh) |
 
