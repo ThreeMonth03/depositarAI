@@ -63,7 +63,7 @@ const promises = [
   "search-events only-masked-kept",
   "sessions new-search-clears",
   "sessions search-expires",
-  "search-links link-leaves-no-record",
+  "search-links link-leaves-no-question",
   "cookies check-only-in-memory",
   "quotas counters-without-address",
   "access-logs logs-without-address",
