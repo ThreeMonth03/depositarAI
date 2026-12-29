@@ -253,7 +253,7 @@ def _duration(query: str, match: re.Match[str]):
 def _date_end(query: str, match: re.Match[str]):
     # In 2024年1月至3月,2025年 the 3月 already belongs to 2024.
     at = match.end()
-    if match["month"] or "-" in (match["iso"] or ""):
+    if match["month"] or _dated_iso(match):
         end = _SHARED_YEAR_MONTH.match(query, at)
     elif match["year"] and not match["leading_month"]:
         end = _COMPACT_MONTH_RANGE.match(query, at)
@@ -319,7 +319,8 @@ def _unmarked_year(match: re.Match[str]):
 
 
 def _dated_iso(match: re.Match[str]):
-    return "-" in match["iso"] or "/" in match["iso"]
+    value = match["iso"] or ""
+    return "-" in value or "/" in value
 
 
 def _short_year_value(query: str, match: re.Match[str]):
@@ -680,7 +681,7 @@ def stated_date_literals(query: str):
             yield _civil_period(query, match, year)
         except ValueError:
             continue
-        if (match["month"] or "-" in (match["iso"] or "")) and (
+        if (match["month"] or _dated_iso(match)) and (
             end := _SHARED_YEAR_MONTH.match(query, match.end())
         ):
             try:
