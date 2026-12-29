@@ -21,6 +21,7 @@ from depositarai.conditions.query import classify_parts
 from depositarai.operations.catalog import chunks, verify_projection
 from depositarai.serialization import mutable_json
 from tests.metadata_sync.sync_fixture import dataset
+from tests.support.dataset_fixtures import csv_context
 from tests.support.enrichment import with_provenance
 
 INDEX = catalog_index("a" * 64)
@@ -269,15 +270,12 @@ class CatalogResourceProjectionTests(unittest.TestCase):
         )
         identifier = "00000000-0000-4000-8000-000000000001"
         resource_id = "11111111-1111-4111-8111-111111111111"
-        cls.context = {
-            "resource_id": resource_id,
-            "name": "Water observations",
-            "format": "CSV",
-            "url": "https://data.depositar.io/dataset/dataset-1/resource/"
-            + resource_id,
-            "columns": ["station", "temperature"],
-            "excerpt": "",
-        }
+        cls.context = csv_context(
+            "https://data.depositar.io/dataset/dataset-1",
+            resource_id,
+            "Water observations",
+            ["station", "temperature"],
+        )
         entry = with_provenance(cls.context, index_text="station temperature")
         cls.bundle = make_bundle(
             Path(cls.temporary.name),

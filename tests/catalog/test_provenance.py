@@ -5,23 +5,19 @@ from copy import deepcopy
 from typing import Any
 
 from depositarai.catalog import provenance, resources
+from tests.support.dataset_fixtures import csv_context
 from tests.support.enrichment import with_provenance
 
 
 class ProvenanceTests(unittest.TestCase):
     def entry(self) -> dict[str, Any]:
         identifier = "11111111-1111-4111-8111-111111111111"
-        context = {
-            "resource_id": identifier,
-            "name": "Water observations",
-            "format": "CSV",
-            "url": resources.resource_url(
-                resources.canonical_dataset_url("water"),
-                identifier,
-            ),
-            "columns": ["pH", "eventDate"],
-            "excerpt": "",
-        }
+        context = csv_context(
+            resources.canonical_dataset_url("water"),
+            identifier,
+            "Water observations",
+            ["pH", "eventDate"],
+        )
         return with_provenance(
             context,
             index_text=" ".join(context["columns"]),

@@ -6,22 +6,19 @@ from pathlib import Path
 from urllib.parse import quote
 
 from depositarai.catalog import metadata, resources
+from tests.support.dataset_fixtures import csv_context
 
 IDENTIFIER = "11111111-1111-4111-8111-111111111111"
 
 
 class ResourceContextTests(unittest.TestCase):
     def context(self):
-        return {
-            "resource_id": IDENTIFIER,
-            "name": "Water observations",
-            "format": "CSV",
-            "url": resources.resource_url(
-                "https://data.depositar.io/dataset/water", IDENTIFIER
-            ),
-            "columns": ["pH", "eventDate"],
-            "excerpt": "",
-        }
+        return csv_context(
+            "https://data.depositar.io/dataset/water",
+            IDENTIFIER,
+            "Water observations",
+            ["pH", "eventDate"],
+        )
 
     def test_empty_metadata_only(self):
         self.assertEqual([], resources.validate_resource_context([]))

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from depositarai.api.shared.config import Settings
 from depositarai.site import SITE
+from tests.support.dataset_fixtures import csv_context
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture
 
 COMPLETE, GAPS, LONG = (
@@ -124,15 +125,12 @@ def _reading(record: dict, number: int, columns: list[str]):
     file = record["resources"][number - 1]
     digest = "a" * 64
     return {
-        "context": {
-            "resource_id": file["id"],
-            "name": file["name"],
-            "format": "CSV",
-            "url": f"{SITE.address}/dataset/{record['name']}/resource/"
-            + file["id"],
-            "columns": columns,
-            "excerpt": "",
-        },
+        "context": csv_context(
+            f"{SITE.address}/dataset/{record['name']}",
+            file["id"],
+            file["name"],
+            columns,
+        ),
         "index_text": " ".join(columns),
         "profile_sha256": digest,
         "source_manifest_sha256": digest,
