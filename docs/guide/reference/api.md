@@ -411,7 +411,9 @@ in [version.py] lists the numbers that work. To change a field:
    `PublicCard`. The website server leaves out a field that isn't there, without an error.
 3. Add a line to `CHANGES` in [version.py]. The number follows from it. The number
    before it goes on working: `SUPPORTED_CONTRACTS` keeps it, and the tests read replies in its
-   form.
+   form. An older website refuses a field that it doesn't know, so
+   [older_websites.py] takes a new one out of its reply. If a field takes work to fill, ask
+   `reader_version` before that work, as `CheckDataset` in [app.py] does.
 4. Save the new form once. In the [Python checkout](../development.md#set-up-the-python-checkout),
    run `PYTHONPATH=src:. python -B scripts/ci/source/freeze_contract.py`. It writes a file to
    `tests/website_backend/schemas`, which nobody changes afterwards.
@@ -431,3 +433,5 @@ must stay for one more release.
 [results.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/results.py
 [public_models.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py
 [version.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/transport/version.py
+[app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py
+[older_websites.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/wire/older_websites.py
