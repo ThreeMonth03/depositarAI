@@ -34,8 +34,8 @@ export const promisedWords = {
       "網站會暫時使用你的 IP 位址，用來排除自動程式、計算提問次數和防止濫用。連線紀錄不保存 IP 位址，只保存由 IP 位址換算的代碼。",
     "logs-without-address":
       "紀錄不包含 IP 位址、瀏覽器的版本資訊、完整網址、提問和 Cookie。",
-    "link-leaves-no-record":
-      "問題位於網址的「#」之後，瀏覽器不會將這個部分傳送給網站，因此製作或開啟連結都不會在網站留下紀錄。對方送出搜尋後，才會和其他搜尋一樣留下紀錄。連結開啟後，文字會從網址列移除，但仍可能留在瀏覽器的瀏覽紀錄中。",
+    "link-leaves-no-question":
+      "問題位於網址的「#」之後，瀏覽器不會將這個部分傳送給網站。有人開啟連結時，連線紀錄可能會記下這次連線，但不包含這段文字。對方送出搜尋後，才會和其他搜尋一樣留下搜尋紀錄。連結開啟後，文字會從網址列移除，但仍可能留在瀏覽器的瀏覽紀錄中。",
     "no-outside-service":
       "搜尋和 AI 摘要都在我們管理的伺服器上執行，提問不會傳送給外部的 AI 服務。網站沒有廣告，也不使用第三方分析服務。",
   },
@@ -70,8 +70,8 @@ export const promisedWords = {
       "The site uses your IP address for a short time, to keep out automated programs, count questions and prevent abuse. The connection logs don’t contain the address, only a code that is calculated from it.",
     "logs-without-address":
       "The logs contain no IP address, browser version, full address of a page, question or cookie.",
-    "link-leaves-no-record":
-      "The question stands behind the “#” in the address. Browsers don’t send this part to the site, so neither making nor opening a link leaves a record here. There is a record, as of any other search, once somebody sends it. After the link is opened, the text disappears from the address bar, but it may stay in the history of the browser.",
+    "link-leaves-no-question":
+      "The question stands behind the “#” in the address, and browsers don’t send this part to the site. If somebody opens the link, the connection logs can show that a page was opened, but not this text. As for any other search, a search record is made only when somebody sends it. After the link is opened, the text disappears from the address bar, but it may stay in the history of the browser.",
     "no-outside-service":
       "The search and the AI summary run on servers that we manage, and no question is sent to an outside AI service. The site has no advertising and uses no third-party analytics service.",
   },

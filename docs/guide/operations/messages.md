@@ -19,20 +19,20 @@ line [`turn`](../reference/logs.md#fields-of-turn).
 | The page says | Why | What to look at |
 | --- | --- | --- |
 | We didn’t search, because this didn’t look like a question about data.<br>這次沒有搜尋，因為這看起來不像在找資料。 | The [subject check](../reference/questions.md#when-a-message-is-refused) saw no question about data. The log has `off_topic` as `reason`, and `out_of_scope` as `scope_outcome`. | It is sometimes wrong. The button below the message searches anyway. After a list, there is no button, so choose **New search** first. |
-| We didn’t search, because the site can’t help with this request.<br>這次沒有搜尋，因為網站無法處理這個要求。 | The check found a private person, harm or a secret. The log has `unsafe`. | Other words can help. Five such refusals in three minutes [block the browser](alarms.md#public-entry-abuse-signal) for ten minutes. |
+| We didn’t search, because the site can’t help with this request.<br>這次沒有搜尋，因為網站無法處理這個要求。 | The check or the answer model found a private person, harm or a secret. The log has `unsafe` as `reason`. If `scope_verdict` isn't `unsafe`, it was the answer model. | Other words can help. Five such refusals in three minutes [block the browser](alarms.md#public-entry-abuse-signal) for ten minutes. |
 | No results<br>沒有找到資料<br>No confirmed matches.<br>沒有確認符合條件的資料集 | Nothing fits the words and the filters, or the descriptions don't say whether it does. | `applied_conditions` has the filters. If one dataset is missing, [ask the site](#a-dataset-doesnt-appear). |
 | Only the search for words worked this time<br>這次只能比對你輸入的字詞<br>Only the words you typed were compared.<br>這次只比對了你輸入的詞 | The search by meaning failed, so `warnings` has `vector_recall_unavailable`. | See whether the Pods of the embedding model and the index [are ready](../operations.md#is-the-site-well). If they are, they may only have been busy. If it happens again, read their logs. |
 | No model sorted these results<br>這次沒有使用模型排序 | The reranker failed or was busy, so `warnings` has a code with `rerank_`. | The same for the Pod of the reranker. During a release, [this is normal](../reference/limits.md#when-two-versions-share-the-reranker). |
 | Your words couldn’t be translated this time.<br>這次無法翻譯你的搜尋詞 | The answer model gave no translation in time. | The same for the Pod of the answer model |
-| Part of the search didn’t work<br>Part of this search didn’t work<br>這次搜尋有一部分沒有完成<br>We can’t apply this filter right now<br>目前無法套用這項條件 | A filter wasn't applied, or a model didn't answer. | `warnings` says which part it was. |
+| Part of the search didn’t work<br>Part of this search didn’t work<br>這次搜尋有一部分沒有完成<br>We can’t apply this filter right now<br>目前無法套用這項條件 | A filter wasn't applied, or a model didn't answer. | `warnings` says which part it was. If it is empty, there was no plan, as in the next row. |
 | we searched for your message as you typed it<br>這次直接以你輸入的文字搜尋 | The site was busy, or the answer model gave no usable plan. | `cause` in the line of the API. If it happens often, see [When many people search](../reference/limits.md#when-many-people-search). |
-| Search is busy, so nothing has changed.<br>服務正在處理其他搜尋。 | There was no place left in the queue. | The same page |
+| Search is busy, so nothing has changed.<br>服務正在處理其他搜尋。 | No place became free in time, or the short subject check for a first question got no answer. | The same page |
 | We couldn’t complete your search.<br>暫時無法完成搜尋<br>We couldn’t update your search.<br>無法更新這次搜尋 | A part of the search failed, or the answer model gave no plan for a follow-up. | [`stage`](../reference/logs.md#why-a-search-failed) or `cause` in the line of the API |
 | Too many searches in a short time.<br>短時間內的搜尋太多 | Too many requests at once came from one address, or the browser is blocked for ten minutes. | A block has [`abuse_block_started`](alarms.md#public-entry-abuse-signal) in the log of the entry. |
 | You’ve reached the search limit<br>的搜尋次數已用完<br>has reached its shared search limit.<br>The limit for new searches has been reached.<br>新搜尋的次數已達上限 | A quota for searches is used up. It starts again when its own window ends. | [Which one it was](#a-quota-is-used-up) |
 | Too many searches are open at the moment.<br>目前開啟的搜尋太多 | The store of the conversations has no room for a new one. | [How long they stay open](../reference/limits.md#open-conversations) |
 | We couldn’t verify your search conversation.<br>搜尋對話暫時無法確認 | The website can't reach this store. | The Pod `session-redis-0` |
-| Search is unavailable for now.<br>搜尋服務暫時無法使用<br>Search is down for maintenance.<br>搜尋服務維護中 | The entry is closed. | [Why it is closed](alarms.md#why-is-the-maintenance-page-on) |
+| Search is unavailable for now.<br>搜尋服務暫時無法使用<br>Search is down for maintenance.<br>搜尋服務維護中 | The entry is closed, or the machine in front shows the maintenance page. | [Which of the two, and why](alarms.md#why-is-the-maintenance-page-on) |
 | Browser verification couldn’t finish.<br>無法完成瀏覽器驗證<br>The site is being updated, or it isn’t set up correctly.<br>網站正在更新，或設定有誤<br>The site couldn’t accept this search.<br>網站無法接受這次搜尋 | A part in front of the website refused the request. For the last one, the visitor came by an address that isn't in `entry.origin`, or not through the machine in front. | The code [below](#the-entry-answers-with-an-error) |
 
 After these messages, visitors can go on without you:
@@ -41,7 +41,7 @@ After these messages, visitors can go on without you:
 | --- | --- |
 | What kind of dataset are you looking for?<br>想找哪一類資料集 | The message had no subject, but for example only a year. |
 | I can’t read or calculate values from the files.<br>我無法讀取檔案內容或計算檔案中的數值。 | The question was about rows or a calculation. The visitor opens the file. |
-| Your question is too long.<br>你的問題太長<br>Your question has an invisible character<br>你的問題含有看不見的字元<br>We couldn’t read that query.<br>無法讀取這個問題<br>This filter couldn’t be applied.<br>無法套用這項條件<br>The site doesn’t know the time zone of your browser.<br>網站無法辨識瀏覽器的時區 | Something in the message has to change. A question needs at least one word or number. The log has the reason in `turn_refused`. |
+| Your question is too long.<br>你的問題太長<br>Your question has an invisible character<br>你的問題含有看不見的字元<br>We couldn’t read that query.<br>無法讀取這個問題<br>This filter couldn’t be applied.<br>無法套用這項條件<br>The site doesn’t know the time zone of your browser.<br>網站無法辨識瀏覽器的時區 | Something in the message has to change. A question needs at least one word or number. The log has the reason in `turn_refused`. The page doesn't send a question that is too long, so that one isn't in the log. |
 | Your earlier searches are still running.<br>先前的搜尋還在進行<br>Automatic retries have ended.<br>自動重試已結束 | The visitor has a search in another tab, or the page has sent this one too often. |
 | This search expired<br>本次搜尋已到期<br>搜尋已到期或狀態不同步<br>Your filters changed or expired.<br>條件已變更或失效<br>This search is no longer kept.<br>這次搜尋已不再保留<br>“Search anyway” has expired.<br>「仍要搜尋」已失效<br>question limit. Start a new search.<br>次提問的上限 | A conversation ends after [some time or many questions](../reference/limits.md#fixed-limits), or went on in another tab. |
 | The connection dropped<br>連線中斷<br>We don’t know whether your question was answered.<br>無法確認網站是否已回覆這個問題<br>We couldn’t read the reply.<br>無法讀取回覆<br>The site didn’t get your question.<br>網站沒有收到你的問題 | The connection broke on the way. If several visitors see this, look at the machine in front. |
@@ -81,7 +81,7 @@ reranker sorts that one.
 | `The joined list was full`, `Exact match missed the candidate cut` | It was in a list, but others stood higher when the lists were joined. Nothing is wrong. |
 | `Other datasets ranked higher` | It was in the joined list, but not among the first ones after the sorting. Nothing is wrong. |
 | `Outside the newest results` | The question asked for the newest datasets, and others are newer. |
-| `Beyond the page` | It is further down in the list. **Show more results** gives up to twenty, and so does `--top-k 20`. |
+| `Beyond the page` | It is further down in the list. `--top-k 20` gives up to twenty, and so does **Show more results**. The page offers that button only if all ten fit well. |
 | `Shown` | It is on the page. |
 | `Unconfirmed` | It is on the page, in the part for datasets whose description doesn't say whether they meet a filter. |
 | `Weaker match`, `Folded into another card` | It is on the page, behind the button for weaker matches or on the first card of its copies. |

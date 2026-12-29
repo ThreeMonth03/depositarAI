@@ -66,11 +66,11 @@ time of each step. [public-schema.json] describes them, and `make format` writes
 TypeScript types from it.
 
 **On your own site,** open the [way to the site](../operations/install.md#open-a-way-to-the-site)
-with `kubectl port-forward`, and put `http://127.0.0.1:18083` into `site`. This way needs
-no puzzle, so keep it on this machine. There, `/_depositar_operator/api/turn` in place of
-`/api/turn` gives the full reply. The public entry never offers this address.
-The page gets the condition IDs and bounds in `condition_editor`. The operator route
-sends them in `X-Search-Condition-Editor`.
+with `kubectl port-forward`, and put `http://127.0.0.1:18083` into `site`. This way needs no puzzle,
+so keep it on this machine. There, `/_depositar_operator/api/turn` in place of `/api/turn` gives the
+full reply, without the plan of the model. The public entry never offers this address. The page gets
+the condition IDs and bounds in `condition_editor`. The operator route sends them in
+`X-Search-Condition-Editor`.
 
 ## If the connection breaks
 
@@ -83,12 +83,11 @@ which is `v2:0:` and 32 random characters from 0–9 and a–f. The 0 is the `ve
 | The reply of the search | The turn ended. The site keeps the reply for up to ten minutes, at most until the search expires. |
 | `{"status": "committed", "version": 1}` | It has ended. The reply expired, a dataset was withdrawn, or the catalog or withdrawal list changed since a count. Go on with this `version`. |
 | `{"status": "failed"}` with `trace` | It has started and failed. |
-| 204 without a body | It never started. |
+| 204 without a body | It never started. On a public site, it can also have failed. |
 | 429 `busy` | It is still running. Ask again. |
 | 409 `session_changed` | The conversation has gone on with another search. |
 
-On a public site, the page leaves out `v2:` and only looks up a lost reply. Here 204 can
-also mean that the search failed.
+On a public site, the page leaves out `v2:` and only looks up a lost reply.
 
 A 429 `busy` from `POST /api/turn` counts once the subject check has started. If the
 reply has `X-Depositar-Turn-Charged: 1`, wait for the visitor to retry. Three automatic

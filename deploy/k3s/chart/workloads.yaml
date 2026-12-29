@@ -119,6 +119,7 @@ scope-model: &ollama_gpu
     modelCache: {api: /models}
 answer-model:
   <<: *ollama_gpu
+  # Both models run in the same Ollama image, which has this older name.
   imageKey: scope-model
   gpu: 2
   exec: [ollama, list]

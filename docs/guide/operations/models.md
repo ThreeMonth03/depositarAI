@@ -419,7 +419,7 @@ Pods that use it don't get ready. What visitors notice depends on the model:
 | Model on this card | What visitors get | Until the new card is there |
 |---|---|---|
 | Reranker | The results in the order of the index, and no summary | [Do without it](#do-without-the-reranker) |
-| Answer model | A plain search. With `scope: {use: answer}`, no results at all | [Use a service](#use-a-service-on-the-internet), or [search without a language model](#search-without-a-language-model) |
+| Answer model | A plain search for a first question. A follow-up works only if it changes nothing but the filters. With `scope: {use: answer}`, no results at all | [Use a service](#use-a-service-on-the-internet), or [search without a language model](#search-without-a-language-model) |
 | Subject check | No results, only a message that the search doesn't work | [Let the answer model do it](#let-the-answer-model-do-the-subject-check) |
 
 When you change the card:

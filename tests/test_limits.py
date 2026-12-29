@@ -29,7 +29,6 @@ from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.catalog.query import (
     AREA_RESERVE,
     DEFAULT_TOP_K,
-    MAX_QUERY_TERMS,
     MAX_TOP_K,
 )
 from depositarai.eligibility import MAX_DATASETS
@@ -564,13 +563,6 @@ REFERENCE = "reference/limits.md"
             "reference/questions.md",
             r"It has (\w+) seconds",
             CROWDED_CHECK_SECONDS,
-        ),
-        (REFERENCE, r"up to\s+(\d+) words", MAX_QUERY_TERMS),
-        (REFERENCE, r"first (\d+) words of a topic", MAX_QUERY_TERMS),
-        (
-            "reference/api.md",
-            r"first (\d+) words of the subject",
-            MAX_QUERY_TERMS,
         ),
         ("operations/nightly-refresh.md", r"last (\d+) hours", RUN_HOURS),
         ("operations/alarms.md", r"ended for (\d+) hours", RUN_HOURS),

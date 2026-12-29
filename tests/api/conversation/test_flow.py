@@ -1606,15 +1606,13 @@ def test_search_words_distinguish_no_other_form_from_failure(
     assert "conversation_translate" in reply.timing_ms
 
 
-def test_search_words_follow_the_recall_limit(monkeypatch):
+def test_search_words_show_all_of_a_long_topic(monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
-    topic = " ".join(["ox"] * 64)
-    backend.plan = {"kind": "new_search", "topic": f"{topic} extra"}
+    topic = " ".join(["ox"] * 66)
+    backend.plan = {"kind": "new_search", "topic": topic}
     engine = ConversationEngine(SETTINGS, backend)
-    reply = asyncio.run(
-        engine.turn(TurnRequest(query=f"{topic} extra"), "test")
-    )
+    reply = asyncio.run(engine.turn(TurnRequest(query=topic), "test"))
     words = reply.model_dump()["search_words"]
     assert words["your_words"] == topic
     assert reply.status == "ok"

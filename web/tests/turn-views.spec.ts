@@ -65,6 +65,25 @@ test("editing a restored search uses its filters after reload", () => {
   );
 });
 
+test("only the typed question can make the topic redundant", () => {
+  const named = { ...listMessage(1), question: "ＲＩＶＥＲ water QUALITY" };
+  const format = {
+    ...listMessage(2),
+    question: "CSV only",
+    editedFilters: true,
+  };
+  const edit = { op: "restore" as const, version: 2 };
+  const restored = {
+    ...listMessage(3),
+    question: originalQuestion([named, format], { text: "Go back", edit }),
+    editedFilters: manualEdit([named, format], edit),
+  };
+  const { results: views } = selectTurns([named, format, restored]);
+  expect(views.get("1")?.filters.topic).toBe("");
+  expect(views.get("3")?.editQuestion).toContain("River water quality");
+  expect(views.get("3")?.filters.topic).toBe("River water quality");
+});
+
 test("viewing steps through openable messages, even after a version drops", () => {
   const first = listMessage(1);
   const expanded = { ...listMessage(2), expandedResults: "added" as const };
@@ -532,6 +551,7 @@ test("summary links belong to visible turns with a finished summary", () => {
   ).toBeUndefined();
 });
 
+const summary = "Go to AI summary";
 const previous = "View previous results";
 const next = "View next results";
 
@@ -642,18 +662,27 @@ test("view twice, copy a dataset link and return while C finishes", async ({
   const replies = page.locator(".message.assistant");
   const draft = "What does number 2 measure?";
   await advance(page).fill(draft);
-  const move = async (from: number, name: string, to: number) => {
-    const button = replies.nth(from).getByRole("button", { name });
-    await button.press("Enter");
+  // Tab goes through these links of a list. Enter follows the last one.
+  const move = async (from: number, names: string[], to: number) => {
+    const reply = replies.nth(from);
+    const links = names.map((name) => reply.getByText(name, { exact: true }));
+    await expect(links.at(-1)!).toBeAttached();
+    await reply.locator(".turn-heading").focus();
+    for (const link of links) {
+      await page.keyboard.press("Tab");
+      await expect(link).toBeFocused();
+      await expect(link).toHaveCSS("clip-path", "none");
+    }
+    await page.keyboard.press("Enter");
     const target = replies.nth(to);
     await expect(target.locator(".turn-heading")).toBeFocused();
     await expect(target.locator(".result-card").first()).toBeVisible();
     await expect(advance(page)).toHaveValue(draft);
   };
   await expect(page.getByRole("button", { name: previous })).toHaveCount(1);
-  await move(2, previous, 1);
+  await move(2, [previous], 1);
   const b = await listSnapshot(page, 1);
-  await move(1, previous, 0);
+  await move(1, [summary, previous], 0);
   const a = await listSnapshot(page, 0);
   const link = replies.first().locator(".card-title a").nth(1);
   await link.evaluate((item: HTMLAnchorElement) =>
@@ -669,9 +698,9 @@ test("view twice, copy a dataset link and return while C finishes", async ({
   await expect(replies.first().locator(".turn-heading")).toBeFocused();
   expect(await listSnapshot(page, 0)).toEqual(a);
   const c = await listSnapshot(page, 2);
-  await move(0, next, 1);
+  await move(0, [summary, next], 1);
   expect(await listSnapshot(page, 1)).toEqual(b);
-  await move(1, next, 2);
+  await move(1, [summary, previous, next], 2);
   expect(await listSnapshot(page, 2)).toEqual(c);
   await page.locator(".result-export > summary").click();
   const download = page.waitForEvent("download");

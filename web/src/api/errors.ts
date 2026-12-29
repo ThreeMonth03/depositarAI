@@ -243,9 +243,6 @@ function refusalPolicy(error: ApiError, access: Access | null) {
   }
 }
 
-// A busy refusal means the service did not admit the request. The public
-// entrance returns the quota it counted for that reply.
-
 export function isAttemptCapacity(error: unknown): boolean {
   return (
     error instanceof ApiError &&

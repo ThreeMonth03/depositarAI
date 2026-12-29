@@ -12,7 +12,7 @@ import { sendAccess } from "./fixture-replies";
 
 type Time = { start: string | null; end: string | null } | null;
 
-async function mockSearch(page: Page, times: Time[]) {
+async function mockSearch(page: Page, times: Time[], versions?: number[]) {
   let turn = 0;
   await page.route("**/api/**", (route) => {
     const request = route.request();
@@ -31,6 +31,7 @@ async function mockSearch(page: Page, times: Time[]) {
     return route.fulfill({
       json: {
         version: request.postDataJSON().version + 1,
+        search_versions: versions?.slice(0, turn + 1),
         context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
         result: {
           status: "ok",
@@ -59,6 +60,33 @@ const retained = (page: Page) =>
     .last()
     .locator(".result-details")
     .getByText("目前保留：");
+
+test("restore names and returns the period of the chosen search", async ({
+  page,
+}) => {
+  const year = { start: "2024", end: "2024" };
+  const month = { start: "2024-03", end: "2024-03" };
+  await mockSearch(page, [year, month, year], [1, 2, 3]);
+  await page.goto("/");
+  await ask(page, "找2024年的河川水質");
+  await expect(retained(page)).toContainText("2024 年");
+  await ask(page, "改查2024年3月");
+  await expect(retained(page)).toContainText("2024 年 3 月");
+  const restore = page.getByRole("button", {
+    name: "回到這次搜尋（第 1 次）：河川水質 · 2024 年 · CSV",
+    exact: true,
+  });
+  const sent = page.waitForRequest("**/api/turn");
+  await restore.click();
+  expect((await sent).postDataJSON().edit).toEqual({
+    op: "restore",
+    version: 1,
+  });
+  await expect(retained(page)).toHaveText("目前保留：河川水質 · 2024 年 · CSV");
+  await expect(page.locator(".restore-search").last()).toHaveAccessibleName(
+    "回到這次搜尋（第 2 次）：河川水質 · 2024 年 3 月 · CSV",
+  );
+});
 
 test("equal year, month and day endpoints display once at their original precision", async ({
   page,

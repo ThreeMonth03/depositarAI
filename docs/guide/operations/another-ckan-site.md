@@ -173,7 +173,11 @@ fields:
 
 Here the search takes the English title if there is one. For a dataset with only a Chinese
 title, it takes the original `title`. Both the first copy and the nightly refresh try the paths
-in order and take the first value. Each path has one to five names separated by dots.
+in order and take the first value. Each path has one to five names separated by dots, so a name with
+a space or a dot in it can't be used. A misspelled name counts as a field without a value. Compare
+the paths with the names that you have just counted. In `extras`, don't use a field that is itself
+called `key`, `value`, `id` or `state`. CKAN has a part with this name in every entry, so the path
+would take all of them.
 
 Without such a line, the search still works, but knows less. Without `start_time` and `end_time`, it
 takes the years from the title, such as 1980–2017, and the result says so. Such a year can also be

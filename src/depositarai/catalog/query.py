@@ -16,9 +16,6 @@ MAX_QUERY_CHARS = LIMITS["questionCharacters"]
 MAX_QUERY_BYTES = 4 * MAX_QUERY_CHARS
 
 
-MAX_QUERY_TERMS = 64
-
-
 DEFAULT_TOP_K = 5
 MAX_TOP_K = 20
 
@@ -68,7 +65,7 @@ def meaningful_join(text: str, index: int) -> bool:
 
 
 def normalize_query(value: str) -> str:
-    """Return the first 64 words of a text, without any search operator.
+    """Return the words of a text, without any search operator.
 
     :raises UnsafeQueryError: when no word is left, or when the text is too
         long or has invisible characters.
@@ -97,17 +94,12 @@ def normalize_query(value: str) -> str:
     # Removing a joiner can bring two Hangul letters together.
     text = unicodedata.normalize("NFKC", " ".join(_literal_words(normalized)))
     words = _SPACED_HAN.sub(_join_han, text).split()
-    terms = [
-        term.casefold() if term in _QUERY_OPERATOR_WORDS else term
-        for term in words[:MAX_QUERY_TERMS]
-    ]
-    if not terms:
+    if not words:
         raise UnsafeQueryError("query has no words")
-    literal = " ".join(terms)
-    # Truncation can leave a pair of Han characters as the whole query.
-    if len(words) > MAX_QUERY_TERMS:
-        return _SPACED_HAN.sub(_join_han, literal)
-    return literal
+    return " ".join(
+        word.casefold() if word in _QUERY_OPERATOR_WORDS else word
+        for word in words
+    )
 
 
 def _literal_words(normalized: str):

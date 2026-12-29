@@ -40,6 +40,12 @@ def _setting(path: str, reason: str, locations: Mapping[str, str]) -> str:
             f"{path}use the Kubernetes Secret name. "
             "Put the key in its key entry."
         )
+    if path.startswith("site.fields."):
+        return (
+            f"{path}use one to five names separated by dots, without spaces."
+        )
+    if path == "site.filter: ":
+        return f"{path}use one part such as organization:parks."
     if path.endswith("address: "):
         return f"{path}use a URL without credentials or a query."
     if reason.startswith("missing propert"):
@@ -54,7 +60,8 @@ def _setting(path: str, reason: str, locations: Mapping[str, str]) -> str:
 def _schema_error(
     pointer: str, reason: str, names: set[str], locations: Mapping[str, str]
 ) -> str:
-    parts = pointer.split("/")[1:]
+    # The place in a list is no name of the schema.
+    parts = [n for n in pointer.split("/")[1:] if not n.isdecimal()]
     path = ".".join(parts) + ": " if parts else ""
     return _setting(path if set(parts) <= names else "", reason, locations)
 

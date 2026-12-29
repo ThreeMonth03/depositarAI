@@ -145,7 +145,8 @@ def test_gaps_name_what_to_add_first(site):
     end = "The publisher hasn't confirmed it."
     assert found["Period"] == (
         "read",
-        f"Found in the title: 2023. {end}",
+        "Found in the title: 2023. This may be the year of the project, "
+        "and not the time that the data covers.",
         "Found by this site",
     )
     assert (
@@ -190,7 +191,8 @@ def test_unconfirmed_year_agrees_with_the_title_on_the_dataset_page():
         html = page.check(check).decode()
     assert entries(html)["Period"] == (
         "read",
-        "Found in the title: 2023. The publisher hasn't confirmed it.",
+        "Found in the title: 2023. This may be the year of the project, "
+        "and not the time that the data covers.",
         "Found by this site",
     )
 

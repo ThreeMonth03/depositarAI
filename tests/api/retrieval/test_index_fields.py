@@ -598,6 +598,25 @@ class IndexFilterTests(unittest.TestCase):
                     nested["query"]["knn"][index.VECTOR_FIELD]["filter"], filt
                 )
 
+    def test_opensearch_accepts_the_longest_question(self):
+        for text, pairs, fields in (
+            ("水質", 1, 3),
+            ("word " * 102, 102, 3),
+            ("a " * 256, 256, 3),
+            ("水" * 300, 299, 3),
+            ("水" * 512, 511, 1),
+            ("臺灣河川水質，" * 73, 365, 1),
+        ):
+            with self.subTest(text=text[:9], length=len(text)):
+                body = compiler.retrieval_query(
+                    text, {}, "a" * 64, branch="lexical"
+                )
+                [ranked] = body["query"]["bool"]["must"]
+                found = ranked["multi_match"]["fields"]
+                self.assertEqual(fields, len(found))
+                self.assertIn("content", found)
+                self.assertLess(pairs * len(found), 1000)
+
     def test_both_branches_choose_among_the_same_datasets(self):
         ids = [f"d-{n}" for n in range(4)]
         args = ("水質", {"formats": formats(["CSV"])}, "a" * 64)

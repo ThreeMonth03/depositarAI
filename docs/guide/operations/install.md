@@ -117,8 +117,11 @@ sudo apt-get install --yes apache2-utils curl git jq openssl tmux
 ### Get the code and the tools
 
 Choose a version with published, signed images. These commands take the newest release, for
-example `v0.1.0`, or `main` before the first release. The last command gets Python, Helm and the
-GitHub program:
+example `v0.1.0`, or `main` before the first release. Before you take `main`, see on GitHub that
+[**Container image security**](https://github.com/ThreeMonth03/depositarAI/actions/workflows/container-images.yml?query=branch%3Amain)
+is green for its newest commit, because the installation needs the images of exactly this one. The
+last command gets Python, Helm and the GitHub program. Use its folder for nothing else, because it
+deletes older tools there:
 
 ```sh
 git clone https://github.com/ThreeMonth03/depositarAI.git ~/depositarAI
@@ -192,9 +195,11 @@ OBS_NAMESPACE= OBS_RELEASE=    # empty until you install the monitoring
 
 One file has all settings of your site:
 
-1. Copy the example, and open the copy in an editor. Each part of it says what it is for. It already
-    fits a machine without a graphics card. Edit `site`, `page` and `models.answer`. To show a
-    contact, fill in `operator`. For two cards, replace `models` and add two requests in step 3.
+1. Copy the example, and open the copy in an editor. Leave the copy outside `~/depositarAI`, because
+    `install` refuses a checkout with files of your own. Each part of the example says what it is
+    for. It already fits a machine without a graphics card. Edit `site`, `page` and `models.answer`.
+    To show a contact, fill in `operator`. For two cards, replace `models` and add two requests in
+    step 3.
 
     ```sh
     cp -a ~/depositarAI/deploy/k3s/my-site ~/my-site

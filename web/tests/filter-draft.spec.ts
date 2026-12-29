@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { resultSections } from "../src/search/result-sections";
-import { submitWithEnter } from "./ask";
+import { searchEnded, submitWithEnter } from "./ask";
 import {
   conditions,
   fixture,
@@ -73,6 +73,33 @@ test("loading more and removing an offer require a filter decision", async ({
   await bar.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Show more results" }).click();
   await expect.poll(() => turns.length).toBe(2);
+});
+
+test("English offers send the selected edit, not the displayed count", async ({
+  page,
+}) => {
+  const empty = results({
+    cards: [],
+    relevant_count: null,
+    filter_suggestions: [
+      { group: "all", count: 2 },
+      { group: "formats_include", count: 1 },
+    ],
+  });
+  await fixture(page, (route) => reply(route, empty));
+  await page.goto("/?lang=en");
+  await search(page);
+  await searchEnded(page, 1);
+  const offers = page.locator(".results").last().locator(".relax-conditions");
+  for (const [name, edit, searches] of [
+    ["Remove “CSV”: 1 dataset", { op: "remove", id: "b".repeat(64) }, 2],
+    ["Only “River water quality”: 2 datasets", { op: "topic_only" }, 3],
+  ] as const) {
+    const sent = page.waitForRequest("**/api/turn");
+    await offers.getByRole("button", { name, exact: true }).click();
+    expect((await sent).postDataJSON().edit).toEqual(edit);
+    await searchEnded(page, searches);
+  }
 });
 
 test("trying a search again requires a filter decision", async ({ page }) => {

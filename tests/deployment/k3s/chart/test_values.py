@@ -180,7 +180,9 @@ class ValueTests(RenderedChart):
             self.check_owners(definitions, child, {}, path)
         if not children:
             return
-        if default is None and "anyOf" in field:
+        if default is None and (
+            "anyOf" in field or "null" in field.get("type", "")
+        ):
             default = {}
         self.assertLessEqual(set(default), set(children), path)
         for name, child in children.items():

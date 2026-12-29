@@ -90,10 +90,21 @@ def test_upgrade_reports_only_the_fixed_cause(
             "refresh.files.pernight=1",
             "refresh.files: Unknown setting pernight.",
         ),
+        (
+            "site.fields.notes=extras.MARKER_MARKER b",
+            "site.fields.notes: use one to five names separated by dots",
+        ),
+        (
+            "site.fields.notes={notes,a..MARKER_MARKER}",
+            "site.fields.notes: use one to five names separated by dots",
+        ),
+        ("site.filter=MARKER_MARKER", "site.filter: use one part such as"),
+        ("site.fitler=MARKER_MARKER", "site: Unknown setting fitler."),
     ],
 )
 def test_chart_advice_keeps_values_private(options, message):
     result = helm("--set-string", options)
     advice = helm_errors.explain(result.stderr.encode())
     assert message in advice
+    assert "invalid setting" not in advice
     assert "MARKER_MARKER" not in advice and "999000m" not in advice

@@ -211,7 +211,7 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
             ("水" * 503 + "flood", False),
             ("水" * 507 + "flood", False),
             ("水" * 501 + "㍿flood", False),
-            ("ox " * 63 + "flood", False),
+            ("ox " * 100 + "flood", True),
         ):
             with self.subTest(length=len(topic), fits=fits):
                 state = SearchState(
@@ -226,9 +226,8 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
 
     def test_a_place_gives_way_to_the_end_of_a_long_topic(self):
         for topic, last, name in (
-            ("ox " * 62 + "eel", "ox eel", "Yunlin"),
-            ("ox " * 63 + "eel", "ox eel", None),
-            ("ox-" * 63 + "eel", "ox eel", None),
+            ("ox " * 167 + "eel", "ox eel", "Yunlin"),
+            ("ox " * 168 + "eel", "ox eel", None),
             ("水" * 507 + "鰻魚", "鰻魚", "雲林"),
             ("水" * 510 + "鰻魚", "鰻魚", None),
             # One character that the index reads as four.
@@ -244,7 +243,7 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
                 self.assertTrue(normalize_query(text.query).endswith(last))
 
     def test_a_place_joins_each_translation_that_has_room(self):
-        long = "ox " * 63 + "eel"
+        long = "ox " * 168 + "eel"
         text = RetrievalText(query="鰻魚", query_en=[long, "eel"])
         for code, name in (("10004", "County"), ("10018", "City")):
             found = with_preferred_area(text, f"prefer:{code}")

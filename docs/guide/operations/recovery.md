@@ -33,10 +33,11 @@ the refresh works](../operations.md#what-runs-when):
 
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
-    as_refresh systemctl --user is-active depositarai-k3s-refresh.service
+    as_refresh systemctl --user is-active depositarai-k3s-refresh.{timer,service}
     ```
 
-    Wait until the second command prints `inactive` or `failed`.
+    Repeat the second command until it prints `inactive` or `failed` twice. If the first of the two
+    lines stays `active`, the timer is still on, so read what the first command said and don't go on.
 
 6. <a id="hold-the-lock"></a>Hold the lock of the refresh in a second window, until you press
    Ctrl+C:
@@ -45,10 +46,10 @@ the refresh works](../operations.md#what-runs-when):
     sudo flock --exclusive --nonblock "$REFRESH_ROOT" sleep infinity
     ```
 
-    If this ends at once, another program has the lock. Usually it is the hourly check, which starts
-    at five past and can take 21 minutes. Wait for it, and never delete a file to get around it. A
-    release, `install` and the commands `k3s-refresh` and `withdrawals` take this lock themselves,
-    so let go of it before you run one of them.
+    If this ends at once without a message, another program has the lock. Usually it is the hourly
+    check, which starts at five past and can take 21 minutes. Wait for it, and never delete a file
+    to get around it. A release, `install` and the commands `k3s-refresh` and `withdrawals` take
+    this lock themselves, so let go of it before you run one of them.
 
 ### When you are done
 
@@ -304,7 +305,8 @@ disk.
 1. This finds the disk with the images, and prints how full it is and how many bytes are missing. If
     the node has all images of the version already, write `check` in place of `reserve`, which
     leaves out the 12 GB. If it can't measure the disk, put `sudo` in front of `python3`. In the
-    same shell, `install` and a release measure this disk too:
+    same shell, `install` and a release measure this disk too. If the images have a disk of their
+    own, [set `K3S_IMAGE_STORE` in every shell](release.md#what-the-host-needs):
 
     ```sh
     export K3S_IMAGE_STORE="$(sudo findmnt -no TARGET --target /var/lib/rancher/k3s/agent/containerd)"

@@ -100,8 +100,9 @@ type, the method, the licence, the file format and the publisher. Some of them h
 own:
 
 - **Description:** One that only repeats the title gets no point.
-- **Period:** Years in the title, such as 「民國112年」, get half a point. A column with the name
-  "date" gets none, because the name doesn't say which years the file covers.
+- **Period:** Years in the title, such as 「民國112年」, get half a point. Often they are the years of
+  a project and not of its data. A column with the name "date" gets none, because the name doesn't
+  say which years the file covers.
 - **Place:** Without a place from the publisher, a CSV file can bring half a point. It needs
   columns for both latitude and longitude, or a column for coordinates (座標). Without column names,
   its first row needs a longitude and a latitude of Taiwan side by side, with at least three

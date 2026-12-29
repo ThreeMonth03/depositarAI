@@ -161,7 +161,7 @@ export function manualRetryUntil(error: unknown): number | null {
   return seconds === undefined ? null : Date.now() + seconds * 1000;
 }
 
-/** Whole seconds a `busy` refusal suggests waiting, or null for others. */
+/** Seconds to wait after a `busy` reply that didn’t count, else null. */
 export function busyRetryAfter(error: unknown): number | null {
   if (
     !(error instanceof ApiError) ||

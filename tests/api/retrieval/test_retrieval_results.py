@@ -91,7 +91,6 @@ class RetrievalResultTests(unittest.TestCase):
         ).map("".join)
     )
     @example(text="ㄱ\u200dㅏ")
-    @example(text="水 質 " + "A " * 63)
     def test_a_query_that_is_normalized_twice_stays_the_same(self, text):
         assume(text.strip(' -、，()"\u3000'))
         once = normalize_query(text)

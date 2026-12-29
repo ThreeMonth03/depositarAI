@@ -148,11 +148,13 @@ the proof.
 
 ## Somebody asks you to delete a search
 
-The privacy page of the site says that people can write to you with the words of their question and
-the approximate time. **Answer within 30 days** whether you delete the search. In Taiwan, the rules
-for this are in Articles 11 and 13 of the Personal Data Protection Act. If you need longer, you can
-take up to 30 more days once, but you must tell the person in writing why. This page isn't legal
-advice.
+Normally you delete no single record, because nobody can tell whose it is. But the privacy page of
+the site says that people can ask you to delete a question that has something to identify them. They
+write the words of it and the approximate time. On a site without language models, they write the
+approximate time and the filters that they set. **Answer within 30 days** whether you delete the
+search. In Taiwan, the rules for this are in Articles 11 and 13 of the Personal Data Protection Act.
+If you need longer, you can take up to 30 more days once, but you must tell the person in writing
+why. This page isn't legal advice.
 
 ### Find it
 
@@ -193,7 +195,8 @@ that the entry refused or found unusual.
     ```
 
     For the whole conversation, start your list with its `session_id` and all its `request_id` values.
-    For one answer, take only the request IDs of that `turn_version`, including its summaries, clicks
+    For one answer, begin with its line from `web`, because the one from `conversation-api` has no
+    `turn_version`. Take only the request IDs with the same number, including the summaries, clicks
     and ratings. Leave out the session ID, because it would match the other answers too.
 
     Join the full IDs with `|`. Search both **Questions and feedback** and **Access and abuse**:
@@ -214,10 +217,10 @@ that the entry refused or found unusual.
 
 ### Decide
 
-Delete the search if the words and the time fit it and no other one, and nothing speaks against it.
-For example, the law may require the record, or somebody may be looking into a misuse of the site
-just now. Then you may refuse. If two searches fit, ask for a more exact time, and don't tell what
-the other one was about.
+Delete the search if its question identifies the person, the words and the time fit it and no other
+one, and nothing speaks against it. For example, the law may require the record, or somebody may be
+looking into a misuse of the site just now. Then you may refuse. If two searches fit, ask for a more
+exact time, and don't tell what the other one was about. A shared search needs only its ID.
 
 ### Delete it
 
