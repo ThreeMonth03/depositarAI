@@ -97,9 +97,9 @@ def project_time(document: Mapping[str, Any]):
     temporal = document["temporal"]
     result: dict[str, Any] = {"time_source": "metadata"}
     result.update(_coverage_fields(temporal["start"], temporal["end"]))
-    title = _title_coverage(document)
+    title = _title_fields(document)
     if result["time_status"] == "absent" and title is not None:
-        result.update(_coverage_fields(title["start"], title["end"]))
+        result.update(title)
         result["time_source"] = "title"
     return result
 
@@ -159,19 +159,16 @@ def _coverage_fields(first: str | None, last: str | None):
     return result
 
 
-def _title_coverage(document: Mapping[str, Any]):
-    """The period the title names, or None; older captures carry none."""
+def _title_fields(document: Mapping[str, Any]):
+    """Project the title period even when declared dates take precedence."""
     value = document.get("title_coverage")
     if value is None:
         return None
-    if (
-        not isinstance(value, Mapping)
-        or set(value) != {"start", "end"}
-        or _coverage_fields(value["start"], value["end"])["time_status"]
-        != "complete"
-    ):
-        raise ValueError("title coverage must be one ordered period")
-    return value
+    if isinstance(value, Mapping) and set(value) == {"start", "end"}:
+        fields = _coverage_fields(value["start"], value["end"])
+        if fields["time_status"] == "complete":
+            return fields
+    raise ValueError("title coverage must be one ordered period")
 
 
 def _file_years(document: Mapping[str, Any]):

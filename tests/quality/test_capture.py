@@ -73,7 +73,7 @@ class PlanTests(unittest.TestCase):
             {"time": None, "formats": None, "place": "county:63000"},
         ):
             with self.assertRaises(ValueError):
-                contract.conditions(value)
+                contract.checked_conditions(value)
 
     def test_invalid_expectations_are_refused_before_capture(self):
         for change in (

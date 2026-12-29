@@ -38,10 +38,23 @@ def unresolved_counts(counts: Mapping[str, int]) -> dict[str, int]:
     return {f"{name}_count": counts.get(name, 0) for name in UNRESOLVED}
 
 
-def conditions(value: Any):
-    """Use production predicates to compare
-    date meaning, not string padding.
-    """
+def _time_endpoints(interval: Any):
+    if type(interval) is not dict or not {"start", "end"} <= set(interval):
+        raise ValueError("time fields missing")
+    if set(interval) - {"start", "end", "field", "relation", "endpoints"}:
+        raise ValueError("unsupported temporal fields")
+    for key, expected in (
+        ("field", "data_coverage"),
+        ("relation", "overlaps"),
+        ("endpoints", "inclusive"),
+    ):
+        if key in interval and interval[key] != expected:
+            raise ValueError("unsupported temporal semantics")
+    return {key: interval[key] for key in ("start", "end")}
+
+
+def checked_conditions(value: Any):
+    """Return the filters for classification and their comparison keys."""
     if type(value) is not dict or not {"time", "formats"} <= set(value):
         raise ValueError("condition fields missing")
     # conditions-v1: formats and extensions are null or {mode, include,
@@ -58,39 +71,24 @@ def conditions(value: Any):
         raise ValueError("unsupported conditions")
     result = {}
     if value["time"] is not None:
-        interval = value["time"]
-        if type(interval) is not dict or not {"start", "end"} <= set(interval):
-            raise ValueError("time fields missing")
-        if set(interval) - {"start", "end", "field", "relation", "endpoints"}:
-            raise ValueError("unsupported temporal fields")
-        for key, expected in (
-            ("field", "data_coverage"),
-            ("relation", "overlaps"),
-            ("endpoints", "inclusive"),
-        ):
-            if key in interval and interval[key] != expected:
-                raise ValueError("unsupported temporal semantics")
-        result["time"] = {key: interval[key] for key in ("start", "end")}
+        result["time"] = _time_endpoints(value["time"])
     result.update(groups)
-    validate_conditions(result)
-    return result
-
-
-def normalized(value: Any):
-    """Compare supported time bounds and format
-    groups using production predicates.
-    """
-    result = validate_conditions(conditions(value))
+    comparison = validate_conditions(result)
     for name in ("formats", "extensions", *CATALOG_FIELDS):
-        if name in result:
-            mode, include, exclude = result[name]
+        if name in comparison:
+            mode, include, exclude = comparison[name]
             # "all" over one value means "any"; group order has no meaning.
-            result[name] = (
+            comparison[name] = (
                 "any" if len(include) <= 1 else mode,
                 tuple(sorted(include)),
                 tuple(sorted(exclude)),
             )
-    return result
+    return result, comparison
+
+
+def normalized(value: Any):
+    """Compare date bounds and groups independently of spelling and order."""
+    return checked_conditions(value)[1]
 
 
 def _validate_outcome(expected: Mapping[str, Any]):
@@ -103,7 +101,7 @@ def _validate_outcome(expected: Mapping[str, Any]):
         or (status != "ok" and expected.get("topic_changed"))
     ):
         raise ValueError("invalid outcome")
-    conditions(expected)
+    checked_conditions(expected)
     if "topic_concepts" in expected:
         _topic_concepts(expected["topic_concepts"], status)
     _relevance_case(expected.get("relevance_case"), status)

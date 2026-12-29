@@ -31,7 +31,7 @@ from .contract import (
     OUTCOMES,
     UNRESOLVED,
     bind_plan,
-    conditions,
+    checked_conditions,
     normalized,
     plan_digest,
     review_judgments,
@@ -79,7 +79,7 @@ def _trace_limits(capture: Mapping[str, Any]):
 def _source_evidence(source: Mapping[str, Any], expected: Mapping[str, Any]):
     """Project coverage and condition labels from one source document."""
     projected = condition_fields(source)
-    coverage = card_coverage(source)
+    coverage = card_coverage(source, projected=projected)
     validate_temporal_coverage(coverage)
     parts = (
         classify_parts(
@@ -398,8 +398,7 @@ def check_turn(
     previous_state: Mapping[str, Any] | None,
 ):
     expected = turn["expected"]
-    expected_conditions = conditions(expected)
-    expected_normalized = normalized(expected)
+    expected_conditions, expected_normalized = checked_conditions(expected)
     reply = turn["response"]
     issues, ordered = [], []
     report = {"turn": number, "issues": issues, "cards": ordered}
