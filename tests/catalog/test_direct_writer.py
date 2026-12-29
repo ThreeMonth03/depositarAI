@@ -35,7 +35,7 @@ from depositarai.operations.catalog.errors import (
 from depositarai.operations.catalog.transport import OFF_INDEX, _operation
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.operations.shared.paths import repository_root
-from tests.catalog.test_verify_projection import make_bundle
+from tests.support.projection import make_bundle
 
 VECTOR = [1.0] + [0.0] * 767
 SHARDS = {"total": 1, "successful": 1, "failed": 0}

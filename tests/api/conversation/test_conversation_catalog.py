@@ -41,7 +41,7 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.coverage import dated_versions
 from depositarai.eligibility import EligibilityError
-from tests.api.conversation.test_file_quotes import entry
+from tests.api.conversation.fixtures.quotes import entry
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     IDS,

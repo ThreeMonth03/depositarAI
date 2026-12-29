@@ -10,7 +10,7 @@ from depositarai.api.conversation import file_quotes
 from depositarai.api.conversation.wire.types import ShownRecord
 from tests.support.dataset_fixtures import in_memory
 
-from .test_file_quotes import PONDS, entry
+from .fixtures.quotes import PONDS, entry
 
 
 @pytest.fixture
