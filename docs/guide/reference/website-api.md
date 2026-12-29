@@ -93,8 +93,9 @@ A 429 `busy` from `POST /api/turn` counts once the subject check has started. If
 reply has `X-Depositar-Turn-Charged: 1`, wait for the visitor to retry. Three automatic
 retries could charge one question four times. For an uncharged `busy`, the page waits
 for `Retry-After` and tries up to three more times.
-The rules are in [turn.ts] and [session.ts].
+The rules are in [turn.ts], [busy-retry.ts] and [session.ts].
 
 [public-schema.json]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/generated/public-schema.json
 [turn.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/turn.ts
+[busy-retry.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/busy-retry.ts
 [session.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/session.ts

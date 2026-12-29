@@ -39,9 +39,11 @@ Its last button is "Not relevant". Suppose that you want it to be a whole senten
 ## Change the text of a button
 
 The texts of the search page, also those of its buttons, stand in two files, one for each
-language. (Help and **Data and privacy** have files of their own, in `web/src/help` and
-`web/src/privacy`.) Every text has a name, and the name is the same in both files. So you go from
-the words on the screen to the name, and from the name to the two files.
+language: `web/src/locale-en.ts` and `web/src/locale-zh-tw.ts`. The folder of the same name beside
+each holds most texts about datasets, filters, places and the map. (Help and **Data and privacy**
+have files of their own, in `web/src/help` and `web/src/privacy`.) Every text has a name, and the name is the
+same in both languages. So you go from the words on the screen to the name, and from the name to
+the two files.
 
 1. Start a branch:
 
