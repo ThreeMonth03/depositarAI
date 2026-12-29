@@ -461,6 +461,22 @@ class RunbookTests(unittest.TestCase):
             link = text.index("(recovery.md#restore-the-previous-catalog)")
             self.assertIn("only after `checked`", text[link : link + 250])
 
+    def test_each_way_to_turn_the_refresh_off_takes_the_download_out(self):
+        # install refuses this file without the refresh.
+        found = set()
+        for page in PAGES.glob("*.md"):
+            text = page.read_text()
+            for part in re.split(r"\n(?=\||- |\d+\. |\n)", text):
+                words = " ".join(part.split())
+                if re.search(
+                    r"(?:write|set) `refresh: \{enabled: false", words
+                ):
+                    found.add(page.name)
+                    self.assertIn("take out `inputs.catalogDownload`", words)
+        self.assertLessEqual(
+            {"nightly-refresh.md", "update-the-site.md"}, found
+        )
+
     def test_operator_sources_use_helm_for_deployment_restarts(self):
         violations = {
             path.relative_to(ROOT).as_posix()

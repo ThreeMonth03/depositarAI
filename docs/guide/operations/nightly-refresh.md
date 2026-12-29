@@ -392,10 +392,12 @@ fails.
 [`install`](install.md#the-refresh-at-night) turns the refresh on with the first installation, as
 the example settings say. The refresh runs as your account, and its root is the folder of the site.
 
-- **Off:** write `refresh: {enabled: false}` into your settings, and start `install`. If visitors can
-  come in, add `withdrawals: manual`. The site keeps
-  its last catalog, and you can still [withdraw a dataset](withdraw-a-dataset.md) yourself.
-- **On again:** write `refresh: {enabled: true}`, and start `install`. If the site is from the time
+- **Off:** write `refresh: {enabled: false}` into your settings, and take out
+  `inputs.catalogDownload`, because only the refresh writes this file. If visitors can come in, add
+  `withdrawals: manual`. Then start `install`. The site keeps its last catalog, and you can still
+  [withdraw a dataset](withdraw-a-dataset.md) yourself.
+- **On again:** write `refresh: {enabled: true}`, put `inputs.catalogDownload` back if you had it,
+  and start `install`. If the site is from the time
   before there was this setting, first type the last two commands of [Install
   Kubernetes](install.md#install-kubernetes).
 
