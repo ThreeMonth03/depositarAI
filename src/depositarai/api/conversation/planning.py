@@ -436,10 +436,10 @@ def _for_its_search(
 
     It can be the search in force or an earlier one that comes back.
     """
-    read = value.read
+    read, roles = value.read, reply.roles
     if reply.base:
-        read = ReadMessage.read_again(turn, read, reply.base)
-    roles = fitted_roles(reply.roles, read.condition_mentions, read.state)
+        read, roles = ReadMessage.read_again(turn, read, roles, reply.base)
+    roles = fitted_roles(roles, read.condition_mentions, read.state)
     reply = searched_if_uncountable(
         turn.request, read, replace(reply, roles=roles)
     )

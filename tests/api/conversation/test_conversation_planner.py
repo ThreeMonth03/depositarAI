@@ -508,6 +508,58 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 )
                 self.assertEqual(notices, result["notices"])
 
+    def test_a_period_is_whole_in_the_search_that_returns(self):
+        """Without a year on the page, March to May is read as two months."""
+        maps = {"topic": "洪水圖", "time": {"start": "2019", "end": "2019"}}
+        dated = {"start": "2024", "end": "2024"}
+        may = ("2019-03", "2019-05")
+        day = ("2019-03-05", "2019-03-05")
+        for query, year, months, period in (
+            ("回到洪水圖，3月到5月就好", None, 2, may),
+            ("回到洪水圖，3月到5月就好", dated, 1, may),
+            ("back to 洪水圖, but only March to May", None, 2, may),
+            ("back to 洪水圖, but only March to May", dated, 1, may),
+            ("回到洪水圖，只要3月5日", None, 1, day),
+            ("回到洪水圖，只要3月5日", dated, 1, day),
+            ("回到洪水圖，3月到5月，CSV 就好", None, 2, may),
+        ):
+            with self.subTest(query=query, year=year):
+                keys = range(1, months + 1 + ("CSV" in query))
+                plan = {
+                    "kind": "refine",
+                    "topic": None,
+                    "back_to": 1,
+                    "roles": {str(key): "include" for key in keys},
+                }
+                result, _ = self.planned_turn(
+                    query,
+                    plan,
+                    state={"topic": "風速", "time": year},
+                    earlier_searches=[maps],
+                )
+                state = result["state"]
+                found = state["time"]["start"], state["time"]["end"]
+                self.assertEqual(period, found)
+                self.assertEqual("CSV" in query, bool(state["formats"]))
+                self.assertEqual([], result["notices"])
+
+    def test_two_roles_for_one_period_leave_it_open(self):
+        plan = {
+            "kind": "refine",
+            "topic": None,
+            "back_to": 1,
+            "roles": {"1": "include", "2": "exclude"},
+        }
+        maps = {"topic": "洪水圖", "time": {"start": "2019", "end": "2019"}}
+        result, _ = self.planned_turn(
+            "回到洪水圖，3月到5月就好",
+            plan,
+            state={"topic": "風速"},
+            earlier_searches=[maps],
+        )
+        self.assertEqual("2019", result["state"]["time"]["start"])
+        self.assertEqual(["未套用的條件：3月到5月。"], result["notices"])
+
     @patch.object(FacetLabels, "supports_place", True)
     def test_a_complete_request_after_an_unrelated_list_retrieves(self):
         result, _ = self.planned_turn(

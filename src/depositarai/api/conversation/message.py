@@ -26,7 +26,7 @@ from .agents import answer as agents
 from .agents.catalog_search import SEARCH_MODELS
 from .context import TurnContext
 from .flow import MessagePiece
-from .turn.mention_parts import Mention
+from .turn.mention_parts import Mention, numbered
 from .turn.mentions import read_mentions
 from .turn.period_mentions import committed_year
 from .turn.roles import (
@@ -87,21 +87,28 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
     def read_again(
         turn: TurnContext[TurnRequest],
         read: MessageReading,
+        roles: Mapping[str, str],
         state: SearchState,
-    ) -> MessageReading:
+    ) -> tuple[MessageReading, dict[str, str]]:
         """Read the message as a change of an earlier search.
 
-        3月 is then March of the year of that search. Each condition keeps its
-        number, because the plan names it by the number.
+        3月 is then March of the year of that search, and 3月到5月 is one
+        condition instead of two. It takes the role of the words it overlaps.
         """
         request = turn.request.model_copy(update={"state": state})
         again = ReadMessage._read(turn, request)
-        found = {item.span: item for item in again.condition_mentions}
-        mentions = tuple(
-            found.get(item.span, replace(item, values=()))
-            for item in read.condition_mentions
-        )
-        return again._replace(condition_mentions=mentions)
+        planned = numbered(read.condition_mentions)
+        fitting = {}
+        for key, item in numbered(again.condition_mentions).items():
+            start, end = item.span
+            given = {
+                role
+                for old, role in roles.items()
+                if planned[old].span[0] < end and start < planned[old].span[1]
+            }
+            if len(given) == 1:
+                fitting[key] = given.pop()
+        return again, fitting
 
     @staticmethod
     def _read(
