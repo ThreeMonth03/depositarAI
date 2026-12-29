@@ -81,15 +81,43 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
         turn.use_message(value)
         with observe_stage("Read"):
             ids = await references.reference(turn.settings, value.query)
-            facets = turn.retrieval.facets
-            bundle = facets.bundle
-            return "read", self.read_conditions(
-                value,
-                supports_place=facets.supports_place,
-                empty_choices=facets.empty_choices,
-                publisher_names=bundle.publishers.by_name if bundle else None,
-                reference_ids=ids or (),
-            )
+            return "read", self._read(turn, value, ids or ())
+
+    @staticmethod
+    def read_again(
+        turn: TurnContext[TurnRequest],
+        read: MessageReading,
+        state: SearchState,
+    ) -> MessageReading:
+        """Read the message as a change of an earlier search.
+
+        3月 is then March of the year of that search. Each condition keeps its
+        number, because the plan names it by the number.
+        """
+        request = turn.request.model_copy(update={"state": state})
+        again = ReadMessage._read(turn, request)
+        found = {item.span: item for item in again.condition_mentions}
+        mentions = tuple(
+            found.get(item.span, replace(item, values=()))
+            for item in read.condition_mentions
+        )
+        return again._replace(condition_mentions=mentions)
+
+    @staticmethod
+    def _read(
+        turn: TurnContext[TurnRequest],
+        request: TurnRequest,
+        reference_ids: tuple[str, ...] = (),
+    ):
+        facets = turn.retrieval.facets
+        bundle = facets.bundle
+        return ReadMessage.read_conditions(
+            request,
+            supports_place=facets.supports_place,
+            empty_choices=facets.empty_choices,
+            publisher_names=bundle.publishers.by_name if bundle else None,
+            reference_ids=reference_ids,
+        )
 
     @staticmethod
     def read_conditions(

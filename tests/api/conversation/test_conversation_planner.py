@@ -379,6 +379,41 @@ class ConversationHTTPTests(ConversationHTTPCase):
         removed = result["changes"]["removed"]
         self.assertEqual("2011", removed["time"]["start"])
 
+    def test_a_month_belongs_to_the_year_of_the_search_that_returns(self):
+        wind = {"topic": "風速", "time": {"start": "2024", "end": "2024"}}
+        maps = {
+            "topic": "洪水圖",
+            "time": {"start": "2019", "end": "2019"},
+            "formats": format_state(["CSV"]),
+        }
+        plan = {
+            "kind": "refine",
+            "topic": None,
+            "back_to": 1,
+            "roles": {"1": "include"},
+        }
+        for query, earlier, period, notices in (
+            ("回到洪水圖，只要3月", maps, "2019-03", []),
+            ("back to 洪水圖, but only March", maps, "2019-03", []),
+            # Without a year in that search, nobody knows which March it is.
+            (
+                "回到洪水圖，只要3月",
+                {"topic": "洪水圖"},
+                None,
+                ["未套用的條件：3月。"],
+            ),
+        ):
+            with self.subTest(query=query, period=period):
+                result, _ = self.planned_turn(
+                    query, plan, state=wind, earlier_searches=[earlier]
+                )
+                state = result["state"]
+                self.assertEqual("洪水圖", state["topic"])
+                self.assertEqual(
+                    period, state["time"] and state["time"]["start"]
+                )
+                self.assertEqual(notices, result["notices"])
+
     @patch.object(FacetLabels, "supports_place", True)
     def test_a_complete_request_after_an_unrelated_list_retrieves(self):
         result, _ = self.planned_turn(

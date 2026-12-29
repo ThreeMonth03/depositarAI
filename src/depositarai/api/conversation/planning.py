@@ -33,7 +33,7 @@ from .execute.shown_record import (
     earlier_search_notice,
 )
 from .flow import MessagePiece
-from .message import Judged, rejected
+from .message import Judged, ReadMessage, rejected
 from .turn.ask import (
     Before,
     PlannerRequest,
@@ -265,7 +265,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             return "about_a_dataset", Question(records, rank)
         if reply.kind == "record_question" or about_files:
             return "about_a_dataset", Question(records, rank or reply.record)
-        value = _from_earlier(value, reply)
+        value = _from_earlier(turn, value, reply)
         outcome = "count" if reply.kind in COUNT_KINDS else "planned"
         return outcome, PlannerDecision(value, reply)
 
@@ -426,11 +426,12 @@ async def _ask(turn: TurnContext, question: PlannerRequest, timeout: float):
         raise PlanUnavailableError(type(error).__name__) from error
 
 
-def _from_earlier(value: Judged, reply: Reply):
+def _from_earlier(turn: TurnContext[TurnRequest], value: Judged, reply: Reply):
     """Let the message change the earlier search that it returns to."""
     if reply.base is None:
         return value
-    return value._replace(read=value.read._replace(state=reply.base))
+    read = ReadMessage.read_again(turn, value.read, reply.base)
+    return value._replace(read=read)
 
 
 def _as_edit(reply: Reply, state: SearchState, edits_only: bool):
