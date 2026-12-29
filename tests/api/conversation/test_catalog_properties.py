@@ -17,6 +17,10 @@ from depositarai.api.conversation.execute.card_order import order_as_shown
 from depositarai.api.conversation.file_versions import filename_version
 from depositarai.api.conversation.message import MessageReading
 from depositarai.api.conversation.turn.ask import Reply
+from depositarai.api.conversation.turn.mention_parts import (
+    MAX_MENTIONS,
+    Mention,
+)
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
@@ -32,11 +36,24 @@ from depositarai.api.retrieval.conditions import (
     public_conditions,
 )
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.stages import (
+    DatasetSearchExplanation,
+    capture_stages,
+)
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.conditions import index_fields
+from depositarai.conditions.clock import normalize_context
 from depositarai.conditions.query import supplemental_formats
 from depositarai.eligibility import EligibilityError
-from tests.support.dataset_fixtures import condition_document, formats, result
+from tests.support.dataset_fixtures import (
+    condition_document,
+    csv_context,
+    evidence_document,
+    formats,
+    resource,
+    result,
+    upload,
+)
 from tests.support.sealed_catalog_fixture import evaluate
 
 SETTINGS = Settings("a" * 40, "b" * 64, Path("catalog"), Path("unused"))
@@ -308,6 +325,75 @@ def test_a_count_with_an_unwritten_subject_cannot_skip_a_place_choice():
     assert catalog_counts._count_decision(request, reading, plan) == "refuse"
 
 
+def test_a_count_cannot_silently_drop_one_of_the_numbered_conditions():
+    state = SearchState(topic="river")
+    request = TurnRequest(query="How many of these have PDF?", state=state)
+    pdf = Mention("formats", "PDF", ("PDF",))
+    roles = {str(n): "include" for n in range(1, MAX_MENTIONS + 1)}
+    reading = MessageReading(state, (pdf,) * MAX_MENTIONS, False)
+    scope = planning.count_scope(request, reading, Reply("count", roles=roles))
+    assert scope == SearchState(topic="river", formats=formats(["PDF"]))
+    del roles["1"]
+    assert (
+        planning.count_scope(request, reading, Reply("count", roles=roles))
+        is None
+    )
+    for role in ("remove", "unsure"):
+        single = reading._replace(condition_mentions=(pdf,))
+        plan = Reply("count", roles={"1": role})
+        assert planning.count_scope(request, single, plan) is None
+    missing = reading._replace(
+        condition_mentions=(Mention("formats", "file", ()),)
+    )
+    assert catalog_counts._count_decision(request, missing, plan) == "refuse"
+    place = Mention("place", "Tainan", ("county:67000",))
+    undecided = reading._replace(condition_mentions=(place,))
+    assert catalog_counts._count_decision(request, undecided, plan) == "search"
+    mixed = reading._replace(condition_mentions=(place, pdf))
+    plan = Reply("count", roles={"1": "unsure", "2": "remove"})
+    assert catalog_counts._count_decision(request, mixed, plan) == "refuse"
+
+
+@pytest.mark.parametrize(
+    ("query", "topic", "role", "expected"),
+    [
+        ("農曆2024年有幾筆水質資料集？", "水質", "include", None),
+        (
+            "How many datasets about river in Tainan?",
+            "river in Tainan",
+            "include",
+            None,
+        ),
+        ("How many water datasets have CSV?", "water", "topic", None),
+        ("How many water datasets not in Taipei?", "water", "exclude", None),
+        (
+            "How many water datasets near Sun Moon Lake?",
+            "water",
+            "include",
+            SearchState(topic="Sun Moon Lake water", place="near:10008090"),
+        ),
+        (
+            "How many of these have format: PDF?",
+            None,
+            "only",
+            SearchState(topic="water", formats=formats(["PDF"])),
+        ),
+    ],
+)
+def test_a_count_needs_every_condition_and_the_whole_subject(
+    query, topic, role, expected
+):
+    state = (
+        SearchState(topic="water", formats=formats(["CSV"]))
+        if not topic
+        else SearchState()
+    )
+    request = TurnRequest(query=query, state=state)
+    reading = MessageReading(state, read_mentions(query), False)
+    reply = Reply("count", topic=topic, roles={"1": role})
+    assert planning.count_scope(request, reading, reply) == expected
+
+
 def test_file_editions_keep_a_family_but_cannot_invent_a_date():
     legacy = "2020-01-01"
     name = "tide_２０２４-０２-２９_v1.csv"
@@ -321,19 +407,21 @@ def test_reference_count_reads_only_the_named_datasets():
     bundle, withdrawn = _catalog([(["CSV"], None, None, False)] * 20)
     keys = list(bundle.by_id)
     withdrawn.add(keys[1])
-    topic = periods.CountTopic(reference_ids=(keys[0], keys[1], keys[0]))
+    topic = periods.CountTopic(
+        forms=("unrelated",), reference_ids=(keys[0], keys[1], keys[0])
+    )
+    state = SearchState(formats=formats(["CSV"]))
     with (
         _sealed((bundle, withdrawn)),
         patch.object(periods, "_total", wraps=periods._total) as total,
         patch.object(
-            periods.CountTopic, "matches", side_effect=topic.matches
-        ) as matches,
+            periods, "condition_parts", wraps=periods.condition_parts
+        ) as checks,
     ):
-        periods.count_catalog(
-            SETTINGS, SearchState(), topic, "count", 1, "reference"
-        )
+        periods.count_catalog(SETTINGS, state, topic, "count", 1, "reference")
     total.assert_called_once_with(1, 0, "reference", 1)
-    assert matches.call_count <= 1
+    checks.assert_called_once()
+    assert checks.call_args.args[0] == keys[0]
 
 
 def test_opening_a_reference_count_keeps_one_card_per_eligible_owner():
@@ -389,6 +477,25 @@ def test_count_checks_conditions_only_on_topic_matches():
             "",
         )
     assert checks.call_count == 1
+
+
+def test_a_withdrawn_record_in_the_explanation_never_counts():
+    catalog = _catalog(
+        [(["CSV"], None, None, True), (["CSV"], None, None, False)]
+    )
+    key = next(iter(catalog[1]))
+    catalog[0].by_id[key].update(content="", important_content="")
+    state = SearchState(browse=True, formats=formats(["CSV"]))
+    with _sealed(catalog), capture_stages(True) as trace:
+        target = DatasetSearchExplanation(key)
+        trace.explanation = target
+        _, total = periods.count_catalog(
+            SETTINGS, state, periods.CountTopic(), "count", 1, "CSV"
+        )
+    assert total == 1
+    assert target.withdrawn
+    assert target.counted is None
+    assert target.parts == {"formats": "match"}
 
 
 def _edit(state, edit):
@@ -544,6 +651,14 @@ def test_a_restored_record_invalidates_the_count_and_its_page():
         patch.object(periods, "withdrawals", side_effect=[hidden, visible]),
         pytest.raises(EligibilityError),
     ):
+        periods.count_catalog(
+            SETTINGS, state, periods.CountTopic(), "count", 1, ""
+        )
+    with (
+        _sealed(catalog),
+        patch.object(periods, "withdrawals", side_effect=[hidden, visible]),
+        pytest.raises(EligibilityError),
+    ):
         periods.count_catalog(SETTINGS, state, topic, "count", 1, "River")
     with (
         _sealed(catalog),
@@ -569,6 +684,128 @@ def test_a_restored_record_invalidates_the_count_and_its_page():
             )
             is None
         )
+
+
+def test_count_rechecks_each_snapshot_component_independently():
+    catalog = _catalog([(["CSV"], None, None, False)] * 3)
+    bundle, excluded = catalog
+    first, second, third = bundle.by_id
+    bundle.by_id[first]["metadata_modified"] = "2026-10-01T00:00:00"
+    state = SearchState(topic="River", formats=formats(["CSV"]))
+    request = ConditionEditRequest(state=state, edit={"op": "repeat"}, top_k=2)
+    selection = CountSelection(
+        scope=state,
+        forms=["River"],
+        reference=False,
+        quoted=[],
+        basis="CSV",
+        lang=1,
+    )
+    topic = periods.CountTopic(selection.forms)
+    with _sealed(catalog):
+        scan = periods.scan_count(
+            SETTINGS,
+            state,
+            topic,
+            periods.CountSummary("count", 1, "CSV"),
+            limit=2,
+        )
+        assert scan.identifiers == [first, third]
+        assert scan.confirmed == 3
+        assert scan.excluded == excluded
+
+    changed = replace(
+        bundle, manifest_sha256="c" * 64, documents=bundle.documents[1:]
+    )
+    for later in ((changed, set()), (bundle, {first})):
+        with _sealed(later):
+            page, notice = periods.browse_count(
+                SETTINGS, request, selection, "test", None, topic, scan
+            )
+        assert _ids(page) == [third, second]
+        assert page.condition_counts.match == page.candidate_count == 2
+        assert not page.more_relevant
+        assert notice == "2 datasets match: CSV."
+        assert page.filter_scope == "catalog_selection"
+
+
+def test_a_count_uses_the_requested_area_even_if_a_search_would_prefer_it():
+    bundle, withdrawn = _catalog([(["CSV"], None, None, False)] * 2)
+    first, second = bundle.by_id
+    bundle.condition_metadata[first]["extent"] = {
+        "provenance": "inferred_region",
+        "codes": ["67000310"],
+    }
+    bundle.condition_metadata[second]["extent"] = {
+        "provenance": "inferred_region",
+        "codes": ["63000010"],
+    }
+    state = SearchState(topic="river", place="prefer:67000")
+    with _sealed((bundle, withdrawn)):
+        scan = periods.scan_count(
+            SETTINGS,
+            state,
+            periods.CountTopic(("river",)),
+            periods.CountSummary("count", 1, "Tainan"),
+            limit=2,
+        )
+        assert scan.identifiers == [first]
+        assert scan.confirmed == 1
+
+
+def test_empty_groups_cannot_supply_a_publisher_or_year():
+    catalog = _catalog([(["PDF"], "2020", "2020", False)])
+    state = SearchState(browse=True, formats=formats(["CSV"]))
+    with _sealed(catalog):
+        for kind in ("count", "years", "top_publisher"):
+            answer, total = periods.count_catalog(
+                SETTINGS, state, periods.CountTopic(), kind, 1, "CSV"
+            )
+            assert total == 0
+            assert answer == "No dataset matches: CSV."
+
+
+def test_a_count_card_explains_its_file_and_town_matches():
+    bundle, withdrawn = _catalog([(["CSV"], "2024", "2024", False)])
+    key = next(iter(bundle.by_id))
+    doc = bundle.by_id[key]
+    name = "river_2024.csv"
+    doc["url"] = result(1, 1.0)["url"]
+    doc["resource_context"] = [csv_context(doc["url"], key, name, ["level"])]
+    metadata = evidence_document(
+        resource(upload(name), "PDF", "CSV"), start="2024", end="2024"
+    )
+    metadata["extent"] = {
+        "provenance": "inferred_region",
+        "codes": ["65000100"],
+    }
+    bundle.condition_metadata[key] = metadata
+    display = {
+        key: {"resources": [{"id": key, "name": name, "description": ""}]}
+    }
+    state = SearchState(
+        browse=True,
+        formats=formats(["CSV"]),
+        time={"start": "2024", "end": "2024"},
+        place="county:65000100",
+    )
+    request = ConditionEditRequest(state=state, edit={"op": "repeat"})
+    count = CountSelection(
+        scope=state, forms=[], reference=False, quoted=[], basis="CSV", lang=1
+    )
+    with _sealed((replace(bundle, display=display), withdrawn)):
+        context = normalize_context(
+            {"reference_time": "2024-05-01T00:00:00Z", "timezone": "UTC"}
+        )
+        page, _ = periods.browse_count(
+            SETTINGS, request, count, "test", context, periods.CountTopic()
+        )
+    assert page.context_used.model_dump() == context
+    card = page.cards[0]
+    assert card.place_relation == "town"
+    assert card.format_match.name == name
+    assert card.format_match.reason == "read"
+    assert [file.name for file in card.matched_resources] == [name]
 
 
 def test_an_unknown_only_page_keeps_the_warning():

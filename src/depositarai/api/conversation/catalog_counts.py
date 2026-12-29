@@ -323,10 +323,9 @@ def _count_decision(
         return scope
     if topic is None or _needs_search(query, read, reply, topic):
         return "search"
-    saved = request.previous_count if within and not reply.base else None
-    if within and saved:
-        within = _replace_counted_fields(saved, within, scope, read, reply)
-    return _CountScope(scope, within, quoted, saved)
+    return _continue_count(
+        _CountScope(scope, within, quoted), request.previous_count, read, reply
+    )
 
 
 def _search_to_count_in(
@@ -337,14 +336,16 @@ def _search_to_count_in(
     return None
 
 
-def _replace_counted_fields(
-    saved: CountSelection,
-    within: SearchState,
-    scope: SearchState,
+def _continue_count(
+    scope: _CountScope,
+    saved: CountSelection | None,
     read: MessageReading,
     reply: Reply,
 ):
-    """Keep the original limits and any explicit intersection."""
+    """Replace only limits added by counts on the search still in force."""
+    within = scope.within
+    if not within or not saved or reply.base:
+        return scope
     slots = planner_slots(read.condition_mentions, read.state)
     together = {
         item.field
@@ -352,13 +353,13 @@ def _replace_counted_fields(
         if reply.roles[key] == "also" or item.cue in {"added", "together"}
     }
     for field in saved.added_fields:
-        if field in together or not getattr(scope, field):
+        if field in together or not getattr(scope.filters, field):
             continue
         if field == "place":
             within = within.with_place(None)
         else:
             within = within.updated({field: None})
-    return within
+    return scope._replace(within=within, saved=saved)
 
 
 def _needs_search(query: str, read: MessageReading, reply: Reply, topic: str):
@@ -537,9 +538,7 @@ async def _count_forms(turn: TurnContext[TurnRequest], count: _CountScope):
     topic = _unquoted(count.filters.topic)
     if not topic:
         return (), False
-    core = topic
-    if not whole_quotation(topic, count.quoted):
-        core = phrase_core(topic, count.quoted)
+    core = phrase_core(topic, count.quoted)
     translated = (
         () if turn.settings.literal_search else await topic_forms(turn, core)
     )
@@ -620,7 +619,7 @@ def _filters_basis(state: SearchState, lang: int):
     if state.time:
         yield _period_basis(state.time, lang)
     if state.place:
-        area = state.place.replace("prefer:", "county:")
+        area = state.place
         name = area_label(area)
         if lang and area.startswith("county:"):
             _, english = area_names(area.partition(":")[2])

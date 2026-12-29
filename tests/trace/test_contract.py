@@ -104,6 +104,62 @@ class EventTests(unittest.TestCase):
         )
         validate_event(value)
 
+    def test_an_empty_message_restores_only_a_topicless_browse(self):
+        value = event(1, score=None)
+        value["input"]["query"] = ""
+        plan = value["execution"]["plan"]
+        value["execution"]["plan"] = None
+        with self.assertRaisesRegex(ValueError, "trace_query_missing"):
+            validate_event(value)
+        value["execution"]["plan"] = plan
+        search = value["output"]["search"]
+        search.update(
+            ranking="catalog-selection",
+            rerank_status="not_run",
+            filter_scope="catalog_selection",
+        )
+        with self.assertRaisesRegex(ValueError, "trace_query_missing"):
+            validate_event(value)
+        value["execution"]["plan"].update(topic=None, browse=True)
+        for state in (value["state_after"], value["output"]["state"]):
+            state.update(topic="", browse=True)
+        validate_event(value)
+        search.update(
+            ranking="opensearch-haystack-rrf", rerank_status="disabled"
+        )
+        with self.assertRaisesRegex(ValueError, "trace_query_missing"):
+            validate_event(value)
+        value["output"]["search"] = None
+        with self.assertRaisesRegex(ValueError, "trace_query_missing"):
+            validate_event(value)
+
+    def test_only_a_catalog_selection_can_be_a_count_page(self):
+        value = event(1, score=None)
+        output = value["output"]
+        search = output["search"]
+        for reason in ("catalog_count_page", "catalog_count"):
+            with self.subTest(reason=reason):
+                output.update(reason=reason, search=search, status="ok")
+                search.update(
+                    ranking="opensearch-haystack-rrf",
+                    rerank_status="disabled",
+                    filter_scope="index_prefilter",
+                )
+                with self.assertRaisesRegex(ValueError, "invalid_count_page"):
+                    validate_event(value)
+                search.update(
+                    ranking="catalog-selection",
+                    rerank_status="not_run",
+                    filter_scope="catalog_selection",
+                )
+                validate_event(value)
+                output["status"] = "unavailable"
+                with self.assertRaisesRegex(ValueError, "invalid_count_page"):
+                    validate_event(value)
+        output.update(reason="catalog_count_page", status="ok", search=None)
+        with self.assertRaisesRegex(ValueError, "invalid_count_page"):
+            validate_event(value)
+
     def test_events_with_and_without_a_ranking_are_readable(self):
         rounded = event(2)
         rounded["timing_ms"]["backend_total"] = 0.0

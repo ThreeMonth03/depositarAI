@@ -364,6 +364,15 @@ class FileReferenceTests(SealedSearch):
         count = self.runner.run(self.engine.turn(question, "count"))
         self.assertIn("1 dataset matches", count.followup_notice)
         selection = count.count_selection
+        self.assertTrue(selection.reference)
+        self.assertIn(self.filename, selection.basis)
+        self.assertEqual([self.owners[1]], ids(count))
+        self.assertIn("dataset reference", count.followup_notice)
+        follow_up = TurnRequest(
+            query="How many of these?",
+            state=count.state,
+            previous_count=selection,
+        )
         opening = ConditionEditRequest(
             state=question.state,
             edit={"op": "restore", "state": selection.scope},
@@ -380,8 +389,15 @@ class FileReferenceTests(SealedSearch):
         page = self.runner.run(self.engine.turn(opening, "page"))
         self.assertEqual([self.owners[0]], ids(page))
         self.assertEqual(count.followup_notice, page.followup_notice)
+        self.backend.plan = {"kind": "count"}
+        later = self.runner.run(self.engine.turn(follow_up, "later"))
+        self.assertEqual([self.owners[0]], ids(later))
 
         self.publish({"station-0": {}, "station-1": {}})
+        self.backend.plan = {"kind": "count"}
+        lost = self.runner.run(self.engine.turn(follow_up, "lost"))
+        self.assertEqual("unavailable", lost.status)
+        self.assertIsNone(lost.search)
         missing = self.runner.run(self.engine.turn(opening, "missing"))
         self.assertIsNone(missing.search)
         self.assertEqual("clarification_required", missing.status)

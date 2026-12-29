@@ -250,6 +250,66 @@ class PublicModelTests(unittest.TestCase):
                 asyncio.run(api.turn(request.model_dump()))
         post.assert_not_awaited()
 
+    def test_count_recovery_binds_both_digests_in_order(self):
+        api = Upstream(SETTINGS)
+        info = {
+            "catalog_manifest_sha256": "a" * 64,
+            "eligibility": {"sha256": "b" * 64},
+        }
+        with patch.object(api, "_version", return_value=info):
+            snapshot = asyncio.run(api.catalog_snapshot())
+            self.assertEqual(("a" * 64, "b" * 64), snapshot)
+            info["eligibility"] = None
+            self.assertIsNone(asyncio.run(api.catalog_snapshot()))
+
+    def test_a_follow_up_cannot_borrow_a_different_counts_filters(self):
+        count = _count()
+        session = Session(expires=1, state=count.scope, current_count=count)
+        turn = session.previous_turn()
+        request = TurnRequest(query="How many?", state=count.scope, **turn)
+        self.assertEqual(count, request.previous_count)
+        with self.assertRaisesRegex(ValidationError, "saved search"):
+            TurnRequest(
+                query="How many?", state=SearchState(topic="Rain"), **turn
+            )
+
+    def test_only_the_latest_contract_can_continue_a_count(self):
+        api = Upstream(SETTINGS)
+        count = _count().model_copy(
+            update={
+                "kind": "years",
+                "translation_failed": True,
+                "added_fields": ["formats"],
+            }
+        )
+        turn = TurnRequest(
+            query="How many?", state=count.scope, previous_count=count
+        ).model_dump()
+        edit = ConditionEditRequest(
+            state=count.scope, edit={"op": "repeat"}, count_selection=count
+        ).model_dump()
+        for version in (39, 40):
+            with (
+                self.subTest(version=version),
+                patch.object(api, "_contract", return_value=version),
+            ):
+                sent = asyncio.run(api._turn_payload(turn))
+                selection = asyncio.run(api._turn_payload(edit))[
+                    "count_selection"
+                ]
+                if version == 39:
+                    self.assertNotIn("previous_count", sent)
+                    self.assertEqual(_count().model_dump(), selection)
+                    self.assertEqual(
+                        _count(), CountSelection.model_validate(selection)
+                    )
+                else:
+                    self.assertEqual(
+                        count.model_dump(), sent["previous_count"]
+                    )
+                    self.assertEqual(count.model_dump(), selection)
+                self.assertEqual(count.model_dump(), edit["count_selection"])
+
     def test_a_filter_change_cannot_reuse_the_old_count(self):
         count = _count()
         edit = {"op": "remove", "group": "formats_include"}
@@ -270,6 +330,9 @@ class PublicModelTests(unittest.TestCase):
         with self.assertRaises(SessionError):
             session.saved_search(1)
         self.assertIsNone(session.saved_search(2).retrieval_text)
+        self.assertEqual(
+            session.pending_count, session.saved_search(2).count_selection
+        )
 
     def test_a_count_answer_after_withdrawal_has_no_open_action(self):
         session = Session(expires=1, deletion_status="complete")
@@ -284,6 +347,10 @@ class PublicModelTests(unittest.TestCase):
         _settle(session, reply, TurnRequest(query="How many?"))
         self.assertIsNone(session.pending_count)
         self.assertNotIn("count_version", _project_result(session, reply))
+        with self.assertRaisesRegex(ValidationError, "only a count"):
+            TurnResponse.model_validate(
+                reply.model_dump() | {"status": "clarification_required"}
+            )
 
     def test_only_a_page_with_a_total_depends_on_the_whole_catalog(self):
         """Any other page can come back while its own datasets are shown."""

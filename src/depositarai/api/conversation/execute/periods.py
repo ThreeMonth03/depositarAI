@@ -580,13 +580,6 @@ class CountTopic:
     def patterns(self):
         return topic_patterns(self.forms, quoted=self.quoted)
 
-    def matches(self, doc: Mapping[str, Any]):
-        if self.reference_ids:
-            return doc["dataset_id"] in self.reference_ids
-        # The answer names the title and description as its basis.
-        # "Water" in extracted file text alone cannot count toward it.
-        return not self.forms or mentions_topic(doc, self.patterns)
-
 
 @dataclass(frozen=True)
 class CountScan:
@@ -793,10 +786,13 @@ def _candidates(
             for key in dict.fromkeys(topic.reference_ids)
             if key in bundle.by_id
         )
+        # The verified owners already settle the subject.
+        topic = None
     for row in documents:
         key = row["dataset_id"]
+        # A word in extracted file text alone cannot count toward the total.
         if key in excluded or (
-            topic and topic.forms and not topic.matches(row)
+            topic and topic.forms and not mentions_topic(row, topic.patterns)
         ):
             continue
         if not groups:
