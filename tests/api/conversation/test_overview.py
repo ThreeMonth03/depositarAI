@@ -15,13 +15,13 @@ from depositarai.api.shared.stages import (
     capture_stages,
 )
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
-from tests.api.conversation.test_conversation_backend import (
+from tests.support.dataset_fixtures import (
+    IDS,
+)
+from tests.support.model_requests import (
     ADDRESS,
     OurModel,
     request_body,
-)
-from tests.support.dataset_fixtures import (
-    IDS,
 )
 from tests.support.overview_fixtures import (
     FakePlanner,

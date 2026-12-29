@@ -25,7 +25,7 @@ from depositarai.operations.evaluation.planner_cases import (
 from depositarai.quality.evaluator import evaluate
 from depositarai.trace.quality import capture
 from depositarai.trace.store import TraceStore
-from tests.api.conversation.test_conversation_backend import OurModel
+from tests.support.model_requests import OurModel
 
 from .fixtures import (
     CSV,

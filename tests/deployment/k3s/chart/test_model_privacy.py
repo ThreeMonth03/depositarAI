@@ -32,9 +32,9 @@ from depositarai.website_backend.visitor_data import (
 )
 from tests.api.conversation.fixtures.agents import DONE, Site
 from tests.api.conversation.fixtures.quotes import PONDS, entry
-from tests.api.conversation.test_conversation_backend import OurModel
 from tests.api.shared.test_model_service import completion
 from tests.support.dataset_fixtures import formats, in_memory, planner_reply
+from tests.support.model_requests import OurModel
 from tests.support.projection import make_bundle
 from tests.support.web_support import SETTINGS
 

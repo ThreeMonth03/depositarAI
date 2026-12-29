@@ -29,8 +29,8 @@ from depositarai.website_backend.sessions import (
 )
 from depositarai.website_backend.settings import WebSettings
 from tests.api.conversation.fixtures.agents import Echo, Site, use
-from tests.api.conversation.test_conversation_backend import OurModel, dispatch
 from tests.support.asgi_client import ASGITestClient
+from tests.support.model_requests import OurModel, dispatch
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
 TITLE = {"zh": "單位換算", "en": "Unit converter"}

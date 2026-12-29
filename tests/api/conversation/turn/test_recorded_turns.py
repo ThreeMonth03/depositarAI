@@ -28,16 +28,16 @@ from depositarai.api.conversation.wire.types import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.json_schema import matches_schema
 from depositarai.transport.http import HTTPRequest
-from tests.api.conversation.test_conversation_backend import (
-    OurModel,
-    dispatch,
-    request_body,
-)
 from tests.support.dataset_fixtures import (
     IDS,
     SHOWN_RECORDS,
     ConversationFixture,
     browse_bundle,
+)
+from tests.support.model_requests import (
+    OurModel,
+    dispatch,
+    request_body,
 )
 
 TURNS = [

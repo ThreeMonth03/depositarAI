@@ -1,0 +1,268 @@
+"""Check which planner replies cause a second request, and what counts then."""
+
+import json
+from unittest.mock import patch
+
+from depositarai.api.conversation import planning
+from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.retrieval.facets import FacetLabels
+from depositarai.api.shared.admission import Busy
+from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+from depositarai.http_server.app_events import AppEventSink
+from tests.support.dataset_fixtures import PLAN, FixtureError
+from tests.support.model_requests import OurModel, dispatch
+
+from .fixtures import CENSUS, PlannerHTTPCase, PlanningCase, planner_requests
+
+UNCHANGED = [MESSAGES["search_unchanged"]]
+
+
+def shown_in(messages):
+    return [message["shown"] for message in messages]
+
+
+class ConversationHTTPTests(PlannerHTTPCase):
+    def second_tries(self):
+        return [sent["second_try"] for sent in planner_requests(self.backend)]
+
+    def test_a_second_plan_is_counted_on_the_turn(self):
+        with patch.object(AppEventSink, "submit") as submit:
+            self.planned_turn(
+                "只要冬天飛來的",
+                {"kind": "refine", "topic": CENSUS},
+                {"kind": "refine", "topic": "冬天飛來"},
+            )
+        (call,) = submit.call_args_list
+        row = call.args[0].fields(False)
+        self.assertEqual("topic from elsewhere", row["planner_retry_reason"])
+        self.assertEqual(
+            {"attempts": 2, "queue_ms": None, "service_ms": None},
+            row["model_calls"]["planner"],
+        )
+
+    def test_a_reply_outside_the_schema_keeps_the_titles(self):
+        value, asked = self.planned_turn(
+            "只要冬天飛來的",
+            {
+                "kind": "refine",
+                "topic": "火山",
+                "place": "x",
+                "outside_schema": True,
+            },
+            {"kind": "refine", "topic": "冬天飛來的水鳥"},
+        )
+        self.assertEqual([{"1": CENSUS}] * 2, shown_in(asked))
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual("冬天飛來的水鳥", value["state"]["topic"])
+
+    def test_a_reply_that_is_cut_off_gets_a_second_try(self):
+        """The model may think until its limit and never reach the reply."""
+        value, asked = self.planned_turn(
+            "只要冬天飛來的",
+            {"error": "planner_incomplete"},
+            {"kind": "refine", "topic": "冬天飛來"},
+        )
+        self.assertEqual([{"1": CENSUS}] * 2, shown_in(asked))
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual("水鳥 冬天飛來", value["state"]["topic"])
+        self.assertEqual("2011", value["state"]["time"]["start"])
+
+    def test_empty_and_cut_off_plans_get_the_same_second_request(self):
+        attempts = []
+        for reason, text in (("stop", ""), ("length", '{"kind":')):
+            model = OurModel(text, done_reason=reason)
+            call = self.backend.call
+
+            async def answer(operation, payload, timeout):
+                if operation == "conversation_plan":
+                    return dispatch(operation, payload, model)
+                return await call(operation, payload, timeout)
+
+            with patch.object(self.backend, "call", answer):
+                value = self.send(query="找氣候 CSV").json()
+            self.assertEqual("plan_unavailable", value["reason"])
+            first, second = [json.loads(body) for _, body in model.requests]
+            self.assertEqual(first["messages"][1:], second["messages"][1:])
+            self.assertEqual(first["format"], second["format"])
+            self.assertEqual(first["options"], second["options"])
+            self.assertIn(
+                "Write one complete JSON",
+                second["messages"][0]["content"],
+            )
+            attempts.append(second)
+        self.assertEqual(*attempts)
+
+    def test_a_failing_second_call_does_not_lose_the_first_reply(self):
+        reworded = {
+            **PLAN,
+            "topic": "winter shorebird census",
+            "roles": {"2014-2016": "include"},
+        }
+        nothing = {"kind": "refine", "topic": None}
+        for failure in (BackendTimeout(), BackendFailure(), Busy()):
+            with self.subTest(failure=type(failure).__name__):
+                value, _ = self.planned_turn(
+                    "lapwing counts, 2014-2016",
+                    reworded,
+                    failure,
+                    state={},
+                    shown=(),
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual("lapwing counts", value["state"]["topic"])
+                self.assertIsNotNone(value["state"]["time"])
+                value, _ = self.planned_turn("只要冬天的", nothing, failure)
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(UNCHANGED, value["notices"])
+                # A title may have steered a topic from elsewhere.
+                value, _ = self.planned_turn(
+                    "只要冬天的", {**nothing, "topic": CENSUS}, failure
+                )
+                self.assertEqual("unavailable", value["status"])
+
+    def test_a_refinement_without_a_change_is_asked_about_once_more(self):
+        """No phrase has a number, so 冬天 can't be a condition."""
+        nothing = {"kind": "refine", "topic": None}
+        copied = {"kind": "refine", "topic": CENSUS}
+        broken = {"error": "planner_incomplete"}
+        for query, second, topic, notices in (
+            ("只要冬天的", {**nothing, "topic": "冬天"}, "水鳥 冬天", []),
+            # The first reply counts if the second one is no better.
+            ("謝謝", nothing, "水鳥", UNCHANGED),
+            ("謝謝", {"kind": "clarify"}, "水鳥", UNCHANGED),
+            ("謝謝", {"kind": "record_question"}, "水鳥", UNCHANGED),
+            ("great, thanks", broken, "水鳥", UNCHANGED),
+            ("不要簡報", copied, "水鳥", ["未套用的條件：排除 簡報。"]),
+        ):
+            with self.subTest(query, second=second):
+                value, asked = self.planned_turn(query, nothing, second)
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(topic, value["state"]["topic"])
+                self.assertEqual("2011", value["state"]["time"]["start"])
+                self.assertEqual(notices, value["notices"])
+                # The titles weren't in doubt.
+                self.assertEqual([{"1": CENSUS}] * 2, shown_in(asked))
+                self.assertEqual([None, "unchanged"], self.second_tries())
+
+    def test_retaining_the_year_needs_no_notice(self):
+        for query in ("same year", "年份照舊"):
+            with self.subTest(query=query):
+                value, _ = self.planned_turn(
+                    query, {"kind": "refine", "topic": None}
+                )
+                self.assertEqual([], value["notices"])
+
+    def test_other_messages_are_not_asked_about_again(self):
+        """A condition can be the change, and 再找找看 says nothing."""
+        nothing = {"kind": "refine", "topic": None}
+        for query, plan in (
+            ("只要 PDF", {**nothing, "roles": {"1": "only"}}),
+            ("冬天的，2012 年", {**nothing, "roles": {"1": "unsure"}}),
+            ("再找找看", nothing),
+            ("ok", nothing),
+            ("水鳥", nothing),
+        ):
+            with self.subTest(query):
+                value, asked = self.planned_turn(query, plan)
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(1, len(asked))
+
+
+class PlanningBoundaryTests(PlanningCase):
+    def test_a_forgotten_subject_gets_one_more_question(self):
+        for query, topic, roles in (
+            (
+                "2015年以後的土地利用圖，2018年的不要",
+                "土地利用圖",
+                {"1": "from", "2": "exclude"},
+            ),
+            (
+                "2017年的人口統計，CSV",
+                "人口統計",
+                {"1": "include", "2": "include"},
+            ),
+            ("CSV only, river levels", "river levels", {"1": "only"}),
+        ):
+            with self.subTest(query=query):
+                first = {"kind": "new_search", "roles": roles}
+                value = self.scripted_turn(
+                    query, first, {**first, "topic": topic}, first_search=True
+                )
+                before, after = planner_requests(self.backend)
+                self.assertIsNone(before["second_try"])
+                self.assertEqual("no_topic", after["second_try"])
+                self.assertEqual(before["message"], after["message"])
+                self.assertEqual(topic, value.state.topic)
+                self.assertFalse(value.state.browse)
+
+    def test_only_a_second_reply_with_a_topic_replaces_the_first(self):
+        first = {"kind": "new_search", "roles": {"CSV": "include"}}
+        for second in (
+            {**first, "roles": {"CSV": "unsure"}},
+            {**first, "topic": "unrelated"},
+            {"kind": "unsafe"},
+            {"kind": "clarify"},
+            {"error": "planner_incomplete"},
+            BackendTimeout(),
+        ):
+            with self.subTest(second=second):
+                value = self.scripted_turn(
+                    "CSV, river levels", first, second, first_search=True
+                )
+                self.assertEqual("ok", value.status)
+                self.assertTrue(value.state.browse)
+                self.assertEqual(["CSV"], value.state.formats.include)
+
+    def test_without_time_for_a_second_question_the_first_plan_counts(self):
+        with patch.object(planning, "_left", return_value=0):
+            value = self.scripted_turn(
+                "CSV, river levels",
+                {"kind": "new_search", "roles": {"CSV": "include"}},
+                first_search=True,
+            )
+        self.assertTrue(value.state.browse)
+
+    def test_edits_and_amounts_are_no_reason_to_ask_again(self):
+        for query in (
+            "只要2009年移除就好",
+            "只要2015年刪掉就好",
+            "只要 CSV，至少 6200 筆",
+            "2015年以後，不要PDF",
+            "Only CSV, at least 500 records",
+        ):
+            with self.subTest(query=query):
+                self.scripted_turn(
+                    query, {"kind": "new_search"}, first_search=True
+                )
+                self.assertEqual(1, len(planner_requests(self.backend)))
+
+    def test_a_second_try_never_repeats_the_request(self):
+        plan = {"kind": "refine", "roles": {"1": "include", "2": "include"}}
+        with (
+            patch.object(
+                planning,
+                "_retry_options",
+                lambda _, titles, __: planning._Try(titles),
+            ),
+            self.assertRaisesRegex(FixtureError, "repeats the first"),
+        ):
+            self.scripted_turn("Sorry, Taipei 2020", plan, plan)
+
+    @patch.object(FacetLabels, "supports_place", True)
+    def test_open_periods_get_a_second_read(self):
+        for query, topic in (
+            ("Tainan rain since 2014", "rain"),
+            ("臺南 2014 年以後的雨量", "雨量"),
+        ):
+            with self.subTest(query=query):
+                roles = {"1": "include", "2": "from"}
+                result = self.scripted_turn(
+                    query,
+                    {"kind": "record_question", "roles": roles},
+                    {"kind": "new_search", "roles": roles, "topic": topic},
+                )
+                state = result.state.model_dump()
+                self.assertEqual(topic, state["topic"])
+                self.assertEqual("prefer:67000", state["place"])
+                self.assertEqual({"start": "2014", "end": None}, state["time"])
+                self.assertIsNone(state["formats"])
