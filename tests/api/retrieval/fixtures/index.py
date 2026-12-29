@@ -41,6 +41,7 @@ class IndexCase(unittest.TestCase):
             by_id={IDS[0]: self.doc},
             bundle_id="a" * 64,
             manifest_sha256="b" * 64,
+            recipe_version=6,
             condition_metadata={IDS[0]: condition_document("2025", "2025")},
             embedding_identity=None,
         )
@@ -105,6 +106,7 @@ class RecallCase(unittest.TestCase):
             by_id={row["dataset_id"]: row for row in documents},
             bundle_id="a" * 64,
             manifest_sha256="b" * 64,
+            recipe_version=6,
             condition_metadata=metadata,
         )
         self.indexed = list(indexed_documents(self.bundle))

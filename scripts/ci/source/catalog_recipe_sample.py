@@ -128,6 +128,7 @@ def sample(*, version: int):
         remarks="Daily readings",
         process_step="Calibrated before use",
         keywords=["rainfall"],
+        groups=["Rivers", "濕地 / Wetlands"],
         language=["zho"],
         data_type=["table"],
         license_id="cc-by",

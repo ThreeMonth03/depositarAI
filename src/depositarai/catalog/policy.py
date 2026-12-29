@@ -122,7 +122,7 @@ def bundle_recipe_version(source_identity: str) -> int | None:
 
 
 # Keep this at RECIPE_VERSION. The search API can't import the builder.
-NEWEST_RECIPE = 6
+NEWEST_RECIPE = 7
 
 
 def needs_newer_program(recipe_version: int | None) -> bool:

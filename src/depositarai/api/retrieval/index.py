@@ -54,7 +54,7 @@ from depositarai.catalog.query import (
     normalize_query,
 )
 from depositarai.catalog.resources import validate_resource_context
-from depositarai.catalog.search_terms import search_terms
+from depositarai.catalog.search_terms import column_search_text, search_terms
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.conditions import index_fields as filters
 from depositarai.conditions.predicates import (
@@ -356,6 +356,7 @@ class IndexClient:
             conditions,
             self.bundle.bundle_id,
             branch=branch,
+            recipe_version=self.bundle.recipe_version,
             vector=vector,
             format_keys=self.format_keys,
             title_periods=self.title_periods,
@@ -413,7 +414,10 @@ class IndexClient:
     ):
         """Use only verified hits from the selected topic as examples."""
         body = removal_examples_query(
-            self.bundle.bundle_id, forms, candidate_ids
+            self.bundle.bundle_id,
+            forms,
+            candidate_ids,
+            recipe_version=self.bundle.recipe_version,
         )
         hits = self._checked_hits(body, {})
         if len(hits) > body["size"] or any(
@@ -501,11 +505,13 @@ def inspect_target(
         key = explanation.dataset_id
         explanation.terms = queries
         row = bundle.by_id[key]
-        explanation.words = search_terms(
-            " ".join(
-                row[name] for name in ("title", "content", "important_content")
-            )
-        )
+        texts = [
+            row[name] for name in ("title", "content", "important_content")
+        ]
+        if (bundle.recipe_version or 0) >= 7:
+            columns = column_search_text(row["resource_context"])
+            texts += [*row["groups"], columns]
+        explanation.words = search_terms(" ".join(texts))
         explanation.filters = conditions
         explanation.withdrawn = key in withdrawn
         explanation.parts = condition_parts(

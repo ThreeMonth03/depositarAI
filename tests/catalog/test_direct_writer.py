@@ -195,11 +195,38 @@ class WriterTests(unittest.TestCase):
         self.bundle = make_bundle(
             Path(directory.name),
             count=2,
-            overrides={1: {"notes": "涵蓋地區：雲林縣。"}},
+            overrides={
+                1: {
+                    "notes": "涵蓋地區：雲林縣。",
+                    "groups": ["Coastal surveys", "濕地 / Wetlands"],
+                }
+            },
         )
         self.intents = Path(directory.name) / "intents"
         self.index = Index(self.bundle)
         self.inputs = []
+
+    def test_the_search_fields_hold_what_the_sealed_document_says(self):
+        self.build()
+        document = self.bundle.documents[0]
+        stored = self.index.documents[document["dataset_id"]]
+        self.assertEqual(
+            ["Coastal surveys", "濕地 / Wetlands"], stored["groups"]
+        )
+        for field, value in (
+            ("groups", stored["groups"][::-1]),
+            ("column_words", None),
+        ):
+            with (
+                self.subTest(field=field),
+                patch.dict(stored, {field: value}),
+                self.assertRaisesRegex(
+                    verify_projection.ProjectionError, "document_changed"
+                ),
+            ):
+                verify_projection.verify_vectors(
+                    self.index, self.bundle, self.index.index
+                )
 
     def test_wall_budget_includes_reading_the_routed_vectors(self):
         context = {
@@ -605,6 +632,10 @@ class ContractTests(unittest.TestCase):
         properties = observed["mappings"]["properties"]
         # Model the county keyword added by this recipe in the 3.8 response.
         properties[spatial.INFERRED_COUNTY] = {"type": "keyword"}
+        # Model the search fields of recipe 7, without stored offsets.
+        text = dict(properties["title"])
+        del text["term_vector"]
+        properties |= dict.fromkeys(schema.LEXICAL_FIELDS, text)
         # Model recipe 5's two scored chains in the captured response.
         analysis = observed["settings"]["index"]["analysis"]
         analysis["char_filter"]["twd_number"] = {

@@ -171,17 +171,19 @@ def catalog_filter(bundle_id: str):
     }
 
 
-def _text_fields(literal: str):
-    """Search every field, or only the full text for very many words.
+def _text_fields(literal: str, more: Sequence[str]):
+    """Search every field, or fewer of them for very many words.
 
     OpenSearch refuses a search with more than 1,024 words times fields, and
     reads each pair of Chinese characters as a word. The filters need room.
     """
     words = sum(1 if word.isascii() else len(word) for word in literal.split())
-    # The full text repeats the words of both other fields.
-    if words > 300:
-        return ["content"]
-    return ["title^2", "content", "important_content^2"]
+    fields = ["title^2", "content", "important_content^2"]
+    for allowed in ([*fields, *more], fields):
+        if words * len(allowed) <= 900:
+            return allowed
+    # The full text repeats the words of the title and the important content.
+    return ["content"]
 
 
 def _ranked_query(
@@ -190,14 +192,19 @@ def _ranked_query(
     vector: list[float] | None,
     filt: Mapping[str, Any],
     exact_urls: Sequence[str],
+    recipe_version: int | None,
 ):
     if branch == "exact":
         ranked = {"terms": {"url": list(exact_urls)}}
     elif branch == "lexical":
+        # An index of recipe 6 has neither of these fields.
+        more = []
+        if (recipe_version or 0) >= 7:
+            more = ["groups^0.5", "column_words"]
         ranked = {
             "multi_match": {
                 "query": literal,
-                "fields": _text_fields(literal),
+                "fields": _text_fields(literal, more),
                 "type": "best_fields",
                 "operator": "or",
             }
@@ -237,10 +244,17 @@ def _ranked_query(
 
 
 def removal_examples_query(
-    bundle_id: str, forms: Sequence[str], candidate_ids: Sequence[str]
+    bundle_id: str,
+    forms: Sequence[str],
+    candidate_ids: Sequence[str],
+    *,
+    recipe_version: int | None = None,
 ):
     """Rank the bounded candidates together, including zero-score matches."""
-    match = {"fields": ["title^2", "important_content"], "type": "phrase"}
+    fields = ["title^2", "important_content"]
+    if (recipe_version or 0) >= 7:
+        fields.append("groups^0.5")
+    match = {"fields": fields, "type": "phrase"}
     phrases = [{"multi_match": {**match, "query": form}} for form in forms]
     return {
         "size": len(candidate_ids),
@@ -275,6 +289,7 @@ def retrieval_query(
     area_filter: Mapping[str, Any] | None = None,
     area_scope: Literal["any", "inside", "unknown"] = "any",
     exact_urls: Sequence[str] = (),
+    recipe_version: int | None = None,
 ):
     """Both lexical and nested ANN paths choose among the SAME datasets.
 
@@ -318,7 +333,9 @@ def retrieval_query(
     chosen = filt
     if dataset_filter is not None:
         chosen = {"bool": {"filter": [filt, dataset_filter]}}
-    ranked = _ranked_query(branch, literal, vector, chosen, exact_urls)
+    ranked = _ranked_query(
+        branch, literal, vector, chosen, exact_urls, recipe_version
+    )
     # The kNN filter has the list, and a second copy costs time.
     outer = filt if branch == "vector" else chosen
     selection: dict[str, Any] = {"filter": [outer], "must": [ranked]}

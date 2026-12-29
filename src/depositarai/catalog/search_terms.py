@@ -263,6 +263,24 @@ def column_words(text: str):
     return tuple(_header_words(unicodedata.normalize("NFKC", text)))
 
 
+def _column_parts(column: str):
+    for word in column_words(column):
+        if word == "pH":
+            yield word
+        else:
+            yield from _CAMEL.split(word)
+
+
+def column_search_text(contexts: Sequence[Mapping[str, Any]]) -> str:
+    """Index each word once across CSV files, keeping its first spelling."""
+    words: dict[str, str] = {}
+    for context in contexts:
+        for column in context["columns"]:
+            for part in _column_parts(column):
+                words.setdefault(part.casefold(), part)
+    return " ".join(words.values())
+
+
 def column_terms(words: Sequence[str]):
     """Use individual words and Han pairs only for partial matches."""
     terms: set[str] = set()

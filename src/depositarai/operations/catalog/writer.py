@@ -53,22 +53,16 @@ def source_fields(
 ):
     """Bind document data and projection before any vector is applied."""
     metadata = bundle.condition_metadata[document["dataset_id"]]
-    extent = metadata.get("extent", spatial.UNKNOWN)
-    shape = extent.get("shape")
-    codes = extent.get("codes")
     county = metadata.get("inferred_county")
     return {
-        spatial.PROVENANCE: extent["provenance"],
-        **({spatial.FIELD: mutable_json(shape)} if shape else {}),
-        **({spatial.TOWNSHIPS: list(codes)} if codes else {}),
+        **schema.spatial_values(metadata),
         **({spatial.INFERRED_COUNTY: county} if county else {}),
         **{key: mutable_json(document[key]) for key in DOCUMENT_FIELDS},
+        **schema.lexical_values(document),
         "depositar_bundle_id": bundle.bundle_id,
         "depositar_document_sha256": digest,
         "content_chunk_status": "done",
-        filters.FIELD: filters.metadata(
-            bundle.condition_metadata[document["dataset_id"]], bundle.bundle_id
-        ),
+        filters.FIELD: filters.metadata(metadata, bundle.bundle_id),
     }
 
 

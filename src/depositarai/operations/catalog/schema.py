@@ -5,20 +5,42 @@ from copy import deepcopy
 from typing import Any
 
 from depositarai import private_io
-from depositarai.catalog import policy, spatial
+from depositarai.catalog import policy, search_terms, spatial
 from depositarai.catalog.embedding import DIMENSIONS
 from depositarai.conditions import index_fields as filters
+from depositarai.serialization import mutable_json
 
 DICTIONARY = "dictionary/"
 TEXT = {
     "type": "text",
     "analyzer": "standard_analyzer",
     "search_analyzer": "standard_search_analyzer",
-    "term_vector": "with_positions_offsets",
 }
+# A word counts more in one of these than in the long content.
+LEXICAL_FIELDS = ("groups", "column_words")
 GENERATED_SETTINGS = frozenset(
     {"creation_date", "provided_name", "uuid", "version.created"}
 )
+
+
+def lexical_values(document: Mapping[str, Any]):
+    return {
+        "groups": list(document["groups"]),
+        "column_words": search_terms.column_search_text(
+            document["resource_context"]
+        ),
+    }
+
+
+def spatial_values(metadata: Mapping[str, Any]):
+    extent = metadata.get("extent", spatial.UNKNOWN)
+    shape = extent.get("shape")
+    codes = extent.get("codes")
+    return {
+        spatial.PROVENANCE: extent["provenance"],
+        **({spatial.FIELD: mutable_json(shape)} if shape else {}),
+        **({spatial.TOWNSHIPS: list(codes)} if codes else {}),
+    }
 
 
 def index_definition():
@@ -124,10 +146,11 @@ def index_definition():
     }
     properties.update(
         {
-            field: dict(TEXT)
+            field: {**TEXT, "term_vector": "with_positions_offsets"}
             for field in ("title", "content", "important_content")
         }
     )
+    properties.update({field: dict(TEXT) for field in LEXICAL_FIELDS})
     properties["content"]["copy_to"] = ["content_minhash_bits"]
     properties["content_minhash_bits"] = {
         "type": "minhash",

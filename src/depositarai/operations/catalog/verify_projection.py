@@ -19,7 +19,7 @@ from depositarai.catalog.index_name import valid_catalog_index
 from depositarai.catalog.index_response import complete_shards
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.conditions import index_fields as filters
-from depositarai.operations.catalog import chunks
+from depositarai.operations.catalog import chunks, schema
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import mutable_json
 
@@ -37,6 +37,7 @@ IDENTITY_FIELDS = (
     "depositar_bundle_id",
     "depositar_document_sha256",
 )
+EXTENT_FIELDS = (spatial.FIELD, spatial.PROVENANCE, spatial.TOWNSHIPS)
 SOURCE_FIELDS = (
     "dataset_id",
     "url",
@@ -49,10 +50,12 @@ SOURCE_FIELDS = (
     "content",
     "resource_context",
     spatial.INFERRED_COUNTY,
+    *EXTENT_FIELDS,
     filters.VECTOR_PATH,
     filters.FIELD,
     "title",
     "important_content",
+    *schema.LEXICAL_FIELDS,
     "depositar_embedding_reused",
 )
 
@@ -140,7 +143,7 @@ def _condition_mapping(actual: Mapping[str, Any] | None):
 
 
 def _check_mapping(
-    client: OpenSearchClient, index: str, *, max_url_length: int
+    client: OpenSearchClient, index: str, bundle: CatalogBundle
 ):
     value = request_object(client, "GET", "/" + index + "/_mapping")
     if set(value) != {index}:
@@ -164,6 +167,7 @@ def _check_mapping(
     url = properties.get("url")
     if type(url) is not dict:
         raise ProjectionError("catalog_projection_mapping_changed")
+    max_url_length = max(len(row["url"]) for row in bundle.documents)
     ignore_above = url.get("ignore_above", 2_147_483_647)
     if (
         url.get("type") != "keyword"
@@ -174,6 +178,11 @@ def _check_mapping(
     ):
         raise ProjectionError("catalog_projection_mapping_changed")
     if not _condition_mapping(properties.get(filters.FIELD)):
+        raise ProjectionError("catalog_projection_mapping_changed")
+    # Without its field in the mapping, a stored word can't be found.
+    if (bundle.recipe_version or 0) >= 7 and any(
+        properties.get(field) != schema.TEXT for field in schema.LEXICAL_FIELDS
+    ):
         raise ProjectionError("catalog_projection_mapping_changed")
 
 
@@ -252,6 +261,9 @@ def _inventory_page(
 def _check_conditions(
     source: Mapping[str, Any], metadata: Mapping[str, Any], bundle_id: str
 ):
+    extent = {key: source[key] for key in EXTENT_FIELDS if key in source}
+    if not same_json(extent, schema.spatial_values(metadata)):
+        raise ProjectionError("catalog_projection_document_changed")
     if source.get(spatial.INFERRED_COUNTY) != metadata.get("inferred_county"):
         raise ProjectionError("catalog_projection_county_changed")
     if not same_json(
@@ -379,7 +391,7 @@ def _inventory(
                 "catalog_projection_resource_context_changed"
             )
         native = _native_chunks(source, document["content"])
-        _check_document(source, document)
+        _check_document(source, document, bundle.recipe_version)
         if verify_payload is not None:
             verify_payload(identifier, source)
         vectors = native[filters.VECTOR_PATH]
@@ -395,11 +407,20 @@ def _inventory(
     return sum(reused.values()), chunk_count, vector_digest
 
 
-def _check_document(source: Mapping[str, Any], document: Mapping[str, Any]):
+def _check_document(
+    source: Mapping[str, Any],
+    document: Mapping[str, Any],
+    recipe_version: int | None,
+):
+    expected = {
+        "content": chunks.split(document["content"]),
+        "title": document["title"],
+        "important_content": document["important_content"],
+    }
+    if (recipe_version or 0) >= 7:
+        expected |= schema.lexical_values(document)
     if (
-        source["content"] != chunks.split(document["content"])
-        or source.get("title") != document["title"]
-        or source.get("important_content") != document["important_content"]
+        any(source.get(key) != value for key, value in expected.items())
         or type(source.get("depositar_embedding_reused")) is not bool
     ):
         raise ProjectionError("catalog_projection_document_changed")
@@ -463,8 +484,7 @@ def verify_vectors(
     if capture is not None and not callable(capture):
         raise ProjectionError("catalog_projection_capture_invalid")
     require_index(index)
-    max_url_length = max(len(row["url"]) for row in bundle.documents)
-    _check_mapping(client, index, max_url_length=max_url_length)
+    _check_mapping(client, index, bundle)
     reused, chunks, digest = _inventory(
         client,
         bundle,
@@ -477,7 +497,7 @@ def verify_vectors(
             reused_documents=reused,
             computed_documents=len(bundle.documents) - reused,
         )
-    _check_mapping(client, index, max_url_length=max_url_length)
+    _check_mapping(client, index, bundle)
     return {
         **_vector_report(bundle, index, chunks, digest),
         "acl_verified": True,

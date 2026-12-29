@@ -4,6 +4,7 @@ only."""
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import tempfile
 import unittest
@@ -12,12 +13,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from depositarai import private_io
-from depositarai.catalog.build import builder
+from depositarai.catalog import spatial
+from depositarai.catalog.build import builder, identity
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.conditions import index_fields as filters
 from depositarai.conditions.predicates import combine, condition_fields
 from depositarai.conditions.query import classify_parts
-from depositarai.operations.catalog import verify_projection
+from depositarai.operations.catalog import schema, verify_projection
 from tests.metadata_sync.sync_fixture import dataset
 from tests.support.dataset_fixtures import csv_context
 from tests.support.enrichment import with_provenance
@@ -118,9 +120,11 @@ class CatalogResourceProjectionTests(unittest.TestCase):
             "https://data.depositar.io/dataset/dataset-1",
             resource_id,
             "Water observations",
-            ["station", "temperature"],
+            ["waterTemp", "soil_pH", "PM2.5", "水溫"],
         )
-        entry = with_provenance(cls.context, index_text="station temperature")
+        entry = with_provenance(
+            cls.context, index_text="waterTemp soil_pH PM2.5 水溫"
+        )
         cls.bundle = make_bundle(
             Path(cls.temporary.name),
             count=1,
@@ -130,6 +134,19 @@ class CatalogResourceProjectionTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.temporary.cleanup()
+
+    def test_a_column_is_found_by_each_of_its_words(self):
+        [row] = self.bundle.documents
+        files = [
+            self.context,
+            {**self.context, "columns": ["Water_depth", "soilTemp"]},
+        ]
+        found = schema.lexical_values({**row, "resource_context": files})
+        self.assertEqual(
+            "water Temp soil pH PM2.5 水溫 depth", found["column_words"]
+        )
+        # The long content keeps the name as the publisher wrote it.
+        self.assertIn("waterTemp", row["content"])
 
     def test_invalid_enriched_context_fails_before_write(
         self,
@@ -391,6 +408,54 @@ class CatalogVectorVerificationTests(unittest.TestCase):
                 self.verify()
             self.assert_readonly()
 
+    def test_an_index_of_the_recipe_before_can_still_be_verified(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(identity, "RECIPE_VERSION", 6),
+        ):
+            bundle = make_bundle(Path(directory))
+        client = ProjectionClient(bundle)
+        mapping = client.mapping[INDEX]["mappings"]["properties"]
+        for fields, name in itertools.product(
+            (mapping, *(row["_source"] for row in client.rows)),
+            schema.LEXICAL_FIELDS,
+        ):
+            del fields[name]
+        proof = verify_projection.verify_vectors(client, bundle, INDEX)
+        # A reader of a completed build must recognize the earlier receipts.
+        self.assertEqual(
+            proof["vectors_sha256"],
+            "03375043e9a1eb75547066ff258f2dfa4f8a641d5ee1c193eb4f8c140e7c58c2",
+        )
+        self.assertEqual(
+            proof["inventory_sha256"],
+            "472ed6b746f4f6811a7ded2eed5321859f7b391db9078d376bcdb7b2641c8580",
+        )
+        self.assertEqual(
+            proof["after_state_sha256"],
+            "1c4b6ddc9bfb2fd634f002a29f06fe463bcb644936f1d8e156d33b8f40b07e92",
+        )
+
+    def test_a_search_field_must_be_in_the_mapping(self):
+        mapping = self.client.mapping[INDEX]["mappings"]["properties"]
+        for name in schema.LEXICAL_FIELDS:
+            for wrong in (None, {"type": "text"}):
+                with (
+                    self.subTest(name=name, wrong=wrong),
+                    patch.dict(mapping, {name: wrong}),
+                ):
+                    self.reject("catalog_projection_mapping_changed")
+
+    def test_a_changed_place_is_noticed(self):
+        source = self.client.rows[0]["_source"]
+        for field, value in (
+            (spatial.FIELD, {"type": "Point", "coordinates": [121, 24]}),
+            (spatial.PROVENANCE, "geometry"),
+            (spatial.TOWNSHIPS, ["10009010"]),
+        ):
+            with self.subTest(field=field), patch.dict(source, {field: value}):
+                self.reject("catalog_projection_document_changed")
+
     def test_null_context_is_not_an_empty_one(self):
         self.client.rows[0]["_source"]["resource_context"] = None
         with self.assertRaisesRegex(
@@ -468,19 +533,6 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         self.assertEqual(0, report["pending_count"])
         self.assertEqual(768, report["vector_dimension"])
         self.assertEqual(101, report["vector_chunk_count"])
-        # A reader of a completed build must recognize the earlier receipts.
-        self.assertEqual(
-            report["vectors_sha256"],
-            "03375043e9a1eb75547066ff258f2dfa4f8a641d5ee1c193eb4f8c140e7c58c2",
-        )
-        self.assertEqual(
-            report["inventory_sha256"],
-            "472ed6b746f4f6811a7ded2eed5321859f7b391db9078d376bcdb7b2641c8580",
-        )
-        self.assertEqual(
-            report["after_state_sha256"],
-            "1c4b6ddc9bfb2fd634f002a29f06fe463bcb644936f1d8e156d33b8f40b07e92",
-        )
         for name in (
             "inventory_verified",
             "acl_verified",

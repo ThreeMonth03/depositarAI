@@ -6,9 +6,9 @@ from . import policy
 
 # The manifest of each catalog holds the version. Raise it when a catalog
 # looks different after a change. CI compares the digest of a small sample.
-RECIPE_VERSION = 6
+RECIPE_VERSION = 7
 SAMPLE_SHA256 = (
-    "b10c59c9cdf79c86996764b03169dd36044e359fa5765a6101537d72e54391fb"
+    "f9e116504d72ee33c7d4b1d4cc527e045fff33258df48cec5aa9a820ddb8d7fc"
 )
 
 

@@ -138,8 +138,13 @@ or plant. A quote from a public file can still contain a coordinate.
 ## Two searches, one list
 
 One search looks for the same words, and the other for a similar meaning. Both use
-the same conditions, and both leave out withdrawn datasets. Then the two lists become
-one:
+the same conditions, and both leave out withdrawn datasets.
+
+The search for words reads the title, the description, the tags, the groups, and what the site
+has read in the files. A word in the title counts more than one in a long description. A
+column called `waterTemp` is also found by "water" and by "temp".
+
+Then the two lists become one:
 
 1. Each search returns its 20 best datasets for each wording of the topic. If a place is a
    condition, each adds up to ten more from this place.

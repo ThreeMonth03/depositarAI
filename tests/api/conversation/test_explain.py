@@ -380,20 +380,27 @@ def test_only_a_successful_branch_can_explain_a_cut():
     assert _recall(evidence)["reason"] == "exact"
 
 
-def test_diagnostic_words_include_all_three_index_fields(site, built):
+@pytest.mark.parametrize(
+    ("version", "more"), [(6, set()), (7, {"wetlands", "water", "temp"})]
+)
+def test_diagnostic_words_include_all_index_fields(site, built, version, more):
     key = site.ids[0]
     row = {
         "title": "river",
         "content": "depth",
         "important_content": "station",
+        "groups": ("Wetlands",),
+        "resource_context": [{"columns": ["waterTemp"]}],
     }
     bundle = SimpleNamespace(
-        by_id={key: row}, condition_metadata=built.bundle.condition_metadata
+        by_id={key: row},
+        condition_metadata=built.bundle.condition_metadata,
+        recipe_version=version,
     )
     with capture_stages(True) as trace:
         trace.explanation = DatasetSearchExplanation(key)
         index.inspect_target(bundle, {}, None, set(), ["river depth station"])
-        assert trace.explanation.words == {"river", "depth", "station"}
+        assert trace.explanation.words == {"river", "depth", "station"} | more
 
 
 def test_a_traced_visitor_cannot_request_the_diagnostic_tail(built):
