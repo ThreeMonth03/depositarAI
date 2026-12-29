@@ -112,10 +112,15 @@ from tests.support.dataset_fixtures import (
 from tests.support.orders import orders
 from tests.support.overview_fixtures import conditions, document, draft
 from tests.support.private_files import private_text
-from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
+from tests.support.web_support import (
+    BOB,
+    ORIGIN,
+    SETTINGS,
+    FakeUpstream,
+    public_headers,
+)
 from tests.trace.fixtures import NOTICE_VERSION
 from tests.trace.fixtures import event as trace_event
-from tests.website_backend.test_website_identity import BOB, public_headers
 from tests.website_backend.test_website_overview import (
     OverviewUpstream,
     ScoredFixture,

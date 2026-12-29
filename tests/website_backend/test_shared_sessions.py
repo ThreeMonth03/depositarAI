@@ -94,6 +94,7 @@ from tests.support.web_support import (
     SETTINGS,
     FakeUpstream,
     plain_search,
+    public_headers,
 )
 from tests.trace.fixtures import NOTICE_VERSION
 
@@ -1827,12 +1828,8 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
 
     def settings(self, root):
         key = private_text(root / "edge-key", "d" * 64)
-        password = root / "password"
-        password.write_text("f" * 64)
-        password.chmod(0o600)
-        allowance = root / "trace-allowance-key"
-        allowance.write_text("a" * 64 + "\n")
-        allowance.chmod(0o600)
+        password = private_text(root / "password", "f" * 64)
+        private_text(root / "trace-allowance-key", "a" * 64 + "\n")
         return replace(
             SETTINGS,
             notice_root=root,
@@ -1881,16 +1878,6 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_public_session_store_outage_keeps_ordinary_failure(self):
         upstream = FakeUpstream()
-        headers = {
-            "Origin": ORIGIN,
-            "X-Depositar-Edge-Key": "d" * 64,
-            "X-Depositar-Subject": "a" * 64,
-            "X-Depositar-Principal-Kind": "guest",
-            "X-Depositar-Access-Mode": "anonymous",
-            "X-Depositar-Turn-Limit": "10",
-            "X-Depositar-Window-Seconds": "86400",
-            "X-Depositar-Client-Network": "192.0.2.0/24",
-        }
         with tempfile.TemporaryDirectory() as directory:
             settings = self.settings(Path(directory))
             store = session_store(settings)
@@ -1904,7 +1891,9 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=RedisTimeoutError,
             ) as redis:
                 async with httpx.AsyncClient(
-                    transport=transport, base_url=ORIGIN, headers=headers
+                    transport=transport,
+                    base_url=ORIGIN,
+                    headers=public_headers(),
                 ) as client:
                     plain = await client.post("/api/session", json={})
                     opted = await client.post(

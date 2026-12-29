@@ -21,29 +21,25 @@ from depositarai.website_backend.sessions import SessionError, Sessions
 from depositarai.website_backend.settings import WebSettings
 from depositarai.website_backend.upstream import UpstreamError
 from tests.support.asgi_client import ASGITestClient
+from tests.support.private_files import private_text
 from tests.support.public_entry.networks import CLIENT_NETWORKS, REFUSED
-from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
+from tests.support.web_support import (
+    ALICE,
+    BOB,
+    EDGE_KEY,
+    ORIGIN,
+    SETTINGS,
+    FakeUpstream,
+    public_headers,
+)
 from tests.trace.fixtures import NOTICE_VERSION
 
-KEY = "d" * 64
-ALICE, BOB = "a" * 64, "b" * 64
 NONCE = "0123456789abcdef" * 2
 PROOF = hmac.new(
-    KEY.encode(), b"depositar-quota-refund:" + NONCE.encode(), hashlib.sha256
+    EDGE_KEY.encode(),
+    b"depositar-quota-refund:" + NONCE.encode(),
+    hashlib.sha256,
 ).hexdigest()
-
-
-def public_headers(*, kind="guest", subject=ALICE, mode="anonymous"):
-    return {
-        "Origin": ORIGIN,
-        "X-Depositar-Subject": subject,
-        "X-Depositar-Edge-Key": KEY,
-        "X-Depositar-Principal-Kind": kind,
-        "X-Depositar-Access-Mode": mode,
-        "X-Depositar-Turn-Limit": "10",
-        "X-Depositar-Window-Seconds": "86400",
-        "X-Depositar-Client-Network": "192.0.2.0/24",
-    }
 
 
 def access_payload(*, kind="guest", subject=ALICE, mode="anonymous"):
@@ -70,11 +66,8 @@ class ClientNetworkContractTests(unittest.TestCase):
     """
 
     def test_every_reported_network_is_accepted_unchanged(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        secret = Path(directory.name) / "edge-key"
-        secret.write_text(KEY + "\n")
-        secret.chmod(0o600)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        secret = private_text(root / "edge-key", EDGE_KEY + "\n")
         identity = EdgeIdentity(secret)
         for address, network in CLIENT_NETWORKS:
             header = [(b"x-depositar-client-network", network.encode())]
@@ -143,7 +136,7 @@ class PrincipalTests(unittest.TestCase):
 
     def test_only_one_verified_guest_and_one_network_can_open_a_session(self):
         identity = EdgeIdentity()
-        identity.secret = KEY
+        identity.secret = EDGE_KEY
         headers = [
             (name.lower().encode(), value.encode())
             for name, value in public_headers().items()
@@ -179,7 +172,7 @@ class PrincipalTests(unittest.TestCase):
 
     def test_only_one_valid_nonce_earns_a_refund_proof(self):
         identity = EdgeIdentity()
-        identity.secret = KEY
+        identity.secret = EDGE_KEY
         name = b"x-depositar-quota-nonce"
         headers = [(name, NONCE.encode())]
         self.assertEqual(identity.refund_proof(headers), PROOF)
@@ -419,11 +412,8 @@ class OwnerSessionTests(unittest.TestCase):
 
 class PublicIdentityHTTPTests(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.secret = Path(directory.name) / "edge-key"
-        self.secret.write_text(KEY + "\n")
-        self.secret.chmod(0o600)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.secret = private_text(root / "edge-key", EDGE_KEY + "\n")
         self.store, self.upstream = Sessions(), FakeUpstream()
         self.client = ASGITestClient(
             create_app(
@@ -1158,9 +1148,7 @@ class IdentityConfigurationTests(unittest.TestCase):
     def test_unsafe_secret_files_fail_before_serving(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            secret = root / "key"
-            secret.write_text(KEY)
-            secret.chmod(0o600)
+            secret = private_text(root / "key", EDGE_KEY)
             link = root / "link"
             link.symlink_to(secret)
             hardlink = root / "hardlink"
