@@ -11,8 +11,9 @@ export function useClipped(
     if (!element || !shortened) return undefined;
     const observer = new ResizeObserver(() => {
       // A hidden text has no height. What we know about it stays true.
+      // Less than half a line is the room for a finger around a link.
       if (element.clientHeight)
-        setClipped(element.scrollHeight > element.clientHeight);
+        setClipped(element.scrollHeight - element.clientHeight > 12);
     });
     observer.observe(element);
     return () => {

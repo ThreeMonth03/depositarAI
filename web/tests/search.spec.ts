@@ -23,7 +23,7 @@ const applied = (page: import("@playwright/test").Page) =>
 const caption = (page: import("@playwright/test").Page) =>
   latest(page).locator(".condition-caption");
 const about = (page: import("@playwright/test").Page) =>
-  latest(page).getByText("關於這次結果", { exact: true });
+  latest(page).getByText("關於這次結果");
 
 const overlap = (label: string) => new RegExp(`^資料涵蓋與 ${label}重疊$`);
 // A year filter arrives as the whole-year date range and reads as the year.
@@ -455,7 +455,7 @@ test("search → format → year, reset; real website and private API HTTP", asy
   await expect(page.locator(".results").last()).toContainText("CSV");
   await expect(page.locator(".previous-results")).toHaveCount(2);
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
-  await latest(page).getByText("查看 1 筆條件待確認的資料集").press("Enter");
+  await latest(page).getByText("看另外 1 筆條件待確認的").press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.screenshot({
     path: "test-results/desktop-results.png",
@@ -539,9 +539,6 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
     // Run the panel's scroll frame before checking the stop button.
     await page.clock.runFor(16);
     await expect(stop).toBeInViewport();
-    await expect(page.locator(".search-progress")).toContainText(
-      "等待時可以先寫下一個問題。",
-    );
     await expect(progress.getByRole("timer")).toHaveAttribute(
       "aria-live",
       "off",
@@ -680,7 +677,7 @@ test("long descriptions expand as text, older result groups remain accessible", 
   await expect(card.locator(".excerpt")).toContainText("完整內容結尾");
   await ask(page, "只要 CSV");
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
-  await latest(page).getByText("查看 1 筆條件待確認的資料集").press("Enter");
+  await latest(page).getByText("看另外 1 筆條件待確認的").press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.locator(".previous-results summary").first().click();
   await expect(page.locator(".result-card:visible")).toHaveCount(10);
@@ -793,7 +790,7 @@ test("short year uses ROC, preserves the topic and later keeps CSV", async ({
   await expect(applied(page).filter({ hasText: "2022" })).toHaveCount(0);
 });
 
-test("waived time and a dismissible place exclusion explain the search", async ({
+test("waived time and a place exclusion explain the search", async ({
   page,
 }) => {
   await page.goto("/");
@@ -813,19 +810,17 @@ test("waived time and a dismissible place exclusion explain the search", async (
   );
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
   await ask(page, "除了台北市以外的資料");
-  const remove = latest(page).getByRole("button", {
-    name: "清除未套用提示：排除台北市",
-  });
-  await expect(remove).toBeVisible();
   await expect(page.locator(".turn-announcement")).toContainText(
     "未套用：排除台北市。",
   );
-  await expect(latest(page).getByText("未套用：排除台北市")).toBeVisible();
+  await expect(
+    latest(page).getByText("未套用：排除台北市", { exact: true }),
+  ).toBeVisible();
   await expect(page.locator(".calendar-note").last()).toContainText(
     "結果可能包含這些地區",
   );
   const toolbar = latest(page).getByRole("group", { name: "調整搜尋條件" });
-  await expect(toolbar.locator(".conditions > :first-child")).toHaveClass(
+  await expect(toolbar.locator(".condition-row > :first-child")).toHaveClass(
     /\bsearch-topic\b/,
   );
   await expect(toolbar.locator(".search-topic")).toHaveText(/主題：\s*氣候/);
@@ -833,23 +828,6 @@ test("waived time and a dismissible place exclusion explain the search", async (
     path: "test-results/ui-preview/conditions-place-notice.png",
     animations: "disabled",
   });
-  const list = latest(page).locator(".result-card");
-  await expect(list.first()).toBeAttached();
-  const cards = await list.count();
-  const submitted: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/api/turn")
-      submitted.push(request.method());
-  });
-  await remove.press("Enter");
-  await expect(remove).toHaveCount(0);
-  await expect(latest(page).getByText("未套用：排除台北市")).toHaveCount(0);
-  await expect(latest(page).getByText(/結果可能包含這些地區/)).toHaveCount(0);
-  await expect(latest(page).locator(".result-card")).toHaveCount(cards);
-  await expect(
-    latest(page).getByRole("group", { name: "調整搜尋條件" }),
-  ).toBeFocused();
-  expect(submitted).toEqual([]);
 });
 
 test("lunar searches explain unapplied dates; Gregorian correction remains searchable", async ({

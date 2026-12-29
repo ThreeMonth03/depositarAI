@@ -33,7 +33,7 @@ export function namesSubject(text: string): boolean {
 }
 
 /** Whether this question brings the help lines, above its reply or as one. */
-export function bringsHelp(question: SearchMessage, reply?: SearchMessage) {
+function bringsHelp(question: SearchMessage, reply?: SearchMessage) {
   return (
     question.afterDistress ||
     namesSubject(question.text) ||

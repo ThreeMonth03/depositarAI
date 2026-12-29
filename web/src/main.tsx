@@ -192,6 +192,7 @@ function SearchComposer({
         />
         <button
           type="submit"
+          className="primary-action"
           disabled={!canSubmit}
           aria-label={m.composerSubmit}
         >
@@ -372,7 +373,7 @@ function SearchBox({
         {alternate && !drafting && (
           <button
             type="button"
-            className="switch-question"
+            className="pill switch-question"
             disabled={disabled}
             onClick={switchText}
           >
@@ -408,6 +409,7 @@ function SearchBox({
             <button
               key={example}
               type="button"
+              className="pill"
               disabled={disabled && drafting !== "access"}
               aria-label={m.fillExample(example)}
               onClick={() => {
@@ -444,7 +446,9 @@ function busyCatalogLink(props: NoticeProps, label: string) {
     return null;
   return (
     <p>
-      <a href="/catalog">{label}</a>
+      <a className="text-action" href="/catalog">
+        {label}
+      </a>
     </p>
   );
 }
@@ -484,12 +488,16 @@ function ResetActions({
     <>
       {resetButton}
       {canKeepText && (
-        <button ref={restart} onClick={onRestart}>
+        <button className="pill" ref={restart} onClick={onRestart}>
           {m.restartKeepQuestion}
         </button>
       )}
       {notice?.reset?.lookup && (
-        <button onClick={() => void checkReply()} disabled={checkingReply}>
+        <button
+          className="pill"
+          onClick={() => void checkReply()}
+          disabled={checkingReply}
+        >
           {m.checkReply}
         </button>
       )}
@@ -512,12 +520,17 @@ function NoticeActions(
       <div className="notice-actions">
         {notice.reset && <ResetActions {...props} />}
         {notice.resume && (
-          <button ref={retry} onClick={onRetry}>
+          <button className="pill" ref={retry} onClick={onRetry}>
             {m.retryReload}
           </button>
         )}
         {notice.retry && (
-          <button ref={retry} onClick={onRetry} disabled={disabled || waiting}>
+          <button
+            className="pill"
+            ref={retry}
+            onClick={onRetry}
+            disabled={disabled || waiting}
+          >
             {m.retrySearch}
           </button>
         )}
@@ -531,11 +544,12 @@ function NoticeActions(
               />
             )}
             <a
+              className="text-action"
               href={getSiteAddress()}
               target="_blank"
               rel="noopener noreferrer"
             >
-              {m.openSourceCatalog}
+              {m.openSourceCatalog} <span aria-hidden="true">↗</span>
             </a>
           </>
         )}
@@ -610,7 +624,7 @@ function SearchApp() {
   );
   const resetButton = () => (
     <button
-      className="reset"
+      className="primary-action reset"
       onClick={() => {
         focus.expectReset();
         reset();
@@ -687,7 +701,7 @@ function SearchApp() {
         >
           {m.skipSearch}
         </a>
-        <SiteHeader>
+        <SiteHeader mainAction={showReset && resetButton()}>
           {access.status === "ready" && (
             <TraceChoice
               key={epoch}
@@ -704,14 +718,13 @@ function SearchApp() {
             />
           )}
           <a
-            className="help-link"
+            className="text-action help-link"
             href={siteHref(helpPath)}
             ref={helpLink}
             onClick={openHelp}
           >
             {m.help}
           </a>
-          {showReset && resetButton()}
         </SiteHeader>
         <div className="site-notice-slot">
           {siteNotice && (

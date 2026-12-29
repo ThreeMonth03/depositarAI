@@ -17,8 +17,35 @@ export function keepQuestion(page: Page) {
 
 export function earlierSearch(page: Page, version: number) {
   return page.getByRole("button", {
-    name: new RegExp(`^Search again · 1 question \\(number ${version}\\):`),
+    name: new RegExp(`^Search again \\(number ${version}\\):`),
   });
+}
+
+/** What a screen reader hears about the latest AI summary in this part. */
+export const summaryNews = (part: Page | Locator) =>
+  part
+    .locator("[aria-live]:has(+ .overview), [aria-live]:has(+ .overview-line)")
+    .last();
+
+/** Open the menu of the latest list that copies and downloads. */
+export async function openDownloads(page: Page) {
+  const menu = page.locator(".result-export").last();
+  await menu.locator("summary").press("Enter");
+  await expect(menu).toHaveAttribute("open", "");
+  return menu.getByRole("group");
+}
+
+/** Open a panel about the latest list, such as its search words. */
+export async function openPanel(page: Page, name: string) {
+  const tools = page.locator(".results").last().locator(".condition-tools");
+  const button = tools.getByRole("button", { name, exact: true });
+  for (const folded of [".filter-disclosure", ".more-conditions"]) {
+    if (await button.isVisible()) break;
+    const opener = tools.locator(folded);
+    if (await opener.isVisible()) await opener.press("Enter");
+  }
+  await button.press("Enter");
+  return tools.getByRole("group", { name, exact: true });
 }
 
 export async function pressEnter(button: Locator) {

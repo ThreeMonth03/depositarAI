@@ -228,7 +228,7 @@ test("earlier and expanded lists use the translation in their own reply", async 
   await search(page, "river");
   const current = page.locator(".results").last();
   await expect(current.locator(".card-title mark").first()).toHaveText("河川");
-  await current.getByRole("button", { name: "Load more results" }).click();
+  await current.getByRole("button", { name: "Show more results" }).click();
   await expect(current.locator(".card-title mark")).toHaveCount(11);
   await expect(current.locator(".card-title mark").last()).toHaveText("河流");
   const earlier = page.locator("details.previous-results").first();

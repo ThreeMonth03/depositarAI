@@ -148,7 +148,7 @@
     line-height: var(--target);
   }
 
-  .map-coordinates > .condition-action {
+  .map-coordinates > .pill {
     flex-basis: 100%;
   }
 }

@@ -6,10 +6,10 @@
       .condition-editor,
       .header-actions,
       .composer-area,
-      .copy-link,
       .result-export,
       .card-actions,
       .coverage-timeline,
+      .condition-info,
       .answer-feedback,
       .more-results > [hidden]
     ) {

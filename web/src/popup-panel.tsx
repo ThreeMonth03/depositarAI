@@ -11,12 +11,14 @@ export function closePanel(panel: HTMLDetailsElement | null) {
 /** A panel over the page. It closes when the visitor leaves it. */
 export function PopupPanel({
   panel,
+  look,
   label,
   children,
   ...details
 }: Pick<ComponentProps<"details">, "id" | "className" | "onToggle"> & {
   panel: RefObject<HTMLDetailsElement | null>;
-  label: ReactNode;
+  look: "pill" | "text-action";
+  label: string;
   children: ReactNode;
 }) {
   useEffect(() => {
@@ -59,12 +61,16 @@ export function PopupPanel({
   return (
     <details {...details} ref={panel}>
       <summary
+        className={look}
         onClick={({ currentTarget }) => {
           // Some browsers don't focus a clicked button.
           if (panel.current?.open) currentTarget.focus({ preventScroll: true });
         }}
       >
         {label}
+        <span className="disclosure-caret" aria-hidden="true">
+          ▾
+        </span>
       </summary>
       {children}
     </details>

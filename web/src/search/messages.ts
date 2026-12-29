@@ -10,6 +10,8 @@ import type { ResultExportSnapshot } from "./export";
 
 export type OverviewView =
   | { state: "offered" }
+  /** There is no summary, and nobody had asked for one. */
+  | { state: "none" }
   | { state: "loading"; manual?: "offer" | "retry"; stop?: () => void }
   | {
       state: "ready";

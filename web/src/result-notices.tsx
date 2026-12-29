@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { AgentResults } from "./agents";
 import type { TurnResult } from "./api/endpoints";
 import { conditionFields, safeDatasetUrl } from "./api/endpoints";
@@ -67,20 +65,13 @@ function omissionCaption(result: TurnResult, omitted: string[]) {
   return m.filterNotice(caption, m.widerResults);
 }
 
-function conditionCaption(
-  result: TurnResult,
-  unconfirmed: boolean,
-): string | null {
+function conditionCaption(result: TurnResult): string | null {
   const m = getMessages();
-  const { search } = result;
-  const applied = search?.applied_conditions;
   const omitted = otherOmissions(result);
   if (omitted.length > 0) return omissionCaption(result, omitted);
-  if (applied === undefined) return m.conditionsUnknown;
-  if (!unconfirmed) return null;
-  return search?.condition_counts?.match === 0
-    ? m.noConfirmedConditions
-    : m.unconfirmedConditions;
+  if (result.search?.applied_conditions === undefined)
+    return m.conditionsUnknown;
+  return null;
 }
 
 type PlaceEditor = {
@@ -106,7 +97,7 @@ function PlaceButtons({
           <button
             key={code}
             type="button"
-            className="condition-action"
+            className="pill"
             aria-label={m.choosePlace(label)}
             disabled={editor.disabled}
             onClick={() => {
@@ -185,7 +176,6 @@ export function ResultNotices({
   canRestore: boolean;
 }) {
   const m = useMessages();
-  const [dismissed, setDismissed] = useState(false);
   if (result.status === "degraded")
     return (
       <div className="result-notices">
@@ -215,30 +205,7 @@ export function ResultNotices({
         canRestore={canRestore}
         editor={editor}
       />
-      {label && !dismissed && (
-        <div className="conditions place-exclusion-notice">
-          <span className="condition-chip condition-control">
-            {m.filtersOmitted(label)}
-            <button
-              className="condition-remove"
-              type="button"
-              aria-label={m.dismissOmission(label)}
-              onClick={(event) => {
-                const results = event.currentTarget.closest(".results");
-                const target =
-                  results?.querySelector<HTMLElement>(".condition-tools") ??
-                  results
-                    ?.closest(".previous-results")
-                    ?.querySelector("summary");
-                target?.focus();
-                setDismissed(true);
-              }}
-            >
-              ×
-            </button>
-          </span>
-        </div>
-      )}
+      {label && <p className="turn-notice">{m.filtersOmitted(label)}</p>}
       <AboutResult
         result={{
           ...result,
@@ -248,9 +215,6 @@ export function ResultNotices({
               !(
                 (emptyValue || fileNotice) &&
                 hasNoticeCode(notice, "value_not_answered")
-              ) &&
-              !(
-                dismissed && hasNoticeCode(notice, "place_exclusion_unapplied")
               ),
           ),
         }}
@@ -274,7 +238,7 @@ function AboutResult({
   const { search, state } = result;
   if (!search) return null;
   const applied = search.applied_conditions;
-  const caption = conditionCaption(result, unconfirmed);
+  const caption = conditionCaption(result);
   const lunar = state.unapplied_time;
   const kept = [state.topic, ...stateParts(state)].filter(Boolean);
   const unknown = applied === undefined;
@@ -304,7 +268,12 @@ function AboutResult({
     >
       {caption && <p className="condition-caption">{caption}</p>}
       <details className="diagnostics">
-        <summary>{m.aboutResults}</summary>
+        <summary className="text-action">
+          {m.aboutResults}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
+        </summary>
         <div className="result-details">
           {unknown ? (
             <>
@@ -425,8 +394,13 @@ function ReplyNotice({
       <p className="turn-notice">
         {m.fileVersion(date)}{" "}
         {href ? (
-          <a href={href} target="_blank" rel="noopener noreferrer">
-            {title}
+          <a
+            className="text-action"
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {title} <span aria-hidden="true">↗</span>
           </a>
         ) : (
           title

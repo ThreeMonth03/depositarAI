@@ -14,26 +14,13 @@ function selectWord(text: Locator) {
 
 const panels = [
   { name: "Help improve search", panel: ".trace-choice", text: "p" },
-  { name: "Search words", panel: ".search-words", text: "dd" },
   // The page can't save this list, so the menu says why.
   { name: "Download", panel: ".result-export", text: "[role=alert]" },
 ];
 
 for (const { name, panel: selector, text } of panels) {
   const open = async (page: Page) => {
-    await fixture(page, (route) =>
-      reply(route, {
-        ...results(),
-        search_words: {
-          your_words: "river study",
-          translation: "河川調查",
-          also_looked_for: ["stream survey"],
-          preferred_place: [],
-          translation_unavailable: false,
-          missing_phrases: [],
-        },
-      }),
-    );
+    await fixture(page, (route) => reply(route, results()));
     await page.goto("/?lang=en");
     if (selector !== ".trace-choice") await openResults(page);
     const panel = page.locator(selector);

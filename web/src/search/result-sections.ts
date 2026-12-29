@@ -2,7 +2,6 @@ import type { Card, TurnResult } from "../api/endpoints";
 import { catalogFields } from "../api/endpoints";
 import { getMessages } from "../locale";
 import { areaLabel, isAreaPreference, isMapArea } from "../map-area";
-import { wholeUnits } from "../result-conditions";
 import { hasNoticeCode } from "./notices";
 
 type Search = NonNullable<TurnResult["search"]>;
@@ -108,17 +107,6 @@ function canReword(search: Search, incomplete: boolean, result?: TurnResult) {
   );
 }
 
-function onlyUnconfirmedYears(search: Search) {
-  const time = search.applied_conditions?.time;
-  if (!time || search.condition_counts?.match !== 0) return false;
-  const [start, end] = wholeUnits(time.start, time.end);
-  return (
-    start?.length === 4 &&
-    start === end &&
-    search.cards.every((card) => card.condition_parts.time === "unknown")
-  );
-}
-
 export function resultSections(
   search: Search,
   comparisonVisibleCount = 0,
@@ -170,24 +158,11 @@ export function resultSections(
       weaker.length,
       overlap,
     ),
-    moreLabel: moreLabel(search, unconfirmed, weaker.length, overlap),
     mapArea,
     locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,
     unknownLocationCount,
     relevant,
   };
-}
-
-function moreLabel(
-  search: Search,
-  unconfirmed: number,
-  weaker: number,
-  overlap: number,
-) {
-  const m = getMessages();
-  return onlyUnconfirmedYears(search)
-    ? m.showUnconfirmedYears(unconfirmed + weaker - overlap)
-    : m.showPossibleMatches(weaker, unconfirmed, overlap);
 }
 
 function resultCounts(
@@ -201,29 +176,36 @@ function resultCounts(
   const m = getMessages();
   const suffix = resultLabel(shown, relevant, conditioned, unconfirmed);
   const moreCount = unconfirmed + weaker - overlap;
-  const label = moreCount
-    ? m.resultWithMore(suffix, weaker, shown.length > 0, unconfirmed, overlap)
-    : suffix;
+  const count = `${String(shown.length)} ${suffix}`;
+  // Nobody has to unfold the only cards that there are.
+  const nothingClose = !shown.length && moreCount > 0;
   return {
     moreCount,
-    label,
-    shortCount: `${String(shown.length)} ${suffix}`,
-    countLabel: `${String(shown.length)} ${label}`,
+    nothingClose,
+    suffix,
+    moreLabel: nothingClose ? "" : m.showMore(moreCount, unconfirmed),
+    weakerTitle: nothingClose && !unconfirmed ? "" : m.possibleMatches,
+    shortCount: nothingClose ? m.closestCount(moreCount) : count,
+    countLabel:
+      moreCount && !nothingClose
+        ? `${count}${m.andMoreResults(weaker, unconfirmed, overlap)}`
+        : count,
   };
 }
 
 export type ResultSections = ReturnType<typeof resultSections>;
 
 export function mapCounts(search: Search, sections: ResultSections) {
-  if (!sections.mapArea) return "";
+  const { mapArea, locationCount, unknownLocationCount } = sections;
+  if (!mapArea || !unknownLocationCount) return "";
   const m = getMessages();
   const place = search.applied_conditions?.place;
   const town =
     place && /^county:\d{8}$/.test(place) ? areaLabel(place, m) : undefined;
   return m.mapResultCounts(
     Boolean(place?.startsWith("bbox:")),
-    sections.locationCount,
-    sections.unknownLocationCount,
+    locationCount,
+    unknownLocationCount,
     town,
   );
 }

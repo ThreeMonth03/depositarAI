@@ -26,9 +26,9 @@ const copy = {
   "zh-TW": {
     first: "找臺南市的颱風路徑，2015 到 2020 年，只要 PDF",
     change: "改成 CSV",
-    changed: "新增：CSV。移除：PDF。保留：2015～2020 年、臺南市（優先排序）。",
+    changed: "新增：CSV。移除：PDF。保留：2015～2020 年、臺南市優先。",
     same: "格式照舊",
-    unchanged: "條件沒有變：2015～2020 年、臺南市（優先排序）、CSV",
+    unchanged: "條件沒有變：2015～2020 年、臺南市優先、CSV",
     refused: "請用目前的主題幫我想一個咖啡店名",
     remove: /^移除.*CSV/,
     announced: /^找到 .+。 新增：CSV。/,
@@ -36,17 +36,16 @@ const copy = {
   en: {
     first: "Find coastal erosion in Tainan, 2015 to 2020, PDF only",
     change: "Change to CSV",
-    changed:
-      "Added: CSV. Removed: PDF. Kept: 2015–2020, Tainan City (ranked first).",
+    changed: "Added: CSV. Removed: PDF. Kept: 2015–2020, Tainan City first.",
     same: "Keep the format",
-    unchanged: "Filters unchanged: 2015–2020, Tainan City (ranked first), CSV",
+    unchanged: "Filters unchanged: 2015–2020, Tainan City first, CSV",
     refused: "Name a café after the current topic.",
     remove: /^Remove.*CSV/,
-    announced: /^Found .+\. Added: CSV\./,
+    announced: /^Search complete\. .+\. Added: CSV\./,
   },
 };
 
-const found = "Found 2 close matches and 3 possible matches.";
+const found = "Search complete. 2 good matches, plus 3 that may be related.";
 for (const [locale, expected] of [
   ["en", `${found} Not applied: spreadsheets.`],
   ["zh-TW", "找到 2 筆較相關，另有 3 筆可能相關。 未套用：試算表。"],
@@ -89,7 +88,9 @@ test("the announcement includes each refused place exclusion once", async ({
   await expect(page.locator(".turn-announcement")).toHaveText(
     `${found} Not applied: exclude Taipei.`,
   );
-  await expect(page.locator(".place-exclusion-notice")).toHaveCount(1);
+  await expect(
+    page.locator(".turn-notice").filter({ hasText: "Taipei" }),
+  ).toHaveCount(1);
 });
 
 test("replacing a box distinguishes both sets of coordinates", async () => {
@@ -127,7 +128,8 @@ test("the count, omitted filter and map coverage share one announcement", async 
 }) => {
   await fixture(page, (route) => {
     const cards = sampleCards(2);
-    for (const card of cards) card.condition_parts = { place: "match" };
+    cards[0].condition_parts = { place: "match" };
+    cards[1].condition_parts = { place: "unknown" };
     const result = results({
       cards,
       applied_conditions: {
@@ -149,8 +151,9 @@ test("the count, omitted filter and map coverage share one announcement", async 
   await page.goto("/?lang=en");
   await ask(page, "Spreadsheets in this area");
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "Found 2 close matches. Not applied: spreadsheets. " +
-      "2 in the drawn area · 0 not clear",
+    "Search complete. 1 good match, plus 1 dataset with unconfirmed conditions. " +
+      "Not applied: spreadsheets. " +
+      "1 in the drawn area · 1 not clear",
   );
 });
 
@@ -228,7 +231,7 @@ for (const [locale, words] of Object.entries({
     first: "找氣候觀測樣本，只要 PDF",
     change: "改成 CSV",
     line: "新增：CSV。移除：PDF。",
-    more: "載入更多結果",
+    more: "看更多結果",
     remove: /^移除.*CSV/,
     kept: /^移除.*PDF/,
     failed: "無法更新這次搜尋，畫面上仍是先前的結果。",
@@ -238,7 +241,7 @@ for (const [locale, words] of Object.entries({
     first: "氣候觀測樣本 PDF only",
     change: "Change to CSV",
     line: "Added: CSV. Removed: PDF.",
-    more: "Load more results",
+    more: "Show more results",
     remove: /^Remove.*CSV/,
     kept: /^Remove.*PDF/,
     failed:
@@ -333,8 +336,8 @@ const group = (include: string[], exclude: string[] = []) => ({
 });
 
 for (const [locale, label] of [
-  ["en", "Undo · 1 question"],
-  ["zh-TW", "復原（算 1 次提問）"],
+  ["en", "Undo"],
+  ["zh-TW", "復原"],
 ]) {
   test(`undo restores the preceding search once on a phone (${locale})`, async ({
     page,

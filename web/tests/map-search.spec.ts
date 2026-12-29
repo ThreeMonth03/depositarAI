@@ -314,7 +314,7 @@ test("the keyboard can preview the visible area and hear the counts", async ({
     },
   });
   await expect(page.locator(".turn-announcement")).toContainText(
-    "框選範圍內 1 筆 · 無法確認 1 筆",
+    "1 筆在框選範圍內，1 筆無法確認",
   );
 });
 
@@ -500,7 +500,7 @@ test("drawing applies to the current result and keeps the two result groups", as
     },
   });
   await expect(
-    latest(page).getByText(/框選範圍內 1 筆 · 無法確認 1 筆/),
+    latest(page).getByText(/1 筆在框選範圍內，1 筆無法確認/),
   ).toBeVisible();
   await expect(
     latest(page).getByRole("link", { name: "臺北土壤樣本", exact: true }),
@@ -513,12 +513,12 @@ test("drawing applies to the current result and keeps the two result groups", as
     exact: true,
   });
   await expect(unknown).toBeHidden();
-  await latest(page).getByText("查看 1 筆條件待確認的資料集").press("Enter");
+  await latest(page).getByText("看另外 1 筆條件待確認的").press("Enter");
   await expect(unknown).toBeVisible();
   await composerReady(page);
   await query(page, "請繼續搜尋");
   await expect(
-    latest(page).getByText(/框選範圍內 1 筆 · 無法確認 1 筆/),
+    latest(page).getByText(/1 筆在框選範圍內，1 筆無法確認/),
   ).toBeVisible();
   await expect(map(page)).toHaveCount(0);
 });
@@ -661,7 +661,7 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
     .selectOption({ label: "臺北市" });
   await pressEnter(apply(page));
   await expect(
-    latest(page).getByText(/縣市範圍內 1 筆 · 無法確認 1 筆/),
+    latest(page).getByText(/1 筆在這個縣市內，1 筆無法確認/),
   ).toBeVisible();
   await expect(
     latest(page).getByRole("link", { name: "臺北土壤樣本", exact: true }),

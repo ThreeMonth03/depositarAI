@@ -47,7 +47,7 @@ test("the result count clears Download with spaced text at 320px", async ({
   await page.goto("/?lang=en");
   await search(page);
   const count = latest(page).locator(".result-total");
-  await expect(count).toContainText("2 close matches");
+  await expect(count).toContainText("2 good matches");
   await page.addStyleTag({
     content: `
       * {
@@ -62,7 +62,10 @@ test("the result count clears Download with spaced text at 320px", async ({
   await expect(download).toBeVisible();
   const label = (await count.boundingBox())!;
   const menu = (await download.boundingBox())!;
-  expect(label.x + label.width).toBeLessThanOrEqual(menu.x);
+  // The menu goes to its own line when the count needs the room.
+  expect(
+    label.x + label.width <= menu.x || label.y + label.height <= menu.y,
+  ).toBe(true);
   expect(
     await count.evaluate((node) => node.scrollWidth <= node.clientWidth),
   ).toBe(true);
@@ -202,7 +205,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           latest(page).getByRole("region", { name: "AI summary" }),
         ).toContainText("The datasets track");
         await expect(latest(page).locator(".result-total")).toContainText(
-          "2 close matches",
+          "2 good matches",
         );
         await expect(latest(page).locator(".result-card:visible")).toHaveCount(
           2,
@@ -224,18 +227,18 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toBeVisible();
         await capture("result-details");
         await latest(page)
-          .getByRole("button", { name: "Show 3 more possible matches" })
+          .getByRole("button", { name: "Show 3 more that may be related" })
           .click();
         await expect(latest(page).locator(".result-card:visible")).toHaveCount(
           5,
         );
         await capture("weaker-matches");
         const feedback = latest(page).getByRole("group", {
-          name: "Were these results helpful?",
+          name: "Was this helpful?",
         });
         await capture("feedback");
         await feedback
-          .getByRole("button", { name: "Yes", exact: true })
+          .getByRole("button", { name: "Helpful", exact: true })
           .press("Enter");
         await expect(feedback.getByRole("status")).toHaveText(
           "Thank you for your feedback",
@@ -245,7 +248,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await search(page, "More river stations");
         await expect(latest(page).locator(".result-card")).toHaveCount(10);
         const more = page.getByRole("button", {
-          name: "Load more results",
+          name: "Show more results",
           exact: true,
         });
         await expect(more).toBeVisible();
@@ -637,9 +640,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const apply = time.getByRole("button", { name: "Apply and search" });
         await expect(apply).toBeEnabled();
         await apply.press("Enter");
-        await expect(latest(page).locator(".result-total")).toContainText(
-          "0 confirmed matches",
-        );
         await expect(page.locator(".message.assistant").last()).toContainText(
           "No results match these filters.",
         );
@@ -702,8 +702,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await composerReady(page);
         await search(page, "Exclude Taipei");
         await expect(
-          latest(page).getByRole("button", {
-            name: "Dismiss notice: exclude Taipei",
+          latest(page).getByText("Not applied: exclude Taipei", {
+            exact: true,
           }),
         ).toBeVisible();
         await capture("conditions-place-notice");
@@ -742,7 +742,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toBeVisible();
         await latest(page)
           .getByRole("button", {
-            name: "Show 3 less relevant datasets, 1 with unconfirmed conditions",
+            name: "Show 3 more, 1 with unconfirmed conditions",
             exact: true,
           })
           .click();

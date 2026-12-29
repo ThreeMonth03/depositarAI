@@ -85,7 +85,7 @@ for (const [size, viewport] of Object.entries({
     const card = answer.locator(".result-card").first();
     const overview = answer.getByRole("region", { name: "AI 摘要" });
     const feedback = overview.getByRole("group", {
-      name: "這次結果有幫助嗎？",
+      name: "這樣有幫助嗎？",
     });
     const irrelevant = card.getByRole("button", {
       name: "這筆不相關",
@@ -95,7 +95,7 @@ for (const [size, viewport] of Object.entries({
       exact: true,
     });
     const notHelpful = feedback.getByRole("button", { name: "沒幫助" });
-    await expect(feedback).toContainText("這次結果有幫助嗎？");
+    await expect(feedback).toHaveText("有幫助沒幫助");
     await expect(
       overview.locator(".overview-footer > .answer-feedback"),
     ).toBeVisible();
@@ -245,14 +245,11 @@ test("places answer feedback after the results when there is no overview", async
   await page.goto("/");
   await ask(page, "火星探測影像");
   const panel = page.locator(".message.assistant .results");
-  await panel
-    .getByRole("button", { name: "查看其他 5 筆可能相關的結果" })
-    .press("Enter");
   await expect(panel.locator(".result-card").first()).toBeVisible();
   await expect(panel.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);
   await expect(
-    panel.locator(".more-results ~ .answer-feedback"),
-  ).toHaveAttribute("aria-label", "這次結果有幫助嗎？");
+    panel.locator(".result-card ~ .answer-feedback"),
+  ).toHaveAttribute("aria-label", "這樣有幫助嗎？");
 });
 
 test("a second card needs its own proof after a later search", async ({
@@ -353,11 +350,11 @@ test("empty lists each accept their own vote", async ({ page }) => {
     await expect(answer.locator(".result-card")).toHaveCount(0);
     await expect(answer.locator(".answer-feedback")).toHaveCount(1);
     const feedback = answer.getByRole("group", {
-      name: "Were these results helpful?",
+      name: "Was this helpful?",
     });
     await expect(feedback).toBeVisible();
     const vote = page.waitForRequest("**/api/interactions");
-    await feedback.getByRole("button", { name: "No" }).press("Enter");
+    await feedback.getByRole("button", { name: "Not helpful" }).press("Enter");
     expect((await vote).postDataJSON()).toMatchObject({
       version,
       action: "not_helpful",
@@ -370,29 +367,20 @@ test("empty lists each accept their own vote", async ({ page }) => {
   await expect(page.locator(".answer-feedback:visible")).toHaveCount(2);
 });
 
-test("a late summary keeps the vote and its keyboard focus", async ({
-  page,
-}) => {
-  const pending = Promise.withResolvers<void>();
-  await fixture(page, (route) => reply(route));
-  await page.route("**/api/overview", async (route) => {
-    await pending.promise;
-    await route.fallback();
-  });
+test("a summary that is asked for later keeps the vote", async ({ page }) => {
+  await fixture(page, (route) =>
+    reply(route, undefined, {}, { "X-Search-Summary": "manual" }),
+  );
   await page.goto("/?lang=en");
   await search(page);
   const answer = page.locator(".message.assistant");
   const feedback = answer.locator(".answer-feedback");
-  const yes = feedback.getByRole("button", { name: "Yes" });
-  try {
-    await expect(answer.locator(".overview-status")).toBeVisible();
-    await yes.press("Enter");
-    await expect(yes).toHaveAttribute("aria-pressed", "true");
-  } finally {
-    pending.resolve();
-  }
+  const yes = feedback.getByRole("button", { name: "Helpful", exact: true });
+  await yes.press("Enter");
+  await expect(yes).toHaveAttribute("aria-pressed", "true");
+  await answer.locator(".overview-retry").press("Enter");
   await expect(answer.locator(".overview-text")).toBeVisible();
+  await expect(answer.locator(".overview-title")).toBeFocused();
   await expect(feedback).toHaveCount(1);
-  await expect(yes).toBeFocused();
   await expect(yes).toHaveAttribute("aria-pressed", "true");
 });

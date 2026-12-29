@@ -6,7 +6,13 @@ import { ApiError } from "../src/api/errors";
 import { newAttempt, retryFor } from "../src/search/attempt";
 import { repeatResult, selectTurns } from "../src/search/turn-views";
 import { pauseClock, privateAccess } from "./access-fixture";
-import { ask, composerReady, pressEnter, submitWithEnter } from "./ask";
+import {
+  ask,
+  composerReady,
+  pressEnter,
+  submitWithEnter,
+  summaryNews,
+} from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 import { serveAccess } from "./fixture-replies";
 
@@ -83,7 +89,6 @@ test("stopping a repeat leaves the earlier summary quiet", () => {
   const turns = selectTurns([stopped]);
   expect(turns.announcing).toBeUndefined();
   expect(turns.results.get("first")?.announce).toBe(false);
-  expect(turns.results.get("first")?.showNote).toBe(true);
   const updated = { ...stopped, overview: { ...message.overview } };
   const after = selectTurns([updated]);
   expect(after.announcing).toBeUndefined();
@@ -146,18 +151,16 @@ const labels = {
   "zh-TW": {
     query: "河川水質",
     input: "搜尋或追問",
-    lessRelevant: "查看 2 筆與主題較不相關、條件也待確認的資料集",
-    unconfirmed: "查看 2 筆條件待確認的資料集",
-    load: "載入更多結果",
-    end: "清單到這裡結束。",
+    lessRelevant: "看另外 2 筆條件待確認的",
+    unconfirmed: "看另外 2 筆條件待確認的",
+    load: "看更多結果",
   },
   en: {
     query: "River water quality",
     input: "Search or ask a follow-up",
-    lessRelevant: "Show 2 less relevant datasets with unconfirmed conditions",
-    unconfirmed: "Show 2 datasets with unconfirmed conditions",
-    load: "Load more results",
-    end: "That’s the end of the list.",
+    lessRelevant: "Show 2 more with unconfirmed conditions",
+    unconfirmed: "Show 2 more with unconfirmed conditions",
+    load: "Show more results",
   },
 };
 type Locale = keyof typeof labels;
@@ -204,18 +207,14 @@ for (const { name, count, relevant, visible } of [
 ]) {
   test(`load more with ${name}`, async ({ page }) => {
     const searchResults = await showResults(page, "zh-TW", count, relevant);
-    if (visible) {
+    if (visible)
       await expect(
         searchResults.getByRole("button", {
           name: labels["zh-TW"].load,
           exact: true,
         }),
       ).toBeEnabled();
-      await expect(searchResults).not.toContainText(labels["zh-TW"].end);
-    } else {
-      await expect(searchResults.locator(".show-more-results")).toHaveCount(0);
-      await expect(searchResults).toContainText(labels["zh-TW"].end);
-    }
+    else await expect(searchResults.locator(".list-end")).toHaveCount(0);
   });
 }
 
@@ -258,7 +257,7 @@ test("withdrawals update the list without claiming growth", async ({
   );
   await pressEnter(list.getByRole("button", { name: labels.en.load }));
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "Results updated. Found 6 confirmed matches.",
+    "Results updated. Search complete. 6 match your filters.",
   );
   await expect(page.locator(".transcript-action")).toHaveText(
     "Results updated",
@@ -273,7 +272,9 @@ for (const locale of ["zh-TW", "en"] as const) {
     const list = await showResults(page, locale, 10, 10, false);
     const announcement = page.locator(".turn-announcement");
     const count =
-      locale === "en" ? "Found 10 close matches." : "找到 10 筆較相關。";
+      locale === "en"
+        ? "Search complete. 10 good matches."
+        : "找到 10 筆較相關。";
     await expect(announcement).toHaveText(count);
     await page.route("**/api/turn", (route) =>
       reply(route, results({ cards: sampleCards(20), relevant_count: 10 })),
@@ -282,14 +283,14 @@ for (const locale of ["zh-TW", "en"] as const) {
     await expect(page.locator(".turn-heading").last()).toBeFocused();
     await expect(announcement).toHaveText(
       locale === "en"
-        ? "Loaded more results. Found 10 close matches and " +
-            "10 possible matches."
+        ? "Loaded more results. Search complete. 10 good matches, plus " +
+            "10 that may be related."
         : "已載入更多結果。 找到 10 筆較相關，另有 10 筆可能相關。",
     );
     await expect(page.locator(".more-results-toggle")).toHaveAccessibleName(
       locale === "en"
-        ? "Show 10 more possible matches"
-        : "查看其他 10 筆可能相關的結果",
+        ? "Show 10 more that may be related"
+        : "看另外 10 筆可能相關的",
     );
   });
 
@@ -315,9 +316,7 @@ for (const locale of ["zh-TW", "en"] as const) {
           await expect(disclosure).toHaveAttribute("aria-expanded", "false");
 
           if (relevant === 8) {
-            await expect(
-              searchResults.locator(".show-more-results"),
-            ).toHaveCount(0);
+            await expect(searchResults.locator(".list-end")).toHaveCount(0);
           } else {
             const load = searchResults.getByRole("button", {
               name: labels[locale].load,
@@ -325,7 +324,7 @@ for (const locale of ["zh-TW", "en"] as const) {
             });
             await expect(load).toBeEnabled();
             await expect(
-              searchResults.locator(".more-results + .show-more-results"),
+              searchResults.locator(".more-results + .list-end"),
             ).toHaveText(labels[locale].load);
           }
 
@@ -343,15 +342,16 @@ for (const locale of ["zh-TW", "en"] as const) {
   }
 }
 
-test("only the last list says that it has ended", async ({ page }) => {
-  await showResults(page, "en", 3, 3);
-  const end = page.getByText(labels.en.end);
-  await expect(end).toHaveCount(1);
-  await composerReady(page);
-  await submitWithEnter(page, "Air quality");
-  await expect(page.locator(".message.assistant")).toHaveCount(2);
-  await expect(end).toHaveCount(1);
-});
+for (const count of [0, 3])
+  test(`a list of ${count} that is complete offers nothing more`, async ({
+    page,
+  }) => {
+    const list = await showResults(page, "en", count, count);
+    await expect(list.locator(".result-card")).toHaveCount(count);
+    await expect(list.locator(".list-end, .more-results-toggle")).toHaveCount(
+      0,
+    );
+  });
 
 for (const { name, answer, stop, cards } of [
   {
@@ -390,12 +390,8 @@ for (const { name, answer, stop, cards } of [
     cards: 3,
   },
 ]) {
-  test(`the list doesn't say that it has ended after ${name}`, async ({
-    page,
-  }) => {
+  test(`the last list stays open after ${name}`, async ({ page }) => {
     await showResults(page, "en", 3, 3);
-    const end = page.getByText(labels.en.end);
-    await expect(end).toBeVisible();
     await page.route("**/api/turn", answer);
     await composerReady(page);
     await submitWithEnter(page, "Air quality");
@@ -405,7 +401,6 @@ for (const { name, answer, stop, cards } of [
     await expect(
       page.locator(".results").last().locator(".result-card:visible"),
     ).toHaveCount(cards);
-    await expect(end).toHaveCount(0);
   });
 }
 
@@ -427,7 +422,7 @@ test("a failed stopped edit does not invite another question", async ({
 
 test("stopping Load more never repeats the first answer", async ({ page }) => {
   const list = await showResults(page, "en", 10, 10, false);
-  const live = list.locator(".overview > [aria-live]");
+  const live = summaryNews(list);
   await expect(live).toHaveText("AI summary is ready.");
   const load = list.getByRole("button", { name: labels.en.load });
   await expect(load).toBeEnabled();
@@ -464,7 +459,7 @@ for (const action of ["stop", "fail"]) {
       await page.getByRole("button", { name: "Stop waiting" }).click();
     await expect(offer).toBeEnabled();
     await offer.press("Enter");
-    await expect(list.locator(".overview > [aria-live]")).not.toBeEmpty();
+    await expect(summaryNews(list)).not.toBeEmpty();
     await expect(page.locator(".turn-announcement")).toBeEmpty();
   });
 }
@@ -552,15 +547,6 @@ for (const [warning, text] of [
       "Results updated",
     );
   });
-
-test("a search without results has no list that could end", async ({
-  page,
-}) => {
-  await showResults(page, "en", 0, 0);
-  await expect(page.locator(".message.assistant")).toHaveCount(1);
-  await expect(page.locator(".results")).toHaveCount(1);
-  await expect(page.getByText(labels.en.end)).toHaveCount(0);
-});
 
 test("a title carries its language only if the card and its letters agree", async ({
   page,

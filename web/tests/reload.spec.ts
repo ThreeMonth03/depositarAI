@@ -819,7 +819,7 @@ test("earlier searches alone can be extended after reload", async ({
   await expect(earlier).toBeVisible();
   const warning = page.locator(".result-expiry");
   await expect(warning).toContainText("This search expires");
-  await expect(warning.getByText("Download results list")).toHaveCount(0);
+  await expect(warning.getByText("Download and share")).toHaveCount(0);
   await warning
     .getByRole("button", { name: "Keep for 30 more minutes" })
     .click();

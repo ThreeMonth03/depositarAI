@@ -35,10 +35,12 @@ export function ExampleLink({
     question && (
       <p className="page-example">
         <a
+          className="pill"
           href={linkToSearch(question)}
           {...(hasSearch && { target: "_blank", rel: "noopener" })}
         >
           {question}
+          {hasSearch && <span aria-hidden="true">↗</span>}
         </a>
       </p>
     )

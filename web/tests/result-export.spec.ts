@@ -61,9 +61,9 @@ function csvRows(content: string): string[][] {
   return rows;
 }
 
-test("the download menu names the results list in both languages", () => {
-  expect(en("", "").download).toBe("Download results list");
-  expect(zhTW("", "").download).toBe("下載清單");
+test("the download menu names the list and its format in both languages", () => {
+  expect(en("", "").downloadList("CSV")).toBe("Download list (CSV)");
+  expect(zhTW("", "").downloadList("CSV")).toBe("下載清單（CSV）");
 });
 
 test("CSV and JSON keep a failed county out of applied filters", () => {
@@ -587,13 +587,13 @@ const defaultQuestion = "raw-prompt-sentinel 氣候";
 const exportMenu = (page: Page) => page.locator(".result-export > summary");
 const exportOption = (page: Page, format: "CSV" | "JSON") =>
   page
-    .locator(".export-actions button")
-    .filter({ hasText: new RegExp(`^${format}$`) });
+    .locator(".menu-item")
+    .filter({ hasText: new RegExp(`^下載清單（${format}）$`) });
 
 async function download(page: Page, format: "CSV" | "JSON", info?: TestInfo) {
   await exportMenu(page).click();
   const pending = page.waitForEvent("download");
-  await page.getByRole("button", { name: `下載清單 ${format}` }).click();
+  await page.getByRole("button", { name: `下載清單（${format}）` }).click();
   const file = await pending;
   expect(file.suggestedFilename()).toMatch(
     /^results-\d+-[\dTZ-]+\.(csv|json)$/,
@@ -724,9 +724,11 @@ test("zero-result browser files retain metadata and malformed export fields only
   await ask(page, "再搜尋");
   await expect(exportOption(page, "JSON")).toBeDisabled();
   await composerReady(page);
-  await expect(page.locator(".results").last()).toContainText("0 筆確認符合");
+  await expect(page.locator(".message").last()).toContainText(
+    "沒有確認符合條件的資料集，但有些資料集可能符合。",
+  );
   const unavailable = page.getByText("目前無法下載這份清單。");
-  await expect(unavailable).toHaveCount(0);
+  await expect(unavailable).toBeHidden();
   await exportMenu(page).click();
   await expect(activeAlert(page)).toHaveText("目前無法下載這份清單。");
   await exportMenu(page).press("Escape");
@@ -780,7 +782,7 @@ test("a failed download reports the error only after choosing a format", async (
   await exportMenu(page).press("Enter");
   await expect(menu).toHaveAttribute("data-test-toggle", "complete");
   await expect(activeAlert(page)).toHaveCount(0);
-  await page.getByRole("button", { name: "下載清單 JSON" }).press("Enter");
+  await page.getByRole("button", { name: "下載清單（JSON）" }).press("Enter");
   await expect(activeAlert(page)).toHaveText("無法下載這份清單，請稍後再試。");
   await exportMenu(page).press("Escape");
   await expect(activeAlert(page)).toHaveCount(0);
@@ -833,7 +835,7 @@ test("BFCache clears the live click guard and late replies cannot restore export
   await waiting;
   await page.evaluate(() => {
     const button = [...document.querySelectorAll("button")].find(
-      (item) => item.getAttribute("aria-label") === "下載清單 JSON",
+      (item) => item.textContent === "下載清單（JSON）",
     )!;
     window.dispatchEvent(
       new PageTransitionEvent("pageshow", { persisted: true }),
@@ -971,7 +973,7 @@ test("real website server reply, displayed cards and both downloaded files agree
     reference_date: actual.context_used.reference_date,
     timezone: actual.context_used.timezone,
   });
-  const candidates = page.getByText("查看 1 筆條件待確認的資料集");
+  const candidates = page.getByText("看另外 1 筆條件待確認的");
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
   await candidates.press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(

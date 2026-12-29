@@ -8,8 +8,8 @@ export const chinese = ({ features }: Facts) => ({
     <>
       <p>
         {features.literal_search
-          ? "「複製連結」會把你輸入的搜尋詞放入連結。取得連結的人和你用來傳送連結的服務都可能讀到這些文字。"
-          : "「複製連結」會把你的第一個問題放入連結。「複製目前搜尋」會放入依主題和篩選條件寫成的新問題。取得連結的人，以及你用來傳送連結的服務，都可能讀到這個問題。"}
+          ? "「複製搜尋連結」會把你輸入的搜尋詞放入連結。取得連結的人和你用來傳送連結的服務都可能讀到這些文字。"
+          : "「複製搜尋連結」會把依主題和篩選條件寫成的問題放入連結。取得連結的人，以及你用來傳送連結的服務，都可能讀到這個問題。"}
         連結不含搜尋結果。
       </p>
       <p data-promise="link-leaves-no-record">
@@ -27,8 +27,8 @@ export const english = ({ features }: Facts) => ({
     <>
       <p>
         {features.literal_search
-          ? "“Copy link” puts your search words into the link. Whoever has the link can read them, and so may the service that you send it with."
-          : "“Copy link” puts your first question into the link. “Copy current search” puts in a new question based on your topic and filters. Whoever has the link can read the question, and so may the service that you send it with."}{" "}
+          ? "“Copy link to this search” puts your search words into the link. Whoever has the link can read them, and so may the service that you send it with."
+          : "“Copy link to this search” puts a question into the link, written from your topic and filters. Whoever has the link can read the question, and so may the service that you send it with."}{" "}
         The link contains no results.
       </p>
       <p data-promise="link-leaves-no-record">

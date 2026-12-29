@@ -4,7 +4,13 @@ import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { expireWhenDue, pauseClock } from "./access-fixture";
-import { composerReady, newSearch, searchEnded, submitWithEnter } from "./ask";
+import {
+  composerReady,
+  newSearch,
+  searchEnded,
+  submitWithEnter,
+  summaryNews,
+} from "./ask";
 import {
   advance,
   conditions,
@@ -46,7 +52,10 @@ test("editing an empty linked search keeps the draft typed while waiting", async
   await sent;
   await box.fill(draft);
   gate.release();
-  const edit = page.getByRole("button", { name: "Edit search", exact: true });
+  const edit = page.getByRole("button", {
+    name: "Try other words",
+    exact: true,
+  });
   await expect(edit).toBeEnabled();
   await expect(page.getByText("Try other words:")).toHaveCount(0);
   await expect(box).toHaveValue(draft);
@@ -87,7 +96,7 @@ test("Edit search after removing CSV sends the current wording", async ({
     current.getByRole("button", { name: "Remove filter: CSV" }),
   ).toHaveCount(0);
   await current
-    .getByRole("button", { name: "Edit search", exact: true })
+    .getByRole("button", { name: "Try other words", exact: true })
     .click();
   await expect(advance(page)).toHaveValue("River water quality");
   const sent = page.waitForRequest("**/api/turn");
@@ -111,7 +120,9 @@ test("a busy plain search with no cards offers the submitted words", async ({
   await page.goto("/?lang=en");
   await search(page, question);
   await expect(page.locator(".turn-notice")).toContainText("Search is busy.");
-  await page.getByRole("button", { name: "Edit search", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Try other words", exact: true })
+    .click();
   await expect(advance(page)).toHaveValue(question);
 });
 
@@ -131,7 +142,9 @@ test("a title with no matches can be edited as written", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Remove quotation marks" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Edit search", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Try other words", exact: true })
+    .click();
   await expect(advance(page)).toHaveValue(question);
 });
 
@@ -152,7 +165,7 @@ test("an incomplete keyword search offers a retry without rephrasing", async ({
     list.getByRole("button", { name: "Try this search again" }),
   ).toBeVisible();
   await expect(
-    list.getByRole("button", { name: "Edit search", exact: true }),
+    list.getByRole("button", { name: "Try other words", exact: true }),
   ).toHaveCount(0);
 });
 
@@ -214,21 +227,19 @@ test("a late summary belongs only to its own open results", async ({
   const focus = current.locator(".overview-cite");
   await focus.focus();
   const announcement = page.locator(".turn-announcement");
-  await expect(announcement).toHaveText("Found 3 close matches.");
-  const live = page.locator(".overview > [aria-live]");
-  await expect(current.locator(".overview > [aria-live]")).toHaveText(
-    "AI summary is ready.",
-  );
+  await expect(announcement).toHaveText("Search complete. 3 good matches.");
+  await expect(summaryNews(current)).toHaveText("AI summary is ready.");
   first.release();
   const earlier = page.locator(".previous-results");
   await expect(earlier.locator(".overview-text")).toContainText("Rivers.");
-  await expect(earlier.locator(".overview > [aria-live]")).toBeEmpty();
+  await expect(summaryNews(earlier)).toBeEmpty();
   await expect(current.locator(".overview-text")).toContainText("Lakes.");
-  await expect(page.locator(".overview-note")).toHaveCount(1);
   await expect(note).toBeVisible();
   await expect(focus).toBeFocused();
-  await expect(announcement).toHaveText("Found 3 close matches.");
-  const ready = live.filter({ hasText: "AI summary is ready." });
+  await expect(announcement).toHaveText("Search complete. 3 good matches.");
+  const ready = page
+    .locator("[aria-live]")
+    .filter({ hasText: "AI summary is ready." });
   await expect(ready).toHaveCount(1);
   const citation = earlier.locator(".overview-cite");
   await expect(citation).toHaveAccessibleName("Source 2: River 2");
@@ -369,7 +380,7 @@ test("load more rebinds every source and download to the new order", async ({
   await expect(links.first()).toHaveAccessibleName("Source 1: Station 1");
   const copy = page.locator(".result-card details .result-card");
   await expect(copy).toContainText("Station 2");
-  await page.getByRole("button", { name: "Load more results" }).click();
+  await page.getByRole("button", { name: "Show more results" }).click();
   await expect(links.first()).toHaveAccessibleName("Source 1: Station 2");
   await expect(links).toHaveCount(3);
   const list = page.locator(".results");
@@ -388,9 +399,7 @@ test("load more rebinds every source and download to the new order", async ({
   await expect(copy).toContainText("Station 1");
   await page.locator(".result-export > summary").click();
   const download = page.waitForEvent("download");
-  await page
-    .getByRole("button", { name: "Download results list as JSON" })
-    .click();
+  await page.getByRole("button", { name: "Download list (JSON)" }).click();
   const saved = JSON.parse(
     await readFile(await (await download).path(), "utf8"),
   );
@@ -448,9 +457,6 @@ for (const width of [320, 768, 1280]) {
       await search(page, "Find recent observations");
       const stop = page.getByRole("button", { name: "Stop waiting" });
       await expectUncovered(stop);
-      await expect(page.locator(".search-progress")).toContainText(
-        "You can draft your next question while you wait.",
-      );
       // A growing draft can reach past the space reserved for an empty box.
       await advance(page).fill("River stations\n".repeat(7));
       await page.keyboard.down("Enter");
@@ -610,7 +616,7 @@ test("new search clears both texts and the previous result actions", async ({
   await expect(advance(page)).toBeFocused();
   await expect(advance(page)).toHaveValue("");
   await expect(
-    page.locator(".switch-question, .results, .copy-link"),
+    page.locator(".switch-question, .results, .result-export"),
   ).toHaveCount(0);
   await expect(page.locator(".message")).toHaveCount(0);
 });
@@ -958,13 +964,13 @@ for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
     await expect(warning).toHaveCount(1);
     await expect(warning).toBeVisible();
     await expect(box).toBeFocused();
-    const link = warning.getByRole("link", { name: "下載清單" });
+    const open = warning.getByRole("button", { name: "下載與分享" });
     if (scenario === "unavailable") {
-      await expect(link).toHaveCount(0);
+      await expect(open).toHaveCount(0);
     } else {
-      await link.press("Enter");
+      await open.press("Enter");
       await expect(
-        page.getByRole("button", { name: "下載清單 CSV" }),
+        page.getByRole("button", { name: "下載清單（CSV）" }),
       ).toBeVisible();
       await expect(page.locator(".result-export > summary")).toBeFocused();
     }

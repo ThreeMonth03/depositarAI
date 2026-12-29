@@ -59,7 +59,7 @@ export function FeedbackProvider({
   );
 }
 
-export function AnswerFeedback() {
+export function AnswerFeedback({ asks = true }: { asks?: boolean }) {
   const messages = useMessages();
   const feedback = useContext(FeedbackContext);
   if (!feedback) return null;
@@ -77,13 +77,13 @@ export function AnswerFeedback() {
       role="group"
       aria-label={messages.feedbackQuestion}
     >
-      {/* The answer takes the place of the question, so the row stays. */}
-      <span role="status">{status}</span>
-      {!status && <span>{messages.feedbackQuestion}</span>}
+      {/* In the summary, its two answers say enough. */}
+      {asks && <span aria-hidden="true">{messages.feedbackQuestion}</span>}
       {(["helpful", "not_helpful"] as const).map((action) => (
         <button
           key={action}
           type="button"
+          className="text-action"
           aria-pressed={state?.action === action}
           aria-disabled={
             state?.action === action || state?.status === "pending"
@@ -96,6 +96,8 @@ export function AnswerFeedback() {
             : messages.feedbackNotHelpful}
         </button>
       ))}
+      {/* It comes last, so that the buttons stay under the pointer. */}
+      <span role="status">{status}</span>
     </div>
   );
 }

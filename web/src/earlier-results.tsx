@@ -57,7 +57,7 @@ export function UndoChange({
   return (
     <RestoreButton
       {...action}
-      className="restore-search undo-change"
+      className="text-action restore-search undo-change"
       aria-label={m.undoChangeLabel(change)}
     >
       {m.undoChange}
@@ -86,7 +86,7 @@ export function RestoreSearch(action: RestoreAction) {
     <RestoreButton
       {...action}
       ref={trigger}
-      className="show-more-results restore-search"
+      className="text-action restore-search"
       aria-label={m.restoreSearchLabel(
         source.searchVersion,
         describeSearch(state),
@@ -107,6 +107,7 @@ export function ViewResults({
   return (
     <button
       type="button"
+      className="jump-link"
       onClick={(event) => {
         const target = event.currentTarget
           .closest(".transcript")
@@ -165,7 +166,12 @@ export function EarlierResults({
           onToggle(event.currentTarget.open);
         }}
       >
-        <summary>{m.previousResults(count ?? "")}</summary>
+        <summary className="text-action">
+          {m.previousResults(count ?? "")}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
+        </summary>
         {children}
       </details>
     </>

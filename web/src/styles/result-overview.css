@@ -1,58 +1,74 @@
 .overview {
-  /* Reserve room for the warning, the closed summary and the footer, to keep
-     the cards in place. */
-  --overview-lines: 4;
-  --overview-footer: 5.5rem;
-  margin-block: var(--space-2) var(--space-4);
+  --overview-lines: 3;
+  --overview-header: var(--space-8);
+  --overview-footer: var(--space-8);
   padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--tint);
 }
 
-.overview-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-block-size: var(--space-8);
-  margin-block-end: var(--space-2);
-}
-
-.overview-title {
-  scroll-margin-block-start: var(--space-3);
-  margin: 0;
-  color: var(--accent);
-  font-size: var(--text-base);
-}
-
-.overview-toggle {
-  font-size: var(--text-sm);
-}
-
-.overview-preview[data-absent="false"] {
-  display: flex;
-  flex-direction: column;
+/* Keep the place of a summary that is still being written, so that the cards
+   stay where they are. */
+.overview[data-reserved="true"] {
   min-block-size: calc(
-    var(--overview-lines) * 1.85rem + var(--overview-footer)
+    var(--overview-header) + var(--overview-lines) * 1.85rem +
+      var(--overview-footer) + 2 * var(--space-4)
   );
 }
 
-@media (max-width: 42rem) {
+@media (max-width: 40rem) {
   .overview {
     --overview-lines: 5;
-    --overview-footer: 10rem;
+    /* The warning has a line of its own, and the buttons fit a finger. */
+    --overview-header: calc(2 * var(--space-8) - var(--space-1));
+    --overview-footer: calc(var(--target) + var(--space-1));
+  }
+
+  .overview-note {
+    flex-basis: 100%;
   }
 }
 
-@media (max-width: 23rem) {
-  .overview {
-    --overview-footer: 13rem;
-  }
+.overview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  align-content: start;
+  min-block-size: var(--overview-header);
+}
+
+/* Without a summary, one line says so. Its heading is only for the focus of a
+   screen reader. */
+.overview-line {
+  position: relative;
+}
+
+.overview-line > .overview-header {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  min-block-size: 0;
+  clip-path: inset(50%);
+}
+
+.overview-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 650;
+  line-height: 1.6;
+  scroll-margin-block-start: var(--space-3);
+}
+
+.overview-note {
+  color: var(--muted);
 }
 
 .overview-text {
-  margin: 0;
+  /* A closed summary is clipped. Leave room for a focus ring at both ends. */
+  margin: 0 calc(-1 * var(--space-1));
+  padding-inline: var(--space-1);
   line-height: 1.85;
   overflow-wrap: anywhere;
 }
@@ -68,22 +84,10 @@
 .overview-footer {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-4);
-  margin-block-start: auto;
-  padding-block-start: var(--space-2);
-}
-
-.overview-footer > .answer-feedback {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.overview-footer .copy-link {
-  margin: 0;
-  justify-content: start;
+  align-items: baseline;
+  gap: 0 var(--space-5);
+  min-block-size: var(--overview-footer);
+  padding-block-start: var(--space-1);
 }
 
 .overview-citation-tail {
@@ -91,48 +95,42 @@
 }
 
 .overview-citations {
-  display: inline-flex;
-  gap: var(--space-1);
-  margin-inline-start: var(--space-2);
-  vertical-align: middle;
+  margin-inline-start: var(--space-1);
 }
 
 .overview-cite {
-  display: grid;
-  place-items: center;
-  min-width: var(--space-6);
-  min-height: var(--space-6);
-  padding-inline: var(--space-1);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--accent);
-  font-size: var(--text-xs);
-  line-height: 1;
-  font-weight: 700;
-  text-decoration: none;
+  --cite-target: var(--space-6);
+  position: relative;
 }
 
-.overview-cite:hover {
-  background: var(--action);
-  color: var(--on-action);
+.overview-cite + .overview-cite {
+  margin-inline-start: 0.4rem;
+}
+
+/* A number is small. This makes room around it for a pointer or a finger,
+   without moving the lines of the text apart. */
+.overview-cite::after {
+  position: absolute;
+  inset: calc((1.2em - var(--cite-target)) / 2) -0.2rem;
+  content: "";
+}
+
+@media (max-width: 40rem), (pointer: coarse) {
+  .overview-cite {
+    --cite-target: var(--target);
+  }
+}
+
+.overview-cite:focus-visible {
+  outline-offset: 2px;
 }
 
 @media (forced-colors: active) {
-  /* Keep the ring inside the clipped line, clear of the one-pixel border. */
   .overview-cite:focus-visible {
     outline-color: Highlight;
-    outline-offset: -4px;
   }
 }
 
 .overview-status {
-  margin: var(--space-2) 0 0;
-  color: var(--ink);
-  font-size: var(--text-sm);
-}
-
-.overview-note {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-sm);
+  margin: 0;
 }

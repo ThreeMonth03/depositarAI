@@ -106,7 +106,7 @@ test("a site note stays visible below the summary", async ({ page }) => {
   );
   await page.goto("/?lang=en");
   await submit(page, "River water quality");
-  const line = page.locator(".overview + .result-context");
+  const line = page.locator(".overview ~ .result-context");
   await expect(line).toBeVisible();
   await expect(line).toHaveText(note);
   await expect(page.getByText(note, { exact: true })).toHaveCount(1);
@@ -173,9 +173,7 @@ for (const [code, expected] of Object.entries(copy)) {
     expect(replyHasCode(value.result, code)).toBe(true);
 
     const notice = page.getByText(expected, { exact: false }).first();
-    const disclosure = page
-      .getByText("About these results", { exact: true })
-      .last();
+    const disclosure = page.getByText("About these results").last();
     await expect
       .poll(
         async () =>

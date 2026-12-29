@@ -9,7 +9,14 @@ import {
 } from "../src/locale";
 import { summaryText } from "../src/search/export";
 import { pauseClock } from "./access-fixture";
-import { ask, newSearch, searchEnded, submit } from "./ask";
+import {
+  ask,
+  newSearch,
+  openDownloads,
+  searchEnded,
+  submit,
+  summaryNews,
+} from "./ask";
 import {
   fixture,
   reply,
@@ -60,7 +67,7 @@ for (const outcome of ["ready", "failed"]) {
       await expect(panel.locator(".overview-status")).toHaveText(
         "Summarizing relevant datasets…",
       );
-      await expect(panel.locator(":scope > [aria-live]")).toBeEmpty();
+      await expect(summaryNews(page)).toBeEmpty();
       await expect(page.locator(".result-card").nth(3)).toBeHidden();
       const card = page.locator(".result-card").first();
       const position = () =>
@@ -68,8 +75,9 @@ for (const outcome of ["ready", "failed"]) {
           top: element.getBoundingClientRect().top,
           scroll: window.scrollY,
           width: document.documentElement.scrollWidth,
-          height: document.querySelector(".overview")!.getBoundingClientRect()
-            .height,
+          height: document
+            .querySelector('[aria-label="AI summary"]')!
+            .getBoundingClientRect().height,
         }));
       await page.evaluate(() => document.fonts.ready);
       if (outcome === "failed") {
@@ -80,11 +88,14 @@ for (const outcome of ["ready", "failed"]) {
           element.scrollIntoView({ block: "start" }),
         );
         await expect(panel).not.toBeInViewport();
+      } else {
+        // The place of a short summary shrinks when the pointer leaves the list.
+        await page.locator(".result-note").hover();
       }
       const before = await position();
       expect(before.width).toBe(320);
       held.resolve();
-      await expect(panel.locator(":scope > [aria-live]")).toHaveText(
+      await expect(summaryNews(page)).toHaveText(
         outcome === "ready"
           ? "AI summary is ready."
           : "No AI summary for this search.",
@@ -272,21 +283,14 @@ for (const refused of [false, true]) {
     );
     await page.goto("/?lang=en");
     await search(page, "My private question");
-    const panel = page.getByRole("region", { name: "AI summary" });
-    const copy = panel.getByRole("button", {
-      name: "Copy summary with sources",
-    });
-    await expect(copy).toBeVisible();
+    await expect(page.locator(".overview-cite")).toHaveCount(2);
     await expect(
       page.locator(".result-card details .result-card"),
     ).toBeHidden();
     await page.locator(".locale-toggle").click();
-    await expect(
-      overview(page).getByRole("button", {
-        name: "複製摘要與來源",
-      }),
-    ).toBeVisible();
-    await overview(page).locator(".copy-link button").press("Enter");
+    await expect(overview(page)).toBeVisible();
+    const menu = await openDownloads(page);
+    await menu.getByRole("button", { name: "複製摘要與來源" }).press("Enter");
     const expected = [
       "Rivers. [6]",
       "Stations. [6]",
@@ -297,7 +301,7 @@ for (const refused of [false, true]) {
       "由 AI 撰寫，可能有誤，請核對原始資料。",
     ].join("\n");
     if (refused) {
-      const field = overview(page).getByRole("textbox", {
+      const field = menu.getByRole("textbox", {
         name: "無法自動複製，請自行選取摘要並複製。",
       });
       await expect(field).toBeFocused();
@@ -312,8 +316,9 @@ for (const refused of [false, true]) {
         "data-copied",
         expected,
       );
-      const live = overview(page).locator(".copy-link [aria-live]");
-      await expect(live).toHaveText("已複製");
+      await expect(menu.locator("[aria-live]")).toHaveText(
+        "已複製摘要與來源。",
+      );
     }
   });
 }
@@ -549,7 +554,7 @@ async function checkSource(
   const sentence = list.locator(".overview-text > span");
   await expect(sentence).toHaveAttribute("lang", locale);
   await expect(sentence).toContainText(title);
-  await expect(link).toHaveText("1");
+  await expect(link).toHaveText("[1]");
   await expect(link).toHaveAccessibleName(new RegExp(title));
   const card = list.locator(".result-card").first();
   await expect(link).toHaveAttribute(

@@ -22,8 +22,10 @@
   },
   "src/condition-editor.tsx": {
     "@typescript-eslint/no-confusing-void-expression": {
-      "count": 7
-    },
+      "count": 5
+    }
+  },
+  "src/condition-toolbar.tsx": {
     "jsx-a11y-x/no-noninteractive-element-interactions": {
       "count": 1
     }
@@ -33,12 +35,12 @@
       "count": 1
     },
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 21
+      "count": 19
     }
   },
   "src/locale-zh-tw.ts": {
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 26
+      "count": 24
     }
   },
   "src/locale.ts": {

@@ -20,9 +20,5 @@ export function useCopy() {
     }
   }
 
-  function forget() {
-    setOutcome(undefined);
-  }
-
-  return { outcome, value, copy, forget };
+  return { outcome, value, copy };
 }

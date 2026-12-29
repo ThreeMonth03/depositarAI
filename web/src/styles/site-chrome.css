@@ -1,16 +1,26 @@
-.skip-search {
-  position: fixed;
+/* These links are for the keyboard. They show over the page only while they
+   have the focus, so that nothing moves. */
+.skip-search,
+.jump-link {
+  position: absolute;
   z-index: 4;
-  inset-block-start: var(--space-3);
-  inset-inline-start: var(--gutter);
   align-content: center;
   min-height: var(--target);
   padding-inline: var(--space-4);
-  background: var(--surface);
+  border: 0;
   color: var(--accent);
+  background: var(--surface);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
-.skip-search:not(:focus) {
+.skip-search {
+  position: fixed;
+  inset-block-start: var(--space-3);
+  inset-inline-start: var(--gutter);
+}
+
+:is(.skip-search, .jump-link):not(:focus) {
   clip-path: inset(50%);
 }
 
@@ -78,7 +88,14 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   min-width: 0;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-6);
+}
+
+.header-actions .text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target);
 }
 
 .locale-error {

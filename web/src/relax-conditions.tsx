@@ -53,24 +53,22 @@ type Choice = Pick<ConditionChip, "label" | "group"> & {
 
 function RemovalChoice({
   choice,
-  topic,
   empty,
   disabled,
   onEdit,
 }: {
   choice: Choice;
-  topic: string | null;
   empty: boolean;
   disabled?: boolean;
   onEdit?: SubmitEdit;
 }) {
   const m = useMessages();
   const { id, label, group, count, example } = choice;
-  const countedLabel = empty ? m.matchingWithout : m.withoutFilter;
+  const counted = empty ? m.matchingWithout : m.withoutFilter;
   return (
     <div className="removal-choice">
       <button
-        className="condition-action"
+        className="pill"
         type="button"
         disabled={disabled}
         onClick={() => {
@@ -79,11 +77,7 @@ function RemovalChoice({
           );
         }}
       >
-        {count && topic
-          ? countedLabel(label(), count, topic)
-          : group === "time"
-            ? m.anyYear
-            : m.removeRelaxedCondition(label())}
+        {count ? counted(label(), count) : m.removeRelaxedCondition(label())}
       </button>
       {example && <RemovalExample {...{ example, group }} label={label()} />}
     </div>
@@ -93,13 +87,11 @@ function RemovalChoice({
 function Rephrase({
   onRelax,
   disabled,
-  showHint,
   editOmissions,
   children,
 }: {
   onRelax?: (edited?: string) => void;
   disabled?: boolean;
-  showHint: boolean;
   editOmissions?: string[];
   children: ReactNode;
 }) {
@@ -107,13 +99,12 @@ function Rephrase({
   if (!onRelax) return null;
   return (
     <div className="relax-conditions" role="group" aria-label={m.editQuery}>
-      {showHint && <p>{m.rephraseHint}</p>}
       {editOmissions?.length && (
         <p>{m.linkOmissions(editOmissions.join(m.listSeparator))}</p>
       )}
       {children}
       <button
-        className="condition-action"
+        className="pill"
         type="button"
         disabled={disabled}
         onClick={() => {
@@ -139,7 +130,7 @@ function RemoveQuotes({
   if (!question || !onRelax) return null;
   return (
     <button
-      className="condition-action"
+      className="pill"
       type="button"
       disabled={disabled}
       onClick={() => {
@@ -182,9 +173,7 @@ export function RelaxConditions({
   );
   if (!choices.length && !topicOnly)
     return (
-      <Rephrase {...{ onRelax, disabled, showHint, editOmissions }}>
-        {unquote}
-      </Rephrase>
+      <Rephrase {...{ onRelax, disabled, editOmissions }}>{unquote}</Rephrase>
     );
   return (
     <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>
@@ -192,7 +181,7 @@ export function RelaxConditions({
       {topicOnly && (
         <div className="removal-choice">
           <button
-            className="condition-action"
+            className="pill"
             type="button"
             disabled={disabled}
             onClick={() => {
@@ -201,7 +190,7 @@ export function RelaxConditions({
               );
             }}
           >
-            {m.topicOnly(topic)} · {m.matchingDatasets(topicOnlyOffer.count)}
+            {m.topicOnlyCount(topic, topicOnlyOffer.count)}
           </button>
           {topicOnlyOffer.example && (
             <RemovalExample example={topicOnlyOffer.example} />
@@ -211,7 +200,7 @@ export function RelaxConditions({
       {choices.map((choice) => (
         <RemovalChoice
           key={choice.id}
-          {...{ choice, topic, empty, disabled, onEdit }}
+          {...{ choice, empty, disabled, onEdit }}
         />
       ))}
       {unquote}

@@ -8,7 +8,7 @@ import type { SearchMessage } from "../src/search/messages";
 import { renderNotice } from "../src/search/notices";
 import { searchNeedsHelp } from "../src/search/turn-views";
 import { activeAlert } from "./access-fixture";
-import { ask, askForError, submit } from "./ask";
+import { ask, askForError, openDownloads, submit } from "./ask";
 import { results as sampleResults } from "./english-fixture";
 
 const languages = {
@@ -165,7 +165,7 @@ test("help stays through edits until the next question", async ({ page }) => {
   await ask(page, "求助測試，氣候觀測樣本", 15_000);
   const search = page.getByRole("button", { name: "我是要找資料集" });
   await expect(search).toBeVisible();
-  const copy = page.getByRole("button", { name: /複製連結|複製目前搜尋/ });
+  const copy = page.getByText("複製搜尋連結");
   await expect(copy).toHaveCount(0);
   async function checkHelp() {
     const reply = lastReply(page);
@@ -184,7 +184,7 @@ test("help stays through edits until the next question", async ({ page }) => {
     .click();
   await expect(page.locator(".message.assistant")).toHaveCount(3);
   await checkHelp();
-  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await page.getByRole("button", { name: "看更多結果" }).click();
   await expect(page.locator(".message.assistant")).toHaveCount(4);
   await checkHelp();
   await ask(page, "颱風路徑", 15_000);
@@ -198,9 +198,7 @@ test("no link is offered for a question that brings the help lines", async ({
   page,
 }) => {
   await page.goto("/?lang=en");
-  const copy = page.getByRole("button", {
-    name: /Copy link|Copy current search/,
-  });
+  const copy = page.getByText("Copy link to this search");
   await ask(page, "suicide rates by county", 15_000);
   await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
   await expect(copy).toHaveCount(0);
@@ -208,7 +206,8 @@ test("no link is offered for a question that brings the help lines", async ({
   await ask(page, "typhoon tracks", 15_000);
   await expect(page.locator(".message.assistant")).toHaveCount(2);
   await expect(page.locator(".help-note")).toHaveCount(0);
-  await expect(copy).toHaveText("Copy current search");
+  await openDownloads(page);
+  await expect(copy).toBeEnabled();
 });
 
 test("a search works before and after the reply", async ({ page }) => {
@@ -282,7 +281,7 @@ test("the line moves with more results, and is read out once before them", async
   const spoken = page.locator(".turn-announcement");
   await ask(page, "氣候觀測樣本，自殺", 15_000);
   await expect(spoken).toHaveText(/^如果你或身邊的人需要聊聊，.*119。.*筆/);
-  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await page.getByRole("button", { name: "看更多結果" }).click();
   await expect(page.getByText("已載入更多結果", { exact: true })).toBeVisible();
   await expect(page.locator(".help-note")).toHaveCount(1);
   await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
@@ -300,7 +299,7 @@ test("the line comes before the one about changed conditions", async ({
   await ask(page, "改成 CSV，自殺", 15_000);
   await expect(both).toHaveText([/1925/, /^新增：CSV。移除：PDF。/]);
   await expect(spoken).toHaveText(/119。 [^。]+。 新增：CSV。/);
-  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await page.getByRole("button", { name: "看更多結果" }).click();
   await expect(page.locator(".message.assistant")).toHaveCount(3);
   await expect(both).toHaveText([/1925/, /^新增：CSV。移除：PDF。/]);
   await expect(spoken).not.toHaveText(/1925|CSV/);

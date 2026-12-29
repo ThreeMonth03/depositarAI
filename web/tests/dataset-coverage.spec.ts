@@ -538,7 +538,7 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
   ).toBeVisible();
   const cards = page.locator(".result-card");
   await expect(cards.filter({ visible: true })).toHaveCount(2);
-  await expect(page.locator(".result-total")).toContainText("2 筆確認符合");
+  await expect(page.locator(".result-total")).toContainText("2 筆符合條件");
   const first = cards.first();
   await expect(first.getByText("摘自檔案內容：日期、水位")).toBeVisible();
   await expect(first.getByText("發布者說明")).toBeVisible();
@@ -763,7 +763,7 @@ test("omitted, null and lunar applied conditions render differently", async ({
   await ask(page, "omitted");
   const latest = page.locator(".results").last();
   const caption = latest.locator(".condition-caption");
-  const about = latest.getByText("關於這次結果", { exact: true });
+  const about = latest.getByText("關於這次結果");
   await expect(caption).toContainText("無法確認這次套用了哪些條件");
   await about.click();
   await expect(latest.locator(".result-details")).toContainText(

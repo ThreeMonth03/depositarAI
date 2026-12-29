@@ -13,14 +13,12 @@ test("the count describes the folded groups in both languages", async () => {
     resultSections(results({ relevant_count }).search!).countLabel;
   try {
     await setLocale("en");
-    expect(count(0)).toBe(
-      "0 close matches. Expand the list to see 5 possible matches",
-    );
-    expect(count(2)).toBe("2 close matches and 3 possible matches");
-    expect(count(4)).toBe("4 close matches and 1 possible match");
-    expect(count(5)).toBe("5 close matches");
+    expect(count(0)).toBe("0 good matches");
+    expect(count(2)).toBe("2 good matches, plus 3 that may be related");
+    expect(count(4)).toBe("4 good matches, plus 1 that may be related");
+    expect(count(5)).toBe("5 good matches");
     await setLocale("zh-TW");
-    expect(count(0)).toBe("0 筆較相關。展開清單可以查看 5 筆可能相關的資料");
+    expect(count(0)).toBe("0 筆較相關");
     expect(count(2)).toBe("2 筆較相關，另有 3 筆可能相關");
   } finally {
     await setLocale(previous);
@@ -46,7 +44,7 @@ test("a district selection counts only confirmed intersections", async () => {
       const text = mapCounts(search, resultSections(search));
       expect(text).toContain("淡水區");
       expect(text).not.toContain("selected city or county");
-      expect(text).not.toContain("縣市範圍內");
+      expect(text).not.toContain("這個縣市");
     }
   } finally {
     await setLocale(previous);
@@ -76,12 +74,12 @@ test("a weaker dataset can also have unconfirmed conditions", async () => {
     const sections = resultSections(search);
     expect(sections.moreCount).toBe(2);
     expect(sections.moreLabel).toBe(
-      "Show 2 less relevant datasets, 1 with unconfirmed conditions",
+      "Show 2 more, 1 with unconfirmed conditions",
     );
     expect(sections.countLabel).toContain("1 with unconfirmed conditions");
     await setLocale("zh-TW");
     expect(resultSections(search).moreLabel).toBe(
-      "查看 2 筆與主題較不相關的資料集，其中 1 筆條件待確認",
+      "看另外 2 筆，其中 1 筆條件待確認",
     );
     expect(resultSections(search).countLabel).toContain("其中 1 筆條件待確認");
   } finally {
@@ -95,10 +93,10 @@ test("an empty unscored list makes no claim about relevance", () => {
     relevant_count: null,
     applied_conditions: null,
   }).search!;
-  expect(resultSections(search).label).toBe(
+  expect(resultSections(search).suffix).toBe(
     getMessages().resultCountGeneral(0),
   );
-  expect(resultSections({ ...search, relevant_count: 0 }).label).toBe(
+  expect(resultSections({ ...search, relevant_count: 0 }).suffix).toBe(
     getMessages().resultCountRelevant(0),
   );
 });
@@ -295,9 +293,7 @@ test("the disclosure counts groups across hidden sections", async () => {
     expect(sections.countLabel).toBe(
       "1 筆較相關，另有 1 筆條件待確認、2 筆與主題較不相關",
     );
-    expect(sections.moreLabel).toBe(
-      "查看 1 筆條件待確認、2 筆與主題較不相關的資料集",
-    );
+    expect(sections.moreLabel).toBe("看另外 3 筆，其中 1 筆條件待確認");
   } finally {
     await setLocale(previous);
   }
@@ -318,19 +314,16 @@ test("a folded list distinguishes uncertain filters from a weak topic", async ()
     const mixed = resultSections(search);
     expect(mixed.emptyMessage).toBe("");
     expect(mixed.uncertainEmpty).toBe(false);
-    expect(mixed.countLabel).toBe(
-      "0 confirmed matches, plus 2 datasets with unconfirmed conditions " +
-        "and 1 less relevant dataset",
+    expect(mixed).toMatchObject({ nothingClose: true, moreCount: 3 });
+    expect(mixed.pending).toEqual([0, 1]);
+    expect(mixed.weaker).toEqual([2]);
+    cards[1].condition_status = "match";
+    expect(resultSections(search).moreLabel).toBe(
+      "Show 2 more, 1 with unconfirmed conditions",
     );
-    expect(mixed.moreLabel).toBe(
-      "Show 2 datasets with unconfirmed conditions and 1 less relevant dataset",
-    );
-    const pending = resultSections({ ...search, cards: cards.slice(0, 2) });
-    expect(pending.countLabel).toBe(
-      "0 confirmed matches, plus 2 datasets with unconfirmed conditions",
-    );
-    expect(pending.moreLabel).toBe(
-      "Show 2 datasets with unconfirmed conditions",
+    cards[2].condition_status = "unknown";
+    expect(resultSections(search).moreLabel).toBe(
+      "Show 2 more with unconfirmed conditions",
     );
   } finally {
     await setLocale(previous);

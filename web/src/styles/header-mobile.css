@@ -4,21 +4,15 @@
     padding-block: var(--space-1);
   }
 
-  .site-header,
+  .site-header {
+    gap: var(--space-1);
+  }
+
   .header-actions {
-    gap: var(--space-1);
+    gap: var(--space-1) var(--space-4);
   }
 
-  .header-disclosure > summary {
-    gap: var(--space-1);
-  }
-
-  .header-disclosure > summary,
-  .help-link,
-  .locale-toggle,
-  .reset {
-    padding-inline: var(--space-2);
-    white-space: normal;
+  .header-actions > * {
     overflow-wrap: anywhere;
   }
 
@@ -33,10 +27,6 @@
 
   .locale-error {
     width: 100%;
-  }
-
-  .header-disclosure > summary {
-    line-height: 1.25;
   }
 }
 
@@ -74,9 +64,5 @@
   .result-card,
   .overview {
     padding: var(--space-4);
-  }
-
-  .card-title {
-    font-size: var(--text-lg);
   }
 }

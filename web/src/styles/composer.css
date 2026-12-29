@@ -42,19 +42,11 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  max-width: 100%;
-  min-height: var(--target);
-  margin-block-end: var(--space-1);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--accent);
-  font-size: var(--text-sm);
+  margin-block-end: var(--space-2);
   white-space: nowrap;
 }
 
 .switch-question span {
-  color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -144,21 +136,18 @@
 }
 
 .composer button {
-  border: 0;
-  background: var(--action);
-  color: var(--on-action);
   flex: none;
-  display: grid;
-  place-items: center;
   min-width: var(--target);
-  min-height: var(--target);
-  border-radius: var(--radius-md);
+  padding: 0;
   font-size: var(--text-xl);
   line-height: 1;
 }
 
-.composer button:hover:not(:disabled) {
-  background: var(--action-hover);
+/* Without a text there is nothing to send, so the arrow only shows its place. */
+.composer button:disabled {
+  color: var(--muted);
+  background: none;
+  cursor: default;
 }
 
 .examples {
@@ -175,11 +164,4 @@
 
 .agent-choice > span {
   color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.examples button[aria-pressed="true"] {
-  border-color: var(--action);
-  background: var(--tint);
-  font-weight: 650;
 }

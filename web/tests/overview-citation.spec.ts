@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { decodeOverview } from "../src/api/turn";
 import { getMessages, getSiteAddress } from "../src/locale";
 import { summaryText } from "../src/search/export";
-import { submitWithEnter } from "./ask";
+import { openDownloads, submitWithEnter } from "./ask";
 import {
   fixture,
   reply,
@@ -223,7 +223,9 @@ for (const [lang, label] of [
         document.body.dataset.copied = text;
       };
     });
-    await page.locator(".overview .copy-link button").press("Enter");
+    await expect(links.first()).toBeVisible();
+    const menu = await openDownloads(page);
+    await menu.locator(".menu-item").nth(1).press("Enter");
     const body = page.locator("body");
     await expect(body).toHaveAttribute("data-copied", /water[.]csv/);
     const copied = await body.getAttribute("data-copied");
@@ -269,7 +271,7 @@ for (const [lang, label] of [
   });
 }
 
-test("a focused citation has an inner ring in forced colours", async ({
+test("a focused citation has a whole ring in forced colours", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -283,7 +285,7 @@ test("a focused citation has an inner ring in forced colours", async ({
   await search(page);
   const panel = page.getByRole("region", { name: "AI summary" });
   const source = panel.getByRole("link", { name: /^Source 1:/ });
-  await expect(source).toHaveText("1");
+  await expect(source).toHaveText("[1]");
   await page.evaluate(() => document.fonts.ready);
   await panel.locator(".overview-title").focus();
   await page.keyboard.press("Tab");
@@ -293,13 +295,21 @@ test("a focused citation has an inner ring in forced colours", async ({
   await expect(source).toHaveCSS("outline-width", "2px");
   const ring = await source.evaluate((link) => {
     const style = getComputedStyle(link);
+    const width =
+      parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+    const box = link.getBoundingClientRect();
+    // A closed summary cuts off what stands out of it.
+    const clip = link.closest(".overview-text")!.getBoundingClientRect();
     return {
-      inset: -parseFloat(style.outlineOffset),
-      border: parseFloat(style.borderTopWidth),
+      whole:
+        box.top - width >= clip.top &&
+        box.bottom + width <= clip.bottom &&
+        box.left - width >= clip.left &&
+        box.right + width <= clip.right,
       visible: style.outlineColor !== style.backgroundColor,
     };
   });
-  expect(ring.inset).toBeGreaterThan(ring.border + 2);
+  expect(ring.whole).toBe(true);
   expect(ring.visible).toBe(true);
   // Include the clipping boundary and the space around the focused link.
   await panel.screenshot({

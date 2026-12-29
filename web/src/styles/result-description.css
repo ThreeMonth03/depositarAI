@@ -26,17 +26,3 @@
 .card-text:not(.clamped) > p + p {
   margin-block-start: var(--space-2);
 }
-
-.more-results-toggle {
-  display: block;
-  min-height: var(--target);
-  padding-inline: var(--space-2);
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font-size: var(--text-sm);
-}
-
-.more-results-toggle:hover {
-  color: var(--accent);
-}

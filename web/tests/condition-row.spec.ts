@@ -303,11 +303,12 @@ test("a condition that the catalog knows nothing about has no button", async ({
   await filterToggle(page).click();
   await expectButtons(page, ["授權", ...others], missing);
 
-  // Without any other condition, there is nothing more to show.
+  // Without any other condition, only what is known about the list is there.
   await page.setViewportSize({ width: 1280, height: 900 });
   known = ["licence"];
   await firstSearch(page, "樣本觀測");
-  await expectButtons(page, ["授權"], [...missing, ...others, "更多"]);
+  await more(page).click();
+  await expectButtons(page, ["授權", "涵蓋期間"], [...missing, ...others]);
 });
 
 const texts = {
@@ -372,7 +373,7 @@ for (const language of ["zh-TW", "en"] as const)
         // The button of a condition that is set stays, also without "More".
         await other.click();
         await row.getByRole("checkbox").first().check();
-        const submit = row.locator(".condition-apply");
+        const submit = row.locator(".primary-action");
         await expect(submit).toBeEnabled();
         await turn(page, () => submit.press("Enter"));
         await expect(row.locator(".condition-control")).toHaveCount(1);

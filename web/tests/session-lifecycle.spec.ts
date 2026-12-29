@@ -546,9 +546,7 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   await page.goto("/");
   await submit(page, RIVER);
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
-  const csv = page
-    .locator(".export-actions button")
-    .filter({ hasText: /^CSV$/ });
+  const csv = page.locator(".menu-item").filter({ hasText: "下載清單（CSV）" });
   await expect(csv).toBeEnabled();
 
   await submit(page, "改成最近，只要 PDF");
@@ -717,9 +715,9 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   // The note is plain text: it adds no control and takes no focus.
   await expect(notice.locator("a, button, input, [tabindex]")).toHaveCount(0);
   await expect(announcement).toHaveText("「最近」指多久？ 新條件尚未套用。");
-  // Each copy button has its own empty region beside the turn announcement.
-  await expect(page.locator("[aria-live], [role='status']")).toHaveCount(3);
-  await expect(page.locator(".copy-link [aria-live]")).toHaveText(["", ""]);
+  // The menu of the list has its own empty region beside the announcement.
+  await expect(page.locator("[aria-live], [role='status']")).toHaveCount(2);
+  await expect(page.locator(".result-export [aria-live]")).toBeEmpty();
   await expect(page.getByRole("status")).toHaveCount(0);
 
   await expect(
@@ -735,11 +733,11 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   await expect(latest).toContainText(
     "資料涵蓋與 2025 年 12 月 4 日～2026 年 12 月 4 日重疊",
   );
-  await expect(announcement).toHaveText("找到 1 筆確認符合。");
+  await expect(announcement).toHaveText("找到 1 筆符合條件。");
   expect(await spoken()).toEqual([
-    "找到 1 筆確認符合。",
+    "找到 1 筆符合條件。",
     "「最近」指多久？ 新條件尚未套用。",
-    "找到 1 筆確認符合。",
+    "找到 1 筆符合條件。",
   ]);
   expect(turns.map(({ query }) => query)).toEqual([
     RIVER,

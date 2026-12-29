@@ -91,7 +91,7 @@ function LocaleToggle() {
     <>
       <button
         type="button"
-        className="locale-toggle"
+        className="text-action locale-toggle"
         aria-label={toChinese ? messages.languageSwitch : undefined}
         title={toChinese ? undefined : messages.languageSwitch}
         aria-busy={busy || undefined}
@@ -114,10 +114,13 @@ export function SiteHeader({
   children,
   returnToSearch,
   backToSearch = false,
+  mainAction,
 }: {
   children?: ReactNode;
   returnToSearch?: MouseEventHandler<HTMLAnchorElement>;
   backToSearch?: boolean;
+  /** The solid button of the page. It stands at the end. */
+  mainAction?: ReactNode;
 }) {
   const m = useMessages();
   return (
@@ -126,7 +129,7 @@ export function SiteHeader({
       <div className="header-actions">
         {backToSearch && (
           <a
-            className="help-link"
+            className="text-action help-link"
             href={siteHref("/")}
             onClick={returnToSearch}
           >
@@ -135,10 +138,13 @@ export function SiteHeader({
         )}
         {children}
         <LocaleToggle />
+        {mainAction}
       </div>
     </header>
   );
 }
+
+const NewTab = () => <span aria-hidden="true"> ↗</span>;
 
 /** Leaving the search page ends the search, so a link must not replace it. */
 export const besideSearch = (hasSearch: boolean) =>
@@ -160,10 +166,12 @@ export function SiteFooter({
         {...besideSearch(hasSearch && !openHelp)}
       >
         {m.help}
+        {hasSearch && !openHelp && <NewTab />}
       </a>
       <span aria-hidden="true">·</span>
       <a href={siteHref("/privacy")} {...besideSearch(hasSearch)}>
         {m.privacyTitle}
+        {hasSearch && <NewTab />}
       </a>
       <span aria-hidden="true">·</span>
       <a
@@ -174,7 +182,8 @@ export function SiteFooter({
         aria-label={m.exploreNewTab}
       >
         {m.explorePrefix}
-        {m.siteName} <span aria-hidden="true">↗</span>
+        {m.siteName}
+        <NewTab />
       </a>
     </footer>
   );

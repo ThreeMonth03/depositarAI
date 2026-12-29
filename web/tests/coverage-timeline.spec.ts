@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { coverageAxis } from "../src/coverage-axis";
-import { ask, pressEnter } from "./ask";
+import { ask, openPanel, pressEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 const missing = { status: "absent", start: null, end: null } as const;
@@ -99,19 +99,20 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
   await ask(page, "River water quality");
   const list = page.locator(".results");
   await expect(list.locator(".overview-status")).toBeVisible();
-  const timeline = list.locator(".coverage-timeline");
-  const row = timeline.getByRole("button", {
-    name: "3. River stations 1950–2020",
-    exact: true,
-  });
-  await expect(row).toBeHidden();
   const requested: string[] = [];
   page.on("request", (request) => {
     // The page may load the map now. It waits until the browser has time.
     if (request.url().includes("/api/")) requested.push(request.url());
   });
-  await timeline.locator("summary").press("Enter");
-  await expect(row).toBeVisible();
+  const timeline = await openPanel(page, "Periods");
+  await expect(timeline).toBeFocused();
+  const row = timeline.getByRole("button", {
+    name: "3. River stations",
+    exact: true,
+  });
+  await expect(
+    timeline.locator(".coverage-row").filter({ has: row }),
+  ).toContainText("1950–2020");
   summary.resolve();
   await expect(list.locator(".overview-text")).toBeVisible();
   await expect(row).toBeVisible();
@@ -120,7 +121,7 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
   await expect(timeline.locator(".tick")).toHaveCount(2);
   await expect(timeline).toContainText("From 2000 (end unspecified)");
   await expect(timeline).toContainText("Through 2005 (start unspecified)");
-  await expect(timeline).toContainText("Dates missing or unclear · 2");
+  await expect(timeline).toContainText("2 without a clear date");
   await expect(timeline).toContainText("Coverage dates are missing");
   await expect(timeline).toContainText("Coverage dates couldn’t be read");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -150,18 +151,15 @@ test("load more recalculates the years and counts all loaded cards", async ({
   );
   await page.goto("/?lang=en");
   await ask(page, "River water quality");
-  const timeline = page.locator(".coverage-timeline");
-  const toggle = timeline.locator("summary");
-  await expect(toggle).toContainText("10 datasets");
-  await toggle.click();
+  const timeline = await openPanel(page, "Periods");
+  await expect(timeline.getByRole("button")).toHaveCount(10);
   await expect(timeline).toContainText("2020–2025 (from title)");
   await page.route("**/api/turn", (route) =>
     reply(route, results({ cards, relevant_count: 10 })),
   );
-  await pressEnter(page.getByRole("button", { name: "Load more results" }));
+  await pressEnter(page.getByRole("button", { name: "Show more results" }));
   await expect(page.locator(".turn-heading").last()).toBeFocused();
-  await expect(toggle).toContainText("20 datasets");
-  await toggle.click();
+  await openPanel(page, "Periods");
   await expect(timeline.getByRole("button")).toHaveCount(20);
   await expect(timeline.locator(".coverage-years")).toHaveText(/1900.*2025/);
   await expect(timeline.getByRole("button").nth(10)).toContainText(
@@ -175,9 +173,8 @@ test("all undated cards stay reachable in Chinese", async ({ page }) => {
   await fixture(page, (route) => reply(route, results({ cards })));
   await page.goto("/?lang=zh-TW");
   await ask(page, "河川水質");
-  const timeline = page.locator(".coverage-timeline");
-  await timeline.locator("summary").click();
-  await expect(timeline).toContainText("日期不明 · 2 筆");
+  const timeline = await openPanel(page, "涵蓋期間");
+  await expect(timeline).toContainText("2 筆沒有明確的日期");
   await expect(timeline.locator(".coverage-years")).toHaveCount(0);
   await expect(timeline.getByRole("button")).toHaveCount(2);
   await timeline.getByRole("button").first().click();

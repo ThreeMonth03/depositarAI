@@ -1,5 +1,6 @@
 .condition-fields :is(select, input) {
   max-width: 100%;
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-2);
   color: var(--ink);
 }
@@ -16,7 +17,6 @@
 
 .condition-error {
   color: var(--error-ink);
-  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -35,7 +35,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-1);
-  font-size: var(--text-sm);
 }
 
 .condition-formats label {
@@ -59,13 +58,14 @@
 .condition-editor-actions {
   position: sticky;
   inset-block-end: 0;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
   background: var(--surface);
 }
 
 .condition-pending {
   flex-basis: 100%;
   margin: 0;
-  font-size: var(--text-sm);
 }
 
 .condition-formats {
@@ -80,7 +80,6 @@
   display: grid;
   gap: var(--space-1);
   margin-block-start: var(--space-3);
-  font-size: var(--text-sm);
 }
 
 .facet-search input {
@@ -125,11 +124,14 @@
   margin-block: 0;
 }
 
+.relax-conditions {
+  align-items: start;
+  margin-block-end: var(--space-4);
+}
+
 .relax-conditions p {
   flex-basis: 100%;
   margin: 0;
-  color: var(--ink);
-  font-size: var(--text-sm);
 }
 
 .removal-choice {
@@ -139,28 +141,12 @@
 }
 
 .relax-conditions .removal-example {
-  margin-block-start: var(--space-1);
+  margin: var(--space-1) 0 0 var(--space-4);
   color: var(--muted);
 }
 
 .removal-example a {
   display: inline-block;
-  min-width: var(--space-6);
-  min-height: var(--space-6);
   max-width: 100%;
-  line-height: var(--space-6);
-}
-
-/* The look of every button that cannot be used now. It comes last to replace the
-   colors of the single buttons. A pressed or open button keeps its mark. */
-:is(
-  button:disabled,
-  .restore-search[aria-disabled="true"],
-  .trace-withdraw[aria-disabled="true"],
-  .answer-feedback button[aria-disabled="true"]:not([aria-pressed="true"])
-) {
-  cursor: not-allowed;
-  border-color: var(--line);
-  background: var(--tint);
-  color: var(--muted);
+  min-height: var(--space-6);
 }

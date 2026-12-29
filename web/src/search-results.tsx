@@ -1,5 +1,13 @@
 import type { ReactNode, RefObject } from "react";
-import { Component, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  Component,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 
 import type {
@@ -13,19 +21,16 @@ import type {
 import { withReference } from "./api/errors";
 import { CardDetails } from "./card-details";
 import { CompareChoice, Comparison } from "./comparison";
-import type { ConditionChip, SubmitEdit } from "./condition-editor";
-import {
-  ConditionToolbar,
-  focusPendingFilter,
-  pickerFacets,
-} from "./condition-editor";
+import type { SubmitEdit } from "./condition-editor";
+import { focusPendingFilter, pickerFacets } from "./condition-editor";
+import { ConditionToolbar } from "./condition-toolbar";
 import { CoverageTimeline } from "./coverage-timeline";
+import { DownloadShare } from "./download-share";
 import type { RestoreAction } from "./earlier-results";
 import { FindableGroup } from "./findable-group";
 import { FoldoutLabel } from "./foldout-label";
 import { makeTopicHighlighter } from "./highlight-topic";
 import { localize, useMessages } from "./locale";
-import { closePanel, PopupPanel } from "./popup-panel";
 import { RelaxConditions } from "./relax-conditions";
 import { cardAnchor, ResultCard } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
@@ -35,20 +40,16 @@ import type { RevealCard } from "./result-overview";
 import { OverviewPanel, WhereToLook } from "./result-overview";
 import type { ExpiryWarning } from "./search/expiry";
 import type { ResultExportSnapshot } from "./search/export";
-import {
-  downloadFile,
-  ResultExportError,
-  serializeCitations,
-  serializeResultExport,
-} from "./search/export";
 import type { OverviewView } from "./search/messages";
 import { missingDatasetLink } from "./search/missing-dataset-link";
 import { isValueSearch } from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
+import type { SearchLink } from "./search/search-link";
 import type { ResultView } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
 import { restoreCard, visibleCard } from "./search-position";
 
+/** The rest of the list. It is folded only below a list that fits. */
 function MoreResults({
   label,
   children,
@@ -61,18 +62,22 @@ function MoreResults({
   setOpen: (open: boolean) => void;
 }) {
   const region = useId();
+  if (!label) return <>{children}</>;
   return (
     <div className="more-results">
       <button
         type="button"
-        className="more-results-toggle"
+        className="pill more-results-toggle"
         aria-expanded={open}
         aria-controls={region}
         onClick={() => {
           setOpen(!open);
         }}
       >
-        {label} <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+        {label}
+        <span className="disclosure-caret" aria-hidden="true">
+          ▾
+        </span>
       </button>
       <FindableGroup
         id={region}
@@ -93,174 +98,17 @@ function MoreResultSection({
   children,
 }: {
   title: string;
-  reason: string;
+  reason?: string;
   children: ReactNode;
 }) {
   const heading = useId();
+  if (!title) return <>{children}</>;
   return (
     <section className="more-results-section" aria-labelledby={heading}>
       <h3 id={heading}>{title}</h3>
-      <p>{reason}</p>
+      {reason && <p>{reason}</p>}
       {children}
     </section>
-  );
-}
-
-function expiryMessage(
-  m: ReturnType<typeof useMessages>,
-  { extended, exhausted }: ExpiryWarning,
-  canDownload: boolean,
-) {
-  const notice = extended ? m.extensionGranted : m.resultsExpiring;
-  if (!exhausted) return notice;
-  const download = !extended && canDownload ? m.downloadBeforeExpiry : "";
-  return [notice, m.extensionLimit, download].filter(Boolean).join(" ");
-}
-
-export function ExpiryNotice({
-  expiring,
-  children,
-}: {
-  expiring?: ExpiryWarning;
-  children?: ReactNode;
-}) {
-  const m = useMessages();
-  if (!expiring) return null;
-  return (
-    <div
-      className={expiring.extended ? "result-extended" : "result-expiry"}
-      role="status"
-    >
-      {expiryMessage(m, expiring, Boolean(children))}
-      {expiring.keep && (
-        <>
-          {" "}
-          <button
-            type="button"
-            aria-disabled={expiring.pending}
-            onClick={expiring.keep}
-          >
-            {m.keepSearch}
-          </button>
-        </>
-      )}
-      {expiring.failed && <p>{m.extensionFailed}</p>}
-      {expiring.refused && <p>{m.extensionFull}</p>}
-      {!expiring.extended && children}
-    </div>
-  );
-}
-
-function ExportControls({
-  cards,
-  snapshot,
-  canExport,
-  expiring,
-}: {
-  cards: Card[];
-  snapshot: ResultExportSnapshot | null;
-  expiring?: ExpiryWarning;
-  canExport?: (snapshot: ResultExportSnapshot) => boolean;
-}) {
-  const m = useMessages();
-  const menuId = useId();
-  const menu = useRef<HTMLDetailsElement>(null);
-  const [error, setError] = useState<
-    "exportUnavailable" | "exportTooLarge" | "exportFailed" | ""
-  >("");
-  const available = snapshot !== null && canExport?.(snapshot) === true;
-
-  function download(format: "csv" | "json" | "ris") {
-    if (!snapshot || !canExport?.(snapshot)) {
-      setError("exportUnavailable");
-      return;
-    }
-    try {
-      const file =
-        format === "ris"
-          ? serializeCitations(cards.slice(0, snapshot.items.length), format)
-          : serializeResultExport(snapshot, format);
-      if (!canExport(snapshot)) {
-        setError("exportUnavailable");
-        return;
-      }
-      downloadFile(file);
-      closePanel(menu.current);
-    } catch (failure) {
-      setError(
-        failure instanceof ResultExportError && failure.message === "too_large"
-          ? "exportTooLarge"
-          : "exportFailed",
-      );
-    }
-  }
-
-  return (
-    <>
-      <PopupPanel
-        id={menuId}
-        className="result-export"
-        panel={menu}
-        onToggle={(event) => {
-          setError(
-            event.currentTarget.open && !available ? "exportUnavailable" : "",
-          );
-        }}
-        label={
-          <>
-            {m.download}{" "}
-            <span className="disclosure-caret" aria-hidden="true">
-              ▾
-            </span>
-          </>
-        }
-      >
-        <div className="export-actions">
-          {(["csv", "json"] as const).map((format) => (
-            <button
-              key={format}
-              type="button"
-              aria-label={m.downloadFormat(format.toUpperCase())}
-              disabled={!available}
-              onClick={() => {
-                download(format);
-              }}
-            >
-              {format.toUpperCase()}
-            </button>
-          ))}
-          <button
-            type="button"
-            disabled={!available || !cards.length}
-            onClick={() => {
-              download("ris");
-            }}
-          >
-            {m.downloadCitations}
-          </button>
-          {error && <p role="alert">{m[error]}</p>}
-        </div>
-      </PopupPanel>
-      {expiring && (
-        <ExpiryNotice expiring={expiring}>
-          {available && (
-            <>
-              {" "}
-              <a
-                href={"#" + menuId}
-                onClick={(event) => {
-                  event.preventDefault();
-                  if (menu.current) menu.current.open = true;
-                  menu.current?.querySelector("summary")?.focus();
-                }}
-              >
-                {m.download}
-              </a>
-            </>
-          )}
-        </ExpiryNotice>
-      )}
-    </>
   );
 }
 
@@ -284,27 +132,23 @@ function ListEnd({
   guarded: SubmitEdit;
 }) {
   const m = useMessages();
-  const { showMore, isSettled, sections } = view;
+  const { showMore, sections } = view;
   const retryCheck = sections.checkFailed && view.canChoosePlace;
-  if ((showMore || retryCheck) && editor) {
-    return (
-      <button
-        type="button"
-        className="show-more-results"
-        disabled={editor.disabled}
-        onClick={() =>
-          void guarded({ op: "repeat" }, (messages) =>
-            retryCheck ? messages.retrySearch : messages.loadMoreResults,
-          )
-        }
-      >
-        {retryCheck ? m.retrySearch : m.loadMoreResults}
-      </button>
-    );
-  }
-  if (!isSettled || sections.incomplete || !view.result.search.cards.length)
-    return null;
-  return <p className="end-of-list">{m.endOfList}</p>;
+  if (!editor || !(showMore || retryCheck)) return null;
+  return (
+    <button
+      type="button"
+      className="pill list-end"
+      disabled={editor.disabled}
+      onClick={() =>
+        void guarded({ op: "repeat" }, (messages) =>
+          retryCheck ? messages.retrySearch : messages.loadMoreResults,
+        )
+      }
+    >
+      {retryCheck ? m.retrySearch : m.loadMoreResults}
+    </button>
+  );
 }
 
 type Source = Pick<OverviewSentence, "field" | "resource_id"> & {
@@ -451,10 +295,7 @@ function ResultList({
             </MoreResultSection>
           )}
           {weaker.length > 0 && (
-            <MoreResultSection
-              title={m.possibleMatches}
-              reason={m.weakerReason}
-            >
+            <MoreResultSection title={sections.weakerTitle}>
               {renderSection(weaker, "h4")}
             </MoreResultSection>
           )}
@@ -477,6 +318,7 @@ function ResultList({
 
 type SummarySpace = {
   overview?: OverviewView;
+  reserved: boolean;
   panel: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 };
@@ -485,15 +327,12 @@ type SummarySpace = {
 // would already see the shorter panel, even without browser scroll anchoring.
 class KeepCardInPlace extends Component<SummarySpace> {
   getSnapshotBeforeUpdate(previous: SummarySpace) {
-    const { overview } = this.props;
-    if (!previous.overview || previous.overview === overview) return null;
-    if (overview) {
-      if (overview.state !== "failed" || overview.retry) return null;
-      // Let someone reading the summary see its failure in the same place.
-      const preview =
-        this.props.panel.current?.querySelector(".overview-preview");
-      if (!preview || preview.getBoundingClientRect().bottom > 0) return null;
-    }
+    const { overview, reserved, panel } = this.props;
+    const gone = previous.overview && !overview;
+    if (!gone && !(previous.reserved && !reserved)) return null;
+    // Let someone who reads the summary, or that there is none, go on there.
+    const place = overview && panel.current?.querySelector(".overview");
+    if (place && place.getBoundingClientRect().bottom > 0) return null;
     return visibleCard() ?? null;
   }
 
@@ -510,13 +349,101 @@ class KeepCardInPlace extends Component<SummarySpace> {
   }
 }
 
+/** How much of the place for the summary is empty below its text. */
+function emptyLines(space: Element) {
+  const text = space.querySelector(".overview-preview");
+  const footer = space.querySelector(".overview-footer");
+  if (!text || !footer) return Infinity;
+  const { paddingBlockEnd } = getComputedStyle(space);
+  const end =
+    space.getBoundingClientRect().bottom - parseFloat(paddingBlockEnd);
+  const empty = end - footer.getBoundingClientRect().bottom;
+  const line = text.querySelector(".overview-text") ?? text;
+  return empty / parseFloat(getComputedStyle(line).lineHeight);
+}
+
+type Wait = (space: Element, list: Element, done: () => void) => () => void;
+
+/** Under a pointer on the list, another card would come. */
+const untilPointerLeaves: Wait = (space, list, done) => {
+  list.addEventListener("pointerleave", done);
+  space.addEventListener("pointerenter", done);
+  return () => {
+    list.removeEventListener("pointerleave", done);
+    space.removeEventListener("pointerenter", done);
+  };
+};
+
+/** Nobody knows where a finger comes down next. */
+const untilOutOfSight: Wait = (space, _list, done) => {
+  const sight = new IntersectionObserver(([{ isIntersecting }]) => {
+    if (!isIntersecting) done();
+  });
+  sight.observe(space);
+  return () => {
+    sight.disconnect();
+  };
+};
+
+/** What the rest of this place has to wait for before it goes. */
+function reasonToWait(space: Element, list: Element) {
+  if (window.matchMedia("(hover: hover)").matches)
+    return list.matches(":hover") && !space.matches(":hover")
+      ? untilPointerLeaves
+      : undefined;
+  // An empty place is worse than a list that moves once.
+  return emptyLines(space) < Infinity ? untilOutOfSight : undefined;
+}
+
+/**
+ * Keep the place of a summary that is being written. When it is shorter than
+ * its place, or there is none, give the rest back.
+ */
+function useSummarySpace(
+  overview: OverviewView | undefined,
+  panel: RefObject<HTMLDivElement | null>,
+) {
+  const loading = overview?.state === "loading";
+  const [reserved, setReserved] = useState(loading);
+  if (loading && !reserved) setReserved(true);
+  useLayoutEffect(() => {
+    const list = panel.current;
+    const space = list?.querySelector(".overview");
+    if (loading || !reserved || !list || !space) return undefined;
+    if (emptyLines(space) <= 1.1) return undefined;
+    const release = () => {
+      setReserved(false);
+    };
+    const wait = reasonToWait(space, list);
+    if (wait) return wait(space, list, release);
+    release();
+    return undefined;
+  }, [loading, reserved, panel]);
+  return reserved;
+}
+
+function ResultCount({ sections }: { sections: ResultSections }) {
+  const m = useMessages();
+  const { nothingClose, moreCount, primary, suffix, emptyWords } = sections;
+  if (nothingClose)
+    return <h3 className="result-total">{m.noCloseMatch(moreCount)}</h3>;
+  if (primary.length)
+    return (
+      <h3 className="result-total">
+        <span className="result-count">{primary.length}</span> {suffix}
+      </h3>
+    );
+  return emptyWords ? <p dir="auto">{emptyWords}</p> : null;
+}
+
 function ResultHeader({
   anchor,
   overview,
   onRetryOverview,
   onRevealCard,
+  reserved,
   view,
-  topic,
+  link,
   exportSnapshot,
   canExportSnapshot,
   expiring,
@@ -525,16 +452,14 @@ function ResultHeader({
   overview?: OverviewView;
   onRetryOverview?: () => void;
   onRevealCard: RevealCard;
+  reserved: boolean;
   view: ResultView;
-  topic: string | null;
+  link?: SearchLink;
   exportSnapshot?: ResultExportSnapshot | null;
   expiring?: ExpiryWarning;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
-  const m = useMessages();
   const { cards } = view.result.search;
-  const { primary, label } = view.sections;
-  const duration = view.result.timing_ms.total;
   return (
     <>
       {isValueSearch(view.result) && (
@@ -548,38 +473,21 @@ function ResultHeader({
           onRevealCard={onRevealCard}
           onRetry={view.canRetry ? onRetryOverview : undefined}
           announce={view.announce}
-          showNote={view.showNote}
+          reserved={reserved}
         />
       )}
       {view.result.result_note && (
         <p className="result-context">{view.result.result_note}</p>
       )}
       <div className="result-note">
-        <div className="result-overview">
-          <span className="result-total">
-            <span className="result-count">{primary.length}</span> {label}
-            {duration !== undefined && (
-              <span className="result-duration">
-                {m.resultDuration(duration / 1000)}
-              </span>
-            )}
-          </span>
-          {view.sections.emptyWords ? (
-            <span dir="auto">{view.sections.emptyWords}</span>
-          ) : (
-            topic && (
-              <span className="search-topic">
-                {m.topicLabel}
-                {topic}
-              </span>
-            )
-          )}
-        </div>
+        <ResultCount sections={view.sections} />
         {exportSnapshot !== undefined && (
-          <ExportControls
+          <DownloadShare
             cards={cards}
             snapshot={exportSnapshot}
             canExport={canExportSnapshot}
+            link={link}
+            overview={overview}
             expiring={expiring}
           />
         )}
@@ -588,58 +496,12 @@ function ResultHeader({
   );
 }
 
-function FilterSummary({
-  appliedCount,
-  chips,
-  topic,
-}: {
-  appliedCount: number;
-  chips: ConditionChip[];
-  topic: string | null;
-}) {
-  const m = useMessages();
-  if (chips.length === 0) return null;
-  return (
-    <div
-      className="conditions"
-      role="group"
-      aria-label={
-        chips.length === appliedCount ? m.appliedFilters : m.adjustFilters
-      }
-    >
-      {topic && (
-        <span className="condition-chip search-topic">
-          <span className="sr-only">{m.topicLabel}</span>
-          {topic}
-        </span>
-      )}
-      {chips.map(({ group, label, descriptions }) => (
-        <span
-          className="condition-chip"
-          key={group}
-          title={descriptions.join(m.detailSeparator)}
-        >
-          <span aria-hidden="true">{label()}</span>
-          {descriptions.map((description) => (
-            <span className="applied-item sr-only" key={description}>
-              {description}
-            </span>
-          ))}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 type Search = NonNullable<TurnResult["search"]>;
 
-function SearchWords({
-  words,
-}: {
-  words: NonNullable<TurnResult["search_words"]>;
-}) {
+type Words = NonNullable<TurnResult["search_words"]>;
+
+function SearchWords({ words }: { words: Words }) {
   const m = useMessages();
-  const panel = useRef<HTMLDetailsElement>(null);
   const groups = [
     [m.yourWords, [words.your_words]],
     [m.translation, words.translation ? [words.translation] : []],
@@ -647,96 +509,103 @@ function SearchWords({
     [m.searchPreferredPlace, words.preferred_place],
   ] as const;
   return (
-    <>
-      <PopupPanel className="search-words" panel={panel} label={m.searchWords}>
-        <div className="result-details">
-          <dl>
-            {groups.map(([label, forms]) =>
-              forms.length ? (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  {forms.map((form) => (
-                    <dd key={form} dir="auto">
-                      {form}
-                    </dd>
-                  ))}
-                </div>
-              ) : null,
-            )}
-          </dl>
-        </div>
-      </PopupPanel>
-      {words.translation_unavailable && (
-        <p className="result-context">{m.translationUnavailable}</p>
+    <dl>
+      {groups.map(([label, forms]) =>
+        forms.length ? (
+          <div key={label}>
+            <dt>{label}</dt>
+            {forms.map((form) => (
+              <dd key={form} dir="auto">
+                {form}
+              </dd>
+            ))}
+          </div>
+        ) : null,
       )}
-      {words.missing_phrases.map((phrase) => (
-        <p className="result-context" key={phrase}>
-          {m.missingPhrase(phrase)}
-        </p>
-      ))}
-    </>
+    </dl>
   );
 }
 
-function ResultFilters({
+/** What the search did not do, or did in another way. */
+function SearchLimits({
   search,
   words,
   sections,
-  filters,
-  topic,
-  conditionEditor,
-  onJump,
-  children,
 }: {
   search: Search;
   words: TurnResult["search_words"];
   sections: ResultSections;
-  filters: ResultView["filters"];
-  topic: string | null;
-  conditionEditor?: ConditionEditor;
-  onJump?: () => void;
-  children: ReactNode;
 }) {
   const m = useMessages();
-  const counts = mapCounts(search, sections);
-  const { chips, appliedCount } = filters;
+  const lines = [
+    words?.translation_unavailable && m.translationUnavailable,
+    ...(words?.missing_phrases ?? []).map(m.missingPhrase),
+    sections.keywordOnly && search.cards.length > 0 && m.keywordSearchNotice,
+    search.warnings.includes("rerank_fallback") && m.generalOrdering,
+    mapCounts(search, sections),
+  ];
+  return lines.map(
+    (line) =>
+      line && (
+        <p className="result-context" key={line}>
+          {line}
+        </p>
+      ),
+  );
+}
+
+function ResultFilters({
+  result: { search, search_words: words },
+  sections,
+  filters,
+  conditionEditor,
+  anchor,
+  reveal,
+  onJump,
+}: {
+  result: ResultView["result"];
+  sections: ResultSections;
+  filters: ResultView["filters"];
+  conditionEditor?: ConditionEditor;
+  anchor: string;
+  reveal: (id: string) => void;
+  onJump?: () => void;
+}) {
+  const m = useMessages();
+  const { cards } = search;
+  const panels = [
+    ...(words
+      ? [{ name: m.searchWords, content: <SearchWords words={words} /> }]
+      : []),
+    ...(cards.length > 1
+      ? [
+          {
+            name: m.periods,
+            content: <CoverageTimeline {...{ cards, anchor, reveal }} />,
+          },
+        ]
+      : []),
+  ];
   return (
     <>
-      {!conditionEditor && (
-        <FilterSummary
-          appliedCount={appliedCount}
-          chips={chips}
-          topic={topic}
-        />
-      )}
-      {conditionEditor && (
-        <ConditionToolbar
-          {...conditionEditor}
-          onJump={onJump}
-          chips={chips}
-          facets={pickerFacets(search)}
-          topic={topic}
-          appliedCount={appliedCount}
-        />
-      )}
-      <div className="result-disclosures">
-        {words && <SearchWords words={words} />}
-        {children}
-      </div>
+      <ConditionToolbar
+        editing={conditionEditor}
+        onJump={onJump}
+        chips={filters.chips}
+        facets={pickerFacets(search)}
+        topic={filters.topic}
+        appliedCount={filters.appliedCount}
+        panels={panels}
+      />
       {conditionEditor?.notice}
-      {sections.keywordOnly && search.cards.length > 0 && (
-        <p className="result-context">{m.keywordSearchNotice}</p>
-      )}
-      {search.warnings.includes("rerank_fallback") && (
-        <p className="result-context">{m.generalOrdering}</p>
-      )}
-      {counts && <p className="result-context">{counts}</p>}
+      <SearchLimits {...{ search, words, sections }} />
     </>
   );
 }
 
 function ResultFeedback({ overview }: { overview?: OverviewView }) {
-  if (overview && overview.state !== "failed") return null;
+  // It has its own place in a summary, which can still come.
+  if (overview?.state === "loading" || overview?.state === "ready") return null;
   return <AnswerFeedback />;
 }
 
@@ -754,7 +623,9 @@ function ListQuestion({ view, email }: { view: ResultView; email?: string }) {
   const link = missingDatasetLink(result.search, email, requestId);
   return link ? (
     <p className="result-context">
-      <a href={link}>{m.missingDataset}</a>
+      <a className="text-action" href={link}>
+        {m.missingDataset}
+      </a>
     </p>
   ) : null;
 }
@@ -789,6 +660,7 @@ export function Results({
   overview,
   onRetryOverview,
   view,
+  link,
   canRestore,
   undo,
   conditionEditor,
@@ -804,6 +676,7 @@ export function Results({
   overview?: OverviewView;
   onRetryOverview?: () => void;
   view: ResultView;
+  link?: SearchLink;
   canRestore?: boolean;
   undo?: RestoreAction;
   onRelax?: (edited?: string) => void;
@@ -813,6 +686,7 @@ export function Results({
   const { result, sections } = view;
   const [moreOpen, setMoreOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  const reserved = useSummarySpace(overview, panel);
   const { cards } = result.search;
 
   const [source, setSource] = useState<Source>();
@@ -889,14 +763,15 @@ export function Results({
   );
   return (
     <div className="results" ref={panel}>
-      <KeepCardInPlace overview={overview} panel={panel}>
+      <KeepCardInPlace overview={overview} reserved={reserved} panel={panel}>
         <ResultHeader
           anchor={anchor}
           overview={overview}
           onRetryOverview={onRetryOverview}
           onRevealCard={revealCard}
+          reserved={reserved}
           view={view}
-          topic={filters.showTopic ? topic : null}
+          link={link}
           exportSnapshot={exportSnapshot}
           canExportSnapshot={canExportSnapshot}
           expiring={expiring}
@@ -914,20 +789,14 @@ export function Results({
         undo={undo}
       />
       <ResultFilters
-        search={result.search}
-        words={result.search_words}
+        result={result}
         sections={sections}
         filters={filters}
-        topic={topic}
         conditionEditor={conditionEditor}
+        anchor={anchor}
+        reveal={revealCard}
         onJump={cards.length ? jumpToFirstCard : undefined}
-      >
-        <CoverageTimeline
-          key={anchor}
-          {...{ cards, anchor }}
-          reveal={revealCard}
-        />
-      </ResultFilters>
+      />
       {relax}
       <ResultList
         key={anchor}

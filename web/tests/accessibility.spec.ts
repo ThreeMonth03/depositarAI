@@ -50,7 +50,10 @@ function holdResponse(page: Page, path: string) {
 }
 
 async function audit(page: Page, state: string, info: TestInfo) {
-  const { violations } = await new AxeBuilder({ page })
+  const axe = new AxeBuilder({ page });
+  // The open menu lies over other buttons, which the state before has checked.
+  if (state === "export menu") axe.include(".result-export");
+  const { violations } = await axe
     .withTags([
       "wcag2a",
       "wcag2aa",
@@ -117,9 +120,7 @@ async function visitStates(
     await expect(page.locator(".result-total")).toContainText("2 筆較相關");
     await inspect("results");
 
-    await page
-      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
-      .click();
+    await page.getByRole("button", { name: "看另外 3 筆可能相關的" }).click();
     await expect(page.getByRole("region", { name: "可能相關" })).toBeVisible();
     await inspect("weaker results expanded");
 
@@ -132,7 +133,7 @@ async function visitStates(
   }
   await page.locator(".result-export > summary").click();
   await expect(
-    page.getByRole("button", { name: "下載清單 CSV" }),
+    page.getByRole("button", { name: "下載清單（CSV）" }),
   ).toBeEnabled();
   await inspect("export menu");
   await page.keyboard.press("Escape");
@@ -174,15 +175,24 @@ async function visitStates(
 function sizeFailures(page: Page) {
   return page
     .locator("a[href], button, input, textarea, select, summary")
-    .evaluateAll((controls) =>
-      controls.flatMap((control) => {
+    .evaluateAll((controls) => {
+      function roomOf(target: Element) {
+        const { width, height } = target.getBoundingClientRect();
+        // The number of a source has more room than its text takes.
+        const more = getComputedStyle(target, "::after");
+        return {
+          width: Math.max(width, parseFloat(more.width) || 0),
+          height: Math.max(height, parseFloat(more.height) || 0),
+        };
+      }
+      return controls.flatMap((control) => {
         if (!control.checkVisibility({ visibilityProperty: true })) return [];
         const target = control.matches(
           "input[type=checkbox], input[type=radio]",
         )
           ? (control.closest("label") ?? control)
           : control;
-        const { width, height } = target.getBoundingClientRect();
+        const { width, height } = roomOf(target);
         if (width >= 24 && height >= 24) return [];
         return [
           {
@@ -194,8 +204,8 @@ function sizeFailures(page: Page) {
             height,
           },
         ];
-      }),
-    );
+      });
+    });
 }
 
 async function checkStructure(page: Page, state: string) {
@@ -347,7 +357,7 @@ test("the first Tab skips to the box even with results", async ({ page }) => {
   await page.keyboard.insertText("颱風路徑");
   await page.keyboard.press("Enter");
   await expect(page.locator(".turn-heading")).toBeFocused();
-  await expect(page.locator(".turn-heading")).toBeInViewport();
+  await expect(page.locator(".result-total")).toBeInViewport();
   await query(page).fill("只要 CSV");
   await page.locator(".turn-heading").focus();
   await tabTo(page, skip, true);
@@ -399,7 +409,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   const go = page.getByRole("link", { name: "前往 AI 摘要" });
   await expectFocusMark(go);
   await page.keyboard.press("Tab");
-  await expectFocusMark(page.getByRole("button", { name: "複製目前搜尋" }));
+  await expectFocusMark(citation);
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
   const titleOfSummary = summary(page).locator(".overview-title");
@@ -422,8 +432,10 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await tabTo(page, exportTrigger);
   await page.keyboard.press("Enter");
   await expect(page.locator(".result-export")).toHaveJSProperty("open", true);
-  await page.keyboard.press("Tab");
-  await expectFocusMark(page.getByRole("button", { name: "下載清單 CSV" }));
+  for (const name of ["複製搜尋連結", "複製摘要與來源", "下載清單（CSV）"]) {
+    await page.keyboard.press("Tab");
+    await expectFocusMark(page.getByRole("button", { name }));
+  }
   await page.keyboard.press("Escape");
   await expectFocusMark(exportTrigger);
   await expect(page.locator(".result-export")).toHaveJSProperty("open", false);
@@ -569,9 +581,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto("/");
     await ask(page, "颱風路徑");
-    await page
-      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
-      .click();
+    await page.getByRole("button", { name: "看另外 3 筆可能相關的" }).click();
     const section = page.getByRole("region", { name: "可能相關" });
     await expect(section.locator(".result-card")).toHaveCount(3);
     await openDetails(section.locator(".result-card").first());

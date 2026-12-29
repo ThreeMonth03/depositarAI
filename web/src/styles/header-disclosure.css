@@ -1,12 +1,10 @@
-.header-disclosure > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  white-space: nowrap;
-}
-
 .disclosure-caret {
   display: inline-block;
+}
+
+/* Neither the arrow nor the gap before it is underlined. */
+.text-action > .disclosure-caret {
+  margin-inline-start: var(--space-1);
 }
 
 /* Beside our own arrow, the browser shows no marker. */
@@ -20,16 +18,6 @@ summary:has(> .disclosure-caret)::-webkit-details-marker {
 
 :is([aria-expanded="true"], details[open] > summary) > .disclosure-caret {
   transform: rotate(180deg);
-}
-
-.header-disclosure[open] > summary,
-.condition-action:is([aria-expanded="true"], [aria-pressed="true"]),
-.condition-control button[aria-expanded="true"],
-.more-results-toggle[aria-expanded="true"],
-.result-export[open] > summary {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  background: var(--tint);
 }
 
 .header-panel {
@@ -47,7 +35,6 @@ summary:has(> .disclosure-caret)::-webkit-details-marker {
   box-shadow: var(--shadow);
   background: var(--surface);
   color: var(--ink);
-  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -89,7 +76,5 @@ summary:has(> .disclosure-caret)::-webkit-details-marker {
 
   .trace-close {
     flex: none;
-    min-width: var(--target);
-    font-size: var(--text-lg);
   }
 }
