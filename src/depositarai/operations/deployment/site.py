@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
-from depositarai import eligibility
 from depositarai.catalog import embedding
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
@@ -118,7 +117,7 @@ def _withdrawals(scope: Sequence[str], values: Mapping[str, Any]):
     inputs = values["inputs"]
     name = inputs.get("withdrawals") or inputs["eligibility"]
     data = _read("kubectl", scope, "get", "configmap", _name(name))["data"]
-    listed = eligibility.parse(data[eligibility.FILE_NAME].encode("ascii"))
+    listed, _ = withdrawal_status.read_list(data)
     waiting = withdrawal_status.waiting_ids(listed, data)
     return {"count": len(listed.ids), **withdrawal_status.report(waiting)}
 

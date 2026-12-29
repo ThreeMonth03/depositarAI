@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from depositarai import eligibility, private_io
+from depositarai import private_io
 from depositarai.catalog import export
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.catalog.metadata import ordered_resources
@@ -27,7 +27,7 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
 
 from . import cluster as refresh_cluster
-from . import status
+from . import status, withdrawal_status
 from .record import start_on
 
 # systemd stops the refresh after 76 minutes. The file takes less than a
@@ -163,11 +163,9 @@ def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
     cluster = refresh_cluster.Cluster(config, time.monotonic() + 60)
     routed = visibility.routed_inputs(cluster, config, fd)
     active = routed.active
-    listed = cluster.get("configmap", routed.name)["data"][
-        eligibility.FILE_NAME
-    ]
-    withdrawn = eligibility.parse(listed.encode("ascii")).ids
-    digest = hashlib.sha256(listed.encode("ascii")).hexdigest()
+    data = cluster.get("configmap", routed.name)["data"]
+    listed, raw = withdrawal_status.read_list(data)
+    digest = hashlib.sha256(raw).hexdigest()
     # A new release can change what the exporter publishes.
     revision = active["revision"]
     inputs = f"{active['bundle_id']} {digest} {revision} "
@@ -179,7 +177,7 @@ def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
     bundle = Path(active["bundle_path"])
     sealed = visibility.catalog_bundle(active).condition_metadata
     try:
-        count = write_copy(bundle, sealed, withdrawn, plain)
+        count = write_copy(bundle, sealed, listed.ids, plain)
         _check_reader(plain, count)
         part = _compress(plain, target)
     finally:

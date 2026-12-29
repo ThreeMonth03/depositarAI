@@ -498,9 +498,7 @@ def run(
         routed = routed_inputs(cluster, config, fd, command=command)
         progress.stage = "change_list"
         configmap = cluster.get("configmap", routed.name)
-        previous = eligibility.parse(
-            configmap["data"][eligibility.FILE_NAME].encode("ascii")
-        )
+        previous, _ = withdrawal_status.read_list(configmap["data"])
         if command == LIST:
             return _list(previous, configmap["data"])
         progress.stage = "read_catalog"
