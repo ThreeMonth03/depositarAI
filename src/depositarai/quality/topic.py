@@ -60,6 +60,10 @@ def text_count(result: Mapping[str, Any]):
     )
 
 
+# The count uses decimal digits, with a comma before each group of three.
+_TOTAL = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"
+
+
 def has_count_answer(result: Mapping[str, Any]):
     """Check the opening total, before any conditions or other notices."""
     if text_count(result):
@@ -80,9 +84,9 @@ def has_count_answer(result: Mapping[str, Any]):
             text = notices[0]
     return isinstance(text, str) and bool(
         re.match(
-            r"(?:The catalog has \d[\d,]* datasets\.|"
-            r"\d[\d,]* datasets? match(?:es)?:|"
-            r"目錄共有 \d[\d,]* 筆資料集。|有 \d[\d,]* 筆資料集符合：)",
+            rf"(?:The catalog has {_TOTAL} datasets\.|"
+            rf"{_TOTAL} datasets? match(?:es)?:|"
+            rf"目錄共有 {_TOTAL} 筆資料集。|有 {_TOTAL} 筆資料集符合：)",
             text,
         )
     )
