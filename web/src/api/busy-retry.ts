@@ -88,6 +88,29 @@ function rateRetryAfter(error: unknown, polling: boolean) {
     : null;
 }
 
+type RetryRules = {
+  getRetryAfter?: (error: unknown) => number | null;
+  polling?: boolean;
+};
+
+/** Milliseconds until the next try, or null if there is none. */
+function retryDelay(
+  error: unknown,
+  retries: number,
+  attempts: number,
+  deadline: number,
+  { getRetryAfter = busyRetryAfter, polling = false }: RetryRules,
+): number | null {
+  const rate = rateRetryAfter(error, polling);
+  const hint = rate ?? getRetryAfter(error);
+  if (hint === null || retries >= attempts) return null;
+  const baseMs = hint * 1000;
+  const slackMs = deadline - performance.now() - baseMs;
+  if (slackMs <= 0) return null;
+  // Leave room for timer delivery when the server's hint barely fits.
+  return withJitter(baseMs, slackMs / 2, retries, rate !== null, polling);
+}
+
 /** The caller that waits for a reply. */
 export type Waiting<Wait> = {
   /** Whether it still wants the reply. */
@@ -105,46 +128,28 @@ export async function retryWhileBusy<T>(
   send: () => Promise<T>,
   {
     isCurrent,
-    onWait,
+    onWait = () => undefined,
     signal,
     attempts = BUSY_RETRY_ATTEMPTS,
     budgetMs = BUSY_RETRY_BUDGET_MS,
-    getRetryAfter = busyRetryAfter,
-    polling = false,
-  }: Waiting<BusyWait> & {
-    attempts?: number;
-    budgetMs?: number;
-    getRetryAfter?: (error: unknown) => number | null;
-    polling?: boolean;
-  },
+    ...rules
+  }: Waiting<BusyWait> & RetryRules & { attempts?: number; budgetMs?: number },
 ): Promise<T | null> {
   const deadline = performance.now() + budgetMs;
   for (let retries = 0; ; retries++) {
     try {
       return await send();
     } catch (error) {
-      const rate = rateRetryAfter(error, polling);
-      const hint = rate ?? getRetryAfter(error);
-      if (hint === null || retries >= attempts || !isCurrent()) throw error;
-      const baseMs = hint * 1000;
-      const slackMs = deadline - performance.now() - baseMs;
-      if (slackMs <= 0) throw error;
-      // Leave room for timer delivery when the server's hint barely fits.
-      const delayMs = withJitter(
-        baseMs,
-        slackMs / 2,
-        retries,
-        rate !== null,
-        polling,
-      );
-      onWait?.({
+      const delayMs = retryDelay(error, retries, attempts, deadline, rules);
+      if (delayMs === null || !isCurrent()) throw error;
+      onWait({
         kind: "busy",
         seconds: Math.round(delayMs / 1000),
         retry: retries + 1,
         attempts,
       });
       await wait(delayMs, signal, deadline);
-      onWait?.(null);
+      onWait(null);
       if (!isCurrent()) return null;
       if (performance.now() >= deadline) throw error;
     }

@@ -84,7 +84,7 @@ function SearchComposer({
           <p>{m.queryLength(MAX_QUERY_LENGTH)}</p>
         </div>
       )}
-      <form
+      <form // eslint-disable-line jsx-a11y-x/no-noninteractive-element-interactions -- Only a mouse can press beside the text.
         className="composer"
         role="search"
         aria-label={m.composerRegion}

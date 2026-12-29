@@ -61,6 +61,11 @@ export function decodeReply(
     !validTools(body.condition_editor)
   )
     throw new InvalidTurnResponse(id);
+  return withInteraction(body, interaction);
+}
+
+/** Keep what a report about a card needs only if it fits these cards. */
+function withInteraction(body: Reply, interaction: unknown): Reply {
   const full = { ...body, interaction };
   return isPublicTurnReply(full) &&
     full.interaction?.cards.length === (body.result.search?.cards.length ?? 0)
@@ -73,10 +78,9 @@ function validResult(result: TurnResult): boolean {
   if (search_anyway && (status !== "rejected" || search !== null)) return false;
   if (search === null)
     return status !== "degraded" && result.result_note === undefined;
-  const count = search.cards.length;
   return (
     result.timing_ms.total !== undefined &&
-    search.cards.every(validCardMetadata) &&
+    validCards(search, comparison_visible_count) &&
     [result.state, search.applied_conditions, search.parsed_conditions].every(
       (conditions) =>
         [
@@ -86,14 +90,22 @@ function validResult(result: TurnResult): boolean {
         ].every(
           (group) => !group || group.include.length + group.exclude.length > 0,
         ),
-    ) &&
-    (search.relevant_count === null || search.relevant_count <= count) &&
-    (comparison_visible_count === undefined ||
-      comparison_visible_count <= count) &&
+    )
+  );
+}
+
+function validCards(
+  { cards, relevant_count, facets }: NonNullable<TurnResult["search"]>,
+  compared?: number,
+): boolean {
+  const count = cards.length;
+  return (
+    cards.every(validCardMetadata) &&
+    (relevant_count === null || relevant_count <= count) &&
+    (compared === undefined || compared <= count) &&
     catalogFields.every(
       (field) =>
-        search.facets?.[field]?.every((option) => option.count <= count) ??
-        true,
+        facets?.[field]?.every((option) => option.count <= count) ?? true,
     )
   );
 }
