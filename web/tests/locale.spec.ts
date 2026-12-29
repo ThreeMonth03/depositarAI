@@ -36,6 +36,13 @@ test("the English and Traditional Chinese catalogs have the same keys", () => {
   expect(catalogKeys(en)).toEqual(catalogKeys(zhTW));
 });
 
+test("English removal offers agree with the number of datasets", () => {
+  expect(en.topicOnlyCount("Rain", 1)).toBe("Only “Rain”: 1 dataset");
+  expect(en.topicOnlyCount("Rain", 2)).toBe("Only “Rain”: 2 datasets");
+  expect(en.matchingWithout("CSV", 1)).toBe("Remove “CSV”: 1 dataset");
+  expect(en.matchingWithout("CSV", 2)).toBe("Remove “CSV”: 2 datasets");
+});
+
 test("known condition labels follow the page language and literal values stay intact", () => {
   const labels = [
     { kind: "category", value: "region 東部" },

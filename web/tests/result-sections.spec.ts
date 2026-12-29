@@ -14,8 +14,18 @@ test("the count names only what surely fits", async () => {
     resultSections(results({ relevant_count }).search!).countLabel;
   try {
     await setLocale("en");
+    expect(count(1)).toBe("1 good match");
     expect(count(2)).toBe("2 good matches");
     expect(count(5)).toBe("5 good matches");
+    const single = results({
+      cards: sampleCards(1),
+      relevant_count: null,
+      more_relevant: false,
+    }).search!;
+    expect(resultSections(single).countLabel).toBe("1 dataset matches");
+    expect(resultSections({ ...single, more_relevant: true }).countLabel).toBe(
+      "1 result",
+    );
     await setLocale("zh-TW");
     expect(count(2)).toBe("2 筆相關資料");
   } finally {
@@ -56,6 +66,9 @@ test("a district selection counts only confirmed intersections", async () => {
       expect(text).toContain("淡水區");
       expect(text).not.toContain("selected city or county");
       expect(text).not.toContain("這個縣市");
+      cards[1].condition_parts.place = "match";
+      expect(mapCounts(search, resultSections(search))).toBe("");
+      cards[1].condition_parts.place = "unknown";
     }
   } finally {
     await setLocale(previous);
@@ -316,6 +329,26 @@ test("a folded list distinguishes uncertain filters from a weak topic", async ()
   }
 });
 
+test("one uncertain card is not a confirmed match", async () => {
+  const previous = getLocale();
+  const cards = sampleCards(1);
+  cards[0].condition_status = "unknown";
+  const search = results({ cards, relevant_count: null }).search!;
+  try {
+    await setLocale("en");
+    expect(resultSections(search)).toMatchObject({
+      countLabel: "1 comes close",
+      farLabel: "No exact match. This one comes close:",
+      folds: false,
+      nothingClose: true,
+      pending: [0],
+      weaker: [],
+    });
+  } finally {
+    await setLocale(previous);
+  }
+});
+
 test("datasets that match every filter are only far from the topic", async () => {
   const previous = getLocale();
   const search = results({
@@ -338,6 +371,13 @@ test("datasets that match every filter are only far from the topic", async () =>
       // Without a filter, there is nothing that they match.
       const free = { ...search, applied_conditions: null };
       expect(resultSections(free).farLabel).toBe(getMessages().noCloseMatch(2));
+      expect(resultSections(free).countLabel).toBe(
+        locale === "en" ? "2 come close" : "2 筆比較接近",
+      );
+      const one = { ...free, cards: free.cards.slice(0, 1) };
+      expect(resultSections(one).countLabel).toBe(
+        locale === "en" ? "1 comes close" : "1 筆比較接近",
+      );
     }
   } finally {
     await setLocale(previous);

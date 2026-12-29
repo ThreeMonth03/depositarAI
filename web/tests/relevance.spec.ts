@@ -51,6 +51,80 @@ test("says that nothing fits closely and shows all that comes close", async ({
   });
 });
 
+test("a completed list names one confirmed or good match", async ({ page }) => {
+  await fixture(page, (route) =>
+    replyWithCards(
+      route,
+      sample({
+        cards: sampleCards(1),
+        relevant_count: route.request().postDataJSON().version ? 1 : null,
+        more_relevant: false,
+      }),
+    ),
+  );
+  await page.goto("/?lang=en");
+  await ask(page, "CSV datasets");
+  await expect(results(page).locator(".result-total")).toHaveText(
+    "1 dataset matches",
+  );
+  await ask(page, "Find rivers");
+  await expect(results(page).locator(".result-total")).toHaveText(
+    "1 good match",
+  );
+});
+
+for (const [locale, intro, one, two] of [
+  [
+    "en",
+    "Search complete. ",
+    "No exact match. This one comes close:",
+    "No exact match. These 2 come close:",
+  ],
+  [
+    "zh-TW",
+    "搜尋已完成。",
+    "沒有完全符合的，這 1 筆比較接近",
+    "沒有完全符合的，這 2 筆比較接近",
+  ],
+] as const) {
+  test(`a single uncertain card and two weak ones stay in view (${locale})`, async ({
+    page,
+  }) => {
+    await fixture(page, (route) => {
+      if (route.request().postDataJSON().version)
+        return replyWithCards(
+          route,
+          sample({
+            cards: sampleCards(2),
+            relevant_count: 0,
+            applied_conditions: null,
+          }),
+        );
+      const cards = sampleCards(1);
+      cards[0].condition_status = "unknown";
+      cards[0].condition_parts.time = "unknown";
+      return replyWithCards(route, sample({ cards, relevant_count: null }));
+    });
+    await page.goto(`/?lang=${locale}`);
+    for (const [question, heading, size] of [
+      ["Find rivers in 2020", one, 1],
+      ["Find lakes", two, 2],
+    ] as const) {
+      await ask(page, question);
+      await expect(results(page).locator(".result-total")).toHaveText(heading);
+      await expect(page.locator(".turn-announcement")).toHaveText(
+        intro + heading,
+      );
+      await expect(results(page).locator(".result-card:visible")).toHaveCount(
+        size,
+      );
+      await expect(results(page).locator(".more-results-toggle")).toHaveCount(
+        0,
+      );
+    }
+  });
+}
+
 test("collapses weaker results after the relevant ones and labels them when shown", async ({
   page,
 }) => {

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { activeAlert } from "./access-fixture";
-import { newSearch, submit, submitWithEnter } from "./ask";
+import { newSearch, openDownloads, submit, submitWithEnter } from "./ask";
 import {
   fixture,
   reply as sendReply,
@@ -43,6 +43,7 @@ test("load more repeats a count with its saved scope", async ({ page }) => {
       followup_notice: notice,
     });
   });
+  await page.setViewportSize({ width: 320, height: 780 });
   await ask(page, "有幾筆 CSV 資料集？");
   await expect(page.locator(".result-card")).toHaveCount(10);
   await expect(page.locator(".turn-announcement")).toHaveText(notice.text);
@@ -56,6 +57,10 @@ test("load more repeats a count with its saved scope", async ({ page }) => {
   await expect(page.locator(".result-card")).toHaveCount(12);
   await expect(answer).toBeVisible();
   await expect(reply.getByText(/12 筆/)).toHaveCount(1);
+  await expect(await openDownloads(page)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
 });
 
 test("an earlier count says one number, also beside equal datasets", async ({
@@ -77,12 +82,108 @@ test("an earlier count says one number, also beside equal datasets", async ({
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
   await submitWithEnter(page, "河川水質");
   const earlier = page.locator(".assistant").first();
-  await expect(earlier.locator("summary").first()).toHaveText("先前的結果▾");
-  await earlier.locator("summary").first().click();
+  const summary = earlier.locator(".previous-results > summary");
+  await expect(summary).toHaveAccessibleName("先前的結果");
+  await summary.click();
   await expect(earlier.getByText(/\d 筆.*符合/)).toHaveText(
     "有 3 筆資料集符合：格式 CSV。",
   );
   await expect(earlier.locator(".result-total")).toHaveCount(0);
+});
+
+test("a partial count keeps its answer and warning when it becomes earlier", async ({
+  page,
+}) => {
+  const text = "12 datasets match: title or description contains “water”.";
+  await fixture(page, (route) => {
+    const { version } = route.request().postDataJSON();
+    if (version) return sendReply(route, results({ relevant_count: 2 }));
+    return sendReply(route, {
+      ...results({
+        cards: sampleCards(10),
+        relevant_count: null,
+        more_relevant: true,
+      }),
+      followup_notice: { text },
+      notices: [
+        {
+          code: "conditions_omitted",
+          params: {
+            labels: [{ kind: "literal", value: "spreadsheet_format" }],
+          },
+        },
+      ],
+    });
+  });
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto("/?lang=en");
+  await submitWithEnter(page, "How many water datasets have spreadsheets?");
+  const earlier = page.locator(".assistant").first();
+  await expect(earlier.locator(".result-total")).toHaveText(text.slice(0, -1));
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    text + " Not applied: spreadsheets.",
+  );
+  await expect(await openDownloads(page)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await page.keyboard.press("Escape");
+  await submitWithEnter(page, "Find rivers");
+  const summary = earlier.locator(".previous-results > summary");
+  await expect(summary).toHaveAccessibleName("Earlier results");
+  await summary.click();
+  await expect(earlier.locator(".result-card:visible")).toHaveCount(10);
+  await expect(earlier.locator(".result-total")).toHaveCount(0);
+  await expect(earlier.getByText(text, { exact: true })).toHaveCount(1);
+});
+
+test("a longer count links back to the earlier weak list by keyboard", async ({
+  page,
+}) => {
+  await fixture(page, (route) => {
+    const { version } = route.request().postDataJSON();
+    if (!version)
+      return sendReply(
+        route,
+        results({
+          cards: sampleCards(1),
+          relevant_count: 0,
+          applied_conditions: null,
+        }),
+      );
+    return sendReply(route, {
+      ...results({
+        cards: sampleCards(version === 1 ? 10 : 12),
+        relevant_count: null,
+        more_relevant: version === 1,
+      }),
+      followup_notice: { text: "12 datasets match: format CSV." },
+    });
+  });
+  await page.goto("/?lang=en");
+  await submitWithEnter(page, "Find rivers");
+  await expect(page.locator(".result-total")).toHaveText(
+    "No exact match. This one comes close:",
+  );
+  await submitWithEnter(page, "How many CSV datasets?");
+  await page.getByRole("button", { name: "Show more results" }).click();
+  const current = page.locator(".assistant").last();
+  await expect(current.locator(".result-card")).toHaveCount(12);
+  const earlier = page.locator(".assistant").first();
+  await expect(
+    earlier.locator(".previous-results > summary"),
+  ).toHaveAccessibleName("Earlier results (1 comes close)");
+  await current.locator(".turn-heading").focus();
+  for (const name of ["View previous results", "View next results"]) {
+    const button = page.getByRole("button", { name });
+    // The way back appears a moment after the list opens.
+    await expect(button).toBeAttached();
+    await page.keyboard.press("Tab");
+    await expect(button).toBeFocused();
+    await expect(button).toHaveCSS("clip-path", "none");
+    await page.keyboard.press("Enter");
+  }
+  await expect(current.locator(".turn-heading")).toBeFocused();
 });
 
 test("a reader hears why nothing was counted, and that nothing fits", async ({
@@ -142,33 +243,47 @@ test("a failed follow-up keeps the count and its list", async ({ page }) => {
   });
 });
 
-test("a count that comes as text opens its datasets on request", async ({
-  page,
-}) => {
-  await fixture(page, async (route) => {
-    const body = route.request().postDataJSON();
-    if (body.version === 0) {
-      await sendReply(route, {
-        ...textReply("ok", "There is one dataset."),
-        catalog_count: true,
-        count_version: 1,
-      });
-      return;
-    }
-    expect(body.edit).toEqual({ op: "restore", version: 1 });
-    await sendReply(
-      route,
-      results({ cards: sampleCards(1), relevant_count: null }),
+for (const [locale, action, answer] of [
+  ["en", "Show these datasets", "There are two datasets."],
+  ["zh-TW", "看這些資料集", "有兩筆資料集。"],
+] as const) {
+  test(`only the latest text count opens its datasets (${locale})`, async ({
+    page,
+  }) => {
+    await fixture(page, async (route) => {
+      const body = route.request().postDataJSON();
+      if (body.version < 2) {
+        await sendReply(route, {
+          ...textReply("ok", body.version ? answer : "1"),
+          catalog_count: true,
+          count_version: body.version + 1,
+        });
+        return;
+      }
+      expect(body.edit).toEqual({ op: "restore", version: 2 });
+      await sendReply(
+        route,
+        results({ cards: sampleCards(2), relevant_count: null }),
+      );
+    });
+    await page.goto(`/?lang=${locale}`);
+    await submitWithEnter(page, "How many datasets?");
+    const button = page.getByRole("button", { name: action, exact: true });
+    await expect(button).toBeVisible();
+    await submitWithEnter(page, "How many rivers?");
+    await expect(page.locator(".turn-announcement")).toHaveText(answer);
+    await expect(button).toHaveCount(1);
+    await expect(page.locator(".assistant").last().locator(".pill")).toHaveText(
+      action,
     );
+    await button.click();
+    await expect(page.locator(".message.user .message-text").last()).toHaveText(
+      action,
+    );
+    await expect(page.locator(".result-card")).toHaveCount(2);
+    await expect(button).toHaveCount(0);
   });
-  await page.goto("/?lang=en");
-  await submitWithEnter(page, "How many datasets?");
-  await expect(page.locator(".assistant")).toContainText(
-    "There is one dataset.",
-  );
-  await page.getByRole("button", { name: "Show these datasets" }).click();
-  await expect(page.locator(".result-card")).toHaveCount(1);
-});
+}
 
 test("withdrawing a shared count keeps the visible list", async ({ page }) => {
   const shared = await installTrace(page, {
