@@ -346,11 +346,14 @@ class ReleaseCommands:
         )
 
     def status(self, *args: str, timeout: float = 20):
-        return strict_json(
-            self.helm(
-                "status", self.name, "-o", "json", *args, timeout=timeout
-            )
+        """Read what Helm has stored about a revision."""
+        output = self.helm(
+            "status", self.name, "-o", "json", *args, timeout=timeout
         )
+        release = strict_json(output)
+        # Helm 4 adds the live objects, which differ from call to call.
+        release["info"].pop("resources", None)
+        return release
 
     def items(self, resource: str, *filters: str, timeout: float):
         output = self.kube(

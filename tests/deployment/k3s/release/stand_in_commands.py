@@ -250,11 +250,15 @@ class FakeCommands:
                 self.clock_offset += commands.RUN_SECONDS - 600
             return [{"name": "fixture"}]
         if args[0] == "status":
-            if "--revision" not in args:
-                return self.current
-            saved = deepcopy(self.history[int(args[-1])])
-            if self.mode == "guard-fails":
+            saved = deepcopy(
+                self.history[int(args[-1])]
+                if "--revision" in args
+                else self.current
+            )
+            if "--revision" in args and self.mode == "guard-fails":
                 saved["version"] = 4
+            pod = {"metadata": {"resourceVersion": str(len(self.calls))}}
+            saved["info"]["resources"] = {"v1/Pod(related)": [pod]}
             return saved
         if args[0] == "rollback":
             return self.rollback(args)
