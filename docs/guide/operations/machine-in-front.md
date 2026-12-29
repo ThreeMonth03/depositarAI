@@ -285,8 +285,9 @@ rm -- "$EDGE_TLS_VM_DIR/maintenance"
 
 ### Check the machine in front
 
-If the site doesn't answer 60 seconds after that, [go back to the old
-folder](#go-back-to-the-old-folder). Otherwise:
+If the site doesn't answer 60 seconds after that, [put the page back at
+once](open-to-visitors.md#shut-visitors-out-at-once), and look for the cause. If another proxy ran
+before, you can [go back to its folder](#go-back-to-the-old-folder). Otherwise:
 
 1. [Search like a visitor](#search-like-a-visitor). Each cookie in the browser must be `Secure`.
 2. If the list has only networks for tests, try the site from a computer in each of them, and from
@@ -358,9 +359,10 @@ file.
     cp -p -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.before"
     ```
 
-2. Make the new one with the same `render-front-machine` command as at the start, but write it to
-    `nginx.conf.new`. With a tunnel, this is the command with `--transport ssh-reverse`. Then look
-    at the difference. **Go on only if** nothing else has changed than what you wanted:
+2. Make the new one as at the start, from `mapfile`, which reads the list of networks again, to the
+    end of the `render-front-machine` command, but write it to `nginx.conf.new`. With a tunnel, this
+    is the command with `--transport ssh-reverse`. Then look at the difference. **Go on only if**
+    nothing else has changed than what you wanted:
 
     ```sh
     diff -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.new"
