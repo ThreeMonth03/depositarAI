@@ -93,8 +93,12 @@ for (const direct of [false, true]) {
     });
     await page.goto("/?lang=en");
     await submit(page, "How warm was the river yesterday?");
-    await expect(page.getByText(copy.direct_value_unavailable)).toBeVisible();
-    await expect(page.getByText(copy.direct_value_unavailable)).toHaveCount(1);
+    // A screen reader also hears it, in one text with the result.
+    const notice = page.getByText(copy.direct_value_unavailable, {
+      exact: true,
+    });
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toBeVisible();
     await expect(page.getByText("Open a dataset to check")).toHaveCount(0);
   });
 }
