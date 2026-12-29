@@ -404,6 +404,11 @@ class Sessions:
     ``owner_capacity`` and each capped source network ``network_capacity``,
     so identities from one place cannot take every session. A new session of
     an owner with too many ends the oldest idle one.
+
+    A question holds its session until it ends. That needs no lease here: its
+    own time limit ends it, and the session can't outlive this process. In
+    Redis, a session outlives the process of its question. So there, another
+    question may take it after ``TURN_LEASE_SECONDS``.
     """
 
     has_persistent_trace_allowances = False
