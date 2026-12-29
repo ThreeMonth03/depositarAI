@@ -1,14 +1,19 @@
+import json
 from datetime import date, timedelta
 from types import SimpleNamespace
+
+import pytest
 
 from depositarai.catalog.resources import canonical_dataset_url
 from depositarai.operations.documents import file_turns
 from depositarai.operations.documents import pending_extraction as queue
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
-from tests.deployment.k3s.test_pending_extraction import (
+
+from .stand_in_reader import (
     TOO_SLOW_FOR_VERSION_4,
     entries,
     file_entry,
+    names,
     report_of,
 )
 
@@ -339,3 +344,74 @@ def test_a_removed_file_no_longer_has_a_saved_attempt(monkeypatch):
     built = {"bundle_path": ".", "manifest_sha256": "after"}
     step._read((None, None), built, {})
     assert not step.memory["tried"]
+
+
+@pytest.mark.parametrize(
+    ("older", "newer", "renamed"),
+    [
+        ("08:00:00+08:00", "01:00:00Z", None),
+        ("00:00:00Z", "00:00:00.1Z", None),
+        ("00:00:00", "00:00:00.1Z", "invalid"),
+        ("00:00:00Z", "00:00:01Z", "2026-12-14T08:00:00+08:00"),
+    ],
+)
+def test_newest_instant_goes_first(older, newer, renamed):
+    first = file_entry(
+        1, last_modified="2026-12-14T" + older, metadata_modified=renamed
+    )
+    second = file_entry(2, last_modified="2026-12-14T" + newer)
+    for files in (entries([first, second]), entries([first], [second])):
+        due = file_turns.waiting(files, {}, {}, date(2026, 12, 15))
+        assert names(due) == ["File 2", "File 1"]
+
+
+def test_unread_files_precede_retries_without_reader_versions(tmp_path):
+    old, newer, fresh, other = map(file_entry, (8, 9, 1, 2))
+    files = entries([old, newer, fresh], [other])
+    tried = {
+        file["id"]: {
+            "fingerprint": file_turns.fingerprint(file),
+            "day": "2026-12-15",
+            "tries": 1,
+            "status": "failed",
+        }
+        for file in (old, newer)
+    }
+    path = tmp_path / "files.json"
+    path.write_text(json.dumps({"tried": tried}))
+    path.chmod(0o600)
+    with queue._memory(tmp_path) as (memory, _):
+        due = file_turns.waiting(
+            files, {}, memory["tried"], date(2026, 12, 16)
+        )
+    assert names(due) == ["File 2", "File 1", "File 9", "File 8"]
+
+
+def test_each_dataset_gets_its_turn_before_filling_its_room():
+    today = date(2026, 12, 15)
+    files = entries(
+        [file_entry(number) for number in range(1, 6)],
+        [file_entry(9), file_entry(6)],
+        [file_entry(7, metadata_modified="2026-12-15T00:00:00")],
+    )
+    texts = {
+        "dataset-0": [
+            {
+                "context": {
+                    "resource_id": file_entry(1)["id"],
+                    "format": "PDF",
+                },
+                "index_text": "A" * 200,
+            },
+        ]
+    }
+    due = file_turns.waiting(files, texts, {}, today)
+    assert names(due) == [
+        "File 7",
+        "File 9",
+        "File 6",
+        "File 5",
+        "File 4",
+        "File 3",
+        "File 2",
+    ]

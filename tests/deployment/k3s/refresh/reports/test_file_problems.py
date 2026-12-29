@@ -14,7 +14,7 @@ from depositarai.operations.deployment.refresh import record
 from depositarai.operations.documents import file_turns, pending_extraction
 from depositarai.operations.metadata_sync import transport
 from depositarai.site import SITE
-from tests.deployment.k3s.test_pending_extraction import file_entry
+from tests.deployment.k3s.refresh.files.stand_in_reader import file_entry
 from tests.metadata_sync.sync_fixture import SyncFixture, dataset
 
 
