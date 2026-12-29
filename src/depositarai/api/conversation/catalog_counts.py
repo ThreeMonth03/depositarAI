@@ -531,8 +531,10 @@ async def _count_subject(turn: TurnContext[TurnRequest], count: _CountScope):
 
 async def _count_forms(turn: TurnContext[TurnRequest], count: _CountScope):
     """Return the forms actually counted and whether translation failed."""
-    if (saved := count.saved) and (
-        not count.quoted or set(count.quoted) <= set(saved.quoted)
+    if (
+        (saved := count.saved)
+        and saved.scope.topic == count.filters.topic
+        and set(count.quoted) <= set(saved.quoted)
     ):
         return tuple(saved.forms), saved.translation_failed
     topic = _unquoted(count.filters.topic)

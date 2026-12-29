@@ -1003,6 +1003,29 @@ class CatalogQuestions(unittest.TestCase):
         self.assertEqual("Sun Moon Lake water quality", page.state.topic)
         self.assertEqual("near:10008090", page.state.place)
 
+    def test_a_named_place_counts_the_same_after_a_count_and_a_list(self):
+        for subject, place, query in (
+            ("water", "Sun Moon Lake", "How many of them are near {}?"),
+            ("水質", "日月潭", "這些有幾筆在{}附近？"),
+        ):
+            self._titles([f"{place} {subject}", subject, subject])
+            for row in self.rows[:3]:
+                row["extent"]["codes"] = ["10008090"]
+            first = self.ask(f"How many {subject} datasets?", topic=subject)
+            self.assertIn("3", answer(first))
+            for saved in None, first.count_selection:
+                with self.subTest(subject=subject, after_a_count=bool(saved)):
+                    reply = self.ask(
+                        query.format(place),
+                        state=SearchState(topic=subject),
+                        roles={"1": "include"},
+                        previous_count=saved,
+                    )
+                    self.assertEqual(f"{place} {subject}", reply.state.topic)
+                    self.assertEqual(1, len(reply.search.cards))
+                    self.assertFalse(reply.search.more_relevant)
+                    self.assertIn("1", answer(reply))
+
     def test_a_place_does_not_license_an_invented_subject(self):
         self.backend.plan = count_once("invented", roles={"1": "include"})
         reply = self.run_turn(
