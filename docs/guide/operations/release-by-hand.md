@@ -183,7 +183,7 @@ a certificate had ended, Helm knows only the revisions since then.
    exactly one ready API, with this commit and the right catalog.
 8. Take the page off, and search at once. If there are no results, show it again. Then [read the
    check](alarms.md#read-both-checks) of the machine in front. It must say `ok`.
-9. Give back the lease, and leave both timers off until there is a corrected version, as in the last
+9. Give back the lease, and leave the timers off until there is a corrected version, as in the last
    two steps of [Go back](release.md#go-back).
 
 **If a step fails, show the page again, and leave the timer off.**

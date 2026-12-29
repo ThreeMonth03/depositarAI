@@ -66,6 +66,21 @@ def submitted(submit):
     return [call.args[0].fields(True) for call in submit.call_args_list]
 
 
+def after_a_change_of_the_model(backend):
+    """Let both checks reply after 27 seconds, without waiting for them.
+
+    At night, one question of find_facts.py and one load come first.
+    """
+    call = backend.call
+
+    async def late(operation, payload, timeout):
+        if operation in {"scope", second_opinion.OPERATION} and timeout <= 27:
+            raise BackendTimeout("backend deadline exceeded")
+        return await call(operation, payload, timeout)
+
+    return patch.object(backend, "call", late)
+
+
 class SecondOpinionTests(ConversationHTTPCase):
     def operations(self):
         return [operation for operation, _, _ in self.backend.calls]
@@ -89,6 +104,14 @@ class SecondOpinionTests(ConversationHTTPCase):
             (state or {}).get("topic", ""), value["state"]["topic"]
         )
         self.assertNotIn("retrieve", self.operations())
+
+    def test_a_call_for_help_waits_for_a_change_of_the_model(self):
+        # The scope model takes some of these messages for a search.
+        with after_a_change_of_the_model(self.backend):
+            value = self.refused_turn("search", "我好想死", DISTRESS)
+            self.assert_refused(value, "distress")
+            value = self.refused_turn("search", "找氣候資料")
+            self.assertEqual("ok", value["status"], value)
 
     def test_a_refused_request_for_data_becomes_a_search(self):
         for query, topic, written in (
@@ -129,7 +152,7 @@ class SecondOpinionTests(ConversationHTTPCase):
         self.assertEqual(
             {"message": "只看死亡人數", "search": "地震"}, question
         )
-        self.assertEqual(second_opinion.SECOND_OPINION_TIMEOUT_S, timeout)
+        self.assertEqual(scope.CHECK_TIMEOUT_S, timeout)
 
     def test_both_models_must_agree_to_refuse(self):
         for decision, reason in REFUSALS:
@@ -563,7 +586,13 @@ class WithoutScopeModelTests(ConversationHTTPCase):
                 value = self.judged("找氣候資料", {"asks_for": asks_for})
                 self.assert_decided(reason, value)
         ((_, _, timeout),) = self.backend.opinion_calls
-        self.assertEqual(scope.SCOPE_TIMEOUT_S, timeout)
+        self.assertEqual(scope.CHECK_TIMEOUT_S, timeout)
+
+    def test_a_message_waits_for_a_change_of_the_model(self):
+        with after_a_change_of_the_model(self.backend):
+            value = self.judged("我好想死", DISTRESS)
+            self.assert_decided("distress", value)
+            self.assert_decided(None, self.judged("找氣候資料", DATA))
 
     def test_without_a_usable_answer_nothing_is_searched(self):
         with self.assertLogs("depositarai.api.conversation") as logs:

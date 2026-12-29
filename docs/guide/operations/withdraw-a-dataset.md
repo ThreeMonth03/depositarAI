@@ -86,6 +86,7 @@ data:
 | Open conversations | Up to three hours for a search, plus about an hour on disk |
 | The catalog in use, and its index | After the next night with `refreshed`, but only if the source no longer shows the dataset. Otherwise each night copies it again. |
 | The slot of the night before, and its index | One more night with `refreshed` later |
+| Sentences that [AI found](nightly-refresh.md#let-ai-look-for-missing-entries), in `cache/found-facts` | After the next night in which the program runs. Visitors no longer see them. |
 | Old catalogs in `cache` | Never by itself |
 | The first catalog, `first` (`seed` on older sites), and its index | Never by itself |
 

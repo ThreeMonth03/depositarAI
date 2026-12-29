@@ -71,14 +71,14 @@ def test_town_relation_reaches_only_readers_that_know_it(version):
 
 
 @pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
-def test_only_contract_40_receives_the_names_of_files(version):
+def test_the_names_of_files_require_contract_40_or_later(version):
     reply = full_search_reply()
     sent = _sent(reply, version)
     _validate(version, "TurnResponse", sent)
     card = _page(sent, current=True)["search"]["cards"][0]
     shown = card["presentation"]
     assert shown.get("file_names") == (
-        ["water.csv"] if version == 40 else None
+        ["water.csv"] if version >= 40 else None
     )
     assert shown["filename_years"] == [2020]
 

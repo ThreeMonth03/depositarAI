@@ -214,6 +214,9 @@ inputs:
   # it is, and a command that withdraws a dataset renews it. Without
   # install, name a claim that exists, because the chart can't check it.
   catalogDownload: ""
+  # Leave empty to turn this off. To let AI look at night for missing entries
+  # of descriptions, write the same claim as for catalogDownload.
+  foundFacts: ""
   modelCache: ""  # Set by install.
   catalogBundle: ""  # Set by install.
   catalogSettings: ""  # Set by install.

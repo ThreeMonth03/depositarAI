@@ -10,6 +10,7 @@ from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -17,9 +18,10 @@ import pytest
 from depositarai import eligibility
 from depositarai.api.conversation import app as api
 from depositarai.api.conversation import dataset_check
-from depositarai.api.conversation.wire.types import DatasetCheck
+from depositarai.api.conversation.wire.types import DatasetCheck, FoundFact
 from depositarai.api.retrieval.index import condition_parts
 from depositarai.catalog.resources import canonical_dataset_url
+from depositarai.conditions import found_facts
 from depositarai.http_server import request_audit
 from depositarai.website_backend import app as website
 from depositarai.website_backend import dataset_page, upstream
@@ -30,10 +32,13 @@ from tests.support.described_datasets import (
     COMPLETE,
     GAPS,
     LONG,
+    RECORDS,
     DescribedDatasets,
 )
 from tests.support.private_files import private_text
 from tests.support.web_support import SETTINGS
+
+from .private_contract.fixtures import _validate
 
 CSS = Path(__file__).resolve().parents[2] / "web/src/dataset-page.css"
 
@@ -75,7 +80,10 @@ def site(tmp_path, monkeypatch):
     key = private_text(tmp_path / "key", KEY)
     withdrawn = tmp_path / eligibility.FILE_NAME
     withdrawn.write_bytes(eligibility.encode(0, {}))
-    with closing(DescribedDatasets(eligibility_root=tmp_path)) as catalog:
+    answers = tmp_path / "answers"
+    with closing(
+        DescribedDatasets(eligibility_root=tmp_path, found_facts_root=answers)
+    ) as catalog:
         settings = replace(catalog.settings, key_file=key)
         server = SimpleNamespace(
             app=api.create_app(settings, ConversationFixture())
@@ -98,6 +106,8 @@ def site(tmp_path, monkeypatch):
                 catalog=settings,
                 server=server,
                 withdrawn=withdrawn,
+                answers=answers / found_facts.ANSWERS_FILE,
+                answer=partial(catalog.answer, answers),
             )
 
 
@@ -223,7 +233,12 @@ def test_no_text_of_a_reply_can_write_html():
             for source in ("title", "text", "files", "coordinates")
         ),
         {**item, "state": "unreadable", "source": ""},
-        {**item, "state": "missing", "source": ""},
+        {
+            **item,
+            "state": "missing",
+            "source": "",
+            "found": {"quote": bad, "place": "file_text", "file": bad},
+        },
     ]
     names = [key for _, keys in dataset_page._GROUPS for key in keys]
     check = DatasetCheck.model_validate(
@@ -379,9 +394,9 @@ def test_only_the_whole_lowercase_id_reaches_the_checker(site, monkeypatch):
     identifier = "abcdef12-0000-4000-8000-000000000001"
     seen = []
 
-    def check(settings, dataset_id):
+    def check(settings, dataset_id, found):
         seen.append(dataset_id)
-        return dataset_check.check_dataset(settings, dataset_id)
+        return dataset_check.check_dataset(settings, dataset_id, found=found)
 
     monkeypatch.setattr(api, "check_dataset", check)
     for suffix in ("", "/other", "0"):
@@ -623,3 +638,219 @@ def test_an_unreadable_period_needs_a_correction(site):
     assert entries(html)["Period"][1].startswith("The entry can't be read.")
     assert "Add “Period” first" in html
     assert "With it, the score is at least 10." in html
+
+
+FOUND = {
+    LONG: {
+        "process": "the stations measure every ten minutes",
+        "place": "The northern station stands on Example Peak",
+    }
+}
+
+
+@pytest.mark.parametrize(
+    ("language", "row", "note"),
+    [
+        (
+            "en",
+            "Not given. AI found this in the description: “The stations "
+            "measure every ten minutes”",
+            "Sentences that AI found don't count towards the score, and AI "
+            "can be wrong.",
+        ),
+        (
+            "zh-TW",
+            "沒有填。AI 在描述裡找到：「The stations measure every ten "
+            "minutes」",
+            "AI 找到的句子不計分，AI 也可能看錯。",
+        ),
+    ],
+)
+def test_ai_found_a_missing_entry_in_the_record(site, language, row, note):
+    path = f"/dataset/{LONG}?lang={language}"
+    before = site.get(path).text
+    assert note not in before
+    site.answer(FOUND)
+    html = site.get(path).text
+    name = {"en": "Method", "zh-TW": "製作過程"}[language]
+    old, new = entries(before), entries(html)
+    # The model invented the other sentence, so its row stays as it was.
+    assert {key for key in new if new[key] != old[key]} == {name}
+    assert new[name] == ("missing", row, old[name][2])
+    assert html.count(note) == 1
+    # The score, the counts and the advice for the publisher stay, too.
+    for part in ("number", "strip"):
+        [was, now] = (
+            re.findall(rf'class="{part}".*?</', text, re.S)
+            for text in (before, html)
+        )
+        assert was == now
+
+
+def test_the_advice_for_the_publisher_quotes_no_sentence(site):
+    def advice(html):
+        [text] = re.findall(
+            r'<section class="first">.*?</section>', html, re.S
+        )
+        return text
+
+    path = f"/dataset/{LONG}?lang=en"
+    before = site.get(path).text
+    assert "Add “Place” first" in advice(before)
+    site.answer({LONG: {"place": "ten example mountain weather stations"}})
+    html = site.get(path).text
+    row = entries(html)["Place"][1]
+    assert row == (
+        "Not given. AI found this in the title: “ten example mountain "
+        "weather stations”"
+    )
+    assert advice(html) == advice(before)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [None, "", "{", "[]", '{"a": 1}', '{"a": {"process": 1}}', "[" * 9999],
+    ids=["none", "empty", "cut", "list", "number", "numbers", "deep"],
+)
+def test_without_a_right_file_the_page_has_no_sentence(site, answers):
+    path = f"/dataset/{LONG}?lang=en"
+    before = site.get(path).text
+    if answers is not None:
+        site.answer({})
+        site.answers.write_text(answers)
+    assert site.get(path).text == before
+
+
+def test_a_damaged_row_does_not_hide_the_others(site):
+    path = f"/dataset/{LONG}?lang=en"
+    site.answer(FOUND)
+    right = site.get(path).text
+    assert "AI found" in right
+    rows = json.loads(site.answers.read_text())
+    for damaged in (5, None, {"process": 1}):
+        site.answers.write_text(json.dumps({"a": damaged, **rows}))
+        assert site.get(path).text == right
+
+
+def test_a_file_that_is_too_long_is_not_read(site, monkeypatch):
+    path = f"/dataset/{LONG}?lang=en"
+    before = site.get(path).text
+    site.answer(FOUND)
+    size = site.answers.stat().st_size
+    monkeypatch.setattr(found_facts, "MAX_ANSWERS_BYTES", size)
+    assert "AI found" in site.get(path).text
+    monkeypatch.setattr(found_facts, "MAX_ANSWERS_BYTES", size - 1)
+    assert site.get(path).text == before
+
+
+def test_each_of_the_five_entries_can_have_a_sentence(tmp_path):
+    sentences = {
+        "time": "Counted in the first spring",
+        "place": "The nests are at the northern shore",
+        "process": "A team counted them twice",
+        "licence": "Anyone may use the data",
+        "publisher": "The reed group collected the data",
+    }
+    record = {
+        **RECORDS[1],
+        "title": "Nests",
+        "notes": ". ".join(sentences.values()),
+        "isopen": True,
+    }
+    folder = tmp_path / "answers"
+    with closing(
+        DescribedDatasets([record], {}, found_facts_root=folder)
+    ) as catalog:
+        catalog.answer(folder, {GAPS: sentences})
+        check = dataset_check.check_dataset(
+            catalog.settings, GAPS, found=True
+        ).check
+    for language, words in (("en", "“{}”"), ("zh-TW", "「{}」")):
+        page = dataset_page._Page(language, "/dataset/x")
+        rows = entries(page.check(check).decode())
+        for key, sentence in sentences.items():
+            row = rows[page.of(dataset_page._ITEMS[key][0])][1]
+            assert "AI " in row, key
+            assert row.endswith(words.format(sentence)), key
+    # This entry has words of its own, and they stay.
+    assert row != rows["授權"][1]
+    assert rows["授權"][1].startswith("發布者只標示為開放")
+
+
+def test_an_old_sentence_is_never_shown(site, monkeypatch):
+    path = f"/dataset/{LONG}?lang=en"
+    before = site.get(path).text
+    site.answer(FOUND)
+    assert "AI found" in site.get(path).text
+    with monkeypatch.context() as patch:
+        # A passage of another model counts no longer.
+        patch.setattr(found_facts, "MODEL_SHA", "a" * 64)
+        assert site.get(path).text == before
+    with monkeypatch.context() as patch:
+        # The model that answers visitors has no part in this.
+        patch.setenv("SEARCH_API_ANSWER_MODEL", "other/model")
+        assert "AI found" in site.get(path).text
+    bundle = dataset_check.sealed_bundle(site.catalog)
+    documents = [
+        {**row, "notes": row["notes"] + " Changed."}
+        for row in bundle.documents
+    ]
+    changed = replace(bundle, documents=tuple(documents))
+    with monkeypatch.context() as patch:
+        patch.setattr(dataset_check, "sealed_bundle", lambda _: changed)
+        assert "AI found" not in site.get(path).text
+    entry = {"evidence": "manual", "observed_at": "2026-01-31T09:00:00Z"}
+    site.withdrawn.write_bytes(eligibility.encode(1, {LONG: entry}))
+    reply = site.get(path)
+    assert reply.status_code == 404
+    assert "ten minutes" not in reply.text
+
+
+@pytest.mark.parametrize("version", [None, "40", "41"])
+def test_an_older_website_gets_no_new_field(site, version, monkeypatch):
+    site.answer(FOUND)
+    read = Mock(wraps=found_facts.read_answers)
+    monkeypatch.setattr(dataset_check, "read_answers", read)
+    headers = {"Authorization": f"Bearer {KEY}"}
+    if version:
+        headers["X-Depositar-Turn-Contract"] = version
+    with ASGITestClient(site.server.app) as client:
+        reply = client.post(
+            "/v1/dataset", json={"dataset_id": LONG}, headers=headers
+        )
+    items = reply.json()["check"]["items"]
+    # The website of contract 40 refuses every other field.
+    known = {"state", "words", "source"}
+    more = {key for key, item in items.items() if item.keys() - known}
+    assert more == ({"process"} if version == "41" else set())
+    assert read.called == (version == "41")
+    _validate(41, "DatasetReply", reply.json())
+
+
+@pytest.mark.parametrize(
+    ("place", "file", "zh", "en"),
+    [
+        ("title", "", "標題裡", "the title"),
+        ("notes", "", "描述裡", "the description"),
+        ("remarks", "", "備註裡", "the remarks"),
+        ("process", "", "製作過程裡", "the method"),
+        ("keywords", "", "關鍵字裡", "the keywords"),
+        ("file_name", "", "檔名裡", "a file name"),
+        (
+            "file_description",
+            "a.pdf",
+            "檔案「a.pdf」的說明裡",
+            "the description of the file “a.pdf”",
+        ),
+        ("file_text", "a.pdf", "檔案「a.pdf」裡", "the file “a.pdf”"),
+        ("file_text", "", "未命名檔案裡", "an unnamed file"),
+    ],
+)
+def test_the_row_names_the_place_of_the_sentence(place, file, zh, en):
+    found = FoundFact(quote="x", place=place, file=file)
+    for language, words in (
+        ("zh-TW", f"AI 在{zh}找到：「x」"),
+        ("en", f" AI found this in {en}: “x”"),
+    ):
+        page = dataset_page._Page(language, "/dataset/x")
+        assert page._sentence(found) == words

@@ -49,8 +49,8 @@ LOGGER = logging.getLogger(__name__)
 CHOOSE_S = 10
 STEP_S = 30
 CHECK_S = 5
-# For all steps. But a message can take a minute before: 30 seconds in line, 20
-# for the judges and 10 for the choice. Then only 20 are left for the agent.
+# For all steps. But a message can take 70 seconds before: 30 in line, 30 for
+# the judges and 10 for the choice. Then only 10 are left for the agent.
 AGENT_S = 60
 # Kept for the search if the agent fails: 30 for the plan, and 10 for a plain
 # search without one.

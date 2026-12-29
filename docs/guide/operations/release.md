@@ -111,6 +111,10 @@ as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
 make release ARGS="$SITE"
 ```
 
+After the refresh, AI may be [looking for missing
+entries](nightly-refresh.md#let-ai-look-for-missing-entries). Then the release stops, and its message
+has the command that ends this program. Type it, and release again.
+
 If its report shows `"office_origin_template_changed": true`, the listener for the machine in front
 restarts too, and the site doesn't answer for a moment.
 
@@ -145,9 +149,9 @@ that version, turns the timer of the refresh on, and prints when it runs next:
 as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units
 ```
 
-If something doesn't fit, it stops, and one or both timers stay off. Repair the cause and run it
+If something doesn't fit, it stops, and some of the timers stay off. Repair the cause and run it
 again. If a service `is not installed`, add
-`/var/lib/depositarai-release/tools/bin/python3 "$REFRESH_CONFIG"` to the command, and it makes both
+`/var/lib/depositarai-release/tools/bin/python3 "$REFRESH_CONFIG"` to the command, and it makes all
 services anew. Then turn on the timer of the hourly check too, with the last command of [Go
 back](#go-back). Check the commit with [`site`](../operations.md).
 
@@ -253,16 +257,19 @@ once.
    page](open-to-visitors.md#shut-visitors-out-at-once) now. This needs no lease.
 2. On the host, open `tmux`, go to your own checkout, and set the [names in the
     commands](../operations.md#names-in-the-commands). [Take the site
-    lease](#show-the-maintenance-page). If the site has a refresh, stop both timers, because an older
+    lease](#show-the-maintenance-page). If the site has a refresh, stop its timers, because an older
     version could bring back a catalog that you have rejected:
 
     ```sh
-    as_refresh systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer
-    as_refresh systemctl --user is-active depositarai-k3s-{refresh,visibility}.service
+    for name in refresh visibility find-facts; do
+      as_refresh systemctl --user disable --now "depositarai-k3s-$name.timer"
+    done
+    as_refresh systemctl --user stop depositarai-k3s-find-facts.service
+    as_refresh systemctl --user is-active depositarai-k3s-{refresh,visibility,find-facts}.service
     ```
 
-    Repeat the second command until it prints `inactive` or `failed` twice. `activating` means that
-    one of them still works.
+    An older site has no `find-facts`, so errors about it don't matter. Repeat the last command until
+    it prints `inactive` or `failed` three times. `activating` means that one of them still works.
 
 3. Find the version before. This prints a line for each version, with the time at which it came and
     its commit:
@@ -323,7 +330,7 @@ once.
    script](#without-a-refresh) in place of `make release`. Don't take the lease a second time: this
    shell has it. If you changed the [machine in
    front](machine-in-front.md#change-the-settings-of-the-machine-in-front) after the release, put
-   its `nginx.conf.before` back and load it. Leave out [Finish](#finish), because both timers stay
+   its `nginx.conf.before` back and load it. Leave out [Finish](#finish), because the timers stay
    off until there is a corrected version. Meanwhile, [take out a dataset
    yourself](withdraw-a-dataset.md) if you hear that it is no longer public.
 7. When there is a corrected version, release it with all steps. [Finish](#finish) turns the timer of
@@ -332,6 +339,8 @@ once.
     ```sh
     as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
     ```
+
+    If AI looked for missing entries before, do the same with `depositarai-k3s-find-facts.timer`.
 
 If the release command itself doesn't work, [go back by hand](release-by-hand.md#go-back-by-hand).
 

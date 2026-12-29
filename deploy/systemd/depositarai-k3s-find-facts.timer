@@ -1,0 +1,11 @@
+[Unit]
+Description=Let AI look for missing entries of depositarAI descriptions
+
+[Timer]
+# The nightly refresh has ended by then, so the new catalog is there.
+OnCalendar=*-*-* 20:55:00 UTC
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

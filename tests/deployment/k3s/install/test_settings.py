@@ -162,13 +162,44 @@ def test_a_site_can_name_its_embedding_and_download(machine, file):
     assert machine.releases[-1][1]["identity"]["embeddingManifest"] == digest
 
 
+OWN = {"address": "", "api": "ollama"}
+ON = {"enabled": True}
+
+
+@pytest.mark.parametrize(
+    ("answer", "scope", "refresh", "right"),
+    [
+        (OWN, {"use": "answer"}, ON, True),
+        (OWN, {"address": "http://models.library.svc"}, ON, True),
+        (OWN, {"use": "answer"}, {"enabled": False}, False),
+        ({**OWN, "device": "cpu"}, {"use": "answer"}, ON, False),
+        ({**OWN, "address": "http://models.library.svc"}, {}, ON, False),
+        (None, {}, ON, False),
+    ],
+)
+def test_the_search_for_missing_entries_needs_the_night_and_a_card(
+    machine, file, answer, scope, refresh, right
+):
+    values = yaml.safe_load(file.read_text())
+    models = {"answer": answer, "scope": scope, "reranker": {"enabled": False}}
+    inputs = {"foundFacts": "cache"}
+    changes = {"models": models, "refresh": refresh, "inputs": inputs}
+    file.write_text(yaml.safe_dump({**values, **changes}))
+    code, _, err = invoke(file, "--check")
+    assert (code == 0) == right, err
+    assert ("For inputs.foundFacts" in err) != right
+
+
 @pytest.mark.parametrize("flags", [(), ("--check",)])
-def test_the_download_needs_the_claim_of_the_refresh(machine, file, flags):
+@pytest.mark.parametrize("name", ["catalogDownload", "foundFacts"])
+def test_the_files_of_the_night_need_the_claim_of_the_refresh(
+    machine, file, name, flags
+):
     with file.open("a") as settings_file:
-        settings_file.write("inputs: {catalogDownload: anything}\n")
+        settings_file.write(f"inputs: {{{name}: anything}}\n")
     code, _, err = invoke(file, *flags)
     assert code == 1
-    assert "inputs.catalogDownload must be cache or empty" in err
+    assert f"inputs.{name} must be cache or empty" in err
     assert not machine.changes and not machine.releases
 
 

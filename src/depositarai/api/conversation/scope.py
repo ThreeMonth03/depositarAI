@@ -15,7 +15,10 @@ from depositarai.catalog.query import MAX_QUERY_CHARS
 from . import cues
 from .wire.types import TurnRequest
 
-SCOPE_TIMEOUT_S = 20
+# Both checks of a message wait so long for a model. At night, the answer model
+# can need 26 s to come back: 15 for a question of find_facts.py, 11 to load.
+# The checks must still be waiting then.
+CHECK_TIMEOUT_S = 30
 # The classifier learns how a question about data is handled: it becomes a
 # search for datasets that may hold the answer.
 VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答："
@@ -74,7 +77,7 @@ async def classify(
     }
     with observe_stage("Check"):
         verdict = Verdict.model_validate(
-            await call("scope", payload, SCOPE_TIMEOUT_S)
+            await call("scope", payload, CHECK_TIMEOUT_S)
         )
     return corrected(request, verdict)
 

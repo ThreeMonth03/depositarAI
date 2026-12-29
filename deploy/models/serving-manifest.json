@@ -24,6 +24,17 @@
     "model_card": "https://openai.com/index/gpt-oss-model-card/"
   },
   {
+    "name": "gemma4:26b-a4b-it-qat",
+    "role": "found-facts",
+    "developer": "Google",
+    "developer_country": "US",
+    "upstream_source": "https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/tree/d1c082be9cf3c8a514acf63b8761f4b41935842e",
+    "upstream_release": "Gemma 4 26B A4B, trained for 4 bits, Q4_0 (d1c082be9cf3c8a514acf63b8761f4b41935842e)",
+    "license": "Apache-2.0",
+    "digest": "289ca40550314890ed70ea085d93de60506068e410de5730031defbae8b43488",
+    "model_card": "https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf"
+  },
+  {
     "name": "embeddinggemma-2:270m-q8-local",
     "role": "embedding",
     "developer": "Google",

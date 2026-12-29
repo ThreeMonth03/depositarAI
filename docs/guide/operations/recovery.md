@@ -246,7 +246,7 @@ Often you don't need to go back:
 
 If the whole catalog is wrong, do [the steps before a repair](#before-you-repair-something).
 Then restore the previous catalog and [finish the repair](#when-you-are-done). If you are
-also going back to an older program, use only the catalog step below, with both timers off.
+also going back to an older program, use only the catalog step below, with the timers off.
 
 <a id="restore-the-previous-catalog"></a>
 
@@ -263,7 +263,7 @@ It checks the old catalog and its index, starts its search API if that is off, a
 searches to it. Datasets that you or the hourly check have taken out stay out. **It worked if** it
 prints `restored` or `already_restored`. Then [ask the source](#ask-the-source-again), and open the
 site only after `checked`. If you are also changing the program, continue with the older version
-now. Keep the page and both timers as they are.
+now. Keep the page and the timers as they are.
 
 **Until a night after a release ends with `refreshed`**, the site still searches the old
 catalog. If the previous slot belongs to another release, the command changes nothing and

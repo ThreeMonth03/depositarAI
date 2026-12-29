@@ -29,6 +29,17 @@ from depositarai.conditions.predicates import (
     resource_formats,
 )
 
+# The texts of a record in which a missing entry can stand.
+RecordText = Literal[
+    "title",
+    "notes",
+    "remarks",
+    "process",
+    "keywords",
+    "file_name",
+    "file_description",
+    "file_text",
+]
 # Format names supported by the query-time capability over v8 indexes.
 # These are concrete formats declared in the verified catalog, including
 # registered media types. This vocabulary also drives planner and UI options.

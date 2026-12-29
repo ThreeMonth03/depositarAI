@@ -18,6 +18,7 @@ from typing import Any
 
 from depositarai import eligibility, private_io
 from depositarai.catalog import embedding
+from depositarai.conditions.found_facts import FOLDER
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.deployment import opensearch_tls, tls
 from depositarai.operations.deployment.certificate_check import RENEW, RENEW_CA
@@ -104,7 +105,8 @@ def make_files(folder: Path):
     # The hourly check can write in this folder before the first refresh, and
     # a refresh takes only an empty folder or one that it knows.
     with cache.locked_cache(folder / "cache"):
-        pass
+        # Kubernetes would make it as root, and then nobody else can write.
+        (folder / "cache" / FOLDER).mkdir(mode=0o700, exist_ok=True)
     for name in PASSWORDS:
         if not (private / name).exists():
             write(private / name, secrets.token_hex(32))

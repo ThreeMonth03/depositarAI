@@ -205,7 +205,7 @@ kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
 - 如果是來源的資料有誤，下一次每晚更新會重新讀取。
 - 如果是新版程式造成的錯誤，則須發行修正後的版本，並等待下一次每晚更新。
 
-如果整份資料集目錄都有誤，請先完成[修復之前的步驟](#before-you-repair-something)，再換回前一份資料集目錄，最後依照[修復完成後](#when-you-are-done)的步驟結束。如果你也要退回舊版程式，請停用兩個排程，只執行下方換回資料集目錄的步驟。
+如果整份資料集目錄都有誤，請先完成[修復之前的步驟](#before-you-repair-something)，再換回前一份資料集目錄，最後依照[修復完成後](#when-you-are-done)的步驟結束。如果你也要退回舊版程式，請停用所有排程，只執行下方換回資料集目錄的步驟。
 
 <a id="restore-the-previous-catalog"></a>
 
@@ -217,7 +217,7 @@ kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
 ```
 
-這個指令會檢查前一份資料集目錄和它的索引，必要時啟動它的搜尋 API，再將搜尋切換過去。你或每小時的檢查已經移除的資料集不會重新出現。**顯示 `restored` 或 `already_restored` 即代表成功。** 接著請[向來源確認](#ask-the-source-again)，顯示 `checked` 之後才能重新開放網站。如果你也要退回舊版程式，現在就繼續安裝舊版。請保留維護頁，兩個排程都維持停用。
+這個指令會檢查前一份資料集目錄和它的索引，必要時啟動它的搜尋 API，再將搜尋切換過去。你或每小時的檢查已經移除的資料集不會重新出現。**顯示 `restored` 或 `already_restored` 即代表成功。** 接著請[向來源確認](#ask-the-source-again)，顯示 `checked` 之後才能重新開放網站。如果你也要退回舊版程式，現在就繼續安裝舊版。請保留維護頁，所有排程都維持停用。
 
 **發行新版後，在某一晚的結果為 `refreshed` 之前，** 網站仍使用原來的資料集目錄。如果前一個 slot 屬於另一個版本，指令不會變更任何內容，並回傳 `{"status": "failed", "reason": "previous_release", ...}`。如果程式有問題，請保留目前的資料集目錄，退回舊版程式。如果資料集目錄也有問題，請修正來源後重新更新，或用你需要的版本重新建立資料集目錄。
 
@@ -381,4 +381,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 891913d4ec82 -->
+<!-- English: 07c387154f9a -->

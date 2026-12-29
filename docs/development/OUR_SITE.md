@@ -430,7 +430,7 @@ the shared searches is a user unit, read it with `systemctl --user cat` as its a
 
 ```sh
 {
-  as_refresh systemctl --user cat depositarai-k3s-{refresh,visibility}.service
+  as_refresh systemctl --user cat depositarai-k3s-{refresh,visibility,find-facts}.service
   systemctl cat depositarai-trace-expiry.service
 } | tee /dev/stderr | sed -En 's/^ExecStart="?([^" ]+).*/\1/p' | xargs sudo readlink -f
 ```

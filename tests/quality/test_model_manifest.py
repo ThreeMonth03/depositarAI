@@ -1,12 +1,15 @@
 """Check serving-model provenance against checkout pins, without models."""
 
+import os
 import re
+import subprocess
 
 import pytest
 import yaml
 
 from depositarai import model_policy
 from depositarai.catalog import embedding
+from depositarai.conditions import fact_question
 from depositarai.operations.models import preparation
 from depositarai.operations.shared.paths import repository_root
 from depositarai.reranker import contract
@@ -25,6 +28,7 @@ ANSWER = (
     model_policy.ANSWER_MODEL,
     model_policy.ANSWER_MODEL_DIGEST,
 )
+FOUND_FACTS = ("found-facts", fact_question.MODEL, fact_question.MODEL_SHA)
 RERANKER = ("reranker", contract.MODEL_ID, contract.MODEL_SHA256)
 EMBEDDING_DIGESTS = (embedding.MODEL_DIGEST, embedding.C1_MODEL_DIGEST)
 
@@ -89,7 +93,14 @@ def records():
 )
 def test_runtime_serving_profile(records, embedding_digest):
     _check_profile(
-        [SCOPE, ANSWER, RERANKER, _embedding_pin(embedding_digest)], records
+        [
+            SCOPE,
+            ANSWER,
+            FOUND_FACTS,
+            RERANKER,
+            _embedding_pin(embedding_digest),
+        ],
+        records,
     )
 
 
@@ -160,7 +171,7 @@ def test_manifest_inventory(records):
     assert {
         name: digest for _, name, digest in (SCOPE, ANSWER)
     } == preparation.PINS
-    pins = {SCOPE, ANSWER, RERANKER}
+    pins = {SCOPE, ANSWER, FOUND_FACTS, RERANKER}
     pins.update(_embedding_pin(digest) for digest in EMBEDDING_DIGESTS)
     assert len(records) == len(pins)
     assert {
@@ -189,6 +200,7 @@ def test_manifest_inventory(records):
     [
         (SCOPE, model_policy.SCOPE_WEIGHTS_DIGEST, None),
         (ANSWER, None, None),
+        (FOUND_FACTS, None, None),
         (
             _embedding_pin(embedding.MODEL_DIGEST),
             embedding.WEIGHTS_DIGEST,
@@ -213,6 +225,50 @@ def test_ollama_manifest_files_match_runtime_pins(
     manifest = strict_json(preparation.verified_bytes(path, digest))
     if weights is not None:
         assert manifest["layers"][0]["digest"] == f"sha256:{weights}"
+
+
+def test_the_page_puts_the_files_of_the_night_in_place(tmp_path):
+    """The operator pastes these commands, because `install` has none."""
+    folder = preparation.PINNED_MANIFESTS.parent
+    page = (folder / "README.md").read_text(encoding="utf-8")
+    section = page.partition("\n## Model for missing entries\n")[2]
+    [script] = re.findall(
+        r"```bash\n(.+?)```", section.split("\n## ")[0], re.S
+    )
+    download = "bash scripts/ci/install/install-common.sh"
+    assert script.count(download) == 1
+    store = tmp_path / "api"
+    (store / "blobs").mkdir(parents=True)
+    # The weights have 14.4 GB, so this keeps only what is asked for.
+    script = script.replace(download, "stand_in")
+    stand_in = 'stand_in() { printf "%s" "$1 $2" >"$3"; }\n'
+    subprocess.run(
+        ["bash", "-c", stand_in + script],
+        cwd=ROOT,
+        env={"PATH": os.environ["PATH"], "api_model_root": str(store)},
+        check=True,
+    )
+    _, name, digest = FOUND_FACTS
+    manifest = store / preparation._manifest_path(name)
+    raw = preparation.verified_bytes(manifest, digest)
+    blobs = dict(preparation._blob_records(raw))
+    kept = {f"blobs/{path.name}" for path in (store / "blobs").iterdir()}
+    assert kept == blobs.keys()
+    _, weights, _ = small = list(blobs)
+    small.remove(weights)
+    for blob in small:
+        preparation.checked_file(
+            store / blob, blobs[blob]["sha256"], blobs[blob]["bytes"]
+        )
+    url, asked = (store / weights).read_text().split()
+    assert asked == blobs[weights]["sha256"]
+    records = strict_json((folder / "serving-manifest.json").read_bytes())
+    [record] = [row for row in records if row["name"] == name]
+    source = record["upstream_source"].replace("/tree/", "/resolve/")
+    assert url.startswith(source + "/")
+    # Ollama's container reads them, and nobody else may.
+    for path in manifest.parents[:4]:
+        assert path.stat().st_mode & 0o777 == 0o700
 
 
 @pytest.mark.parametrize(

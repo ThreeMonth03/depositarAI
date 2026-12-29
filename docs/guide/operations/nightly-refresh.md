@@ -21,8 +21,9 @@ same list. You can still [take out a dataset](withdraw-a-dataset.md) yourself.
 | 20:40 | It checks the new slot again, and moves the searches to it. |
 | 20:45 | The last moment for going back to the old slot |
 | 20:46–20:48 | systemd stops a refresh that still runs, 76 minutes after its start. |
+| 20:55–23:15 | If you want it, [AI looks for missing entries](#let-ai-look-for-missing-entries) of the descriptions. |
 
-Don't release, repair or test during this time. [What runs when](../operations.md#what-runs-when)
+Don't release, repair or test from 19:25 to 20:48. [What runs when](../operations.md#what-runs-when)
 has the exact limits, also in Taiwanese time.
 
 A second timer runs every hour. It asks the source which datasets are still public, and [takes the
@@ -275,6 +276,131 @@ With `--dataset` and an ID, you see one dataset, with the same words and points 
 shape, for example. You can tell the publisher about it.
 [A link from your CKAN site](another-ckan-site.md#a-link-from-your-ckan-site) shows the publishers
 the way to the page.
+
+### Find uploads that may be advertising
+
+With `--advertising`, the same command lists groups of uploads, and the language model of the site
+says what it thinks of each one:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py catalog-report "$REFRESH_CONFIG" --advertising
+```
+
+For example:
+
+```text
+Maybe advertising: loans.example, 3 datasets, no organisation, 2026-10-29 to 2026-11-02
+  https://data.example.org/dataset/loan-rates  Loan rates by city
+  https://data.example.org/dataset/loan-tips  Ten tips for a cheap loan
+  https://data.example.org/dataset/loan-survey  Survey on loans 2026
+Looks ordinary: river.example, 5 datasets, River Lab, 2026-03-01 to 2026-03-20
+```
+
+| Word | What it means |
+| --- | --- |
+| **Maybe advertising** | The uploads seem to bring visitors to a business. The model can be wrong, so look at the datasets before you [withdraw one](withdraw-a-dataset.md). |
+| **Looks ordinary** | They seem to share data, and the website is their source or their project. This can be wrong too, so look at a group that you don't expect. |
+| **No answer** | The model wasn't asked, or its reply was unusable. Look at the datasets yourself. If all groups say so, check the Pod `answer-model`. |
+
+A group has at least three datasets of one organisation, or of none, that were created within 30
+days and whose texts contain a link (`https://…`) to the same website. **An empty list proves
+nothing:** links in files, and addresses without `http://` or `https://`, aren't read. The addresses
+of the files don't count either, and uploads that link to several websites can stand in several
+groups.
+
+**Run it when few people search:** each question holds the model for about three seconds. The command
+asks only gpt-oss 20B, because we have tested no other model for this, and only while it is on the
+cards of this machine. Otherwise the first line says why there is no answer, for example while [AI
+looks for missing entries](#let-ai-look-for-missing-entries).
+
+The list is only for you. No page of the site calls a dataset advertising.
+
+### Let AI look for missing entries
+
+Often a publisher leaves an entry empty, but describes the same thing elsewhere in the record. If you
+turn this on, a language model looks for such sentences every night. The [description
+check](../using-search.md#see-how-complete-a-description-is) then shows them beside the missing entry,
+with a note that AI can be wrong. **The score stays the same.**
+
+Only Gemma 4 26B can do this for now, because it is the only model that passed our test. In
+December 2026, we had it read 100 records of depositar. Of the 141 sentences that it found, 135
+(95.7 %) were right, and it found three quarters of what there was to find. We have tested no other
+catalog.
+
+You need the [nightly refresh](#the-settings) and an [answer model on a card of this
+machine](models.md#use-two-cards-in-one-machine). Gemma uses the same cards at night, and doesn't
+answer your visitors. It takes 14.4 GB more on the disk. On our two cards it used 8.2 and 7.8 GB of
+memory, about 16 GB together. So a single card with 16 GB may be too small, but we haven't tried one.
+
+1. [Get the model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#model-for-missing-entries).
+2. **On a site from `install`,** write `inputs: {foundFacts: cache}` into `~/my-site/site.yaml`, beside
+   `catalogDownload` if you have that. Then start `install` again. The rest of these steps is for other
+   sites.
+3. Make the folder for the answers before the release. Otherwise Kubernetes makes it as root, and the
+   program can't write there:
+
+    ```sh
+    as_refresh mkdir -m 0700 "$REFRESH_ROOT/cache/found-facts"
+    ```
+
+    If Kubernetes was faster, the log of the program shows `private_io_directory_unsafe`. Then give
+    the folder to the account of the refresh:
+
+    ```sh
+    sudo chown --reference="$REFRESH_ROOT/cache" "$REFRESH_ROOT/cache/found-facts"
+    sudo chmod 0700 "$REFRESH_ROOT/cache/found-facts"
+    ```
+
+4. Turn it on in a [release](release.md). `CACHE_CLAIM` is the `cache_claim` of [the
+   settings](#the-settings):
+
+    ```sh
+    make release ARGS="$SITE --set-string inputs.foundFacts=$CACHE_CLAIM"
+    ```
+
+5. [Set the names](../operations.md#names-in-the-commands) again, so that `COMMIT` is the new version,
+   and turn on the timer:
+
+    ```sh
+    as_refresh systemctl --user enable --now depositarai-k3s-find-facts.timer
+    ```
+
+The timer starts the program at 20:55 UTC, after the refresh. It asks only about records that are new
+or have changed. After two hours it starts no new record, and at 23:15 UTC at the latest it has ended.
+If the time isn't enough for all, the next night goes on, in another order. The last line of its log
+says how many datasets have an answer:
+
+```sh
+unit=depositarai-k3s-find-facts.service
+sudo journalctl --since "1 day ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
+```
+
+**During this time, a search can take longer.** Ollama keeps only one of the two models on the
+cards, so the answer model must first come back. This took about 11 seconds on our two cards. If
+Gemma is reading a record at that moment, the search waits for that too, up to 15 seconds more. In
+rare cases, the model changes twice within one search. The check of each message waits for up to 30
+seconds, so it also works during such a change. After a search, the program waits for five minutes
+before it goes on. At its end, it loads the answer model again, also after an error or if you stop
+it.
+
+**Do you want to release at this time?** Then stop the program first. It keeps the answers that it has:
+
+```sh
+as_refresh systemctl --user stop depositarai-k3s-find-facts.service
+```
+
+**To turn it off,** write `inputs: {foundFacts: ""}` into the settings of `install`, and start it again.
+On another site, release with `--set-string inputs.foundFacts=`. Then the program ends at once every
+night, and the page doesn't show the sentences any more. Delete the answers too, because nothing
+updates them from now on:
+
+```sh
+as_refresh rm "$REFRESH_ROOT/cache/found-facts/answers.json"
+```
+
+If the program stops with an error, the site runs on, and the page shows the answers from before. The
+log says what went wrong, and [Messages and codes](messages.md#a-line-in-a-log) explains it. The next
+night tries again.
 
 ### How much a night may read
 

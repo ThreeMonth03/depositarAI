@@ -128,6 +128,7 @@ nightly refreshes stop. The hourly check can still take datasets out if both slo
 | What | UTC | Taiwan | What it does |
 | --- | --- | --- | --- |
 | Nightly refresh | 19:30–20:48 | 3:30–4:48 | It gets the new catalog, and moves the searches to it at about 20:40, which is 4:40 in Taiwan. |
+| AI looks for missing entries | 20:55–23:15 | 4:55–7:15 | Only [if you have turned it on](operations/nightly-refresh.md#let-ai-look-for-missing-entries). A search can take longer during this time. |
 | Hourly check | Five past every hour | The same | It takes datasets out of the search that are no longer public. This can take 21 minutes. |
 | Checks from outside | Every five minutes | The same | The machine in front opens the website, and the host checks the refresh, its certificate and disk space. |
 | Deletion of old logs | Every day at midnight, by the clock of the host | The same | It deletes [old logs of the containers](operations/visitor-data.md#what-is-kept-and-for-how-long). |

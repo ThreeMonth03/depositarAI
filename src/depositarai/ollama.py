@@ -56,8 +56,13 @@ class AnswerModelClient:
     and the caller's prompt and schema.
     """
 
-    def __init__(self, transport: HTTPTransport):
-        self.transport = transport
+    def __init__(
+        self,
+        transport: HTTPTransport,
+        model: str = ANSWER_MODEL,
+        digest: str = ANSWER_MODEL_DIGEST,
+    ):
+        self.transport, self.model = transport, model
         if not getattr(transport, "pinned", True):
             return  # The operator chose this model, so no digest is known.
         response = self.transport.send(
@@ -66,8 +71,7 @@ class AnswerModelClient:
             max_bytes=65536,
         )
         if response.status != 200 or not any(
-            m.get("name") == ANSWER_MODEL
-            and m.get("digest") == ANSWER_MODEL_DIGEST
+            m.get("name") == model and m.get("digest") == digest
             for m in json.loads(response.body).get("models", [])
         ):
             raise ValueError("model digest mismatch")
@@ -78,7 +82,7 @@ class AnswerModelClient:
         query: str,
         schema: Mapping[str, Any],
         *,
-        think: str = "medium",
+        think: str | bool = "medium",
         constrain_final: bool = False,
         max_tokens: int = OPTIONS["num_predict"],
     ):
@@ -87,7 +91,7 @@ class AnswerModelClient:
         """
         options = {**OPTIONS, "num_predict": max_tokens}
         body = {
-            "model": ANSWER_MODEL,
+            "model": self.model,
             "messages": [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": query},

@@ -382,7 +382,7 @@ out when the checks cannot name one field.
 | --- | --- |
 | `GET /healthz` | The process runs. No key is needed. |
 | `GET /readyz` | The catalog and the models answer. If not, the log says `not ready:` with the reason. |
-| `POST /v1/dataset` | With `{"dataset_id": "…"}`, [how complete the description of a dataset is](../using-search.md#see-how-complete-a-description-is). The website makes the page `/dataset/` and the ID from it. `status` is `ok`, `not_found` or, with a 503, `unavailable`. |
+| `POST /v1/dataset` | With `{"dataset_id": "…"}`, [how complete the description of a dataset is](../using-search.md#see-how-complete-a-description-is). The website makes the page `/dataset/` and the ID from it. `status` is `ok`, `not_found` or, with a 503, `unavailable`. From contract 41, a missing entry can have `found`, the sentences about it that [AI found elsewhere in the record](../operations/nightly-refresh.md#let-ai-look-for-missing-entries). |
 | `GET /v1/version` | The versions of the code, the catalog and the contract, and the list of [withdrawn datasets](catalog.md#datasets-that-disappear) |
 
 <a id="if-the-connection-breaks"></a>

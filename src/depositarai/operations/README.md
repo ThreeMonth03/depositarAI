@@ -17,7 +17,7 @@
 | `entry` | [deployment/public_entry/mode.py](deployment/public_entry/mode.py) |
 | `request` | [deployment/request.py](deployment/request.py) |
 | `visitor-data` | [deployment/release/visitor_data.py](deployment/release/visitor_data.py) |
-| `explain-search`, `file-problems`, `catalog-report` | [deployment/refresh](deployment/refresh/) |
+| `explain-search`, `file-problems`, `catalog-report`, `find-facts` | [deployment/refresh](deployment/refresh/) |
 | `edge-tls` | [deployment/edge_tls_cli.py](deployment/edge_tls_cli.py) |
 | `index-tls` | [deployment/opensearch_tls.py](deployment/opensearch_tls.py) |
 | `notice` | [deployment/notice.py](deployment/notice.py) |

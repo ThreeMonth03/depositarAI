@@ -26,16 +26,15 @@ def active(roles: Mapping[str, Mapping[str, Any]]):
     return used
 
 
+def answer_on_card(models: Mapping[str, Mapping[str, Any]]):
+    """The chart starts the pinned answer on a card of this machine."""
+    answer = models.get("answer")
+    return bool(answer) and not answer["address"] and answer["device"] != "cpu"
+
+
 def local_answer(models: Mapping[str, Mapping[str, Any]]):
     """The chart starts the pinned answer on GPUs without a private scope."""
-    if not models.get("answer"):
-        return False
-    answer = models["answer"]
-    return (
-        not answer["address"]
-        and answer["device"] != "cpu"
-        and models["scope"]["use"] == "answer"
-    )
+    return answer_on_card(models) and models["scope"]["use"] == "answer"
 
 
 def prepare_answer(folder: Path):

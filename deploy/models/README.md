@@ -4,9 +4,10 @@
 have [a card for it](../../docs/guide/operations/models.md#use-your-own-card-for-the-reranker). The command
 [`install`](../../docs/guide/operations/install.md) gets the embedding model by itself. With
 [two cards](../../docs/guide/operations/models.md#use-two-cards-in-one-machine), it also gets the
-answer model. We haven't published the file for the subject check.
+answer model. We haven't published the file for the subject check. If AI should look for missing
+entries at night, get [one more model](#model-for-missing-entries).
 
-The page says where our four models come from, and how you put them into the folder `models` of
+The page says where our models come from, and how you put them into the folder `models` of
 `storage.folder`. The commands check every file against a digest in the source code. You need no GPU
 and no Ollama for them.
 
@@ -14,6 +15,7 @@ and no Ollama for them.
 | --- | --- | --- |
 | `api` | Subject check (`scope`), `ministral-3:ac8-r16-q4-k-m` | [Our training](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) of Ministral 3 8B |
 | `api` | Answer model, `gpt-oss:20b` | [OpenAI](https://huggingface.co/openai/gpt-oss-20b) |
+| `api` | Model for missing entries, `gemma4:26b-a4b-it-qat` | [Google](https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf) |
 | `embedding` | Embedding model, `embeddinggemma-2:270m-q8-local` | [Google](https://huggingface.co/google/embeddinggemma-2), in [this text-only file](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/blob/6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf) |
 | `reranker` | Reranker, `llama-nemotron-rerank-1b-v2` | [NVIDIA](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/tree/828765652b05bd439c9789d2a6d093db1caa1443) |
 
@@ -51,6 +53,49 @@ This needs the file of the model for the subject check, which only the maintaine
 
 `fetch` takes the answer model and the settings of both models from the registry of Ollama, by
 digest and not by name, because a name such as `gpt-oss:20b` can later mean another file.
+
+## Model for missing entries
+
+At night, the model Gemma 4 26B can [look for the missing entries of
+descriptions](../../docs/guide/operations/nightly-refresh.md#let-ai-look-for-missing-entries). Its
+files go beside those of the answer model, and take 14.4 GB more.
+
+1. Set `api_model_root` to the absolute path of the folder `api`, for example
+   `/srv/depositarai/models/api`. It must already have the answer model.
+
+2. This downloads the model and puts its three small files beside it:
+
+    ```bash
+    (
+      set -euo pipefail
+      umask 077
+      pins=deploy/models/ollama/gemma4/26b-a4b-it-qat
+      source=https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf
+      version=d1c082be9cf3c8a514acf63b8761f4b41935842e
+      weights=3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d
+      config=e76e3cf8f109c01fd5a4a9a9ac776ef6b1b4a7db20b4509964e2a3bbbd944862
+      template=b507b9c2f6ca642bffcd06665ea7c91f235fd32daeefdf875a0f938db05fb315
+      DOWNLOAD_MAX_SECONDS=7200 bash scripts/ci/install/install-common.sh \
+        "$source/resolve/$version/gemma-4-26B_q4_0-it.gguf" "$weights" \
+        "$api_model_root/blobs/sha256-$weights"
+      cp "$pins.config.json" "$api_model_root/blobs/sha256-$config"
+      printf '{{ .Prompt }}' >"$api_model_root/blobs/sha256-$template"
+      manifest=$api_model_root/manifests/registry.ollama.ai/library/gemma4
+      mkdir -p "$manifest"
+      cp "$pins.json" "$manifest/26b-a4b-it-qat"
+    )
+    ```
+
+3. [Check the whole folder](#if-something-goes-wrong), and restart Ollama, so that it finds the new
+   model:
+
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" delete pod \
+      --selector app.kubernetes.io/component=answer-model
+    ```
+
+`prepare-search-models verify` accepts only the two models from above in this folder, so check it
+before you add this one.
 
 ## Embedding model
 

@@ -7,12 +7,15 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import yaml
 
 from depositarai.api.retrieval.index import load_binding
+from depositarai.api.shared.config import Settings
 from depositarai.catalog.index_name import catalog_index, scoped_query_user
 from depositarai.conditions import index_fields
+from depositarai.conditions.found_facts import FOLDER
 from depositarai.operations.deployment.public_entry.policy import (
     MODE_OPEN_FILE,
 )
@@ -309,6 +312,42 @@ class VolumeTests(RenderedChart):
     def test_the_website_starts_without_a_volume_for_the_download(self):
         text = render("--set-string", "inputs.catalogDownload=")
         self.assertNotIn("download", text)
+
+    def test_only_the_api_reads_the_found_passages_if_a_site_wants_them(self):
+        self.assertNotIn("found-facts", render())
+        text = render("--set-string", "inputs.foundFacts=cache-claim")
+        pods = {
+            obj["metadata"]["name"]: obj["spec"]["template"]["spec"]
+            for obj in kubernetes_yaml.objects(text)
+            if obj["kind"] in {"Deployment", "StatefulSet"}
+        }
+        readers = {
+            name: pod
+            for name, pod in pods.items()
+            if "found-facts" in str(pod)
+        }
+        self.assertEqual(["conversation-api"], list(readers))
+        [pod] = readers.values()
+        [volume] = [v for v in pod["volumes"] if v["name"] == "found-facts"]
+        claim = {"claimName": "cache-claim", "readOnly": True}
+        self.assertEqual(claim, volume["persistentVolumeClaim"])
+        mounts = [
+            mount
+            for container in (*pod["containers"], *pod["initContainers"])
+            for mount in container.get("volumeMounts", ())
+            if mount["name"] == "found-facts"
+        ]
+        variables = {"SEARCH_API_MANIFEST_SHA256": "a" * 64}
+        with patch.dict(os.environ, variables):
+            settings = Settings.from_environment()
+        # The rest of this volume names contact persons.
+        expected = {
+            "name": "found-facts",
+            "mountPath": str(settings.found_facts_root),
+            "subPath": FOLDER,
+            "readOnly": True,
+        }
+        self.assertEqual([expected], mounts)
 
     def test_pods_run_without_root_or_extra_privileges(self):
         with_listener = kubernetes_yaml.objects(render(*LISTENER))

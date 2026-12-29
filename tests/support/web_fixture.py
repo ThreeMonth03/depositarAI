@@ -42,7 +42,7 @@ from tests.support.dataset_fixtures import (
     report,
     result,
 )
-from tests.support.described_datasets import DescribedDatasets
+from tests.support.described_datasets import LONG, DescribedDatasets
 from tests.support.language_fixture import (
     LANGUAGE_TOPIC,
     language_bundle,
@@ -570,7 +570,14 @@ class Backend(ConversationFixture):
 def conversation(slot: SearchSlot | None = None):
     path = key()
     built = language_bundle()
-    described = DescribedDatasets()
+    folder = Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, folder)
+    described = DescribedDatasets(found_facts_root=folder)
+    # The widest page has a sentence of the model, too.
+    described.answer(
+        folder,
+        {LONG: {"process": "The stations measure every ten minutes"}},
+    )
     metadata = {
         **_MAP_METADATA,
         **CATALOG_METADATA,
@@ -633,8 +640,8 @@ def conversation(slot: SearchSlot | None = None):
                 ),
                 patch(
                     "depositarai.api.conversation.app.check_dataset",
-                    lambda _, identifier: check_dataset(
-                        described.settings, identifier
+                    lambda _, identifier, found: check_dataset(
+                        described.settings, identifier, found=found
                     ),
                 ),
             ):

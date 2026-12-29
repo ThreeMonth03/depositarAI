@@ -49,6 +49,7 @@ depositarai = [
 "depositarai.catalog.region_data" = ["places.tsv", "features.tsv"]
 "depositarai.operations.agents" = ["datasets.json"]
 "depositarai.operations.catalog" = ["chunk_unicode.txt"]
+"depositarai.operations.deployment.refresh" = ["upload_groups.json"]
 "depositarai.operations.deployment.public_entry" = ["identity.lua", "quota_refund.lua", "quota_response.lua"]
 "depositarai.website_backend" = ["redis_lua/*.lua"]
 

@@ -12,6 +12,7 @@ from depositarai.api.conversation.wire.types import (
     CheckedItem,
     DatasetCheck,
     FileColumns,
+    FoundFact,
 )
 from depositarai.api.shared.admission import Busy, ConcurrencyLimit
 from depositarai.catalog.choices import Text
@@ -118,6 +119,17 @@ _FOUND = {
     ),
     "files": Text("本站從檔案讀到：", "Found in the files: "),
     "coordinates": Text("檔案裡有座標：", "The files have coordinates: "),
+}
+# Where AI found a sentence about a missing entry.
+_PLACES = {
+    "title": Text("標題", "the title"),
+    "notes": Text("描述", "the description"),
+    "remarks": Text("備註", "the remarks"),
+    "process": Text("製作過程", "the method"),
+    "keywords": Text("關鍵字", "the keywords"),
+    "file_name": Text("檔名", "a file name"),
+    "file_description": Text("{file}的說明", "the description of {file}"),
+    "file_text": Text("{file}", "{file}"),
 }
 _STATES = {
     "stated": Text("已填", "Given"),
@@ -265,6 +277,12 @@ class _Page:
             "All datasets are checked by the same public rules. Publishers "
             "have no say in the score.",
         )
+        if any(item.found for item in items.values()):
+            note += self.say(
+                "AI 找到的句子不計分，AI 也可能看錯。",
+                " Sentences that AI found don't count towards the score, and "
+                "AI can be wrong.",
+            )
         address = _RULES.format(self.say("zh-TW/", ""))
         rules = self.say(
             f"評分規則（第{_NO_BREAK}{check.rules}{_NO_BREAK}版）",
@@ -309,11 +327,12 @@ class _Page:
         for key in keys:
             item = check.items[key]
             state = self.of(_STATES[item.state])
+            value = self._value(key, item) + self._sentence(item.found)
             rows.append(
                 f"""<li class="{item.state}">
 <span class="mark" role="img" aria-label="{state}"></span>
 <b>{self.of(_ITEMS[key][0])}</b>
-<span class="value">{escape(self._value(key, item))}</span></li>"""
+<span class="value">{escape(value)}</span></li>"""
             )
         return f"""<section class="group"><h2>{self.of(name)}</h2>
 <ul class="items">{"".join(rows)}</ul></section>"""
@@ -345,7 +364,22 @@ class _Page:
             start = self.say(
                 "沒有填，或只重複標題。", "None, or only the title. "
             )
+        if item.found and not first:
+            return start.strip()
         return ("" if first else start) + self.of(_ITEMS[key][1])
+
+    def _sentence(self, found: FoundFact | None):
+        """Quote the passage that states a missing entry elsewhere."""
+        if not found:
+            return ""
+        file = self.say("未命名檔案", "an unnamed file")
+        if name := found.file:
+            file = self.say(f"檔案「{name}」", f"the file “{name}”")
+        place = self.of(_PLACES[found.place]).replace("{file}", file)
+        return self.say(
+            f"AI 在{place}裡找到：「{found.quote}」",
+            f" AI found this in {place}: “{found.quote}”",
+        )
 
     def _files(self, check: DatasetCheck):
         if not check.file_count:

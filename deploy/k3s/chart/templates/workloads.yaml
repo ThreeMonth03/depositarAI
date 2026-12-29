@@ -205,6 +205,9 @@ spec:
         {{- if and (has $name (list "web" "web-nginx")) (not $.Values.inputs.catalogDownload) }}
         {{- $_ := unset $contract.mounts "catalogDownload" }}
         {{- end }}
+        {{- if and (eq $name "conversation-api") (not $.Values.inputs.foundFacts) }}
+        {{- $_ := unset $contract.mounts "foundFacts" }}
+        {{- end }}
         {{- if has $name (list "web" "conversation-api") }}
         {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS_RAW_TEXT" (ternary "1" "0" $.Values.rawQuestionEvents) }}
         {{- end }}
