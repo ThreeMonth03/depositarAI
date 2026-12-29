@@ -459,6 +459,60 @@ def test_opening_a_reference_count_keeps_one_card_per_eligible_owner():
     assert set(_ids(page)) == {first, third}
 
 
+def test_more_of_a_list_keeps_its_cards_after_a_large_night():
+    """More new matches than places must not push out what is on the page."""
+    bundle, _ = catalog = _catalog([(["CSV"], None, None, False)] * 9)
+    old, new = list(bundle.by_id)[:3], list(bundle.by_id)[3:]
+    for number, key in enumerate((*old, *new), 1):
+        bundle.by_id[key]["metadata_modified"] = f"2026-01-0{number}T00:00:00"
+    state = SearchState(browse=True, formats=formats(["CSV"]))
+    request = ConditionEditRequest(
+        state=state,
+        edit={"op": "repeat"},
+        top_k=5,
+        previous_dataset_ids=[old[1], old[2], old[0]],
+    )
+    count = CountSelection(
+        scope=state, forms=[], reference=False, quoted=[], basis="CSV", lang=1
+    )
+
+    def pages():
+        with _sealed(catalog):
+            listed = periods.browse_search(
+                SETTINGS, request, state, "test", None
+            )
+            counted, notice = periods.browse_count(
+                SETTINGS, request, count, "test", None, periods.CountTopic()
+            )
+        assert counted.more_relevant
+        for page in listed, counted:
+            yield _ids(order_as_shown(page, request.shown_ids)), notice
+
+    first = [old[1], old[2], old[0], new[5], new[4]]
+    assert list(pages()) == [(first, "9 datasets match: CSV.")] * 2
+    # A card that no longer matches leaves its place to the newest ones.
+    pdf = condition_document(None, None, formats=["PDF"])
+    bundle.condition_metadata[old[2]] = pdf
+    first = [old[1], old[0], new[5], new[4], new[3]]
+    assert list(pages()) == [(first, "8 datasets match: CSV.")] * 2
+
+
+def test_a_change_of_a_list_does_not_keep_its_cards():
+    catalog = _catalog([(["CSV"], None, None, False)] * 3)
+    first, second, third = catalog[0].by_id
+    value = {"group": "formats_include", "values": ["CSV"], "mode": "any"}
+    request = ConditionEditRequest(
+        state=SearchState(browse=True, place="county:67000"),
+        top_k=2,
+        previous_dataset_ids=[first],
+        edit={"op": "add", "value": value},
+    )
+    with _sealed(catalog):
+        state = SearchState(browse=True, formats=formats(["CSV"]))
+        page = periods.browse_search(SETTINGS, request, state, "test", None)
+    assert _ids(page) == [third, second]
+
+
 def test_count_checks_conditions_only_on_topic_matches():
     catalog = _catalog([(["CSV"], None, None, False)] * 20)
     state = SearchState(browse=True, formats=formats(["CSV"]))

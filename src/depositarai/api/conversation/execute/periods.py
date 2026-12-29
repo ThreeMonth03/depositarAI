@@ -6,7 +6,7 @@ import re
 import unicodedata
 from calendar import monthrange
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import cached_property
@@ -654,11 +654,12 @@ def _summarize_count(
     lang: int,
     basis: str,
     limit: int,
+    shown: Collection[str] = (),
 ):
     totals: Counter[bool] = Counter()
     rows: list[Mapping[str, Any]] = []
     matches = _confirmed(bundle, candidates, totals, rows, kind)
-    ids = _newest(matches, limit) if limit else []
+    ids = _newest(matches, limit, shown) if limit else []
     if not limit:
         for _ in matches:
             pass
@@ -690,16 +691,28 @@ def _confirmed(
             yield match, doc
 
 
-def _newest(candidates: Iterable[tuple[bool, Mapping[str, Any]]], limit: int):
+def _newest(
+    candidates: Iterable[tuple[bool, Mapping[str, Any]]],
+    limit: int,
+    shown: Collection[str] = (),
+):
+    """Choose the newest, after those that the page already shows."""
+
     def priority(item: tuple[bool, Mapping[str, Any]]):
         matched, row = item
+        key = row["dataset_id"]
         updated = catalog_time(row["metadata_modified"]) or _OLDEST
-        return matched, updated, row["dataset_id"]
+        return key in shown, matched, updated, key
 
     return [
         row["dataset_id"]
         for _, row in nlargest(limit, candidates, key=priority)
     ]
+
+
+def _shown(request: TurnRequest | ConditionEditRequest):
+    more = isinstance(request, ConditionEditRequest)
+    return request.shown_ids if more else ()
 
 
 def browse_search(
@@ -720,7 +733,7 @@ def browse_search(
     return _selected_search(
         settings,
         bundle,
-        _newest(candidates, request.top_k),
+        _newest(candidates, request.top_k, _shown(request)),
         request_id,
         context,
         filters,
@@ -754,6 +767,7 @@ def browse_count(
             count.lang,
             count.basis,
             request.top_k,
+            _shown(request),
         )
         scan = CountScan(
             answer, confirmed, ids, bundle.manifest_sha256, excluded

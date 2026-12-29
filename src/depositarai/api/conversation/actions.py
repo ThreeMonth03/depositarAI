@@ -157,7 +157,7 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
             )
         exact_ids: Sequence[str] = ()
         if isinstance(value.edit, RepeatCondition):
-            turn.shown_ids = value.previous_dataset_ids
+            turn.shown_ids = value.shown_ids
             if not value.count_selection:
                 # The typed ID can be all that finds a card.
                 exact_ids = await references.looked_up(
