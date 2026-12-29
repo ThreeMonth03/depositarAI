@@ -29,23 +29,18 @@ from scripts.ci.runner import (
     ci_image_scope,
     ci_job,
 )
-from scripts.ci.runner.ci_image_dev import git
 
 ROOT = repository_root()
 # Start above zero and exceed the lane limit, as a host's CI slice can.
 CPUS = list(range(4, 12))
 
 
-@pytest.fixture(autouse=True)
-def all_cpus(monkeypatch):
-    """Ignore the CPUs that the person who runs the tests chose."""
-    cpus = set(range(os.cpu_count() or 1))
-    monkeypatch.setattr(os, "sched_getaffinity", lambda _: cpus)
+pytestmark = pytest.mark.usefixtures("all_cpus")
 
 
 def commit(checkout):
-    git(checkout, "add", ".")
-    git(
+    ci_image_dev.git(checkout, "add", ".")
+    ci_image_dev.git(
         checkout,
         "-c",
         "user.name=CI fixture",
@@ -55,7 +50,7 @@ def commit(checkout):
         "-qm",
         "fixture",
     )
-    return git(checkout, "rev-parse", "HEAD")
+    return ci_image_dev.git(checkout, "rev-parse", "HEAD")
 
 
 @pytest.fixture(scope="module")
@@ -82,7 +77,7 @@ def scan_inputs(image_inputs, monkeypatch):
 
 @pytest.fixture
 def checkout(tmp_path):
-    git(tmp_path, "init", "-q")
+    ci_image_dev.git(tmp_path, "init", "-q")
     for folder in ("scripts/ci", ci_image_scope.WORKFLOWS):
         skip = shutil.ignore_patterns("__pycache__")
         shutil.copytree(ROOT / folder, tmp_path / folder, ignore=skip)
@@ -99,19 +94,19 @@ def startable(checkout):
 
 def test_the_base_is_the_branch_and_not_a_tag(checkout):
     root, base = checkout
-    git(root, "update-ref", "refs/remotes/origin/main", base)
+    ci_image_dev.git(root, "update-ref", "refs/remotes/origin/main", base)
     (root / "change").write_text("change\n")
     head = commit(root)
-    git(root, "tag", "origin/main", head)
+    ci_image_dev.git(root, "tag", "origin/main", head)
     assert ci_image_dev.clean_revision(root, "")["base"] == base
 
 
 def test_a_newer_base_counts_from_where_the_branch_left_it(checkout):
     root, base = checkout
-    git(root, "switch", "--quiet", "--create", "upstream")
+    ci_image_dev.git(root, "switch", "--quiet", "--create", "upstream")
     (root / "newer").write_text("newer\n")
     commit(root)
-    git(root, "switch", "--quiet", "--create", "branch", base)
+    ci_image_dev.git(root, "switch", "--quiet", "--create", "branch", base)
     (root / "change").write_text("change\n")
     commit(root)
     assert ci_image_dev.clean_revision(root, "upstream")["base"] == base
@@ -228,7 +223,7 @@ def test_the_checks_left_to_github_are_printed_with_the_reason(
 
 @pytest.fixture(scope="module")
 def scope_paths():
-    tracked = git(ROOT, "ls-files", "-z").split("\0")
+    tracked = ci_image_dev.git(ROOT, "ls-files", "-z").split("\0")
     return {
         next(
             path
@@ -379,7 +374,7 @@ def test_dev_refuses_dirty_tree_before_docker(startable, monkeypatch, stage):
             "a"
         ) as selector:
             selector.write("\n# uncommitted\n")
-        git(root, "add", ".")
+        ci_image_dev.git(root, "add", ".")
     else:
         (root / "untracked").touch()
     result = subprocess.run(
