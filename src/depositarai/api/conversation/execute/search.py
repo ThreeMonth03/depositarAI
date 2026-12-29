@@ -65,7 +65,7 @@ from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
 from depositarai.http_server.request_audit import log_diagnostic
 
-from .periods import CountTopic, browse_count, browse_search
+from .browse import CountTopic, browse_count, browse_search
 from .ranking_text import (
     missing_phrases,
     search_words,

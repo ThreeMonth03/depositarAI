@@ -39,7 +39,7 @@ from .wire.turn_replies import MAX_NOTICES, TurnResponse
 from .wire.types import CountSelection, SearchState
 
 if TYPE_CHECKING:
-    from .execute.periods import CountScan
+    from .execute.browse import CountScan
 
 _YEARS = MIN_CONDITION_YEAR, MAX_CONDITION_YEAR
 

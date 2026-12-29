@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.execute.periods import browse_search
+from depositarai.api.conversation.execute.browse import browse_search
 from depositarai.api.conversation.references import named
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.turn_replies import (

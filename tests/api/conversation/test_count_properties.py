@@ -20,7 +20,7 @@ from hypothesis import strategies as st
 from depositarai.api.conversation import catalog_counts, catalog_records
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.execute import periods
+from depositarai.api.conversation.execute import browse
 from depositarai.api.conversation.message import Judged, MessageReading
 from depositarai.api.conversation.turn.ask import Reply
 from depositarai.api.conversation.wire.condition_edits import (
@@ -163,7 +163,7 @@ def _numbers(text, lang):
 def _count(state, topic, lang, kind="count", within=None):
     states = (within, state) if within else (state,)
     basis = catalog_counts._basis(states, topic, lang)
-    text, total = periods.count_catalog(
+    text, total = browse.count_catalog(
         SETTINGS, state, topic, kind, lang, basis, within=within
     )
     assert _numbers(text, lang)[0] == total
@@ -179,7 +179,7 @@ def test_each_added_filter_counts_the_intersection_on_any_record_order(
     catalog = _count_catalog(rows)
     bundle, withdrawn = catalog
     reverse = replace(bundle, documents=bundle.documents[::-1])
-    topic = periods.CountTopic(("river", "河流"))
+    topic = browse.CountTopic(("river", "河流"))
     state = SearchState(topic="river")
     previous, _ = _expected(bundle, rows, ())
     for i, field in enumerate(fields, 1):
@@ -308,7 +308,7 @@ def test_count_names_the_intersection_and_only_names_each_part_once():
         licence={"include": ["cc-by"]},
         place="county:67000",
     )
-    topic = periods.CountTopic(("河流", "river water levels"))
+    topic = browse.CountTopic(("河流", "river water levels"))
     with _sealed(_count_catalog(MIXED)):
         text = _count(state, topic, 1, within=state)
         for part in (
@@ -336,7 +336,7 @@ def test_a_text_only_count_respects_the_search_in_force():
                 (0, 1),
             ),
         ):
-            text = _count(SearchState(), periods.CountTopic(), 1, within=saved)
+            text = _count(SearchState(), browse.CountTopic(), 1, within=saved)
             assert _numbers(text, 1) == expected
 
 
@@ -344,11 +344,11 @@ def test_a_bare_total_and_a_page_share_the_same_withdrawal_set():
     bundle, withdrawn = _count_catalog(MIXED)
     with _sealed((bundle, withdrawn)):
         for limit in (0, 1):
-            scan = periods.scan_count(
+            scan = browse.scan_count(
                 SETTINGS,
                 SearchState(),
-                periods.CountTopic(),
-                periods.CountSummary("count", 1, ""),
+                browse.CountTopic(),
+                browse.CountSummary("count", 1, ""),
                 limit=limit,
             )
             assert scan.answer == "The catalog has 3 datasets."
@@ -361,10 +361,10 @@ def test_a_bare_total_and_a_page_share_the_same_withdrawal_set():
 def test_a_subject_without_filters_cannot_use_the_unfiltered_total():
     catalog = _count_catalog(MIXED)
     with _sealed(catalog):
-        topic = periods.CountTopic(("Rain",))
+        topic = browse.CountTopic(("Rain",))
         text = _count(SearchState(topic="Rain"), topic, 1)
         assert text.startswith("No dataset matches:")
-        topic = periods.CountTopic(("River",))
+        topic = browse.CountTopic(("River",))
         text = _count(SearchState(topic="River"), topic, 1)
         assert text.startswith("2 datasets match:")
 
@@ -487,7 +487,7 @@ def test_a_count_keeps_the_exclusion_notice_and_its_text_fallback():
     question = TurnRequest(query="How many river datasets except gulls?")
     with _sealed(catalog), patch("asyncio.to_thread", in_memory):
         page = asyncio.run(engine.turn(question, "test"))
-        with patch.object(periods, "_selected_search", return_value=None):
+        with patch.object(browse, "_selected_search", return_value=None):
             text = asyncio.run(engine.turn(question, "test"))
     assert page.search is not None
     assert text.search is None
@@ -524,7 +524,7 @@ def test_a_literal_site_without_a_listing_step_only_answers_the_count():
         # A malformed catalog is distinct from a failed eligibility check.
         with (
             patch.object(
-                periods, "sealed_bundle", side_effect=ValueError("bad catalog")
+                browse, "sealed_bundle", side_effect=ValueError("bad catalog")
             ),
             pytest.raises(ValueError, match="bad catalog"),
         ):
@@ -557,9 +557,7 @@ def test_the_wording_of_an_intersection_keeps_the_first_format():
                 previous_count=first.count_selection,
             )
             # An intersection that cannot be saved has no page to sort.
-            with patch.object(
-                periods, "_newest", wraps=periods._newest
-            ) as sort:
+            with patch.object(browse, "_newest", wraps=browse._newest) as sort:
                 reply = asyncio.run(engine.turn(request, "test"))
             sort.assert_not_called()
             assert reply.search is None
@@ -582,7 +580,7 @@ def test_a_changed_catalog_keeps_the_translation_warning_on_the_fallback():
     with (
         _sealed((bundle, withdrawn)),
         patch("asyncio.to_thread", in_memory),
-        patch.object(periods, "sealed_bundle", side_effect=[bundle, later]),
+        patch.object(browse, "sealed_bundle", side_effect=[bundle, later]),
     ):
         reply = asyncio.run(engine.turn(request, "test"))
     assert reply.search is None
@@ -624,7 +622,7 @@ def test_format_union_counts_each_dataset_once_even_with_unknown_files(rows):
                 state = SearchState.model_validate(
                     {"formats": formats(names, mode)}
                 )
-                text = _count(state, periods.CountTopic(), 1)
+                text = _count(state, browse.CountTopic(), 1)
                 assert _numbers(text, 1) == (sum(checks), unknown)
 
 
@@ -651,10 +649,10 @@ def test_year_ranges_are_the_union_of_complete_coverage(rows):
     years, incomplete = _covered_years(rows)
     with _sealed(catalog):
         for lang in (0, 1):
-            text, total = periods.count_catalog(
+            text, total = browse.count_catalog(
                 SETTINGS,
                 SearchState(),
-                periods.CountTopic(),
+                browse.CountTopic(),
                 "years",
                 lang,
                 "",
@@ -676,7 +674,7 @@ def test_year_ranges_are_the_union_of_complete_coverage(rows):
 def test_leaders_count_each_publisher_once_per_confirmed_dataset(rows):
     catalog = _count_catalog(rows)
     bundle, withdrawn = catalog
-    topic = periods.CountTopic(("river", "河流"))
+    topic = browse.CountTopic(("river", "河流"))
     state = SearchState.model_validate({"formats": formats(["CSV"])})
     matched, unknown = _expected(bundle, rows, ["formats"])
     publishers = [
@@ -722,10 +720,10 @@ def test_fast_totals_and_exclusions_agree_with_a_scan(rows, positions):
     refs = [ids[pos] if pos < len(ids) else "absent" for pos in positions]
     with _sealed(catalog):
         for topic, expected in (
-            (periods.CountTopic(), eligible),
-            (periods.CountTopic(reference_ids=refs), eligible & set(refs)),
+            (browse.CountTopic(), eligible),
+            (browse.CountTopic(reference_ids=refs), eligible & set(refs)),
         ):
-            text, total = periods.count_catalog(
+            text, total = browse.count_catalog(
                 SETTINGS, SearchState(), topic, "count", 1, ""
             )
             assert total == len(expected)
@@ -829,7 +827,7 @@ def test_removal_counts_agree_with_rescanning_after_each_edit(
 @given(rows=COUNT_ROWS)
 def test_single_years_and_counties_partition_the_subject(rows):
     catalog = _count_catalog(rows)
-    topic = periods.CountTopic(("river", "河流"))
+    topic = browse.CountTopic(("river", "河流"))
     visible = [row for row in rows if _facts(row) is not None]
     for field, column, values in (
         ("time", 1, ("2023", "2024", "2025")),

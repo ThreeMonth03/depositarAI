@@ -162,7 +162,7 @@ def test_without_count_the_original_planner_browses_by_format(monkeypatch):
         engine.extensions, steps=prepare(plan, MessagePiece)
     )
     monkeypatch.setattr(
-        "depositarai.api.conversation.execute.periods.sealed_bundle",
+        "depositarai.api.conversation.execute.browse.sealed_bundle",
         lambda _: browse_bundle(),
     )
     backend.plan = {"kind": "new_search", "roles": {"CSV": "include"}}

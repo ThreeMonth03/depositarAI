@@ -16,7 +16,7 @@ from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute import (
     answer,
-    periods,
+    browse,
     search,
     version_file,
 )
@@ -693,7 +693,7 @@ def test_a_reopened_empty_count_reports_the_current_total(monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     engine = ConversationEngine(backend.retrieval_settings, backend)
-    monkeypatch.setattr(periods, "sealed_bundle", lambda _: browse_bundle())
+    monkeypatch.setattr(browse, "sealed_bundle", lambda _: browse_bundle())
     state = SearchState(browse=True, formats=format_state(["CSV"]))
     selection = CountSelection(
         scope=state,

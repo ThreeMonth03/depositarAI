@@ -233,7 +233,7 @@ class ResourceLinkTests(CatalogRecordFixture):
     def csv_browse(self):
         bundle = self.sealed.return_value = browse_bundle()
         self.start_patch(
-            "depositarai.api.conversation.execute.periods.sealed_bundle"
+            "depositarai.api.conversation.execute.browse.sealed_bundle"
         ).return_value = bundle
         self.metadata[IDS[2]] = {
             "resources": [resource(3, "潮位", "CSV")],

@@ -55,7 +55,7 @@ class CatalogQuestions(CatalogCase):
 
     def test_contract_controls_count_before_the_index_is_read_again(self):
         from depositarai.api.conversation.app import Turn, _respond
-        from depositarai.api.conversation.execute import periods
+        from depositarai.api.conversation.execute import browse
         from depositarai.api.conversation.wire.turn_replies import (
             TURN_CONTRACT_HEADER,
         )
@@ -73,7 +73,7 @@ class CatalogQuestions(CatalogCase):
                 view.request = SimpleNamespace(headers=headers)
                 with patch(
                     f"{BROWSE}._selected_search",
-                    wraps=periods._selected_search,
+                    wraps=browse._selected_search,
                 ) as listing:
                     reply = asyncio.run(
                         view.run_turn(question, "test", (None, None, None))
@@ -388,10 +388,10 @@ class CatalogQuestions(CatalogCase):
         self.assertIn("No dataset matches", answer(page))
 
     def test_one_scan_for_the_group_and_cards(self):
-        from depositarai.api.conversation.execute import periods
+        from depositarai.api.conversation.execute import browse
 
         with patch.object(
-            periods, "_candidates", wraps=periods._candidates
+            browse, "_candidates", wraps=browse._candidates
         ) as scan:
             page = self.ask("Which years are covered?", "years")
         self.assertIn("2020", answer(page))

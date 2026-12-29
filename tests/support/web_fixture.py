@@ -631,7 +631,7 @@ def conversation(slot: SearchSlot | None = None):
                     return_value={key: {"resources": ()} for key in titles},
                 ),
                 patch(
-                    "depositarai.api.conversation.execute.periods.sealed_bundle",
+                    "depositarai.api.conversation.execute.browse.sealed_bundle",
                     return_value=browse,
                 ),
                 patch(

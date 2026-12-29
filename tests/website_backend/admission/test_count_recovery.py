@@ -146,7 +146,7 @@ class WebAdmissionTests(AdmissionFixture):
                 self.upstream, "catalog_snapshot", return_value=initial
             ) as snapshot,
             patch(
-                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                "depositarai.api.conversation.execute.browse.sealed_bundle",
                 return_value=browse_bundle(),
             ),
         ):
