@@ -2,9 +2,7 @@
 
 import unittest
 
-from depositarai.operations.deployment import (
-    certificate_check,
-)
+from depositarai.operations.deployment import certificate_check
 from depositarai.operations.shared import kubernetes_yaml
 
 from .drain import (
@@ -21,11 +19,10 @@ from .render import (
 
 
 def test_entry_healthcheck_sends_the_public_host_and_port():
-    result = helm("--set", "entry.origin=https://example.org:8443")
-    assert result.returncode == 0, result.stderr
+    text = render("--set", "entry.origin=https://example.org:8443")
     (entry,) = (
         container
-        for row in kubernetes_yaml.objects(result.stdout)
+        for row in kubernetes_yaml.objects(text)
         if row["kind"] == "Deployment"
         for container in row["spec"]["template"]["spec"]["containers"]
         if container["name"] == "public-entry"
@@ -66,14 +63,13 @@ class ListenerTests(unittest.TestCase):
         )
 
     def test_listener_precheck_has_only_the_pod_port(self):
-        result = helm(
+        text = render(
             "--set",
             "entry.proxy.precheck=true,entry.proxy.settings=office,entry.proxy.tls=office-tls",
         )
-        self.assertEqual(0, result.returncode, result.stderr)
-        schema = validate(result.stdout)
+        schema = validate(text)
         self.assertEqual(0, schema.returncode, schema.stdout + schema.stderr)
-        objects = list(kubernetes_yaml.objects(result.stdout))
+        objects = list(kubernetes_yaml.objects(text))
         row = next(
             x for x in objects if x["metadata"]["name"] == "office-origin"
         )
@@ -81,8 +77,8 @@ class ListenerTests(unittest.TestCase):
         self.assertEqual(
             [{"name": "service", "containerPort": 8443}], origin["ports"]
         )
-        self.assertNotIn("hostPort", result.stdout)
-        self.assertNotIn("office-to-origin", result.stdout)
+        self.assertNotIn("hostPort", text)
+        self.assertNotIn("office-to-origin", text)
 
     def test_listener_is_single_and_gpu_uses_approved_runtime(self):
         rendered = render(*LISTENER)

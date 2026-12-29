@@ -1,3 +1,5 @@
+"""One folder and one namespace belong to one site, and to nobody else."""
+
 import shutil
 from unittest.mock import patch
 
@@ -8,7 +10,7 @@ from depositarai.operations.deployment.refresh.record import FOLDER_LABEL
 from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.k3s.chart.render import validate
 
-from .stand_in_machine import installed, invoke, refused, render, space
+from .stand_in_machine import as_new, installed, invoke, refused, render, space
 
 
 @pytest.mark.parametrize(
@@ -65,8 +67,7 @@ def test_two_folders_never_get_one_namespace(machine, file, exists):
 def test_one_folder_serves_one_site(machine, folder, file):
     installed(file)
     files = {path: path.stat().st_mtime_ns for path in folder.rglob("*")}
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     machine.objects["namespace", "depositarai-shadow"] = space()
     reason = f"{folder} must be empty, or made for this namespace"
     with (
@@ -115,8 +116,7 @@ def test_a_lost_folder_is_not_made_again(machine, folder, file):
     installed(file)
     shutil.rmtree(folder)
     folder.mkdir(mode=0o700)
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     assert "must be empty, or made for this" in refused(file, machine)
     assert not list(folder.iterdir())
 
@@ -129,8 +129,7 @@ def test_the_first_folder_is_empty(machine, folder, file):
     shutil.rmtree(folder)
     folder.mkdir(mode=0o700)
     (folder / "letter.txt").touch()
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     assert "must be empty" in refused(file, machine)
 
 
@@ -139,8 +138,7 @@ def test_a_link_in_the_folder_is_refused(
     machine, folder, file, tmp_path, name
 ):
     installed(file)
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     theirs = tmp_path / "theirs"
     theirs.mkdir(mode=0o700)
     shutil.rmtree(folder / name)

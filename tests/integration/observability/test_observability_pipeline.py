@@ -18,9 +18,7 @@ from urllib.parse import urlencode
 
 import yaml
 
-from depositarai.api.conversation.engine import (
-    ConversationEngine,
-)
+from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.planning import PlannerRetry
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.config import Settings

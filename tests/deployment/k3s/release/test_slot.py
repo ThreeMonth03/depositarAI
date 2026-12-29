@@ -2,9 +2,7 @@
 
 from copy import deepcopy
 
-from depositarai.operations.deployment.release import (
-    commands,
-)
+from depositarai.operations.deployment.release import commands
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release.slot import stored_slot
 

@@ -1,8 +1,6 @@
 """Compare the network policies of a rendered chart with the ways it needs."""
 
-from .chart import (
-    COMPONENT,
-)
+from .chart import COMPONENT
 
 
 def assert_egress(test, items, expected):

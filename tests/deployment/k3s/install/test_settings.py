@@ -3,13 +3,9 @@
 import pytest
 import yaml
 
-from depositarai.operations.deployment.release import (
-    settings,
-)
+from depositarai.operations.deployment.release import settings
 from depositarai.operations.deployment.release.retired_settings import RENAMES
-from tests.deployment.k3s.chart.render import (
-    CHART,
-)
+from tests.deployment.k3s.chart.render import CHART
 
 from .stand_in_machine import (
     EXAMPLE,

@@ -11,13 +11,9 @@ from depositarai.operations.catalog import (
     reuse,
     transport,
 )
-from depositarai.operations.deployment.refresh import (
-    record,
-)
+from depositarai.operations.deployment.refresh import record
 from depositarai.operations.deployment.refresh import run as refresh
-from depositarai.operations.metadata_sync import (
-    sync,
-)
+from depositarai.operations.metadata_sync import sync
 from depositarai.operations.shared import source_identity
 
 from .stand_in_site import (

@@ -1,8 +1,6 @@
 """Check that a Pod has the time to end its answers before it stops."""
 
-from .render import (
-    GPU_MODELS,
-)
+from .render import GPU_MODELS
 
 DRAIN_ALLOWANCE_SECONDS = 130
 SERVING = {

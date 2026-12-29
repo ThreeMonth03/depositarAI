@@ -10,9 +10,7 @@ import pytest
 
 from depositarai import eligibility, private_io
 from depositarai.operations import withdrawals
-from depositarai.operations.deployment.refresh import (
-    difference,
-)
+from depositarai.operations.deployment.refresh import difference
 from depositarai.operations.deployment.refresh import record as journal
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.metadata_sync import visibility

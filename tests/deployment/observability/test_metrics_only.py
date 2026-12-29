@@ -7,10 +7,8 @@ import yaml
 from depositarai.operations.shared import kubernetes_yaml
 
 from .chart import (
-    CHART,
-    KUBECONFORM,
     METRICS_VALUES,
-    command,
+    assert_valid,
     render,
 )
 from .network_policy import (
@@ -69,18 +67,7 @@ class MetricsOnlyTests(unittest.TestCase):
 
     def test_only_metrics_and_grafana_are_rendered(self):
         result = self.render_metrics()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
-        checked = command(
-            KUBECONFORM,
-            "-strict",
-            "-schema-location",
-            str(schema),
-            input=result.stdout,
-        )
-        self.assertEqual(
-            checked.returncode, 0, checked.stdout + checked.stderr
-        )
+        assert_valid(self, result)
         objects = list(kubernetes_yaml.objects(result.stdout))
         self.assertNotIn("log-collection-alerts.yaml", result.stdout)
         self.assertEqual(

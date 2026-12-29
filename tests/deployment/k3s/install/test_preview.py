@@ -10,10 +10,7 @@ import yaml
 
 from depositarai import model_policy
 from depositarai.catalog import embedding
-from depositarai.operations.deployment.install import (
-    inputs,
-    run,
-)
+from depositarai.operations.deployment.install import inputs, run
 from depositarai.operations.deployment.release.retired_settings import RENAMES
 from tests.deployment.k3s.chart.render import (
     CHART,

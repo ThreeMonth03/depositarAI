@@ -24,12 +24,8 @@ from depositarai.operations.deployment.refresh import (
 from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
-from depositarai.operations.documents import (
-    pending_extraction,
-)
-from depositarai.operations.metadata_sync import (
-    transport,
-)
+from depositarai.operations.documents import pending_extraction
+from depositarai.operations.metadata_sync import transport
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
 
 from .stand_in_reader import (

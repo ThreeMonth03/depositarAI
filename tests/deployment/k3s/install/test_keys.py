@@ -12,9 +12,7 @@ from depositarai.operations.deployment.install import (
     inputs,
     run,
 )
-from depositarai.operations.deployment.release import (
-    settings,
-)
+from depositarai.operations.deployment.release import settings
 from depositarai.operations.shared import openssl
 from depositarai.secrets import read_secret
 
@@ -226,16 +224,14 @@ def test_an_error_never_shows_a_password(machine, folder, file, kind, name):
 @pytest.mark.parametrize("text", ["password\n", "", "g" * 64])
 def test_a_weak_password_stops_first(machine, folder, file, text):
     installed(file)
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     (folder / "private/api_key").write_text(text)
     assert "api_key" in refused(file, machine)
 
 
 def test_a_password_for_everybody_stops_first(machine, folder, file):
     installed(file)
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     (folder / "private/redis-password").chmod(0o644)
     assert "redis-password" in refused(file, machine)
 

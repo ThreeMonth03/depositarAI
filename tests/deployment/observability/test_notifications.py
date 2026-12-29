@@ -17,6 +17,7 @@ from .chart import (
     KUBE_VERSION,
     KUBECONFORM,
     ROOT,
+    assert_valid,
     command,
     render,
 )
@@ -271,17 +272,7 @@ class NotificationTests(unittest.TestCase):
                 self.assertIn("grafana.healthchecks", result.stderr)
 
     def test_strict_vendored_schemas(self):
-        result = render(*EVERY_RULE, *WITH_SECRET)
-        checked = command(
-            KUBECONFORM,
-            "-strict",
-            "-schema-location",
-            str(CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"),
-            input=result.stdout,
-        )
-        self.assertEqual(
-            checked.returncode, 0, checked.stdout + checked.stderr
-        )
+        assert_valid(self, render(*EVERY_RULE, *WITH_SECRET))
 
 
 if __name__ == "__main__":

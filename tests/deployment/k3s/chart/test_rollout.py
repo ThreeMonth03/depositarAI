@@ -39,11 +39,10 @@ class RestartTests(RenderedChart):
     def test_helm_restart_nonce_changes_only_the_target_pod_template(self):
         for nonce in ("001", "002"):
             with self.subTest(nonce=nonce):
-                render = helm("--set-string", f"restartNonce.web={nonce}")
-                self.assertEqual(0, render.returncode, render.stderr)
-                validated = validate(render.stdout)
+                text = render("--set-string", f"restartNonce.web={nonce}")
+                validated = validate(text)
                 self.assertEqual(0, validated.returncode, validated.stderr)
-                objects = list(kubernetes_yaml.objects(render.stdout))
+                objects = list(kubernetes_yaml.objects(text))
                 [web] = [
                     obj
                     for obj in objects
@@ -76,9 +75,8 @@ class RolloutTests(unittest.TestCase):
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
         from depositarai.operations.deployment.refresh import candidate
 
-        result = helm("--set-string", "refresh.slot=0123456789abcdef")
-        self.assertEqual(0, result.returncode, result.stderr)
-        objects = list(kubernetes_yaml.objects(result.stdout))
+        text = render("--set-string", "refresh.slot=0123456789abcdef")
+        objects = list(kubernetes_yaml.objects(text))
         rolling, recreated = drained_deployments(self, objects)
         self.assertEqual(SERVING, rolling)
         self.assertEqual(GPU_MODELS | {"public-edge"}, recreated)
@@ -107,30 +105,15 @@ class RolloutTests(unittest.TestCase):
             cluster.get.return_value = {"spec": deployment}
             active = {"slot": slot}
 
-    def test_refresh_slot_routes_to_one_generation_without_changing_seed(self):
-        result = helm("--set-string", "refresh.slot=0123456789abcdef")
-        self.assertEqual(0, result.returncode, result.stderr)
-        api = {
-            item["kind"]: item["spec"]
-            for item in kubernetes_yaml.objects(result.stdout)
-            if item and item["metadata"]["name"] == "conversation-api"
-        }
-        key = "depositarai-catalog-slot"
-        seed = api["Deployment"]
-        self.assertEqual("first", seed["selector"]["matchLabels"][key])
-        self.assertEqual("first", seed["template"]["metadata"]["labels"][key])
-        self.assertEqual("0123456789abcdef", api["Service"]["selector"][key])
-
     def test_refresh_slot_release_only_changes_seed_replicas(self):
         def api_objects(slot):
-            result = helm(
+            text = render(
                 "--set-string",
                 f"refresh.slot={slot}",
             )
-            self.assertEqual(0, result.returncode, result.stderr)
             return {
                 row["kind"]: row
-                for row in kubernetes_yaml.objects(result.stdout)
+                for row in kubernetes_yaml.objects(text)
                 if row and row["metadata"]["name"] == "conversation-api"
             }
 
@@ -374,15 +357,15 @@ def test_first_catalog_selector_survives_promotion():
             options = ["--set-string", f"refresh.slot={slot}"]
             if first == "seed":
                 options.extend(["--set-string", "refresh.firstSlot=seed"])
-            result = helm(*options)
-            assert result.returncode == 0, result.stderr
+            text = render(*options)
             api = {
                 row["kind"]: row["spec"]
-                for row in kubernetes_yaml.objects(result.stdout)
+                for row in kubernetes_yaml.objects(text)
                 if row["metadata"]["name"] == "conversation-api"
             }
             key = "depositarai-catalog-slot"
             assert api["Service"]["selector"][key] == slot
-            selector = api["Deployment"]["selector"]["matchLabels"]
-            assert selector[key] == first
+            seed = api["Deployment"]
+            assert seed["selector"]["matchLabels"][key] == first
+            assert seed["template"]["metadata"]["labels"][key] == first
             assert api["Deployment"]["replicas"] == int(slot == first)

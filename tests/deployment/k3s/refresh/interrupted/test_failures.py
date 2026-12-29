@@ -34,9 +34,7 @@ from depositarai.operations.deployment.refresh import (
     run,
     timing,
 )
-from depositarai.operations.deployment.refresh import (
-    export as refresh_export,
-)
+from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.deployment.release import capacity
 from depositarai.operations.metadata_sync import (

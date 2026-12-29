@@ -9,9 +9,7 @@ from unittest.mock import patch
 
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.policy import recipe_source_identity
-from depositarai.operations.deployment.release import (
-    refresh_binding,
-)
+from depositarai.operations.deployment.release import refresh_binding
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.metadata_sync import storage
 

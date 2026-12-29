@@ -11,12 +11,8 @@ from depositarai.operations.deployment.install import (
     nightly,
     run,
 )
-from depositarai.operations.deployment.refresh.record import (
-    STATE,
-)
-from depositarai.operations.deployment.release import (
-    commands,
-)
+from depositarai.operations.deployment.refresh.record import STATE
+from depositarai.operations.deployment.release import commands
 from depositarai.serialization import compact_json
 
 from .stand_in_machine import (

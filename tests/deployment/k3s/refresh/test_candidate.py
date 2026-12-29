@@ -1,4 +1,4 @@
-"""Require proof of a complete index before provisioning access."""
+"""A new catalog needs a complete index and a ready API before the switch."""
 
 import json
 import unittest

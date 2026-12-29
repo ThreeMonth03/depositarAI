@@ -1,5 +1,6 @@
 """Render the product chart offline and check the Kubernetes objects."""
 
+import functools
 import subprocess
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ DEPLOY = repository_root() / "deploy"
 CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).parents[1] / "values.yaml"
+ORIGIN = "https://office.example.test"  # As in FIXTURE
 NAMESPACE = "2027"  # A number in YAML, unless a template quotes it
 LISTENER = ("-f", str(FIXTURE.with_name("values-listener.yaml")))
 KUBERNETES_VERSION = "1.36.0"
@@ -47,8 +49,13 @@ def helm(
     )
 
 
-def render(*options):
-    result = helm(*options)
+@functools.cache
+def render(*options, **settings):
+    """Return the chart as text, rendered once for the same options.
+
+    A file that changes needs a new name, or the first text comes back.
+    """
+    result = helm(*options, **settings)
     if result.returncode:
         raise AssertionError(result.stderr)
     return result.stdout
@@ -128,19 +135,13 @@ def assert_restricted(case, pod):
         )
 
 
-ORIGIN = "https://office.example.test"  # As in FIXTURE
-
-
 class RenderedChart(unittest.TestCase):
     """The chart with the values of the fixture, and its containers."""
 
     @classmethod
     def setUpClass(cls):
-        render = helm()
-        if render.returncode:
-            raise AssertionError(render.stderr)
-        cls.render = render.stdout
-        cls.objects = list(kubernetes_yaml.objects(render.stdout))
+        cls.render = render()
+        cls.objects = list(kubernetes_yaml.objects(cls.render))
         cls.pods = {
             obj["metadata"]["name"]: obj["spec"]["template"]["spec"]
             for obj in cls.objects

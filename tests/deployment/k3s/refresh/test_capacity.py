@@ -1,22 +1,16 @@
 """A night needs room on the disk and on the node before it starts."""
 
 import subprocess
-from contextlib import (
-    redirect_stderr,
-)
+from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from depositarai.operations.deployment.refresh import (
-    record,
-)
+from depositarai.operations.deployment.refresh import record
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.release import capacity
-from depositarai.operations.metadata_sync import (
-    sync,
-)
+from depositarai.operations.metadata_sync import sync
 
 from .stand_in_site import (
     CAPACITY,

@@ -1,4 +1,4 @@
-"""Exercise the repository release entry point with fake Helm and kubectl."""
+"""A site whose Helm, kubectl and API answer a release from memory."""
 
 import json
 import os
@@ -14,9 +14,7 @@ from threading import Event
 from unittest.mock import MagicMock, call, patch
 
 from depositarai.operations.deployment.refresh import record
-from depositarai.operations.deployment.refresh.record import (
-    candidate_spec,
-)
+from depositarai.operations.deployment.refresh.record import candidate_spec
 from depositarai.operations.deployment.release import (
     commands,
     rollout,

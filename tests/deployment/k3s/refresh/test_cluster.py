@@ -14,9 +14,7 @@ from depositarai import eligibility
 from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
-from depositarai.operations.deployment.refresh import (
-    record,
-)
+from depositarai.operations.deployment.refresh import record
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 
 POD_IP = "10.91.0.11"

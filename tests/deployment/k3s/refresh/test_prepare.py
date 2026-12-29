@@ -4,18 +4,14 @@ import json
 from unittest.mock import patch
 
 from depositarai.catalog.build.policy import MAX_LINE_BYTES
-from depositarai.operations.catalog import (
-    build_index,
-)
+from depositarai.operations.catalog import build_index
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.metadata_sync import (
     sync,
     visibility,
 )
 
-from .stand_in_site import (
-    RefreshFixture,
-)
+from .stand_in_site import RefreshFixture
 
 
 class PrepareTests(RefreshFixture):

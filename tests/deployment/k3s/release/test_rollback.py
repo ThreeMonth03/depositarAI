@@ -141,15 +141,10 @@ class RollbackTests(ReleaseFixture):
     def test_helm_failed_rolls_back(self):
         self.assert_full_rollback("failed")
 
-    def test_a_failed_rollback_guard_performs_zero_rollback_mutations(self):
-        fake, code, _, err = self.run_release("guard-fails")
-        self.assertEqual(release.HALFWAY, code)
-        self.assertIn("release_rollback=refused (rollback Helm history)", err)
-        self.assertEqual([("upgrade", NEW), (ROUTED, NEW)], fake.mutations)
-
-    def test_route_and_identity_guards_refuse_before_rollback_mutations(self):
+    def test_rollback_guards_refuse_before_any_mutation(self):
         for mode, guard in (
             ("rollback-route", "Service slot"),
+            ("guard-fails", "rollback Helm history"),
             (
                 "rollback-identity",
                 f"rollback Deployment identity {refresh_record.API}",

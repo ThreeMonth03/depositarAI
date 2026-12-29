@@ -1,9 +1,7 @@
 """How a slot that no visitor uses any more goes away."""
 
 import subprocess
-from contextlib import (
-    redirect_stderr,
-)
+from contextlib import redirect_stderr
 from io import StringIO
 from unittest.mock import call, patch
 

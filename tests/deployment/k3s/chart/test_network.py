@@ -30,15 +30,14 @@ def selects(selector, labels):
 class NetworkTests(RenderedChart):
     def test_eligibility_scraper_is_narrow_and_opt_in(self):
         self.assertNotIn("name: conversation-api-metrics", self.render)
-        result = helm(
+        text = render(
             "--set",
             "monitoringAccess.namespace=fixture-observability,"
             "monitoringAccess.release=fixture",
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         rendered = {
             (item["kind"], item["metadata"]["name"]): item
-            for item in kubernetes_yaml.objects(result.stdout)
+            for item in kubernetes_yaml.objects(text)
         }
         policy = rendered["NetworkPolicy", "conversation-api-metrics"]["spec"]
         (rule,) = policy["ingress"]
@@ -264,15 +263,14 @@ class NetworkTests(RenderedChart):
 
 class EntryNetworkTests(unittest.TestCase):
     def test_country_egress_only_allows_the_named_collector(self):
-        result = helm(
+        text = render(
             "--set",
             "countryCollector.namespace=obs,countryCollector.release=test,"
             "countryCollector.entrySettings=country-entry",
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         objects = {
             item["metadata"]["name"]: item
-            for item in kubernetes_yaml.objects(result.stdout)
+            for item in kubernetes_yaml.objects(text)
             if item["kind"] in {"Deployment", "StatefulSet", "NetworkPolicy"}
         }
         for workload, expected in (

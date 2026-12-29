@@ -2,9 +2,7 @@
 
 import json
 import subprocess
-from contextlib import (
-    redirect_stderr,
-)
+from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch

@@ -1,4 +1,4 @@
-"""Check the journal and route after a failed switch."""
+"""The switch to a new catalog, its journal, and the way back."""
 
 import json
 import subprocess

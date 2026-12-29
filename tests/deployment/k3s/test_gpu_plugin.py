@@ -6,9 +6,7 @@ import unittest
 import yaml
 
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.k3s.chart.render import (
-    DEPLOY,
-)
+from tests.deployment.k3s.chart.render import DEPLOY
 
 
 class GPUPluginTests(unittest.TestCase):

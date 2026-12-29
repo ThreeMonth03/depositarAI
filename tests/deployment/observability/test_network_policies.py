@@ -5,12 +5,10 @@ from depositarai.operations.shared import kubernetes_yaml
 from .chart import (
     API_ADDRESS,
     API_PORT,
-    CHART,
     COMPONENT,
-    KUBECONFORM,
     RenderedChart,
     assert_restricted,
-    command,
+    assert_valid,
     render,
 )
 from .mounts import workload
@@ -76,15 +74,7 @@ class NetworkPolicyTests(RenderedChart):
         items = list(kubernetes_yaml.objects(result.stdout))
         self.assert_product_health_identity(items)
         self.assert_product_health_egress(items)
-        schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
-        result = command(
-            KUBECONFORM,
-            "-strict",
-            "-schema-location",
-            str(schema),
-            input=result.stdout,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        assert_valid(self, result)
 
     def assert_product_health_identity(self, items):
         name = "fixture-obs-product-health"

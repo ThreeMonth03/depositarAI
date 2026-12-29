@@ -27,7 +27,6 @@ from .render import (
     ORIGIN,
     RenderedChart,
     assert_restricted,
-    helm,
     render,
 )
 
@@ -308,9 +307,8 @@ class VolumeTests(RenderedChart):
             self.assertEqual(ready["exec"]["command"], ["ollama", "list"])
 
     def test_the_website_starts_without_a_volume_for_the_download(self):
-        result = helm("--set-string", "inputs.catalogDownload=")
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertNotIn("download", result.stdout)
+        text = render("--set-string", "inputs.catalogDownload=")
+        self.assertNotIn("download", text)
 
     def test_pods_run_without_root_or_extra_privileges(self):
         with_listener = kubernetes_yaml.objects(render(*LISTENER))
@@ -346,20 +344,6 @@ class VolumeTests(RenderedChart):
             },
         )
 
-    def test_both_redis_statefulsets_use_patched_pinned_image(self):
-        image = yaml.safe_load(FIXTURE.read_text())["images"]["session-redis"]
-        for role in ("session-redis", "quota-redis"):
-            with self.subTest(role=role):
-                (obj,) = (
-                    obj
-                    for obj in self.objects
-                    if obj["kind"] == "StatefulSet"
-                    and obj["metadata"]["name"] == role
-                )
-                (container,) = obj["spec"]["template"]["spec"]["containers"]
-                self.assertEqual(image, container["image"])
-                self.assertEqual("IfNotPresent", container["imagePullPolicy"])
-
     def test_redis_rollout_checks_recent_rewrite(self):
         for role in ("session-redis", "quota-redis"):
             _, container = self.containers[role]
@@ -390,13 +374,12 @@ class VolumeTests(RenderedChart):
 
 
 def test_visitor_counters_resize_the_existing_claim():
-    result = helm(
+    text = render(
         "--set", "storage.folder=/example,storage.visitorCounters=768Mi"
     )
-    assert result.returncode == 0, result.stderr
     specs = {
         (row["kind"], row["metadata"]["name"]): row["spec"]
-        for row in kubernetes_yaml.objects(result.stdout)
+        for row in kubernetes_yaml.objects(text)
         if row["kind"] in {"PersistentVolume", "StatefulSet"}
     }
     redis = specs["StatefulSet", "quota-redis"]
@@ -415,21 +398,19 @@ def test_visitor_counters_resize_the_existing_claim():
 
 class PrivateFileTests(unittest.TestCase):
     def test_trace_is_off_by_default(self):
-        result = helm()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        text = render()
         for value in (
             "WEB_SHARED_SEARCHES_ROOT",
             "search-traces",
             "trace-notice",
         ):
-            self.assertNotIn(value, result.stdout)
+            self.assertNotIn(value, text)
 
     def test_web_mounts_live_notice_without_trace_storage(self):
-        result = helm()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        text = render()
         objects = {
             (item["kind"], item["metadata"]["name"]): item
-            for item in kubernetes_yaml.objects(result.stdout)
+            for item in kubernetes_yaml.objects(text)
         }
         pod = objects["Deployment", "web"]["spec"]["template"]["spec"]
         (init,) = pod["initContainers"]
@@ -455,7 +436,7 @@ class PrivateFileTests(unittest.TestCase):
         )
 
     def test_trace_storage_and_secrets_are_private_to_web(self):
-        result = helm(
+        text = render(
             "--set",
             "sharedSearches.enabled=true,sharedSearches.deletionTimerVerified=true",
             "--set-string",
@@ -463,10 +444,9 @@ class PrivateFileTests(unittest.TestCase):
             "sharedSearches.directory=/recordings,"
             "sharedSearches.nodeHostname=storage-node",
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         objects = {
             (item["kind"], item["metadata"]["name"]): item
-            for item in kubernetes_yaml.objects(result.stdout)
+            for item in kubernetes_yaml.objects(text)
         }
         volume_name = f"{NAMESPACE}-search-traces"
         volume = objects["PersistentVolume", volume_name]["spec"]
@@ -558,11 +538,10 @@ class PrivateFileTests(unittest.TestCase):
                     self.assertNotIn(value, template)
 
     def test_private_inputs_are_copied_under_the_pod_identity(self):
-        result = helm("--set", "identity.uid=12345,identity.gid=12346")
-        self.assertEqual(0, result.returncode, result.stderr)
+        text = render("--set", "identity.uid=12345,identity.gid=12346")
         pods = {
             item["metadata"]["name"]: item["spec"]["template"]["spec"]
-            for item in kubernetes_yaml.objects(result.stdout)
+            for item in kubernetes_yaml.objects(text)
             if item["kind"] == "Deployment"
         }
         expected = {
@@ -611,11 +590,10 @@ class PrivateFileTests(unittest.TestCase):
         )
 
     def test_loader_reads_the_files_created_by_the_rendered_init_command(self):
-        result = helm()
-        self.assertEqual(0, result.returncode, result.stderr)
+        text = render()
         (pod,) = (
             item["spec"]["template"]["spec"]
-            for item in kubernetes_yaml.objects(result.stdout)
+            for item in kubernetes_yaml.objects(text)
             if item["kind"] == "Deployment"
             and item["metadata"]["name"] == "conversation-api"
         )

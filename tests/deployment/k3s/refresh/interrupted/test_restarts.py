@@ -10,9 +10,7 @@ from unittest.mock import patch
 from depositarai import eligibility, private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import scoped_query_user
-from depositarai.operations.catalog import (
-    transport,
-)
+from depositarai.operations.catalog import transport
 from depositarai.operations.deployment.refresh import (
     candidate as refresh_candidate,
 )
@@ -28,9 +26,7 @@ from depositarai.operations.deployment.refresh import (
     retirement,
 )
 from depositarai.operations.deployment.refresh import run as refresh
-from depositarai.operations.metadata_sync import (
-    scan_pair,
-)
+from depositarai.operations.metadata_sync import scan_pair
 from depositarai.serialization import canonical_json
 from tests.deployment.k3s.refresh.stand_in_site import (
     EXTENT_A,

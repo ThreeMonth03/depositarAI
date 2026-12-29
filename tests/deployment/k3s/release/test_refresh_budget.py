@@ -3,7 +3,7 @@
 import unittest
 
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.k3s.chart.render import cpu_millicores, helm
+from tests.deployment.k3s.chart.render import cpu_millicores, render
 
 ALLOCATABLE_CPU_M = 16_000
 # The measured 9,075 mCPU outside the API included 8,000 mCPU in this
@@ -20,11 +20,10 @@ def cpu_request(spec):
 
 class RefreshBudgetTests(unittest.TestCase):
     def requests(self, slot):
-        rendered = helm("--set-string", f"refresh.slot={slot}")
-        self.assertEqual(0, rendered.returncode, rendered.stderr)
+        text = render("--set-string", f"refresh.slot={slot}")
         specs = {
             row["metadata"]["name"]: row["spec"]
-            for row in kubernetes_yaml.objects(rendered.stdout)
+            for row in kubernetes_yaml.objects(text)
             if row and row["kind"] in {"Deployment", "StatefulSet"}
         }
         total = sum(

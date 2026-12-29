@@ -7,9 +7,7 @@ from typing import get_args
 from depositarai.api.conversation.planning import PlannerRetry
 from depositarai.http_server.app_events import OverviewOutcome
 
-from .chart import (
-    RenderedChart,
-)
+from .chart import RenderedChart
 
 
 class DashboardTests(RenderedChart):

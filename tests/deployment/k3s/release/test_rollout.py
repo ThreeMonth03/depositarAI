@@ -1,4 +1,4 @@
-"""Exercise the repository release entry point with fake Helm and kubectl."""
+"""A release checks the room for its Pods, and waits until they serve."""
 
 import base64
 import json
@@ -11,16 +11,14 @@ from io import StringIO
 from unittest.mock import patch
 
 from depositarai.operations.deployment.refresh import record
-from depositarai.operations.deployment.refresh.record import (
-    candidate_spec,
-)
+from depositarai.operations.deployment.refresh.record import candidate_spec
 from depositarai.operations.deployment.release import (
     commands,
     rollout,
 )
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.shared import kubernetes_yaml
-from tests.deployment.k3s.chart.render import helm
+from tests.deployment.k3s.chart.render import render
 
 from .stand_in_commands import (
     BUNDLE,
@@ -92,11 +90,10 @@ class RolloutTests(ReleaseFixture):
     @unittest.skipUnless(shutil.which("helm"), "local Helm required")
     def test_full_questions_go_off_in_the_serving_api(self):
         def chart(*options):
-            rendered = helm(*options)
-            self.assertEqual(0, rendered.returncode, rendered.stderr)
+            text = render(*options)
             [row] = (
                 row
-                for row in kubernetes_yaml.objects(rendered.stdout)
+                for row in kubernetes_yaml.objects(text)
                 if row["kind"] == "Deployment"
                 and row["metadata"]["name"] == record.API
             )

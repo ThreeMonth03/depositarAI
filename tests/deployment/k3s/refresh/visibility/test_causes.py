@@ -14,15 +14,11 @@ from depositarai.operations.deployment.refresh import (
 )
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import record as journal
-from depositarai.operations.deployment.refresh import (
-    status,
-)
+from depositarai.operations.deployment.refresh import status
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from tests.support.handbook import PAGES
 
-from .stand_in_list import (
-    IDS,
-)
+from .stand_in_list import IDS
 
 # What kubectl prints, from a server that refuses each request.
 REFUSED = "The connection to the server 127.0.0.1:6443 was refused - did you"

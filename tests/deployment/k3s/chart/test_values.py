@@ -15,6 +15,7 @@ from .render import (
     DEPLOY,
     RenderedChart,
     helm,
+    render,
     validate,
 )
 
@@ -285,9 +286,8 @@ class ValueTests(RenderedChart):
                 self.assertIn(f"can't be {reader}", result.stderr)
 
     def test_chart_accepts_k3s_1_36(self):
-        result = helm(kube_version="v1.36.7+k3s1")
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertTrue(result.stdout.strip())
+        rendered = render(kube_version="v1.36.7+k3s1")
+        self.assertTrue(rendered.strip())
 
     def test_chart_rejects_adjacent_kubernetes_minors(self):
         for version in ("1.35.0", "1.37.0"):

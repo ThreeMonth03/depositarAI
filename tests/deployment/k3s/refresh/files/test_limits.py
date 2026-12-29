@@ -15,9 +15,7 @@ from depositarai.operations.documents import (
     file_turns,
     pending_extraction,
 )
-from depositarai.operations.metadata_sync import (
-    transport,
-)
+from depositarai.operations.metadata_sync import transport
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.site import SITE
 from tests.metadata_sync.fixtures import Response

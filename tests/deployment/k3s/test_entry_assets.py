@@ -13,12 +13,8 @@ from depositarai.operations.deployment import (
     session_redis_config,
     tls,
 )
-from tests.deployment.k3s.chart.drain import (
-    DRAIN_ALLOWANCE_SECONDS,
-)
-from tests.deployment.k3s.chart.render import (
-    ORIGIN,
-)
+from tests.deployment.k3s.chart.drain import DRAIN_ALLOWANCE_SECONDS
+from tests.deployment.k3s.chart.render import ORIGIN
 
 ASSETS = {
     "dns_service_ip": "203.0.113.53",

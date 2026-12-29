@@ -1,4 +1,4 @@
-"""Fixture-only AC-1 admission checks."""
+"""Before a release: room on the disk, private files and the slot in use."""
 
 import json
 import os

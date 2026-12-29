@@ -16,6 +16,7 @@ from .render import (
     OnlyIndexChart,
     RenderedChart,
     helm,
+    render,
 )
 
 
@@ -53,9 +54,8 @@ class ModelStoreTests(RenderedChart):
 class EmbeddingTests(OnlyIndexChart):
     def test_ollama_model_roots_use_writable_scratch(self):
         seen = set()
-        rendered = helm()
-        self.assertEqual(0, rendered.returncode, rendered.stderr)
-        for workload in kubernetes_yaml.objects(rendered.stdout):
+        rendered = render()
+        for workload in kubernetes_yaml.objects(rendered):
             if workload["kind"] not in {"Deployment", "StatefulSet"}:
                 continue
             pod = workload["spec"]["template"]["spec"]
@@ -148,21 +148,20 @@ class EmbeddingTests(OnlyIndexChart):
 
 class ModelTests(unittest.TestCase):
     def test_ai_concurrency_only_changes_expected_workload_environment(self):
-        def render(capacity):
-            result = helm(
+        def workloads(capacity):
+            rendered = render(
                 "--set",
                 "refresh.slot=first",
                 "--set-json",
                 "aiConcurrency=" + json.dumps(capacity),
             )
-            self.assertEqual(0, result.returncode, result.stderr)
             return {
                 (obj["kind"], obj["metadata"]["name"]): obj
-                for obj in kubernetes_yaml.objects(result.stdout)
+                for obj in kubernetes_yaml.objects(rendered)
                 if obj is not None
             }
 
-        default = render({})
+        default = workloads({})
         two_runners = {"OLLAMA_NUM_PARALLEL": "2"}
         for capacity, expected in (
             (
@@ -203,7 +202,7 @@ class ModelTests(unittest.TestCase):
             ),
         ):
             with self.subTest(capacity=capacity):
-                changed = render(capacity)
+                changed = workloads(capacity)
                 for role, env in expected.items():
                     spec = changed["Deployment", role]["spec"]["template"]
                     (container,) = spec["spec"]["containers"]
@@ -233,11 +232,10 @@ class ModelTests(unittest.TestCase):
                 self.assertRegex(result.stderr, r"aiConcurrency|slot count")
 
     def test_scope_startup_and_readiness_require_pinned_serving_model(self):
-        result = helm()
-        self.assertEqual(0, result.returncode, result.stderr)
+        rendered = render()
         deployment = next(
             item
-            for item in kubernetes_yaml.objects(result.stdout)
+            for item in kubernetes_yaml.objects(rendered)
             if item["kind"] == "Deployment"
             and item["metadata"]["name"] == "scope-model"
         )

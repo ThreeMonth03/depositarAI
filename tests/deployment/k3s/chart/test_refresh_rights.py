@@ -12,6 +12,7 @@ from .render import (
     OnlyIndexChart,
     RenderedChart,
     helm,
+    render,
 )
 
 # Each verb is one kubectl call of the refresh, the hourly check or the notice.
@@ -85,9 +86,8 @@ class RefreshRightsTests(RenderedChart):
     def test_refresh_user_gets_exactly_the_rights_it_uses(self):
         self.assertNotIn("rbac.authorization.k8s.io", self.render)
         self.assertEqual(self.render, helm("--set", "refresh=null").stdout)
-        result = helm("--set-string", "refresh.user=fixture-refresh")
-        self.assertEqual(0, result.returncode, result.stderr)
-        objects = list(kubernetes_yaml.objects(result.stdout))
+        rendered = render("--set-string", "refresh.user=fixture-refresh")
+        objects = list(kubernetes_yaml.objects(rendered))
         added = [item for item in objects if item not in self.objects]
         self.assertEqual(
             self.objects, [item for item in objects if item in self.objects]

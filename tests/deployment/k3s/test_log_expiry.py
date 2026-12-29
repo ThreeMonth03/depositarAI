@@ -11,9 +11,7 @@ from pathlib import Path
 from textwrap import dedent
 
 from depositarai.operations.shared.paths import repository_root
-from tests.deployment.k3s.chart.render import (
-    DEPLOY,
-)
+from tests.deployment.k3s.chart.render import DEPLOY
 
 
 class LogExpiryTests(unittest.TestCase):

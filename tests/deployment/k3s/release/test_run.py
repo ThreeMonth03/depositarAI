@@ -1,4 +1,4 @@
-"""Exercise the repository release entry point with fake Helm and kubectl."""
+"""What a release changes, which options it takes, and what its errors say."""
 
 import json
 import subprocess
@@ -8,12 +8,8 @@ from io import StringIO
 from unittest.mock import patch
 
 from depositarai.operations.deployment.refresh import record as refresh_record
-from depositarai.operations.deployment.refresh.record import (
-    candidate_spec,
-)
-from depositarai.operations.deployment.release import (
-    commands,
-)
+from depositarai.operations.deployment.refresh.record import candidate_spec
+from depositarai.operations.deployment.release import commands
 from depositarai.operations.deployment.release import run as release
 
 from .stand_in_commands import (

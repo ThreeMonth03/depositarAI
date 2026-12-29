@@ -19,9 +19,7 @@ from unittest.mock import patch
 
 from depositarai import eligibility, private_io
 from depositarai.operations.deployment.refresh import export as refresh_export
-from depositarai.operations.deployment.refresh import (
-    record,
-)
+from depositarai.operations.deployment.refresh import record
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from tests.support.catalog_export import saved_contents

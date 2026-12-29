@@ -16,12 +16,8 @@ from depositarai.operations.deployment.install import (
     run,
 )
 from depositarai.operations.deployment.refresh import visibility
-from depositarai.operations.deployment.refresh.record import (
-    STATE,
-)
-from depositarai.operations.deployment.release import (
-    units,
-)
+from depositarai.operations.deployment.refresh.record import STATE
+from depositarai.operations.deployment.release import units
 
 from .stand_in_machine import (
     RECORD,

@@ -12,13 +12,9 @@ from depositarai.operations.deployment.refresh import (
 from depositarai.operations.deployment.refresh import (
     preflight as refresh_preflight,
 )
-from depositarai.operations.deployment.refresh import (
-    record,
-)
+from depositarai.operations.deployment.refresh import record
 from depositarai.operations.deployment.refresh import status as refresh_status
-from depositarai.operations.metadata_sync import (
-    sync,
-)
+from depositarai.operations.metadata_sync import sync
 from depositarai.operations.shared import openssl
 from tests.support.handbook import refresh_options
 

@@ -1,5 +1,6 @@
 """Render the monitoring chart offline."""
 
+import functools
 import importlib.util
 import shutil
 import subprocess
@@ -37,12 +38,17 @@ def command(*argv, **kwargs):
     )
 
 
+@functools.cache
 def render(
     *options,
     kube_version=KUBE_VERSION,
     namespace="depositarai-shadow",
     release="fixture",
 ):
+    """Render the chart, once for the same options.
+
+    A file that changes needs a new name, or the first text comes back.
+    """
     return command(
         HELM,
         "template",
@@ -67,6 +73,21 @@ def chart_files(items):
         and item["metadata"]["name"] == "fixture-obs-config"
     )
     return files
+
+
+def assert_valid(test, result):
+    """Check all objects of a render against the schemas of the chart."""
+    test.assertEqual(result.returncode, 0, result.stderr)
+    checked = command(
+        KUBECONFORM,
+        "-strict",
+        "-summary",
+        "-schema-location",
+        str(CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"),
+        input=result.stdout,
+    )
+    test.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+    test.assertIn("Skipped: 0", checked.stdout)
 
 
 def assert_restricted(test, pod):
@@ -94,7 +115,7 @@ class RenderedChart(unittest.TestCase):
         result = render()
         if result.returncode:
             raise AssertionError(result.stderr)
-        cls.manifest = result.stdout
+        cls.result = result
         cls.items = list(kubernetes_yaml.objects(result.stdout))
         cls.files = chart_files(cls.items)
 

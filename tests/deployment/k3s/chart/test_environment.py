@@ -15,6 +15,7 @@ from .render import (
     ORIGIN,
     RenderedChart,
     helm,
+    render,
 )
 
 
@@ -23,9 +24,8 @@ def test_site_labels_follow_the_chart_or_its_override():
         options = (
             () if name == "depositarai" else ("--set", f"nameOverride={name}")
         )
-        result = helm(*options)
-        assert result.returncode == 0, result.stderr
-        for row in kubernetes_yaml.objects(result.stdout):
+        rendered = render(*options)
+        for row in kubernetes_yaml.objects(rendered):
             spec = row.get("spec", {})
             key = "app.kubernetes.io/name"
             if row["kind"] in {"Deployment", "StatefulSet"}:
@@ -54,12 +54,11 @@ class EnvironmentTests(RenderedChart):
         )
 
     def test_only_the_api_and_website_report_the_release_commit(self):
-        result = helm("--set-string", "sourceRevision=" + "e" * 40)
-        self.assertEqual(0, result.returncode, result.stderr)
+        rendered = render("--set-string", "sourceRevision=" + "e" * 40)
         entry = {"name": "SOURCE_REVISION", "value": "e" * 40}
         reporting = {
             container["name"]
-            for item in kubernetes_yaml.objects(result.stdout)
+            for item in kubernetes_yaml.objects(rendered)
             if item["kind"] in {"Deployment", "StatefulSet"}
             for container in item["spec"]["template"]["spec"]["containers"]
             if entry in container["env"]
@@ -78,14 +77,13 @@ class EnvironmentTests(RenderedChart):
             readers = {"conversation-api", "reranker", "web"}
             for text in ("", given):
                 setting = ("--set-file", f"site={path}") if text else ()
-                result = helm(*setting)
-                self.assertEqual(0, result.returncode, result.stderr)
+                rendered = render(*setting)
                 entry = {"name": "DEPOSITAR_SITE", "value": text}
                 self.assertLessEqual(
                     readers,
                     {
                         container["name"]
-                        for item in kubernetes_yaml.objects(result.stdout)
+                        for item in kubernetes_yaml.objects(rendered)
                         if item["kind"] in {"Deployment", "Job"}
                         for container in item["spec"]["template"]["spec"][
                             "containers"
@@ -128,13 +126,12 @@ class EnvironmentTests(RenderedChart):
                 self.assertTrue(volume["persistentVolumeClaim"]["readOnly"])
 
     def test_raw_questions_reach_the_logs_of_both_programs(self):
-        enabled = helm(
+        rendered = render(
             "--set", "rawQuestionEvents=true,logCleanupConfirmed=true"
         )
-        self.assertEqual(enabled.returncode, 0, enabled.stderr)
         raw = {
             container["name"]: container["env"]
-            for obj in kubernetes_yaml.objects(enabled.stdout)
+            for obj in kubernetes_yaml.objects(rendered)
             if obj["kind"] == "Deployment"
             for container in obj["spec"]["template"]["spec"]["containers"]
             if container["name"] in {"web", "conversation-api"}

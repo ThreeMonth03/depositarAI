@@ -17,9 +17,7 @@ from depositarai.operations.deployment.refresh import (
     reader,
     record,
 )
-from depositarai.operations.documents import (
-    pending_extraction,
-)
+from depositarai.operations.documents import pending_extraction
 from depositarai.operations.metadata_sync import (
     evidence,
     storage,

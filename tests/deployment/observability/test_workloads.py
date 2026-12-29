@@ -13,9 +13,9 @@ from tests.support.handbook import commands_under
 
 from .chart import (
     CHART,
-    KUBECONFORM,
     RenderedChart,
     assert_restricted,
+    assert_valid,
     command,
     render,
 )
@@ -133,17 +133,7 @@ class WorkloadTests(RenderedChart):
                 )
 
     def test_strict_vendored_schemas(self):
-        schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
-        result = command(
-            KUBECONFORM,
-            "-strict",
-            "-summary",
-            "-schema-location",
-            str(schema),
-            input=self.manifest,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Skipped: 0", result.stdout)
+        assert_valid(self, self.result)
 
     def test_local_volumes_match_the_four_monitoring_claims(self):
         # The guide of this chart gives the four sizes for the page's commands.
@@ -213,7 +203,7 @@ class WorkloadTests(RenderedChart):
                 "grafana": "2Gi",
             },
         )
-        self.assertIn("imagePullPolicy: Never", self.manifest)
+        self.assertIn("imagePullPolicy: Never", self.result.stdout)
 
     def test_optional_offline_configuration_validators(self):
         environ = {**os.environ, "PRODUCT_NAMESPACE": "fixture-product"}

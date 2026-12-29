@@ -18,9 +18,7 @@ from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
 from depositarai.operations.deployment.refresh import export as refresh_export
-from depositarai.operations.deployment.refresh import (
-    status,
-)
+from depositarai.operations.deployment.refresh import status
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.shared.paths import repository_root

@@ -5,9 +5,7 @@ import subprocess
 import pytest
 
 from depositarai.operations.deployment import storage
-from depositarai.operations.deployment.refresh import (
-    status,
-)
+from depositarai.operations.deployment.refresh import status
 from depositarai.operations.deployment.release import units
 
 from .stand_in_site import Site

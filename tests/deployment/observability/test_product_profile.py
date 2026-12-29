@@ -7,18 +7,15 @@ import yaml
 from depositarai.operations.shared import kubernetes_yaml
 
 from .chart import (
-    CHART,
     HELM,
     KUBECONFORM,
     PRODUCT_VALUES,
+    assert_valid,
     chart_files,
-    command,
     render,
 )
 from .mounts import workload
-from .network_policy import (
-    local_egress,
-)
+from .network_policy import local_egress
 from .retention import (
     assert_loki_retention,
     assert_prometheus_retention,
@@ -44,19 +41,7 @@ class ProductProfileTests(unittest.TestCase):
         return list(kubernetes_yaml.objects(result.stdout))
 
     def test_strict_vendored_schemas(self):
-        result = self.render_product()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
-        checked = command(
-            KUBECONFORM,
-            "-strict",
-            "-schema-location",
-            str(schema),
-            input=result.stdout,
-        )
-        self.assertEqual(
-            checked.returncode, 0, checked.stdout + checked.stderr
-        )
+        assert_valid(self, self.render_product())
 
     # The profile turns these two on, and a site can turn them off.
     ONLY_LOGS = (

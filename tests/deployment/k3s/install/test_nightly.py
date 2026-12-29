@@ -18,9 +18,7 @@ from depositarai.operations.deployment.refresh.record import (
     SLOT,
     STATE,
 )
-from depositarai.operations.deployment.release import (
-    units,
-)
+from depositarai.operations.deployment.release import units
 from depositarai.operations.metadata_sync import cache
 from tests.support.handbook import commands_under
 
@@ -30,6 +28,7 @@ from .stand_in_machine import (
     OFF,
     REFRESH,
     REVISION,
+    as_new,
     installed,
     invoke,
     refused,
@@ -204,8 +203,7 @@ def test_an_hourly_unit_alone_still_belongs_to_its_site(
     hourly.write_bytes(rendered[units.VISIBILITY])
     service.unlink()
     machine.timers, machine.hourly_only = False, True
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     assert "another site here has the nightly refresh" in refused(
         refresh_config, machine
     )
@@ -218,8 +216,7 @@ def test_two_sites_never_share_the_timers(machine, folder, refresh_config):
     installed(refresh_config)
     unit = units.user_unit_directory() / units.SERVICE
     unit.write_text(unit.read_text().replace(str(folder), "/srv/library"))
-    machine.releases.clear()
-    machine.changes.clear()
+    as_new(machine)
     reason = "another site here has the nightly refresh"
     assert reason in refused(refresh_config, machine)
     refresh_config.write_text(refresh_config.read_text().replace(REFRESH, OFF))
