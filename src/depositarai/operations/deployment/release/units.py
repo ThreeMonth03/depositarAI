@@ -45,6 +45,8 @@ UNIT_FIELDS = {
     ),
     "timer": ("Timer", ("OnCalendar",)),
 }
+# Only find-facts has these. systemctl has no line for a missing command.
+OPTIONAL_FIELDS = ("TimeoutStopSec", "ExecStopPost")
 
 
 def _path_value(path: Path):
@@ -103,7 +105,11 @@ def _properties(name: str, data: bytes):
         unit.read_string(data.decode("utf-8"))
     except (Error, UnicodeError):
         return {}
-    return {field: unit.get(section, field, fallback="") for field in fields}
+    values = {field: unit.get(section, field, fallback="") for field in fields}
+    for field in OPTIONAL_FIELDS:
+        if unit.has_option(section, field):
+            values[field] = unit.get(section, field)
+    return values
 
 
 def installed_refresh(
@@ -282,7 +288,11 @@ def switch_timers(action: str):
 
 
 def require_stopped_refresh():
-    """Refuse a release while a program changes files or models at night."""
+    """Refuse a release while a program changes files or models at night.
+
+    The timer of find-facts can stay on. The release holds the lock of the
+    refresh now, and without this lock the program ends before it begins.
+    """
     refresh = f"disable --now {TIMER}, and wait until {SERVICE} ends"
     ways = {SERVICE: refresh, TIMER: refresh, FIND_FACTS: f"stop {FIND_FACTS}"}
     for name, way in ways.items():
@@ -304,7 +314,7 @@ def _loaded(name: str, unit_dir: Path, *fields: str):
     return live
 
 
-def _exec_matches(name: str, argv: list[str]):
+def _exec_matches(name: str, field: str, argv: list[str]):
     # systemctl flattens argv[]. The structured property preserves paths with
     # spaces as single arguments.
     unit = name.replace("-", "_2d").replace(".", "_2e")
@@ -312,7 +322,7 @@ def _exec_matches(name: str, argv: list[str]):
         _SYSTEMD,
         f"/org/freedesktop/systemd1/unit/{unit}",
         _SYSTEMD + ".Service",
-        "ExecStart",
+        field,
     )
     raw = _systemd("busctl", ("--user", "--json=short"), "get-property", args)
     rows = strict_json(raw)["data"]
@@ -320,29 +330,34 @@ def _exec_matches(name: str, argv: list[str]):
 
 
 def _verify_loaded(unit_dir: Path, rendered: Mapping[str, bytes], name: str):
-    service = _loaded(
-        name, unit_dir, "ExecStart", "WorkingDirectory", "TimeoutStartUSec"
-    )
     expected = _properties(name, rendered[name])
-    argv = shlex.split(expected["ExecStart"].replace("%%", "%"))
-    command = f"{{ path={argv[0]} ; argv[]={' '.join(argv)} ; "
-    _require(
-        service["ExecStart"].startswith(command) and _exec_matches(name, argv),
-        f"{name} ExecStart mismatch",
-    )
+    commands = [key for key in expected if key.startswith("Exec")]
+    limits = {
+        key.replace("Sec", "USec"): value
+        for key, value in expected.items()
+        if key.startswith("Timeout")
+    }
+    service = _loaded(name, unit_dir, "WorkingDirectory", *commands, *limits)
+    for field in commands:
+        argv = shlex.split(expected[field].replace("%%", "%"))
+        command = f"{{ path={argv[0]} ; argv[]={' '.join(argv)} ; "
+        _require(
+            service[field].startswith(command)
+            and _exec_matches(name, field, argv),
+            f"{name} {field} mismatch",
+        )
     _require(
         service["WorkingDirectory"]
         == expected["WorkingDirectory"].replace("%%", "%"),
         f"{name} WorkingDirectory mismatch",
     )
-    timing = _systemd(
-        "systemd-analyze", (), "timespan", (expected["TimeoutStartSec"],)
-    )
-    _require(
-        timing.decode().splitlines()[-1].strip()
-        == f"Human: {service['TimeoutStartUSec']}",
-        f"{name} TimeoutStartUSec mismatch",
-    )
+    for field, limit in limits.items():
+        timing = _systemd("systemd-analyze", (), "timespan", (limit,))
+        _require(
+            timing.decode().splitlines()[-1].strip()
+            == f"Human: {service[field]}",
+            f"{name} {field} mismatch",
+        )
     name = _timer(name)
     timer = _loaded(name, unit_dir, "TimersCalendar")
     calendar = _properties(name, rendered[name])["OnCalendar"]

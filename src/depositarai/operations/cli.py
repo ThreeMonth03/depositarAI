@@ -618,9 +618,10 @@ def _set_site(named: object):
 
 
 def _run_module(command: str, arguments: Sequence[str]):
+    reports = {"file-problems", "catalog-report", "find-facts"}
     if command in {"withdrawals", "explain-search"}:
         _name_site(arguments[:1])
-    elif command.startswith("k3s-"):
+    elif command.startswith("k3s-") or command in reports:
         _name_site(arguments)
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
     try:
@@ -634,7 +635,7 @@ def _run_module(command: str, arguments: Sequence[str]):
             'make release made your site, follow "Names in the commands" in '
             "docs/guide/operations.md."
         ) from None
-    if command in {"file-problems", "catalog-report", "find-facts"}:
+    if command in reports:
         # Use the same private settings read for the site and the report.
         return module.main(_set_site)
     return module.main()

@@ -113,7 +113,7 @@ k3s 會自行啟動所有程式，幾分鐘後訪客就能搜尋。**因此請�
 3. 確認索引和兩個 Redis 使用的磁碟區與先前相同。查詢指令為 `kubectl --namespace "$SITE_NAMESPACE" get pvc`。
 4. 確認每晚更新的狀態檔中沒有 `pending` 的 slot。如果主機在每晚更新期間關機，就會留下這種 slot。請先[完成這次每晚更新](#finish-an-interrupted-refresh)，否則下一項檢查不會通過。完成後不要關閉維護頁，請回到這裡繼續第 5 步。
 5. 用 [`site`](../operations.zh-TW.md) 確認版本與上次正常運作時相同，而且[每晚更新的檢查](nightly-refresh.md#check-it-without-running-it)通過。
-6. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。前置機器的[檢查結果](alarms.zh-TW.md#read-both-checks)應為 `ok`。
+6. 關閉維護頁，並立即搜尋一次。重新啟動後的第一次搜尋要載入本機的回答模型，可能比平常久。如果沒有結果，就重新顯示維護頁。前置機器的[檢查結果](alarms.zh-TW.md#read-both-checks)應為 `ok`。
 
 如果先前停用了每晚更新的排程，現在重新啟用。如果你取得了站台鎖，請以 `exec 8<&-` 歸還。
 
@@ -381,4 +381,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 07c387154f9a -->
+<!-- English: 1e0b92c2681d -->

@@ -366,9 +366,10 @@ memory, about 16 GB together. So a single card with 16 GB may be too small, but 
     ```
 
 The timer starts the program at 20:55 UTC, after the refresh. It asks only about records that are new
-or have changed. After two hours it starts no new record, and at 23:15 UTC at the latest it has ended.
-If the time isn't enough for all, the next night goes on, in another order. The last line of its log
-says how many datasets have an answer:
+or have changed. If there are any, it also asks again about those whose last answer was cut or
+damaged. After two hours it starts no new record, and by about 23:15 UTC it has ended. If the time
+isn't enough for all, the next night goes on, in another order. The last lines of its log say how
+many datasets have an answer, and whether the answer model is loaded again:
 
 ```sh
 unit=depositarai-k3s-find-facts.service
@@ -376,18 +377,26 @@ sudo journalctl --since "1 day ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
 **During this time, a search can take longer.** Ollama keeps only one of the two models on the
-cards, so the answer model must first come back. This took about 11 seconds on our two cards. If
-Gemma is reading a record at that moment, the search waits for that too, up to 15 seconds more. In
-rare cases, the model changes twice within one search. The check of each message waits for up to 30
-seconds, so it also works during such a change. After a search, the program waits for five minutes
-before it goes on. At its end, it loads the answer model again, also after an error or if you stop
-it.
+cards, so the answer model must first come back. If Gemma is reading a record at that moment, the
+search waits for that too. On our two cards, we measured 11 seconds for the change and up to 15 for
+the record. In rare cases, the model changes twice within one search. The check of each message waits
+for up to 30 seconds. If your cards need longer, the visitor reads "We couldn't complete your
+search", and can try again. After a search, the program waits for five minutes before it goes on.
 
-**Do you want to release at this time?** Then stop the program first. It keeps the answers that it has:
+**However the program ends, the answer model comes back,** also after an error, a stop or a kill. For
+this, systemd starts a second command, which tries again for about two minutes if the Pod of the
+model isn't ready. If that fails too, or if the machine goes down, the next search loads the model,
+and takes longer. So you don't have to do anything for it. Only if you start `find-facts` by hand,
+start it with `--restore` afterwards.
+
+**Do you want to release at this time?** A release and `install` refuse to start while the program
+works. So stop it first. It keeps the answers that it has:
 
 ```sh
 as_refresh systemctl --user stop depositarai-k3s-find-facts.service
 ```
+
+If its time comes during a release, the program ends at once, and the next night goes on.
 
 **To turn it off,** write `inputs: {foundFacts: ""}` into the settings of `install`, and start it again.
 On another site, release with `--set-string inputs.foundFacts=`. Then the program ends at once every

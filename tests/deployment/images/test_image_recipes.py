@@ -280,5 +280,10 @@ def test_word_files_reach_their_readers(monkeypatch):
         path
         for path in words
         if path.rsplit("/", 1)[1]
-        in {"file_access.toml", "format.toml", "licence.toml"}
+        in {
+            "file_access.toml",
+            "format.toml",
+            "licence.toml",
+            "territories.txt",
+        }
     }, "deploy/docker/web/Dockerfile.dockerignore"

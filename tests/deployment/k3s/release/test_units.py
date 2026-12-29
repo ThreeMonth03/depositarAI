@@ -123,6 +123,10 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             code = release.main()
         return code, out.getvalue().splitlines(), err.getvalue(), ctl
 
+    def way_back(self):
+        *command, config = self.argv[units.FIND_FACTS]
+        return [*command, "--restore", config]
+
     def unit_properties(self, name):
         hour, limit = {
             "refresh": (START, "1h 16min"),
@@ -141,6 +145,12 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             ),
             "WorkingDirectory": str(self.checkout),
             "TimeoutStartUSec": limit,
+            "ExecStopPost": (
+                f"{{ path={sys.executable} ; "
+                f"argv[]={' '.join(self.way_back())} ; "
+                "ignore_errors=no }"
+            ),
+            "TimeoutStopUSec": "5min",
             "TimersCalendar": (
                 f"{{ OnCalendar=*-*-* {hour} UTC ; next_elapse=n/a }}"
             ),
@@ -162,6 +172,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         if tool == "busctl":
             unit = args[1].rpartition("/")[2]
             argv = self.live_argv[unit.replace("_2d", "-").replace("_2e", ".")]
+            argv = self.way_back() if args[3] == "ExecStopPost" else argv
             return json.dumps(
                 {"data": [[sys.executable, argv, False]]}
             ).encode()
@@ -316,10 +327,11 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 self.assertEqual((1, []), (code, out))
                 self.assertIn(f"disable --now {units.TIMER}", err)
         # This program changes the model on the cards. Its timer can stay on.
-        self.show_overrides = {units.FIND_FACTS: {"ActiveState": "activating"}}
-        code, out, err, _ = self.run_units("--check-refresh-units")
-        self.assertEqual((1, []), (code, out))
-        self.assertIn(f"run systemctl --user stop {units.FIND_FACTS}", err)
+        for state in ("activating", "deactivating"):
+            self.show_overrides = {units.FIND_FACTS: {"ActiveState": state}}
+            code, out, err, _ = self.run_units("--check-refresh-units")
+            self.assertEqual((1, []), (code, out))
+            self.assertIn(f"run systemctl --user stop {units.FIND_FACTS}", err)
         # An answer in another format says nothing about the refresh.
         for value in ("inactive\nActiveState=failed", "inactive\nOther=1"):
             with self.subTest(value=value):
@@ -487,6 +499,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             (units.SERVICE, "TimeoutStartUSec", "35min"),
             (units.SERVICE, "ExecStart", "{ path=/wrong ; argv[]=/wrong }"),
             (units.VISIBILITY, "WorkingDirectory", "/previous"),
+            (units.FIND_FACTS, "TimeoutStopUSec", "1min 30s"),
+            (units.FIND_FACTS, "ExecStopPost", "{ path=/x ; argv[]=/x }"),
             (
                 units.TIMER,
                 "TimersCalendar",

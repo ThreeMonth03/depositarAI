@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import re
 from contextlib import closing
 from dataclasses import replace
@@ -736,10 +737,38 @@ def test_a_file_that_is_too_long_is_not_read(site, monkeypatch):
     path = f"/dataset/{LONG}?lang=en"
     before = site.get(path).text
     site.answer(FOUND)
-    size = site.answers.stat().st_size
-    monkeypatch.setattr(found_facts, "MAX_ANSWERS_BYTES", size)
+    text = site.answers.read_text()
+    monkeypatch.setattr(found_facts, "MAX_ANSWERS_BYTES", len(text))
     assert "AI found" in site.get(path).text
-    monkeypatch.setattr(found_facts, "MAX_ANSWERS_BYTES", size - 1)
+    site.answers.write_text(text + " ")
+    assert site.get(path).text == before
+
+
+def test_the_answers_are_read_again_only_after_a_change(site, monkeypatch):
+    path = f"/dataset/{LONG}?lang=en"
+    before = site.get(path).text
+    site.answer(FOUND)
+    read = Mock(wraps=found_facts.strict_json)
+    monkeypatch.setattr(found_facts, "strict_json", read)
+    right = site.get(path).text
+    assert "AI found" in right
+    assert site.get(path).text == right
+    assert read.call_count == 1
+    good = site.answers.read_text()
+    # The next file has the same size and the same time.
+    time = site.answers.stat().st_mtime_ns
+    for number, text, page in (
+        (2, "{" * len(good), before),
+        (3, good, right),
+    ):
+        new = site.answers.with_name("new")
+        new.write_text(text)
+        os.utime(new, ns=(time, time))
+        new.replace(site.answers)
+        for _ in range(2):
+            assert site.get(path).text == page
+        assert read.call_count == number
+    site.answers.unlink()
     assert site.get(path).text == before
 
 

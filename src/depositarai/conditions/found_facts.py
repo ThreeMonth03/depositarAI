@@ -8,6 +8,7 @@ never those of the model.
 
 import hashlib
 import json
+import os
 import re
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
@@ -17,6 +18,7 @@ from typing import Any, NamedTuple
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.public_values import between_contacts, citation_text
 from depositarai.catalog.resources import MAX_EXCERPT_CHARS
+from depositarai.private_files import identity
 from depositarai.serialization import canonical_json, strict_json
 
 from .fact_question import ITEMS, MAX_QUOTE_CHARS, MODEL_SHA, check, search
@@ -51,6 +53,10 @@ class Found(NamedTuple):
     place: RecordText
     # The name of the file, for its description and its text.
     file: str = ""
+
+
+Answers = Mapping[str, Mapping[str, str]]
+_kept: dict[tuple[int, ...], Answers] = {}
 
 
 class Question(NamedTuple):
@@ -124,15 +130,32 @@ class Question(NamedTuple):
         return {item: fact for item, fact in found.items() if fact}
 
 
-def read_answers(folder: Path) -> dict[str, dict[str, str]]:
-    """Return the saved answers. A damaged row or file has none."""
+def read_answers(folder: Path) -> Answers:
+    """Return the saved answers. A damaged row or file has none.
+
+    They stay in memory until the file changes. All requests share them, so
+    nobody may change them.
+    """
     try:
         with (folder / ANSWERS_FILE).open("rb") as file:
-            raw = file.read(MAX_ANSWERS_BYTES + 1)
-        rows = strict_json(raw).items()
-    except (OSError, ValueError, AttributeError, RecursionError):
+            # A change after this line gives the file another identity.
+            state = identity(os.fstat(file.fileno()))
+            answers = _kept.get(state)
+            if answers is None:
+                answers = _rows(file.read(MAX_ANSWERS_BYTES + 1))
+                _kept.clear()
+                _kept[state] = answers
+    except OSError:
         return {}
+    return answers
+
+
+def _rows(raw: bytes) -> Answers:
     if len(raw) > MAX_ANSWERS_BYTES:
+        return {}
+    try:
+        rows = strict_json(raw).items()
+    except (ValueError, AttributeError, RecursionError):
         return {}
     return {
         digest: row
@@ -200,14 +223,19 @@ def find(quote: str, record: Mapping[str, Any]):
 
 def _whole(fact: Found, record: Mapping[str, Any]):
     """Return the short text or the sentence around a passage."""
-    quote = fact.quote
-    place, _, text = next(row for row in _texts(record) if quote in row[2])
-    if place == "file_text":
-        return quote  # This text often has no sentences.
+    quote, pattern = fact.quote, _pattern(fact.quote)
+    # "Taiwan" must not find the sentence about "Taiwanese".
+    texts = (
+        (place, text, pattern.search(text))
+        for place, _, text in _texts(record)
+    )
+    place, text, match = next((row for row in texts if row[2]), ("", "", None))
+    # A contact detail can touch it. The text of a file often has no sentences.
+    if not match or place == "file_text":
+        return quote
     if len(text) > 150:
-        start = text.index(quote)
-        left = [end.end() for end in _END.finditer(text, 0, start)]
-        right = _END.search(text, start + len(quote) - 1)
+        left = [end.end() for end in _END.finditer(text, 0, match.start())]
+        right = _END.search(text, match.end() - 1)
         text = text[max(left, default=0) : right and right.start() + 1]
     # It can be too long, or have a telephone number beside the quote.
     wider = find(text.strip(), record)

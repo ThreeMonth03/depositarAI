@@ -85,6 +85,7 @@ case $command in
     ;;
   *--check-refresh-units*)
     [[ -z ${EXPECTED_ROOT-} || $5 == "$EXPECTED_ROOT" ]] || exit 1
+    [[ ! -d $5 ]] || flock --nonblock "$5" true || echo 'locked: units' >> "$COMMAND_LOG"
     exit "${REFRESH_RUNS:-0}"
     ;;
   *--active-refresh-slot*)
@@ -120,6 +121,7 @@ case $command in
   'kubectl wait '*) end "${PULL_FAILS:-0}" ;;
   *release.run\ shadow*)
     [[ -z ${EXPECTED_ROOT-} || $6 == "$EXPECTED_ROOT" ]] || exit 1
+    [[ ! -d $6 ]] || flock --nonblock "$6" true || echo 'locked: release' >> "$COMMAND_LOG"
     if [[ -n ${K3S_INCUMBENT_REVISION-} ]]; then
       [[ ${K3S_INCUMBENT_CHART:?} == */deploy/k3s/chart ]] || exit 1
     fi
