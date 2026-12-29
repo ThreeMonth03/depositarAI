@@ -147,7 +147,7 @@ class ResourceContextTests(unittest.TestCase):
             resources.validate_resource_context([another, item])
 
     def test_the_browser_marks_a_full_pdf_excerpt_at_the_catalog_limit(self):
-        page = Path("web/src/result-cards.tsx").read_text()
+        page = Path("web/src/card-details.tsx").read_text()
         excerpt = page.split("function fileExcerpt(", 1)[1].split("\n}", 1)[0]
         [limit] = re.findall(r"Array\.from\(text\)\.length !== (\d+)", excerpt)
         self.assertEqual(resources.MAX_EXCERPT_CHARS, int(limit))
