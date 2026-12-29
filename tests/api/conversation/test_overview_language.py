@@ -26,7 +26,7 @@ from tests.support.dataset_fixtures import IDS, KEY
 from tests.support.overview_fixtures import draft
 from tests.support.private_files import private_text
 from tests.support.web_support import ORIGIN, SETTINGS
-from tests.website_backend.test_website_overview import LandUseFixture
+from tests.website_backend.overview.land_use import LandUseFixture
 
 
 class OverviewLanguageRoundTripTests(unittest.TestCase):

@@ -15,7 +15,7 @@ A test is often the shortest answer. Search the file for the name of the test.
 | What is computed again when the title of a dataset changes? | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_vectors.py] |
 | What do I change to add a filter? | `test_one_more_choice_filters_without_a_new_index` | [test_choices.py] |
 | Which card is "the second one"? | `test_the_second_one_is_the_second_card_of_the_page` | [test_card_order.py] |
-| Can an old summary appear below a new search? | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_website_overview.py] |
+| Can an old summary appear below a new search? | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_cancellation.py] |
 
 ## One search, step by step
 
@@ -652,7 +652,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [test_vectors.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/refresh/test_vectors.py
 [test_choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/catalog/test_choices.py
 [test_card_order.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/turn/test_card_order.py
-[test_website_overview.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website_overview.py
+[test_cancellation.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/overview/test_cancellation.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
