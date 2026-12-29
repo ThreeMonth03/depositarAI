@@ -11,9 +11,7 @@ from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import FairQueue
 from depositarai.http_server.app_events import OverviewEvent
 from depositarai.website_backend import upstream as private
-from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.sessions import Session
-from depositarai.website_backend.turn import queue_overview
 from depositarai.website_backend.upstream import Upstream, UpstreamError
 from tests.support.dataset_fixtures import IDS, KEY
 from tests.support.web_support import SETTINGS
@@ -72,14 +70,7 @@ class BusyOverviewTests(PendingOverviewFixture):
                 ),
             ),
         ):
-            reply = await queue_overview(
-                self.pending(request),
-                1,
-                upstream,
-                line,
-                problem,
-                OverviewEvent("r", "s", 1),
-            )
+            reply = await self.summarize(self.pending(request), upstream, line)
         self.assertEqual(200, reply.status_code)
         self.assertEqual([(29, "29000")], sent)
 
@@ -106,16 +97,12 @@ class BusyOverviewTests(PendingOverviewFixture):
         line = FairQueue(1, waiting=0)
         async with line.claim("other"):
             event = OverviewEvent("r", "s", 1)
-            busy = await queue_overview(
-                session, 1, upstream, line, problem, event
-            )
+            busy = await self.summarize(session, upstream, line, event)
             self.assertEqual("busy", event.outcome)
         self.assertEqual(429, busy.status_code)
         self.assertIs(request, session.overview)
         self.assertEqual([], upstream.overviews)
-        done = await queue_overview(
-            session, 1, upstream, line, problem, OverviewEvent("r", "s", 1)
-        )
+        done = await self.summarize(session, upstream, line)
         self.assertEqual(200, done.status_code)
         self.assertIsNone(session.overview)
 
@@ -138,13 +125,10 @@ class BusyOverviewTests(PendingOverviewFixture):
         sessions = {name: pending() for name in ("a", "b", "c")}
 
         def ask(name, network):
-            return queue_overview(
+            return self.summarize(
                 sessions[name],
-                1,
                 upstream,
                 line,
-                problem,
-                OverviewEvent("r", "s", 1),
                 client=name * 64,
                 network=network * 64,
             )
@@ -174,14 +158,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         upstream = OverviewUpstream(None)
         upstream.overview_error = UpstreamError(429, 5)
         first = OverviewEvent("r", "s", 1)
-        busy = await queue_overview(
-            session,
-            1,
-            upstream,
-            FairQueue(1),
-            problem,
-            first,
-        )
+        busy = await self.summarize(session, upstream, FairQueue(1), first)
         self.assertEqual("busy", first.outcome)
         self.assertEqual(429, busy.status_code)
         self.assertEqual("busy", busy.data["error"]["code"])
@@ -189,14 +166,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         self.assertIs(request, session.overview)
         upstream.overview_error = None
         second = OverviewEvent("r2", "s", 1)
-        done = await queue_overview(
-            session,
-            1,
-            upstream,
-            FairQueue(1),
-            problem,
-            second,
-        )
+        done = await self.summarize(session, upstream, FairQueue(1), second)
         self.assertEqual("shown", second.outcome)
         self.assertEqual(200, done.status_code)
         self.assertIsNone(session.overview)
@@ -214,14 +184,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         upstream.gate = asyncio.Event()
         upstream.overview_error = UpstreamError(429)
         pending = asyncio.create_task(
-            queue_overview(
-                session,
-                1,
-                upstream,
-                FairQueue(1),
-                problem,
-                OverviewEvent("r", "s", 1),
-            )
+            self.summarize(session, upstream, FairQueue(1))
         )
         await asyncio.sleep(0)
         self.assertIsNone(session.overview)

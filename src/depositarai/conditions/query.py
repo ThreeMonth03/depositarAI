@@ -23,7 +23,6 @@ from depositarai.conditions.predicates import (
     _extension,
     _format_terms,
     _logic,
-    checked_bbox,
     checked_catalog_group,
     format_state,
     resource_formats,
@@ -170,9 +169,9 @@ def is_map_area(key: str | None):
 
 
 def map_bounds(key: str):
-    west, south, east, north = checked_bbox(
-        [float(value) for value in key.removeprefix("bbox:").split(",")]
-    )
+    west, south, east, north = map(float, key.removeprefix("bbox:").split(","))
+    if not (-180 <= west <= east <= 180 and -90 <= south <= north <= 90):
+        raise ValueError("bbox bounds or unsupported antimeridian crossing")
     if not (
         0 < round(east - west, 7) <= MAX_BOX_DEGREES
         and 0 < round(north - south, 7) <= MAX_BOX_DEGREES
@@ -199,7 +198,6 @@ def checked_map_area(key: str):
 def validate_conditions(conditions: Any):
     if not isinstance(conditions, dict) or set(conditions) - {
         "time",
-        "bbox",
         "place",
         "formats",
         "extensions",
@@ -220,8 +218,6 @@ def validate_conditions(conditions: Any):
         )
     if "time" in conditions:
         result["time"] = _checked_time(conditions["time"])
-    if "bbox" in conditions:
-        result["bbox"] = checked_bbox(conditions["bbox"])
     if "formats" in conditions:
         result["formats"] = _checked_group(
             conditions["formats"],
@@ -283,8 +279,8 @@ def compile_filters(
 ):
     """Produce disjoint match/outside filters; unknown is their complement.
 
-    They cover the time, the files and the box. The choices are not in them,
-    because index.outside_choices leaves their datasets out by ID.
+    They cover the time and the files. The choices are not in them, because
+    index.outside_choices leaves their datasets out by ID.
     """
     terms = partial(_query_format_terms, format_keys=format_keys or {})
     return _compile_filters(

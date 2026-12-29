@@ -1,9 +1,13 @@
 """Provide a session with a summary waiting to be sent."""
 
 import unittest
+from unittest.mock import AsyncMock, Mock
 
+from depositarai.http_server.app_events import OverviewEvent
 from depositarai.http_server.settings import configure
+from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.sessions import Session
+from depositarai.website_backend.turn import queue_overview
 
 
 class PendingOverviewFixture(unittest.IsolatedAsyncioTestCase):
@@ -20,4 +24,20 @@ class PendingOverviewFixture(unittest.IsolatedAsyncioTestCase):
             previous_dataset_ids=tuple(request.dataset_ids)
             if card_ids is None
             else card_ids,
+        )
+
+    def summarize(self, session, upstream, line, event=None, **options):
+        """Ask for the summary of the first turn as the website does."""
+        options = {
+            "latest": AsyncMock(return_value=session),
+            "trace": Mock(),
+            "locale": None,
+            "include_fields": False,
+            "client": "a" * 64,
+            "network": None,
+            **options,
+        }
+        event = event or OverviewEvent("r", "s", 1)
+        return queue_overview(
+            session, 1, upstream, line, problem, event, **options
         )

@@ -148,8 +148,6 @@ def facet_rows(
 
 def _selection(settings: Settings, conditions: Mapping[str, Any]):
     validate_conditions(conditions)
-    if "bbox" in conditions:
-        raise ValueError("spatial filtering is not enabled")
     place = conditions.get("place")
     area = index.area_members(settings, place) if place else None
     return sealed_bundle(settings), area

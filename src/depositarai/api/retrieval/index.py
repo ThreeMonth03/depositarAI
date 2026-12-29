@@ -475,13 +475,10 @@ def condition_parts(
     The place condition needs the IDs of the datasets in its area.
     """
     # Choices already read the sealed labels, including derived values.
-    # Only index fields need the projection of files, dates and bounds.
-    needs_projection = not {
-        "time",
-        "bbox",
-        "formats",
-        "extensions",
-    }.isdisjoint(conditions)
+    # Only index fields need the projection of files and dates.
+    needs_projection = not {"time", "formats", "extensions"}.isdisjoint(
+        conditions
+    )
     return classify_parts(
         condition_fields(metadata) if needs_projection else metadata,
         conditions,
@@ -844,8 +841,6 @@ def retrieve_from_index(
         raise ValueError("index top_k bound")
     conditions = payload["conditions"]
     checked = validate_conditions(conditions)
-    if "bbox" in conditions:
-        raise ValueError("geographic retrieval is not enabled")
     withdrawn = withdrawn_ids(payload["withdrawn"])
     bundle = sealed_bundle(settings)
     _, include, exclude = checked.get("formats", (None, (), ()))

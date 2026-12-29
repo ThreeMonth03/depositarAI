@@ -313,23 +313,6 @@ def _link_overview(session: Session, snapshot: Mapping[str, Any] | None):
         )
 
 
-def _overview_link(trace: SearchTrace | None, session: Session):
-    if trace is not None and session.capture_enabled:
-        return session.overview_trace
-    return None
-
-
-def _finish_overview(
-    trace: SearchTrace | None,
-    session: Session,
-    link: tuple[int, int, str] | None,
-    request: OverviewRequest,
-    result: OverviewResponse | None,
-):
-    if trace is not None:
-        trace.finish_overview(session, link, request, result)
-
-
 def _page_ranks_for_sources(request: OverviewRequest, card_ids: Sequence[str]):
     """Map sources in request order to page ranks, or reject a stale list."""
     rank_by_id = {
@@ -376,33 +359,13 @@ def _restore_overview(
         session.overview = request
 
 
-def _overview_options(
-    session: Session,
-    link: object,
-    client: str | None,
-    network: str | None,
-):
-    options: dict[str, Any] = {}
-    if link is not None and session.capture_enabled:
-        options["capture_stages"] = True
-    if client is not None:
-        options["client"] = client
-    if network is not None:
-        options["network"] = network
-    return options
-
-
 async def _still_current(
-    session: Session,
-    version: int,
-    latest: Callable[[], Awaitable[Session]] | None,
+    version: int, latest: Callable[[], Awaitable[Session]]
 ):
     """Tell whether no newer turn, reset or expiry came during the wait.
 
     Redis gave us a detached copy of the session, so it has to be read again.
     """
-    if latest is None:
-        return session.version == version
     try:
         return (await latest()).version == version
     except SessionError as error:
@@ -419,19 +382,18 @@ async def queue_overview(
     problem: Callable[..., WebsiteResponse],
     event: OverviewEvent,
     *,
-    latest: Callable[[], Awaitable[Session]] | None = None,
-    trace: SearchTrace | None = None,
-    locale: OverviewLanguage | None = None,
-    include_fields: bool = False,
-    client: str | None = None,
-    network: str | None = None,
+    latest: Callable[[], Awaitable[Session]],
+    trace: SearchTrace,
+    locale: OverviewLanguage | None,
+    include_fields: bool,
+    client: str,
+    network: str | None,
 ):
     """Summarize the latest turn once; never change the search session.
 
     :param line: the website's fair overview line, claimed with the
         session's admission ``client`` and source ``network`` keys.
-    :param latest: read the committed session after waiting. A direct
-        caller holding the live session can use that object instead.
+    :param latest: read the committed session after waiting.
     """
     if not session.can_overview(version) or session.overview is None:
         return problem(409, "overview_unavailable")
@@ -442,7 +404,7 @@ async def queue_overview(
     )
     if not page_rank_by_source:
         return problem(409, "overview_unavailable")
-    link = _overview_link(trace, session)
+    link = session.overview_trace if session.capture_enabled else None
     dispatched = False
 
     def mark_dispatched():
@@ -451,13 +413,16 @@ async def queue_overview(
 
     try:
         async with turn_budget(OVERVIEW_BUDGET), line.claim(client, network):
-            if not await _still_current(session, version, latest):
+            if not await _still_current(version, latest):
                 event.outcome = "cancelled"
-                _finish_overview(trace, session, link, request, None)
+                trace.finish_overview(session, link, request, None)
                 return problem(409, "overview_unavailable")
-            options = _overview_options(session, link, client, network)
             result = await upstream.overview(
-                request.model_dump(), on_dispatch=mark_dispatched, **options
+                request.model_dump(),
+                on_dispatch=mark_dispatched,
+                capture_stages=link is not None and session.capture_enabled,
+                client=client,
+                network=network,
             )
     except (Busy, UpstreamError) as error:
         if isinstance(error, Busy) or error.status == 429:
@@ -465,7 +430,7 @@ async def queue_overview(
             # A refusal before the summary ran leaves it available to retry.
             _restore_overview(session, version, saved)
             return problem(429, "busy", error.retry_after)
-        _finish_overview(trace, session, link, request, None)
+        trace.finish_overview(session, link, request, None)
         return _upstream_problem(error, problem)
     except asyncio.CancelledError:
         event.outcome = "cancelled"
@@ -473,9 +438,9 @@ async def queue_overview(
             # Leave the trace slot open for the restored offer's retry.
             _restore_overview(session, version, saved)
         else:
-            _finish_overview(trace, session, link, request, None)
+            trace.finish_overview(session, link, request, None)
         raise
-    _finish_overview(trace, session, link, request, result)
+    trace.finish_overview(session, link, request, result)
     return _overview_reply(
         result, page_rank_by_source, version, problem, event, include_fields
     )

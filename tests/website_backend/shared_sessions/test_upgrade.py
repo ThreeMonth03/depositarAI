@@ -73,7 +73,18 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         # A rollback reads the same fields, including the unspent request.
         self.assertEqual(saved["session"], json.loads(_encode(session)))
         reply = await queue_overview(
-            session, 1, upstream, FairQueue(), mock.Mock(), mock.Mock()
+            session,
+            1,
+            upstream,
+            FairQueue(),
+            mock.Mock(),
+            mock.Mock(),
+            latest=mock.AsyncMock(return_value=session),
+            trace=mock.Mock(),
+            locale=None,
+            include_fields=False,
+            client="a" * 64,
+            network=None,
         )
         self.assertEqual(200, reply.status_code)
         self.assertEqual("找河川水質 CSV", upstream.overviews[0]["query"])

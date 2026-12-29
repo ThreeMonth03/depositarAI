@@ -42,7 +42,6 @@ class CatalogBundleTests(BundleFixture):
         condition = bundle.condition_metadata[UUID_1]
         self.assertEqual("10009", condition["inferred_county"])
         self.assertEqual(spatial.UNKNOWN, condition["extent"])
-        self.assertEqual("absent", condition["bbox"]["status"])
         self.assertNotIn("推定地區", bundle.documents[0]["content"])
         package.update(tags=[], keywords=["雲林縣"])
         corpus = catalog_metadata.normalize_package(package, {})[2]

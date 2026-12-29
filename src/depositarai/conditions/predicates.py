@@ -1,7 +1,6 @@
 """Conservative metadata predicates; no model or live-index access.
 
 Coarse dates describe uncertain endpoints, not fabricated observation days.
-Geographic predicates compare declared bboxes, not administrative boundaries.
 
 Filter that fires    Classifier    Search
 match                match         keep
@@ -88,17 +87,6 @@ def date_bounds(value: str | None):
     return low.toordinal(), high.toordinal(), precision
 
 
-def checked_bbox(value: Any):
-    if not isinstance(value, list) or len(value) != 4:
-        raise ValueError("bbox must have four coordinates")
-    if any(type(v) not in (int, float) or not -180 <= v <= 180 for v in value):
-        raise ValueError("bbox requires finite numbers, not booleans")
-    west, south, east, north = value
-    if not (-180 <= west <= east <= 180 and -90 <= south <= north <= 90):
-        raise ValueError("bbox bounds or unsupported antimeridian crossing")
-    return tuple(value)
-
-
 def project_time(document: Mapping[str, Any]):
     """Project the period shared by the index and the displayed coverage.
 
@@ -122,17 +110,6 @@ def condition_fields(document: Mapping[str, Any]):
     result["file_years_outside_coverage"] = _years_outside_coverage(
         result, _file_years(document)
     )
-    bbox = document["bbox"]
-    coordinates = [bbox.get(k) for k in ("x_min", "y_min", "x_max", "y_max")]
-    try:
-        if bbox["status"] != "complete":
-            raise ValueError("bbox incomplete")
-        coordinates = checked_bbox(coordinates)
-        result["bbox_known"] = True
-    except ValueError:
-        coordinates = (0, 0, 0, 0)
-        result["bbox_known"] = False
-    result.update(zip(("west", "south", "east", "north"), coordinates))
     result.update(_project_formats(document))
     for choice in CHOICES:
         values = sorted(set(document.get(choice.name, ())))
@@ -403,7 +380,7 @@ def extension_state(meta: Mapping[str, Any], value: str):
 def _comparison(
     field: str,
     operator: str,
-    value: str | float | Sequence[str] | Sequence[int],
+    value: str | int | Sequence[str] | Sequence[int],
 ):
     return {"field": "meta." + field, "operator": operator, "value": value}
 
@@ -494,31 +471,6 @@ def _time_filters(titles: Mapping[str, tuple[int, int]], low: int, high: int):
     return [match], [outside]
 
 
-def _bbox_filters(box: tuple[float, ...]):
-    c, logic = _comparison, _logic
-    west, south, east, north = box
-    match = logic(
-        "AND",
-        c("bbox_known", "==", True),
-        c("west", "<=", east),
-        c("east", ">=", west),
-        c("south", "<=", north),
-        c("north", ">=", south),
-    )
-    outside = logic(
-        "AND",
-        c("bbox_known", "==", True),
-        logic(
-            "OR",
-            c("west", ">", east),
-            c("east", "<", west),
-            c("south", ">", north),
-            c("north", "<", south),
-        ),
-    )
-    return [match], [outside]
-
-
 def _format_terms(name: str):
     present = _comparison("format_" + name, "==", True)
     absent = _logic(
@@ -583,8 +535,6 @@ def _compile_filters(
     parts = []
     if "time" in query:
         parts.append(_time_filters(titles, *query["time"]))
-    if "bbox" in query:
-        parts.append(_bbox_filters(query["bbox"]))
     if "formats" in query:
         parts.append(_group_filters(format_terms, *query["formats"]))
     if "extensions" in query:
@@ -665,20 +615,6 @@ def _time_state(meta: Mapping[str, Any], low: int, high: int):
     return "unknown"
 
 
-def _bbox_state(meta: Mapping[str, Any], box: tuple[float, ...]):
-    west, south, east, north = box
-    if not meta["bbox_known"]:
-        return "unknown"
-    if (
-        meta["west"] > east
-        or meta["east"] < west
-        or meta["south"] > north
-        or meta["north"] < south
-    ):
-        return "outside"
-    return "match"
-
-
 def _group_state(
     state_of: Callable[[str], str],
     mode: str,
@@ -715,8 +651,6 @@ def _classify_parts(
     parts = {}
     if "time" in query:
         parts["time"] = _time_state(meta, *query["time"])
-    if "bbox" in query:
-        parts["bbox"] = _bbox_state(meta, query["bbox"])
     if "formats" in query:
         parts["formats"] = _group_state(format_of, *query["formats"])
     if "extensions" in query:

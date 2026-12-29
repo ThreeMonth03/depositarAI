@@ -23,11 +23,7 @@ from depositarai.conditions.index_fields import (
     VERSION,
     validate_bundle_id,
 )
-from depositarai.conditions.query import (
-    compile_filters,
-    map_bounds,
-    validate_conditions,
-)
+from depositarai.conditions.query import compile_filters, map_bounds
 
 
 @lru_cache(maxsize=32)
@@ -139,9 +135,6 @@ def condition_filter(
 
     The choices have no filter here. See index.outside_choices for them.
     """
-    validate_conditions(conditions)
-    if "bbox" in conditions:
-        raise ValueError("geographic index filtering not enabled")
     outside = _translate(
         compile_filters(
             conditions, format_keys=format_keys, title_periods=title_periods
