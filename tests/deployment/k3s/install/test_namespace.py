@@ -86,6 +86,15 @@ def test_one_folder_serves_one_site(machine, folder, file):
     }
 
 
+def test_a_stopped_claim_leaves_a_mark_before_writing_to_the_cluster(tmp_path):
+    def stop(*args):
+        assert (tmp_path / "mark").read_text() == "new"
+        raise RuntimeError
+
+    with patch.object(namespace, "_store", stop), pytest.raises(RuntimeError):
+        namespace._claim(tmp_path, "label", None, "new")
+
+
 def test_a_new_cluster_gets_the_old_passwords(machine, folder, file):
     """k3s lost its database, and the person said so."""
     installed(file)
@@ -109,6 +118,8 @@ def test_a_new_folder_takes_a_namespace_only_if_the_person_says_so(
     assert "has things of others" in refused(file, machine)
     private_text(folder / "mark", "new")
     installed(file)
+    labels = machine.objects["namespace", "depositarai"]["metadata"]["labels"]
+    assert (folder / "mark").read_text() == labels[FOLDER_LABEL]
     assert ("secret", "password-of-the-old-site") in machine.objects
 
 
