@@ -13,36 +13,23 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from depositarai import site
-from depositarai.api.conversation.wire.turn_replies import TurnResponse
-from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import (
     CHARGED_HEADER,
     SEARCH_CAPACITY,
     SEARCH_WAITING,
-    Busy,
     ConcurrencyLimit,
 )
-from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.app_events import (
     AppEventSink,
-    TurnEvent,
     configured_events,
-    observe_turn,
 )
 from depositarai.http_server.application import (
     Application,
     application,
     route_classes,
 )
-from depositarai.http_server.body import TURN_HEADER
-from depositarai.http_server.request_audit import (
-    mark_refusal,
-)
 from depositarai.http_server.views import APIView
-from depositarai.query_text import message_refusal
-from depositarai.trace.contract import (
-    CaptureChoice,
-)
+from depositarai.trace.contract import CaptureChoice
 from depositarai.trace.limits import TraceLimits
 from depositarai.trace.worker import TraceSink
 
@@ -55,7 +42,6 @@ from .identity import (
 )
 from .interactions import (
     BrowserInteraction,
-    interaction_proofs,
     record_interaction,
 )
 from .overview import (
@@ -71,28 +57,20 @@ from .public_reply import (
     public_reply,
 )
 from .session_status import (
-    add_turn_metadata,
-    admission_keys,
     change_session,
-    has_catalog_total,
-    read_attempt,
     session_status,
     session_token,
 )
 from .sessions import (
-    SavedReply,
-    Session,
     SessionError,
     Sessions,
-    encode_session,
 )
 from .settings import WebSettings
 from .site_notice import public_notice
 from .stores import capture_store, session_store
 from .trace import SearchTrace, open_shared_session, utc_now
-from .turn import send_turn_and_update_session
-from .upstream import Upstream, turn_budget
-from .user_turn import UserConditionTurn, UserTurn, upstream_turn, user_turn
+from .turn import observe_website_turn
+from .upstream import Upstream
 
 # The API's waiting line is the only queue. This cap only keeps open turn
 # requests well below the API server's 16 connections; with room for every
@@ -163,222 +141,6 @@ class WebsiteView(APIView):
         if isinstance(exc, MethodNotAllowed):
             return problem(405, "method_not_allowed")
         raise exc
-
-
-def _may_search_anyway(
-    session: Session, payload: UserTurn, result: dict[str, Any]
-):
-    """The API searches a refused question only before the first search."""
-    if result["status"] != "rejected":
-        return False
-    if result["reason"] == "distress":
-        return payload.version == 0
-    return result["reason"] == "off_topic" and not session.state.has_search
-
-
-def _record_turn(
-    response: WebsiteResponse,
-    session: Session,
-    sessions: Sessions,
-    attempt: tuple[int, str, bool] | None,
-    revision: str,
-    payload: UserTurn | UserConditionTurn,
-    upstream_result: TurnResponse | None,
-    *,
-    operator: bool,
-    count_snapshot: tuple[str, str] | None,
-):
-    if response.status_code != 200 or upstream_result is None:
-        return
-    result = response.data["result"]
-    if isinstance(payload, UserTurn) and _may_search_anyway(
-        session, payload, result
-    ):
-        result["search_anyway"] = sessions.search_anyway_token(
-            session,
-            payload.query,
-            judged=not upstream_result.log_without_question,
-        )
-    if session.version == payload.version:
-        if attempt is not None and result["reason"] == "distress":
-            # The reply is fixed. Keep neither the question nor the state,
-            # which the reader can take from the unchanged conversation.
-            fields = (
-                "status",
-                "reason",
-                "message",
-                "notice_details",
-                "search_anyway",
-                "timing_ms",
-                "notices",
-                "search",
-            )
-            session.help_reply = (
-                attempt[1],
-                SavedReply(
-                    revision=revision,
-                    result={k: result[k] for k in fields if k in result},
-                    context_used=response.data["context_used"],
-                ),
-            )
-        add_turn_metadata(
-            response, session, sessions, revision, operator=operator
-        )
-        return  # Nothing was committed, so there is no turn to rate.
-    response.data["interaction"] = interaction_proofs(session, result)
-    session.last_attempt = attempt[1] if attempt is not None else None
-    session.saved_reply = (
-        SavedReply(
-            revision=revision,
-            result=result,
-            context_used=response.data["context_used"],
-            catalog_record_id=upstream_result.catalog_record_id,
-            count_snapshot=count_snapshot,
-        )
-        if attempt is not None
-        else None
-    )
-    if session.history:
-        # Publish only versions that fit in the actual committed record.
-        encode_session(session)
-    add_turn_metadata(response, session, sessions, revision, operator=operator)
-
-
-def _event_result(event: TurnEvent, response: WebsiteResponse):
-    event.http_status = response.status_code
-    if response.status_code == 200:
-        event.turn_version = response.data["version"]
-    elif event.status != "unavailable":
-        event.status = "error"
-        event.reason = response.data["error"]["code"]
-
-
-async def _turn(
-    payload: UserTurn | UserConditionTurn,
-    request: Request,
-    upstream: Upstream,
-    sessions: Sessions,
-    admission: Sessions,
-    slots: ConcurrencyLimit,
-    trace: SearchTrace,
-    revision: str,
-    event: TurnEvent,
-):
-    header = request.headers.get(TURN_HEADER)
-    attempt = read_attempt(header) if header is not None else None
-    if attempt is not None and attempt[0] != payload.version:
-        return problem(422, "invalid_request")
-    context = {"reference_time": utc_now(), "timezone": payload.timezone}
-    try:
-        normalize_context(context)
-    except ValueError:
-        return problem(422, "invalid_timezone")
-    network = request.scope["state"]["access"].network
-    try:
-        async with slots.claim(public=network is not None):
-            async with (
-                turn_budget(),
-                sessions.turn(
-                    session_token(request),
-                    payload.version,
-                    request.scope["state"]["owner"],
-                    attempt=attempt[1] if attempt is not None else None,
-                    protect_attempt=attempt is not None and attempt[2],
-                ) as session,
-            ):
-                event.session_id = sessions.event_session_id(session)
-                turn = upstream_turn(payload, session, sessions, context)
-                event.scope_override = getattr(turn, "scope_override", False)
-                # The API chooses the kind of answer. Bracket recoverable
-                # questions with the catalog and withdrawal identities.
-                # The turn uses the first reply for its contract too.
-                before = (
-                    await upstream.catalog_snapshot()
-                    if attempt
-                    and (isinstance(turn, TurnRequest) or turn.count_selection)
-                    else None
-                )
-                response, upstream_result = await send_turn_and_update_session(
-                    turn,
-                    session,
-                    upstream,
-                    trace,
-                    context,
-                    score_session=sessions.score_session(session),
-                    event=event,
-                    **admission_keys(request, session, admission),
-                )
-                count_snapshot = None
-                if (
-                    before is not None
-                    and has_catalog_total(response.data.get("result", {}))
-                    and before == await upstream.catalog_snapshot()
-                ):
-                    count_snapshot = before
-                _record_turn(
-                    response,
-                    session,
-                    sessions,
-                    attempt,
-                    revision,
-                    payload,
-                    upstream_result,
-                    count_snapshot=count_snapshot,
-                    operator=request.scope["state"].get("operator", False),
-                )
-            return response
-    except Busy:
-        return problem(429, "busy")
-
-
-async def _observe_website_turn(
-    request: Request,
-    upstream: Upstream,
-    sessions: Sessions,
-    admission: Sessions,
-    slots: ConcurrencyLimit,
-    trace: SearchTrace,
-    revision: str,
-    events: AppEventSink | None,
-):
-    data: Any = request.data
-    try:
-        payload = user_turn(data)
-    except ValidationError:
-        reason = message_refusal(data)
-        mark_refusal(reason)
-        if reason == "query invisible characters":
-            # Nobody can find such a character without being told.
-            return problem(422, "invisible_characters")
-        raise
-    except SessionError as error:
-        mark_refusal(error.code)
-        raise
-    with observe_turn(
-        events,
-        request.scope["state"]["request_id"],
-        data.get("query"),
-        require_session=True,
-    ) as event:
-        try:
-            response = await _turn(
-                payload,
-                request,
-                upstream,
-                sessions,
-                admission,
-                slots,
-                trace,
-                revision,
-                event,
-            )
-        except SessionError as error:
-            response = problem(error.status, error.code)
-        _event_result(event, response)
-        if event.session_id is None and event.reason is not None:
-            # The line of a turn needs its conversation.
-            mark_refusal(event.reason)
-        return response
 
 
 def _lifecycle(
@@ -698,7 +460,7 @@ def create_app(
         public_reply: ClassVar[dict[str, str]] = {"POST": "turn"}
 
         async def post(self, request: Request):
-            response = await _observe_website_turn(
+            response = await observe_website_turn(
                 request,
                 upstream,
                 backend(request),

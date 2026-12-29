@@ -71,7 +71,7 @@ class TurnFixture(unittest.TestCase):
 
     def use_conversation_engine(self, **settings: Any):
         clock = patch(
-            "depositarai.website_backend.app.utc_now",
+            "depositarai.website_backend.turn.utc_now",
             return_value="2026-09-18T00:00:00Z",
         )
         clock.start()

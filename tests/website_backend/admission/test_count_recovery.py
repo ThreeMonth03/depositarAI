@@ -18,9 +18,10 @@ from depositarai.api.shared.config import Settings
 from depositarai.http_server.app_events import TurnEvent
 from depositarai.trace.worker import TraceSink
 from depositarai.website_backend import upstream as api
-from depositarai.website_backend.app import _turn, create_app
+from depositarai.website_backend.app import create_app
 from depositarai.website_backend.session_status import _can_replay
 from depositarai.website_backend.trace import SearchTrace
+from depositarai.website_backend.turn import _turn
 from depositarai.website_backend.upstream import Upstream
 from depositarai.website_backend.user_turn import user_turn
 from tests.support.dataset_fixtures import (
