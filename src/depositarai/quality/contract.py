@@ -11,6 +11,7 @@ from typing import Any
 from depositarai.api.conversation.wire.turn_replies import Reason
 from depositarai.api.retrieval.card_fields import bounded_text
 from depositarai.catalog.choices import CATALOG_FIELDS
+from depositarai.catalog.policy import SHA256_RE
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import validate_conditions
 from depositarai.query_text import checked_query
@@ -169,7 +170,7 @@ def _relevance_review(value: Any):
         type(value) is not dict
         or set(value) != {"catalog_manifest_sha256", "judgments"}
         or type(value["catalog_manifest_sha256"]) is not str
-        or not re.fullmatch(r"[0-9a-f]{64}", value["catalog_manifest_sha256"])
+        or not SHA256_RE.fullmatch(value["catalog_manifest_sha256"])
         or type(value["judgments"]) is not dict
         # A review can cover both lists of up to 20 cards each.
         or len(value["judgments"]) > 40

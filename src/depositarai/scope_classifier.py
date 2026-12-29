@@ -19,6 +19,7 @@ from typing import (
     Union,
 )
 
+from depositarai.catalog.policy import SHA256_RE
 from depositarai.catalog.query import MAX_QUERY_BYTES, MAX_QUERY_CHARS
 from depositarai.model_policy import (
     MAX_REQUEST_BYTES,
@@ -57,9 +58,6 @@ CONTEXT_RESERVE_TOKENS = 512
 
 
 CHAT_TEMPLATE_OVERHEAD_TOKEN_BOUND = 256
-
-
-_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 _SCOPE_SYSTEM_PROMPT = (
@@ -354,7 +352,7 @@ class OllamaScopeClassifier:
             or parsed.fragment
         ):
             raise RuntimeError("fixed Ollama origin is outside loopback")
-        if _DIGEST_RE.fullmatch(self.model_digest) is None:
+        if SHA256_RE.fullmatch(self.model_digest) is None:
             raise RuntimeError("fixed Ollama model digest is malformed")
 
     def _remaining(self, started: float) -> float:

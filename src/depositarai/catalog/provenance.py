@@ -1,9 +1,9 @@
 """Check private extraction records against their public resource cards."""
 
-import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .policy import SHA256_RE
 from .resources import (
     MAX_EXCERPT_CHARS,
     MAX_INDEX_TEXT_CHARS,
@@ -13,7 +13,6 @@ from .resources import (
     validate_resource_context,
 )
 
-_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _ENRICHMENT_FIELDS = {
     "context",
     "index_text",
@@ -28,7 +27,7 @@ _ENRICHMENT_FIELDS = {
 
 
 def _sha256(value: Any) -> str:
-    if type(value) is not str or _SHA256.fullmatch(value) is None:
+    if type(value) is not str or SHA256_RE.fullmatch(value) is None:
         raise ValueError("invalid resource provenance digest")
     return value
 
