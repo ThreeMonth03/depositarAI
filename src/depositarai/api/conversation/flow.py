@@ -313,10 +313,10 @@ def _entries(steps: dict[str, PlacedPiece], links: Mapping[str, Any]):
         steps[name] = step._replace(entries=(*step.entries, port))
 
 
-def _check_message(steps: dict[str, PlacedPiece]):
+def _check_plans(steps: dict[str, PlacedPiece]):
+    """Keep counts apart from ordinary plans, and see if one can retry."""
     # Steps import this module to declare their inputs and outputs.
     from .actions import ApplyPlan
-    from .message import Judged
     from .planning import CountCatalog, NoPlan, PlanSearch
 
     for index, (name, step) in enumerate(steps.items(), 2):
@@ -339,6 +339,12 @@ def _check_message(steps: dict[str, PlacedPiece]):
                 for port in ("no_count", "search_words")
             )
 
+
+def _check_message(steps: dict[str, PlacedPiece]):
+    from .message import Judged
+    from .planning import NoPlan
+
+    _check_plans(steps)
     judged = any(Judged in s.piece.Output.values() for s in steps.values())
     plain = [
         _destination(name, row)

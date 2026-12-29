@@ -368,6 +368,26 @@ def _is_location(text: str, place: _Place, *, record: bool) -> bool:
     )
 
 
+def _file_fields(
+    resource: Mapping[str, Any], *, summary: bool
+) -> Iterable[Evidence]:
+    key = resource.resource_id if isinstance(resource, Preview) else None
+    if not summary:
+        yield Evidence("filename", resource.get("name", ""), key)
+    elif not isinstance(resource, Preview):
+        yield Evidence(None, resource.get("name", ""))
+    if description := resource.get("description"):
+        yield description_evidence(resource, description)
+    columns = (
+        resource.all_columns
+        if isinstance(resource, Preview)
+        else resource.get("columns", ())
+    )
+    for column in columns:
+        yield Evidence("column", column, key)
+    yield Evidence("excerpt", resource.get("excerpt", ""), key)
+
+
 def _place_fields(record: Mapping[str, Any]) -> Iterable[Evidence]:
     if isinstance(record, SummaryRecord):
         yield from record.place_fields
@@ -377,22 +397,9 @@ def _place_fields(record: Mapping[str, Any]) -> Iterable[Evidence]:
         yield Evidence("publisher", record.get("organization", ""))
         for tag in record.get("tags", ()):
             yield Evidence(None, tag)
+    summary = isinstance(record, SummaryRecord)
     for resource in record.get("resources", ()):
-        key = resource.resource_id if isinstance(resource, Preview) else None
-        if not isinstance(record, SummaryRecord):
-            yield Evidence("filename", resource.get("name", ""), key)
-        elif not isinstance(resource, Preview):
-            yield Evidence(None, resource.get("name", ""))
-        if description := resource.get("description"):
-            yield description_evidence(resource, description)
-        columns = (
-            resource.all_columns
-            if isinstance(resource, Preview)
-            else resource.get("columns", ())
-        )
-        for column in columns:
-            yield Evidence("column", column, key)
-        yield Evidence("excerpt", resource.get("excerpt", ""), key)
+        yield from _file_fields(resource, summary=summary)
 
 
 def _covers(claim: _Place, source: _Place) -> bool:
