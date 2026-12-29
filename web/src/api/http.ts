@@ -92,10 +92,10 @@ export async function fetchApi(
 
 export async function request<T>(
   path: string,
-  body?: unknown,
-  token?: string,
-  method = "POST",
-  timeoutMs = REQUEST_TIMEOUT_MS,
+  body: unknown,
+  token: string | undefined,
+  method: string,
+  timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetchApi(

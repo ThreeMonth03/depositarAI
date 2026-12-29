@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 
+import { inDistress, overviewSources } from "../api/decode-replies";
 import type { ReportInteraction, Session } from "../api/endpoints";
 import { reportInteraction } from "../api/endpoints";
-import { inDistress, overviewSources } from "../api/turn";
 import type { PublicTurnReply as Reply } from "../generated/public-types";
 import type { LocalizedText } from "../locale";
 import type { Attempt, NewAttempt } from "./attempt";
 import type { ResultExportSnapshot } from "./export";
 import { createResultExport } from "./export";
-import type { SearchMessage } from "./messages";
+import { lastSearchReply, type SearchMessage } from "./messages";
 import { isValueSearch } from "./notices";
 import { useOverviews } from "./overview";
-import type { resumeSearch } from "./resume-after-reload";
+import type { ResumedSearch } from "./resume-after-reload";
 import { useSharedSearch } from "./shared-search";
 import {
   manualEdit,
@@ -34,7 +34,7 @@ function removedBox(
     result.state.place
   )
     return undefined;
-  const previous = messages.filter(({ result: turn }) => turn?.search).at(-1);
+  const previous = lastSearchReply(messages);
   if (previous?.result?.state.topic !== result.state.topic) return undefined;
   // The reply to an edit in the filter bar doesn't list what it changed.
   const { place } = previous.result.state;
@@ -88,13 +88,17 @@ export function useConversation() {
     setConversation((prev) => ({ ...prev, messages: change(prev.messages) }));
   }
 
-  const { trace, recording } = useSharedSearch(isOpen);
-  const overviews = useOverviews(isOpen, (id, overview) => {
+  function changeMessage(id: string, change: Partial<SearchMessage>) {
     changeMessages((prev) =>
       prev.map((message) =>
-        message.id === id ? { ...message, overview } : message,
+        message.id === id ? { ...message, ...change } : message,
       ),
     );
+  }
+
+  const { trace, recording } = useSharedSearch(isOpen);
+  const overviews = useOverviews(isOpen, (id, overview) => {
+    changeMessage(id, { overview });
   });
 
   /** A session that ended never comes back, and the next one is a new object. */
@@ -110,9 +114,7 @@ export function useConversation() {
     setConversation((prev) => emptyConversation(prev.epoch + 1));
   }
 
-  function restore(
-    saved: NonNullable<Awaited<ReturnType<typeof resumeSearch>>>,
-  ) {
+  function restore(saved: ResumedSearch) {
     const { session, searches, expiresAt, reply, topK } = saved;
     const opened = { session, expiresAt, extensions: saved.extensions };
     activeExport.current = null;
@@ -340,6 +342,7 @@ export function useConversation() {
     restore,
     start,
     ask,
+    changeMessage,
     changeMessages,
     applyReply,
     missing,

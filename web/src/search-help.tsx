@@ -5,10 +5,11 @@ import { flushSync } from "react-dom";
 import type { Access } from "./api/endpoints";
 import { helpFor } from "./help/facts";
 import { examplesFor, useMessages, usesTaiwan } from "./locale";
+import { followHere } from "./plain-click";
 import { restoreCard, visibleCard } from "./search-position";
 import { siteHref } from "./site-chrome";
 import { siteFeaturesOf } from "./site-features";
-import { followHere, TabbedPage, tabSteps } from "./tabbed-page";
+import { TabbedPage, tabSteps } from "./tabbed-page";
 
 const helpPath = "/help";
 const movedChapters: Record<string, string> = {

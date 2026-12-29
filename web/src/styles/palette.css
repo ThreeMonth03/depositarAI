@@ -31,7 +31,6 @@
 
   --canvas: #f7f9f7;
   --home-glow: #ddf5e9;
-  --logo-surface: transparent;
   --surface: #fff;
   --tint: #eaf3ee;
   --subtle: #eef2ef;
@@ -39,12 +38,12 @@
   --muted: #565e5a;
   --line: #d9dedb;
   --line-strong: #757e7a;
+  /* --accent colors links and marks, and --action the main buttons. */
   --accent: #086e47;
-  --action: #086e47;
+  --action: var(--accent);
   --action-hover: #0b5235;
   --on-action: #fff;
   --unconfirmed: #b07015;
-  --warning-bg: #fbf1df;
   --warning-ink: #745019;
   --error-bg: #fcf0ed;
   --error-ink: #8a3027;
@@ -64,11 +63,9 @@
     --line: #3d4440;
     --line-strong: #7f8983;
     --accent: #6bcf9d;
-    --action: #6bcf9d;
     --action-hover: #99e5bc;
     --on-action: #102a1e;
     --unconfirmed: #d89a44;
-    --warning-bg: #3b3121;
     --warning-ink: #f3cd89;
     --error-bg: #422c27;
     --error-ink: #ffc2b5;

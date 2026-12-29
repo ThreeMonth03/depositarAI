@@ -4,7 +4,10 @@ import { getMessages } from "../src/locale";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { missingDatasetLink } from "../src/search/missing-dataset-link";
-import { results } from "./english-fixture";
+import { privateAccess } from "./access-fixture";
+import { ask } from "./ask";
+import { fixture, reply, results } from "./english-fixture";
+import { serveAccess } from "./fixture-replies";
 
 test("a missing dataset report names the catalog and the search", () => {
   const data_version = "data-" + "a".repeat(24);
@@ -34,14 +37,6 @@ test("a missing dataset report names the catalog and the search", () => {
     ]);
   }
   expect(missingDatasetLink(weak, undefined)).toBeUndefined();
-  for (const warning of [
-    "file_browse_verification_unavailable",
-    "condition_filter_unavailable",
-  ] as const) {
-    expect(
-      missingDatasetLink({ ...empty, warnings: [warning] }, email),
-    ).toBeUndefined();
-  }
   expect(
     missingDatasetLink(weak, ["a", "example.test?bcc=x"].join("@")),
   ).toBeUndefined();
@@ -58,3 +53,40 @@ test("a missing dataset report names the catalog and the search", () => {
     missingDatasetLink({ ...weak, relevant_count: null }, email),
   ).toBeUndefined();
 });
+
+for (const omitted of [false, true])
+  test(`weaker results ${omitted ? "without a filter don’t " : ""}invite a report`, async ({
+    page,
+  }) => {
+    const list = results({
+      data_version: "data-" + "a".repeat(24),
+      relevant_count: 0,
+    });
+    if (omitted)
+      list.notices = [
+        {
+          code: "conditions_omitted",
+          params: { labels: [{ kind: "literal", value: "soon" }] },
+        },
+      ];
+    await fixture(page, (route) => reply(route, list));
+    await serveAccess(page, {
+      ...privateAccess,
+      trace_policy: {
+        available: false,
+        consent_version: "search-trace-v3",
+        retention_days: 3,
+        operator: {
+          name: "Library",
+          email: ["help", "example.test"].join("@"),
+        },
+      },
+    });
+    await page.goto("/?lang=en");
+    await ask(page, "River temperatures");
+    const answer = page.locator(".message.assistant");
+    await expect(answer.locator(".result-card").first()).toBeVisible();
+    await expect(answer.locator('a[href^="mailto:"]')).toHaveCount(
+      omitted ? 0 : 1,
+    );
+  });

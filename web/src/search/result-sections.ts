@@ -11,7 +11,7 @@ function keywordOnly(search: Search) {
 }
 
 /** Whether something broke. A filter that the site doesn't have is no failure. */
-function partFailed(search: Search, result?: TurnResult) {
+function hasFailure(search: Search, result?: TurnResult) {
   return (
     search.warnings.includes("file_browse_verification_unavailable") ||
     search.warnings.includes("condition_filter_unavailable") ||
@@ -22,20 +22,27 @@ function partFailed(search: Search, result?: TurnResult) {
   );
 }
 
-export function incompleteSearch(search: Search, result?: TurnResult) {
-  return (
-    partFailed(search, result) ||
-    Boolean(
-      result?.notices?.some(
-        (notice) =>
-          // Without an exclusion the list could only have been longer.
-          (hasNoticeCode(notice, "conditions_omitted") &&
-            notice.params.labels.some(({ kind }) => kind !== "excluded")) ||
-          hasNoticeCode(notice, "place_exclusion_unapplied"),
-      ),
-    )
+function omitsConditions(result?: TurnResult) {
+  return Boolean(
+    result?.notices?.some(
+      (notice) =>
+        // Without an exclusion the list could only have been longer.
+        (hasNoticeCode(notice, "conditions_omitted") &&
+          notice.params.labels.some(({ kind }) => kind !== "excluded")) ||
+        hasNoticeCode(notice, "place_exclusion_unapplied"),
+    ),
   );
 }
+
+/** Whether a part of the search broke, and whether its list is incomplete. */
+function shortcomings(search: Search, result?: TurnResult) {
+  const partFailed = hasFailure(search, result);
+  return { partFailed, incomplete: partFailed || omitsConditions(result) };
+}
+
+/** Whether a dataset stands below those that surely fit the question. */
+export const isWeakMatch = (index: number, relevant: number | null) =>
+  relevant !== null && index >= relevant;
 
 function filtersByArea(search: Search) {
   const place = search.applied_conditions?.place;
@@ -136,12 +143,12 @@ export function resultSections(
   const unknownLocationCount = mapArea
     ? countUnknownPlaces(cards, duplicates)
     : 0;
-  const incomplete = incompleteSearch(search, result);
+  const { partFailed, incomplete } = shortcomings(search, result);
   return {
     conditioned,
     keywordOnly: keywordOnly(search),
     incomplete,
-    partFailed: partFailed(search, result),
+    partFailed,
     checkFailed: cards.length === 0 && incomplete,
     canReword: canReword(search, incomplete, result),
     ...emptyState(search, conditioned, incomplete, hasRemoval, result),

@@ -16,6 +16,11 @@ import type { ConditionChip } from "./condition-editor";
 import { getLocale, getMessages } from "./locale";
 import { areaLabel, boxCoordinates, isAreaPreference } from "./map-area";
 
+type Filters = Pick<
+  SearchState,
+  "time" | "formats" | "extensions" | CatalogField
+>;
+
 const languageNames = new Map<string, Intl.DisplayNames>();
 
 export function valueLabel(field: CatalogField, value: string): string {
@@ -240,10 +245,7 @@ function placeConditionLabel(place?: string | null): string | undefined {
 }
 
 export function conditionChips(
-  conditions: Pick<
-    SearchState,
-    "time" | "formats" | "extensions" | (typeof catalogFields)[number]
-  > & { place?: string | null },
+  conditions: Filters & { place?: string | null },
 ) {
   const m = getMessages();
   const chips: SearchConditionChip[] = [];
@@ -335,7 +337,7 @@ function unappliedChips(result: TurnResult) {
 }
 
 function catalogChips(
-  state: Pick<SearchState, (typeof catalogFields)[number]>,
+  state: Pick<SearchState, CatalogField>,
 ): SearchConditionChip[] {
   return catalogFields.flatMap((field) =>
     (["include", "exclude"] as const).flatMap((side) => {
@@ -452,12 +454,7 @@ export function wantedLabel(
     .join(getMessages().listSeparator);
 }
 
-export function stateParts(
-  state: Pick<
-    SearchState,
-    "time" | "formats" | "extensions" | (typeof catalogFields)[number]
-  >,
-): string[] {
+export function stateParts(state: Filters): string[] {
   const parts = state.time ? [timeLabel(state.time)] : [];
   for (const group of ["formats", "extensions"] as const) {
     const filter = state[group];

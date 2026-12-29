@@ -112,22 +112,16 @@ function isUnsent({ isDraft, original, ...question }: Alternate) {
   return isDraft || !original || !isSameQuestion(question, original);
 }
 
-/** A new submission replaces the previous question. Only the newest
- * unsent text can survive it, even when the visitor has switched boxes.
+/** The newest unsent text beside a question that is sent, even when the
+ * visitor has switched boxes.
  */
-export function questionTexts(
+export function unsentText(
   box: Question,
   alternate: Alternate | null,
   sent: Question,
-  submitting = false,
-) {
-  const typed = box.text && !isSameQuestion(box, sent) ? box : undefined;
-  const behind =
-    alternate && isUnsent(alternate) && !isSameQuestion(alternate, sent)
-      ? { text: alternate.text, agent: alternate.agent }
-      : undefined;
-  const draft = typed ?? behind;
-  if (submitting) return { box: draft, alternate: null };
-  if (!draft) return { box: sent, alternate: null };
-  return { box: draft, alternate: previousQuestion(sent) };
+): Question | undefined {
+  if (box.text && !isSameQuestion(box, sent)) return box;
+  return alternate && isUnsent(alternate) && !isSameQuestion(alternate, sent)
+    ? { text: alternate.text, agent: alternate.agent }
+    : undefined;
 }

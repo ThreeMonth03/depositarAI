@@ -7,7 +7,11 @@ import type { Messages } from "../locale-zh-tw";
 import { isAreaPreference } from "../map-area";
 import { hasChangedConditions, resultChips } from "../result-conditions";
 import type { NewAttempt } from "./attempt";
-import { type SearchMessage, searchOfVersion } from "./messages";
+import {
+  lastSearchReply,
+  type SearchMessage,
+  searchOfVersion,
+} from "./messages";
 import { isValueSearch } from "./notices";
 import { questionFromFilters } from "./question-from-filters";
 import { questionWithoutQuotes } from "./question-texts";
@@ -29,11 +33,12 @@ export type ResultView = {
   replaced: boolean;
   previousId?: string;
   nextId?: string;
-  summaryLink?: { href: string };
+  summaryLink?: string;
   announce: boolean;
   canRetry: boolean;
   showMore: boolean;
-  canChoosePlace: boolean;
+  /** Whether it came with the newest reply, which holds the conditions. */
+  isLatestReply: boolean;
 };
 
 function canRequestSummary(overview: SearchMessage["overview"]) {
@@ -50,7 +55,7 @@ export function overviewAnchor(id: string) {
 function summaryLink({ overview, id }: SearchMessage) {
   if (overview?.state !== "ready" || !overview.sentences.length)
     return undefined;
-  return { href: "#" + overviewAnchor(id) };
+  return "#" + overviewAnchor(id);
 }
 
 function announceSummary(message: SearchMessage, announcing?: SearchMessage) {
@@ -88,13 +93,13 @@ function topicOf({ state, status }: TurnResult, question = "") {
 
 function resultFilters(
   result: ResultView["result"],
-  conditionTurn?: SearchMessage,
+  latestReply?: SearchMessage,
   question?: string,
 ) {
   const { search } = result;
   const editor =
-    conditionTurn?.conditionEditor && conditionTurn.result
-      ? conditionTurn
+    latestReply?.conditionEditor && latestReply.result
+      ? latestReply
       : undefined;
   const { chips, appliedCount } = resultChips(
     result,
@@ -115,13 +120,13 @@ function resultFilters(
 function resultDetails(
   result: ResultView["result"],
   current: boolean,
-  conditionTurn?: SearchMessage,
+  latestReply?: SearchMessage,
   question?: string,
   typed?: string,
 ) {
   const filters = resultFilters(
     result,
-    current ? conditionTurn : undefined,
+    current ? latestReply : undefined,
     typed,
   );
   const { choices, topicOnlyOffer } = filters.relaxChoices;
@@ -163,11 +168,10 @@ function resultView(
   replaced: boolean,
   visible: boolean,
   announcing: SearchMessage | undefined,
-  conditionTurn: SearchMessage | undefined,
+  latestReply: SearchMessage | undefined,
 ): ResultView {
   const { search, status } = result;
-  const link = visible ? summaryLink(message) : undefined;
-  const canChoosePlace = message === conditionTurn;
+  const isLatestReply = message === latestReply;
   const wording = editWording(message, result);
   return {
     result,
@@ -175,18 +179,18 @@ function resultView(
     ...resultDetails(
       result,
       current,
-      conditionTurn,
+      latestReply,
       wording.editQuestion,
       message.question,
     ),
     ...wording,
     current,
     replaced,
-    summaryLink: link,
+    summaryLink: visible ? summaryLink(message) : undefined,
     announce: current && announceSummary(message, announcing),
     canRetry: current && canRequestSummary(message.overview),
-    showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),
-    canChoosePlace,
+    showMore: isLatestReply && status === "ok" && canLoadMore(message, search),
+    isLatestReply,
   };
 }
 
@@ -223,7 +227,8 @@ export function selectTurns(
   const announcing = latest?.superseded ? undefined : latest;
   const newestFirst = [...messages].reverse();
   const latestResult = newestFirst.find((item) => item.result?.search);
-  const conditionTurn = newestFirst.find((item) => item.role === "assistant");
+  // Only its filters can change. It can also be a text without a list.
+  const latestReply = newestFirst.find((item) => item.role === "assistant");
   let replaced = false;
   for (const message of newestFirst) {
     const { id, result } = message;
@@ -236,7 +241,7 @@ export function selectTurns(
       replaced,
       !replaced && (current || openResults.has(id)),
       announcing,
-      conditionTurn,
+      latestReply,
     );
     results.set(id, view);
     // Load more replaces the preceding list, even if it was open.
@@ -249,7 +254,7 @@ export function selectTurns(
     latestQuestion: editableQuestion(newestFirst),
     announcing,
     latestResult,
-    conditionTurn,
+    latestReply,
     results,
   };
 }
@@ -326,7 +331,7 @@ export function originalQuestion(
 
 function searchSource(messages: SearchMessage[], edit: ConditionEdit) {
   if (edit.op === "restore") return searchOfVersion(messages, edit.version);
-  return previousSearch(messages);
+  return lastSearchReply(messages);
 }
 
 export function manualEdit(messages: SearchMessage[], edit?: ConditionEdit) {
@@ -350,10 +355,6 @@ export function searchNeedsHelp(
   return !!source && searchHasHelp(source);
 }
 
-function previousSearch<T extends { result?: TurnResult }>(messages: T[]) {
-  return messages.filter((message) => message.result?.search).at(-1);
-}
-
 /** Load more keeps the change summary and compares cards with the same list. */
 export function repeatResult(
   messages: { result?: TurnResult }[],
@@ -361,7 +362,7 @@ export function repeatResult(
   edit?: ConditionEdit,
 ): Pick<SearchMessage, "expandedResults"> & { result: TurnResult } {
   if (edit?.op !== "repeat") return { result };
-  const previous = previousSearch(messages)?.result;
+  const previous = lastSearchReply(messages)?.result;
   const shown = { changes: previous?.changes, ...result };
   if (result.status !== "ok") return { result: shown };
   return { result: shown, expandedResults: expansion(previous, result) };

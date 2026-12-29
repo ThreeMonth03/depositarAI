@@ -1,8 +1,8 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { decodeReply } from "../src/api/decode-replies";
 import type { Reply } from "../src/api/endpoints";
-import { decodeReply } from "../src/api/turn";
 import { newSession } from "./access-fixture";
 import { ask, searchEnded } from "./ask";
 import {

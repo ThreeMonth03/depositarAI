@@ -1,7 +1,6 @@
 import type { TurnResult } from "../api/endpoints";
 import { shortReference } from "../api/errors";
 import { getMessages } from "../locale";
-import { incompleteSearch } from "./result-sections";
 
 type Search = NonNullable<TurnResult["search"]>;
 
@@ -11,7 +10,6 @@ export function missingDatasetLink(
   email?: string,
   requestId?: string,
 ) {
-  if (incompleteSearch(search)) return undefined;
   if (search.cards.length && search.relevant_count !== 0) return undefined;
   if (!email || !/^[\w.+-]+@[\w.-]+$/.test(email)) return undefined;
   const version = search.data_version;

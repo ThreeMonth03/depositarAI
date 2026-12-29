@@ -4,41 +4,29 @@ import limits from "./generated/limits";
 import * as help from "./help/en";
 import type { HelpFacts } from "./help/facts";
 import { helpPage } from "./help/facts";
+import { datasets } from "./locale-en/datasets";
+import { filters } from "./locale-en/filters";
+import { map } from "./locale-en/map";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
 
-const secondFormat = new Intl.NumberFormat("en", {
-  style: "unit",
-  unit: "second",
-  unitDisplay: "long",
-});
-
 const restoreSearch = "Go back to this search";
 const undoChange = "Undo";
 const retrySearch = "Try this search again";
 
-function retryDuration(value: number) {
+function retryHint(value: number) {
   const divisor = value < 60 ? 1 : value < 3600 ? 60 : 3600;
   const unit = divisor === 3600 ? "hour" : divisor === 60 ? "minute" : "second";
-  return inUnit("en", Math.ceil(value / divisor), unit);
-}
-
-function retryHint(value: number) {
-  return ` Try again in about ${retryDuration(value)}.`;
+  const duration = inUnit("en", Math.ceil(value / divisor), unit);
+  return ` Try again in about ${duration}.`;
 }
 
 function noticePeriod(value: string) {
   const [start, end = start] = value.split(" ");
   return start === end ? start : `${start}–${end}`;
 }
-
-/** "Added CSV", but "Added: Excludes ZIP", which is no name. */
-const named = (label: string) =>
-  /\b(?:Excludes|From|Has|Lists|Through)\b/.test(label)
-    ? `: ${label}`
-    : ` ${label}`;
 
 // A notice never names the site.
 const texts = () => en("", "");
@@ -112,144 +100,37 @@ const notices: NoticeCatalog = {
 const en = (site: string, siteTitle: string): Messages => ({
   siteName: site,
   siteTitle,
+  ...datasets,
+  ...filters,
+  ...map,
   notices,
   catalogSources: "Catalog sources",
-  csvColumns: (n: number) => `${String(n)} ${n === 1 ? "column" : "columns"}`,
-  namesShown: (n: number, partial?: boolean) =>
-    `${partial ? "Only " : ""}${String(n)} ${n === 1 ? "name" : "names"} shown`,
-  showColumns: (shown: number, total?: number) =>
-    total === undefined
-      ? `Show ${String(shown)} column ${shown === 1 ? "name" : "names"}`
-      : shown === total
-        ? `Show all columns (${String(total)})`
-        : `Show ${String(shown)} of ${String(total)} columns`,
-  readCsv: "How to read this file",
-  csvSeparators: { ",": "comma", ";": "semicolon", "\t": "tab" },
-  csvSettings: ({ separator, line, heading, position, big5, tentative }) => {
-    const settings = [
-      big5 && "Big5 encoding",
-      separator && `a ${separator} as separator`,
-    ].filter(Boolean);
-    const maybe = tentative ? "probably " : "";
-    const use = settings.length
-      ? `${tentative ? "Try to import" : "Import"} it with ` +
-        `${settings.join(" and ")}. `
-      : "";
-    return (
-      `The column names are ${maybe}on line ${String(line)} of the file. ` +
-      (position
-        ? `“${heading}” is ${maybe}column ${String(position)}. `
-        : `One of them is “${heading}”. `) +
-      `${use}Codes that start with zero should be imported as text.` +
-      (tentative ? "" : " The code below reads the file as data.csv.")
-    );
-  },
-  csvRows: (count: string) =>
-    `First ${count} rows, with the expected number of columns:`,
-  csvHeadingCheck: "The column name differs from the card (card, file):",
-  csvReadError:
-    "The file can’t be read this way. Check that it is the file from the catalog.",
-  csvWidthError:
-    "The file has another number of columns than the catalog says.",
-  csvShortError: "The file has fewer than two rows of data.",
-  copyCode: (language: string) => `Copy ${language}`,
-  codeCopied: "Copied",
-  copyCodeByHand: "Copying failed. Select the code and copy it yourself.",
-  csvExcerptLabel: "CSV field preview",
-  matchingColumn: "Matching column: ",
-  matchingColumns: (names: string[]) =>
-    `Matching ${names.length === 1 ? "column" : "columns"}: ${names.join(", ")}`,
-  fittingFile: "Matching file: ",
-  fittingColumns: (names: string[]) =>
-    `, ${names.length === 1 ? "column" : "columns"}: ${names.join(", ")}`,
-  columnNames: "Column names: ",
-  noLicence: "No licence listed",
-  publisherPage: "Publisher’s page",
-  publisherPageOf: (name) => `Publisher’s page: ${name}`,
-  ownLicence: (text) => `Licence: ${text}`,
-  fileCount: (count) =>
-    `${String(count)}\u00a0${count === 1 ? "file" : "files"}`,
-  resultFiles: "Files",
-  datasetInfo: "Dataset information",
-  comparison: {
-    add: "Add to comparison",
-    remove: "Remove from comparison",
-    count: (count) => `${String(count)} of 3 selected`,
-    more: "Add one more to compare",
-    full: "You can compare up to 3",
-    view: (count) => `Compare these ${String(count)}`,
-    title: "Compare datasets",
-    back: "Back to results",
-    unknown: "Unknown",
-    different: (fields) => `Different: ${fields}. `,
-    incomplete: (fields) => `Missing information: ${fields}.`,
-    allSame: "All displayed values match.",
-    period: "Period",
-    sharedPeriod: "Shared period",
-    commonDays: { label: "Days in common", none: "No day in common" },
-    commonMonths: { label: "Months in common", none: "No month in common" },
-    commonYears: { label: "Years in common", none: "No year in common" },
-    missingPeriod: (names) => `No confirmed period for ${names}`,
-    rowMeaning: "What one row means",
-    invalidDate: "Update date couldn’t be read",
-    noCsv: "No CSV listed",
-    shared: "Column names shared with other datasets",
-    noShared: "No shared column names in the preview",
-    repeated:
-      "Some columns have the same name, or names that differ only in capital letters.",
-    version: "Version",
-    identifier: "Dataset ID",
-    save: "Download comparison (.txt)",
-    notes: "My notes",
-    saved: "Time of this download",
-    noPreview: "No column preview",
-    updated: "Updated in the catalog",
-    scroll: "Scroll sideways to see all three datasets.",
-  },
   aboutResults: "About these results",
   generalOrdering:
     "No model sorted these results, so a better match may be further down.",
-  newFiltersPending: "New filters haven’t been applied.",
-  noNewFilters: "No new filters were applied.",
-  csvExcerpt: "CSV field preview",
-  fileExcerpt: "File excerpt",
   goToOverview: "Go to AI summary",
   backToOverview: "Back to AI summary",
   overviewLoading: "Summarizing relevant datasets…",
   overviewWarning: "Can be wrong. Check the original data.",
   overviewNote: "Written by AI. It may be wrong. Check the sources.",
-  sourceField: {
-    title: "Source: Title",
-    description: "Source: Description",
-    publisher: "Source: Publisher",
-    period: "Source: Period",
-    place: "Source: Place",
-    format: "Source: Format",
-    filename: "Source: File name",
-    column: "Source: Column names",
-    excerpt: "Source: File excerpt",
-  },
   overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
   overviewRequest: "Generate AI summary",
   whereToLook: "Where to look",
-  columnPosition: (name: string, position: number) =>
-    `${name} (Column ${String(position)})`,
   overviewRetry: "Try again",
   overviewRetryNow: "You can try the AI summary again now.",
   overviewRetrying: "Writing the AI summary again.",
   weakerLabel: "Possible match",
   possibleMatches: "May be related",
-  unlinkedFiles: "Files without a link",
-  unnamedFile: "Unnamed file",
-  descriptionCheck: "Description check",
-  descriptionCheckOf: (title: string) =>
-    `Description check: ${title} (opens in a new tab)`,
   cite: "Download citation",
   citationFailed: "Couldn’t download the citation. Try again.",
   downloadShare: "Download and share",
   downloadList: (format: string) => `Download list (${format})`,
   downloadCitations: "Download citations (RIS)",
+  exportUnavailable: "These results aren’t available for download.",
+  exportTooLarge:
+    "This list is too large to download. Add a filter to make it shorter.",
+  exportFailed: "The download failed. Try again in a moment.",
   keepSearch: `Keep for ${String(limits.searchMinutes)} more minutes`,
   extensionGranted: `Your search has ${String(limits.searchMinutes)} more minutes.`,
   extensionFull:
@@ -294,8 +175,6 @@ const en = (site: string, siteTitle: string): Messages => ({
   summaryCopied: "Copied the summary and its sources.",
   copyLinkByHand:
     "Your browser doesn’t let the site copy. Copy this link yourself:",
-  conditionsUnknown: "We couldn’t confirm which filters were applied",
-  lunarDate: "lunar date",
   omittedNames: {
     archive_format: "archive files",
     spreadsheet_format: "spreadsheets",
@@ -326,57 +205,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   locationExcluded: (label: string) => `exclude ${label}`,
   exclusionUnsupported:
     "Areas can’t be excluded yet. Results may include them.",
-  onlyFilterUnavailable:
-    "We can’t apply this filter right now, so there are no results. Please try again.",
-  filterNotice: (label: string, explanation: string) =>
-    `${label}. ${explanation}`,
-  widerResults: "The list may include other places.",
-  filtersOmitted: (label: string) => `Not applied: ${label}`,
-  keptConditions: (label: string) => `Still applied: ${label}`,
-  conditionsAdded: (label: string) => `Added${named(label)}. `,
-  conditionsRemoved: (label: string) => `Removed${named(label)}. `,
-  conditionsKept: (label: string) => `Still filtering by${named(label)}. `,
-  conditionsUnchanged: (label: string) => `Filters unchanged: ${label}`,
-  andMore: (label: string, count: number) =>
-    `${label}, and ${String(count)} more`,
-  searchedAsText: (text: string) => `${text} (searched as text)`,
-  lunarQuery: (text: string) => `Lunar date searched as text: ${text}`,
-  noConditionEvidence: (count: number) =>
-    count === 1
-      ? "The dataset doesn’t have enough information to confirm a match."
-      : `None of the ${count} datasets have enough information to confirm a match.`,
-  needConfirmation: (label: string) => ` Needs confirmation: ${label}.`,
-  conditionReason: (label: string) => ` Reason: ${label}.`,
-  fileVersion: (date: string) => `File version ${date}`,
   overview: "AI summary",
   overviewSource: (rank: number, title: string) => `Source ${rank}: ${title}`,
-  checkedDetail: "Shows what we read in the file",
-  cardDetails: "Details",
-  labelled: (label: string, text: string) => `${label}: ${text}`,
-  withNote: (text: string, note: string) => `${text} (${note})`,
-  yearsInNames: "Years in file names",
-  namesMention: (years: string) => `File names mention ${years}`,
-  inferredLanguage: (label: string) => `${label} (inferred)`,
   showMore: "Show more",
-  conditionsNotConfirmed: "Conditions not confirmed",
-  areaNotConfirmed: "Not clear whether they cover this area",
-  exportUnavailable: "These results aren’t available for download.",
-  exportTooLarge:
-    "This list is too large to download. Add a filter to make it shorter.",
-  exportFailed: "The download failed. Try again in a moment.",
-  duplicates: (count: number) =>
-    `${count} duplicate ${count === 1 ? "dataset" : "datasets"}`,
   keywordSearchNotice:
     "Only the words you typed were compared. Some results may be missing.",
-  mapResultCounts: (
-    box: boolean,
-    visible: number,
-    unknown: number,
-    town?: string,
-  ) => {
-    const area = box ? "the drawn area" : "the selected city or county";
-    return `${visible} in ${town ?? area} · ${unknown} not clear`;
-  },
   partFailed: "Part of this search didn’t work.",
   missingDataset: "Is a dataset missing here?",
   missingDatasetSubject: "A dataset that the search doesn’t find",
@@ -388,181 +221,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   periodsMissing: (count) => `${String(count)} without a clear date`,
   insufficientVisibleEvidence:
     "The results don’t have enough information to confirm a match.",
-  openFileSource: "View source file",
   overviewReady: "AI summary is ready.",
-  viewDataset: "View dataset",
-  untitledDataset: "Untitled dataset",
-  timeRelation: {
-    covers: "covers your period",
-    inside: "within your period",
-    partial: "partial overlap",
-  },
-  formatReason: {
-    archive: (format: string, declared: string) =>
-      `${format} · the catalog says ${declared}`,
-    conflict: (format: string, declared: string) =>
-      `The catalog says ${declared}, the link suggests ${format}`,
-    read: (format: string) => `Read as ${format}`,
-  },
-  areaMore: (first: string[], total: number) =>
-    `${first.join(", ")} and ${String(total - first.length)}\u00a0more`,
-  mappedArea: "Mapped area",
-  showCoverage: "Show on a map",
-  countiesTouched: "Counties touched",
-  coverageUnavailable: "The map couldn’t load.",
-  placeRelation: {
-    town: "overlaps your area",
-    nearby: "near your area",
-    county_only: "county only",
-    outside: "outside your area",
-  },
-  areaSource: {
-    files: "from coordinates in the files",
-    text: "from the title, the description or the tags",
-  },
-  calendarDate: (value: string) => {
-    const [year, month, day] = value.split("-");
-    if (!month) return year;
-    const date = new Date(
-      `${year}-${month.padStart(2, "0")}-${(day ?? "1").padStart(2, "0")}T00:00:00Z`,
-    );
-    if (!Number.isFinite(date.getTime())) return value;
-    const options: Intl.DateTimeFormatOptions = {
-      year: "numeric",
-      month: "short",
-      timeZone: "UTC",
-    };
-    if (day) options.day = "numeric";
-    return new Intl.DateTimeFormat("en", options).format(date);
-  },
-  anyTime: "Any time",
-  coverageMissingStart: (end: string) => `Through ${end} (start unspecified)`,
-  coverageMissingEnd: (start: string) => `From ${start} (end unspecified)`,
-  endsBy: (date: string) => `Through ${date}`,
-  startsFrom: (date: string) => `From ${date}`,
-  yearRange: (a: string, b: string) => `${a}–${b}`,
-  dateRange: (a: string, b: string) => `${a} – ${b}`,
-  fromTitle: "from the title",
-  inferredSuffix: (names: string[]) =>
-    names.length
-      ? ` (includes inferred: ${names.join(", ")})`
-      : " (includes inferred)",
-  andJoin: " and ",
-  andLongJoin: " and ",
-  orJoin: " or ",
-  formatAll: (values: string[]) => `Lists ${values.join(" and ")}`,
-  formatAny: (values: string[]) => `Lists ${values.join(" or ")}`,
-  formatNone: (value: string) => `Excludes ${value}`,
-  extensionAll: (value: string) => `Has all extensions: ${value}`,
-  extensionAny: (value: string) => `Has extension ${value}`,
-  extensionNone: (value: string) => `Excludes extension ${value}`,
-  extensionLabel: (value: string) => `Extension ${value}`,
-  radiusLabel: (lon: number, lat: number, km: number) =>
-    `Within ${km} km of ${lon}, ${lat}`,
-  searchLimit: (radius: string) => `${radius} (the search limit)`,
-  preferredPlace: (place: string) => `${place} first`,
-  timeOverlap: (label: string) => `Coverage overlaps ${label}`,
-  excludeCatalog: (name: string) => `Exclude ${name.toLowerCase()}`,
-  conditionNames: {
-    time: "period",
-    place: "place",
-    formats: "format",
-    extensions: "file extension",
-  },
-  timeGaps: {
-    absent: "No dates given",
-    invalid: "The dates couldn’t be read",
-    partial: "Only a start or an end date is given",
-    complete: "The dates are too broad",
-  },
-  checkConditions: (names: string[]) =>
-    `Unconfirmed: ${names.map((name) => name.toLowerCase()).join(", ")}`,
-  someConditionsUnknown: "Some filters couldn’t be confirmed",
-  timeTitleOnly: "Only the title gives a year",
-  placeMissing: "No place is listed that could be confirmed",
-  placeFromText: "Only a place name is given, not where exactly",
-  someFormatsMissing: "Some file formats are unknown",
-  someExtensionsMissing: "Some file extensions are unknown",
-  conditionMissing: (name: string) => `No ${name.toLowerCase()} is listed`,
-  incompleteMetadata:
-    "The description is incomplete, so some filters couldn’t be confirmed",
-  goalCoverage: (label: string) => `covers ${label}`,
-  unknownTime: (label: string) => {
-    const open = /^(?:From|Through) /.test(label);
-    const dates = open ? label[0].toLowerCase() + label.slice(1) : label;
-    return `, so we can’t tell whether it has data ${open ? "" : "from "}${dates}`;
-  },
-  unknownWork: (wanted: string) =>
-    ", so we can’t tell whether it " +
-    wanted.replace(/\b(?:Lists|Excludes|Has) /g, (verb) => verb.toLowerCase()),
-  sentenceEnd: (text: string) => `${text}.`,
-  anyCoverage: "Any coverage dates",
-  startYear: "Start year",
-  endYear: "End year",
-  anyStartYear: "Any start year",
-  anyEndYear: "Any end year",
-  includeFilter: "Include",
-  excludeFilter: "Exclude",
-  matchFormats: "Match",
-  anyFormat: "Any format",
-  allFormats: "All formats",
-  facetMatches: (count: number, chosen: number) =>
-    `${count ? String(count) : "No"} matching ` +
-    `${count === 1 ? "option" : "options"}. ${String(chosen)} selected.`,
-  searchOptions: (name: string) => `Search ${name.toLowerCase()} options`,
-  selectionLimit: "You’ve reached the limit. Remove one first.",
-  filters: "Filters",
-  moreConditions: "More",
-  timeFilter: "Period",
-  formatFilter: "Format",
-  goToResults: "Go to results",
-  applyFilters: "Apply and search",
-  finishFilter: "Apply or cancel your filter changes first.",
-  relaxHint: "Try fewer filters:",
-  removalExample: (label: string) => `Matches everything except “${label}”: `,
-  topicOnly: (topic: string) => `Only “${topic}”`,
-  topicOnlyCount: (topic, count) =>
-    `Only “${topic}”: ${String(count)} ${count === 1 ? "dataset" : "datasets"}`,
-  topicOnlyExample: "For example: ",
-  matchingWithout: (label: string, count: number) =>
-    `Remove “${label}”: ${String(count)} ${count === 1 ? "dataset" : "datasets"}`,
-  withoutFilter: (label: string, count: number) =>
-    `Remove “${label}”: ${String(count)} more`,
-  editQuery: "Try other words",
-  removeQuotes: "Remove quotation marks",
-  ...choices.en,
-  adjustFilters: "Edit search filters",
-  appliedFilters: "Applied filters",
-  searchWords: "Search words",
-  searchedWords: (words, translation) =>
-    `Searched for “${words}” and “${translation}”`,
-  yourWords: "Your words",
-  translation: "Translation",
-  translationUnavailable:
-    "Your words couldn’t be translated this time. Datasets in the other language may be missing.",
-  alsoLookedFor: "Also looked for",
-  searchPreferredPlace: "Preferred place",
-  missingPhrase: (phrase: string) =>
-    `No title or description contains the exact phrase “${phrase}”.`,
-  topicLabel: "Topic: ",
-  detailSeparator: "; ",
-  listSeparator: ", ",
-  editTime: "Edit period filter",
-  addTime: "Add period filter",
-  relaxFilters: "Broaden your search",
-  filterMode: (name: string) => `${name} filter`,
-  selectedOptions: (name: string) => `Selected ${name.toLowerCase()} options`,
-  conditionOptions: (name: string, exclude: boolean) =>
-    `${name} options to ${exclude ? "exclude" : "include"}`,
-  facetCount: (count: number) =>
-    `${count} ${count === 1 ? "result" : "results"}`,
-  modifyCondition: (label: string) => `Edit filter: ${label}`,
-  removeCondition: (label: string) => `Remove filter: ${label}`,
-  addCondition: (name: string) => `Add ${name.toLowerCase()} filter`,
-  removeRelaxedCondition: (label: string) => `Remove “${label}”`,
-  noFacetOptions: "No matching options.",
-  allFormatsSelected: "All available formats are selected.",
-  filterBudget: "You’ve selected too many filters. Remove some of them.",
   resultCountGeneral: (count: number) => (count === 1 ? "result" : "results"),
   resultCountRelevant: (count: number) =>
     count === 1 ? "good match" : "good matches",
@@ -670,14 +329,6 @@ const en = (site: string, siteTitle: string): Messages => ({
   networkQuota: "Your network has reached its shared search limit.",
   siteQuota: "The site has reached its shared search limit.",
   retryHint,
-  processStep: "How it was made",
-  summarySources: {
-    remarks: "From dataset notes: ",
-    resource_description: "From the resource description: ",
-    archived_extract: "From file contents: ",
-  },
-  namesOfFiles: "Files: ",
-  fromFile: (name: string) => `About ${name}: `,
   traceRetention: (period: string) =>
     `The record is kept for up to ${period}. Until then, you can ask us to delete it.`,
   traceId: (id: string) => `Record ID: ${id}`,
@@ -719,37 +370,6 @@ const en = (site: string, siteTitle: string): Messages => ({
   traceRetryWithdrawal: "Try again",
   traceWithdraw: "Stop sharing and delete this record",
   traceCheckDeletion: "Check deletion status",
-  mapZoomIn: "Zoom in",
-  mapZoomOut: "Zoom out",
-  mapRegion: "Search area map",
-  mapWorld: "World",
-  mapTaiwan: "Taiwan",
-  mapLeafletLicense: "Download Leaflet license",
-  mapAttribution:
-    " · Natural\u00a0Earth\u00a0· National Land Surveying and Mapping Center",
-  mapCoordinateLegend: "Enter area coordinates (decimal degrees)",
-  mapCoordinates: {
-    west: "West longitude",
-    south: "South latitude",
-    east: "East longitude",
-    north: "North latitude",
-  },
-  applyCoordinates: "Preview coordinates",
-  choosePlace: (place) => `Choose ${place} and search again`,
-  pickPlace: (name) => `Which place do you mean by “${name}”?`,
-  chooseCounty: "Choose a city or county",
-  chooseOption: "Select one",
-  mapSelected: (area: string) => `Area selected: ${area}.`,
-  mapInvalidArea: (max: number) =>
-    `Each side must be ${max}° or less. The area can’t cross the antimeridian.`,
-  mapVisibleTooLarge: (max: number) =>
-    `The map shows too large an area. Each side must be ${String(max)}° or less. Zoom in and try again.`,
-  mapCancelDraw: "Cancel drawing",
-  mapDraw: "Draw area",
-  useVisibleArea: "Use visible area",
-  mapUnavailable:
-    "The map couldn’t load. You can still choose a county or enter coordinates.",
-  mapDrawHint: "Drag from one corner to the opposite corner on the map.",
   homeLink: `${siteTitle} home`,
   backToSearch: "Back to search",
   pageTopics: "Topics on this page",
@@ -838,11 +458,6 @@ const en = (site: string, siteTitle: string): Messages => ({
     "If you or someone close to you needs to talk, you can call these numbers in Taiwan: 1925 (day and night, free), 1995 Lifeline or 1980 Teacher Chang. In immediate danger, call 119.",
   restartKeepQuestion: "Start a new search and keep your question",
   retrySearch,
-  areaFilter: "Place",
-  mapLoading: "Loading map…",
-  selectMapAreaClear: "Clear area",
-  withoutArea: "Search without this area",
-  restoreArea: "Restore area",
   turnNewReply: "A new reply is available.",
   askAgent: "Or ask:",
   agentPlaceholder: (name: string) => `Ask “${name}”…`,
@@ -895,7 +510,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   noticeDismiss: "Close announcement",
   reconnectHint: "Checking the status of your search. Please wait.",
   busyHint: (delay, retry, attempts) =>
-    `We’ll retry in about ${secondFormat.format(delay)} (attempt ${retry} of ${attempts}).`,
+    `We’ll retry in about ${inUnit("en", delay, "second")} (attempt ${retry} of ${attempts}).`,
   progressReconnect: "Connection lost. Reconnecting…",
   progressBusy: "Search is busy",
   progressSearching: "Searching…",
@@ -903,7 +518,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   progressStop: "Stop waiting",
   progressKeepQuestion: "You can stop waiting and keep your question.",
   retryLater: (delay) =>
-    `Choose “${retrySearch}” in about ${secondFormat.format(delay)}.`,
+    `Choose “${retrySearch}” in about ${inUnit("en", delay, "second")}.`,
   retryNow: `You can now choose “${retrySearch}”.`,
   feedbackRetry: "We couldn’t send your feedback. Please try again.",
   feedbackHelpful: "Helpful",
@@ -912,56 +527,6 @@ const en = (site: string, siteTitle: string): Messages => ({
   feedbackThanks: "Thank you for your feedback",
   feedbackReported: "Reported",
   feedbackIrrelevant: "Not relevant",
-  mapBox: "Map selection",
-  boxChange: (label, bounds) => `${label} (${bounds})`,
-  mapBoxLongitudeRange:
-    "West and east longitudes must be between −180° and 180°.",
-  mapBoxLatitudeRange:
-    "South and north latitudes must be between −90° and 90°.",
-  mapBoxLongitudeOrder:
-    "West longitude must be less than east longitude. The box must stay on one side of the antimeridian.",
-  mapBoxLatitudeOrder: "South latitude must be less than north latitude.",
-  mapBoxLongitudeSpan: (degrees) =>
-    `West and east longitudes can differ by up to ${degrees}°.`,
-  mapBoxLatitudeSpan: (degrees) =>
-    `South and north latitudes can differ by up to ${degrees}°.`,
-  township: (name, county) => `${name}, ${county}`,
-  mapNearby: (name) => `${name} and nearby areas`,
-  regionNorth: "Northern Taiwan",
-  regionCentral: "Central Taiwan",
-  regionSouth: "Southern Taiwan",
-  regionEast: "Eastern Taiwan",
-  regionIslands: "Outlying islands",
-  regionWest: "Western Taiwan",
-  regionNortheast: "Northeastern Taiwan",
-  regionNorthwest: "Northwestern Taiwan",
-  regionSoutheast: "Southeastern Taiwan",
-  regionSouthwest: "Southwestern Taiwan",
-  regionCentralSouth: "Central and southern Taiwan",
-  counties: {
-    "09007": "Lienchiang County",
-    "09020": "Kinmen County",
-    "10002": "Yilan County",
-    "10004": "Hsinchu County",
-    "10005": "Miaoli County",
-    "10007": "Changhua County",
-    "10008": "Nantou County",
-    "10009": "Yunlin County",
-    "10010": "Chiayi County",
-    "10013": "Pingtung County",
-    "10014": "Taitung County",
-    "10015": "Hualien County",
-    "10016": "Penghu County",
-    "10017": "Keelung City",
-    "10018": "Hsinchu City",
-    "10020": "Chiayi City",
-    "63000": "Taipei City",
-    "64000": "Kaohsiung City",
-    "65000": "New Taipei City",
-    "66000": "Taichung City",
-    "67000": "Tainan City",
-    "68000": "Taoyuan City",
-  },
 });
 
 export default en;

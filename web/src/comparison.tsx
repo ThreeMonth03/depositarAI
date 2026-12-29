@@ -12,6 +12,7 @@ import { useMessages } from "./locale";
 import { DatasetLink, reportDatasetOpen } from "./result-cards";
 import { unknownFields, unknownLabel } from "./result-conditions";
 import { downloadFile, serializeCitations } from "./search/export";
+import { isWeakMatch } from "./search/result-sections";
 import { keepInPlace } from "./search-position";
 
 const MAX_COMPARED_DATASETS = 3;
@@ -116,7 +117,7 @@ export function Comparison({
   const count = selected.length;
   const chosen = selected.map((index) => ({
     card: cards[index],
-    weak: relevant !== null && index >= relevant,
+    weak: isWeakMatch(index, relevant),
   }));
   const rows =
     count >= 2

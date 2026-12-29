@@ -1,8 +1,9 @@
+import { decodeReply } from "../api/decode-replies";
 import type { Session } from "../api/endpoints";
 import { requestSession } from "../api/endpoints";
 import { ApiError, isSessionChanged } from "../api/errors";
 import type { TurnLookup, TurnReconciliation } from "../api/turn";
-import { decodeReply, readTurnReply } from "../api/turn";
+import { readTurnReply } from "../api/turn";
 import limits from "../generated/limits";
 import type { PublicResume } from "../generated/public-types";
 import { isPublicSessionStatus } from "../generated/public-validators.mjs";
@@ -13,7 +14,7 @@ import { isResultLimit } from "./result-limits";
 export const warningMs = limits.searchWarningSeconds * 1000;
 const key = "depositar.search";
 
-type Handle = {
+export type Handle = {
   token: string;
   expiresAt: number;
   lookup?: TurnLookup;
@@ -21,6 +22,8 @@ type Handle = {
 };
 
 const lifetime = limits.searchMinutes * 60_000;
+// An extension adds to what is left, which is at most the warning time.
+export const longestMs = lifetime + warningMs;
 
 // Bound local retention, including all extensions by another tab.
 export function checkUntil(expiresAt: number) {
@@ -95,7 +98,7 @@ function parseAttempt(
   return { lookup, summary };
 }
 
-/** The two-field format still restores searches saved by an older page. */
+/** Without a question on its way, a handle has only its time and token. */
 function takeStored(resuming: boolean): Handle | undefined {
   const stored = sessionStorage.getItem(key);
   if (!stored) return undefined;
@@ -110,7 +113,7 @@ function takeStored(resuming: boolean): Handle | undefined {
     /^[0-9]+$/.test(expires) &&
     Number.isSafeInteger(expiresAt) &&
     attempt;
-  if (!valid || remaining <= 0 || remaining > lifetime + warningMs)
+  if (!valid || remaining <= 0 || remaining > longestMs)
     sessionStorage.removeItem(key);
   // A clock change can make either local bound wrong. Only the server
   // can authorize reuse, even when the tab has already discarded the key.
@@ -189,8 +192,7 @@ async function readStatus(token: string, signal: AbortSignal) {
   if (!resume) return { trace };
   checkVersions(resume);
   const remaining = Math.floor(resume.expires_in * 1000);
-  if (remaining > lifetime + warningMs)
-    throw new Error("invalid_session_response");
+  if (remaining > longestMs) throw new Error("invalid_session_response");
   return { resume, trace, expiresAt: started + remaining };
 }
 
@@ -226,8 +228,8 @@ function restoreSession(
     expiresAt: deadline,
   }: Awaited<ReturnType<typeof readStatus>>,
 ) {
-  // An older server sends only trace for a first text reply.
-  // It cannot grant time beyond the original deadline.
+  // Before its first answer, a search has only its trace. An older server also
+  // sends no more for a first text reply. The original deadline stays.
   const status = resume ?? {
     searches: [],
     version: lookup?.version ?? 0,
@@ -258,6 +260,10 @@ function restoreSession(
     summaryOnRequest: summary === "offered" || recovered.summaryOnRequest,
   };
 }
+
+export type ResumedSearch = NonNullable<
+  Awaited<ReturnType<typeof resumeSearch>>
+>;
 
 export async function resumeSearch(saved: Handle, signal: AbortSignal) {
   signal.throwIfAborted();

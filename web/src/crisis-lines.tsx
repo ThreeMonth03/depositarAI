@@ -1,7 +1,12 @@
-import { inDistress } from "./api/turn";
+import { inDistress } from "./api/decode-replies";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
-import { type SearchMessage, searchState } from "./search/messages";
+import { OutsideLink } from "./new-tab";
+import {
+  lastSearchReply,
+  type SearchMessage,
+  searchState,
+} from "./search/messages";
 
 const HOURS_1980 =
   "https://www.1980.org.tw/service_item_show.php?service_item_id=1";
@@ -32,15 +37,6 @@ export function namesSubject(text: string): boolean {
   );
 }
 
-/** Whether this question brings the help lines, above its reply or as one. */
-function bringsHelp(question: SearchMessage, reply?: SearchMessage) {
-  return (
-    question.afterDistress ||
-    namesSubject(question.text) ||
-    inDistress(reply?.result)
-  );
-}
-
 export function searchHasHelp(source: SearchMessage) {
   return (
     !!source.afterDistress || namesSubject(searchState(source)?.topic ?? "")
@@ -59,12 +55,12 @@ export function helpPlace(
   const replies = later.filter(({ role }) => role === "assistant");
   const reply = replies.at(-1);
   if (replies.some(({ result }) => inDistress(result))) return null;
-  const list = replies.filter(({ result }) => result?.search).at(-1);
+  const list = lastSearchReply(replies);
   if (list) {
     if (!searchHasHelp(list)) return null;
     return { reply, isNew: replies.length === 1 };
   }
-  if (!typed || !bringsHelp(typed)) return null;
+  if (!typed?.afterDistress && !namesSubject(typed?.text ?? "")) return null;
   return { reply, isNew: later.length < 2 };
 }
 
@@ -109,13 +105,7 @@ export function HelpLines() {
               {hours && (
                 <>
                   {" "}
-                  <a
-                    href={HOURS_1980}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {hours} <span aria-hidden="true">↗</span>
-                  </a>
+                  <OutsideLink href={HOURS_1980}>{hours}</OutsideLink>
                 </>
               )}
             </span>

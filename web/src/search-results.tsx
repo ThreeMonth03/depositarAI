@@ -1,17 +1,8 @@
-import type { ReactNode, RefObject } from "react";
-import {
-  Component,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type {
-  Card,
   ConditionEditor as EditorOptions,
   OverviewSentence,
   ReportInteraction,
@@ -19,21 +10,15 @@ import type {
   TurnResult,
 } from "./api/endpoints";
 import { withReference } from "./api/errors";
-import { CardDetails } from "./card-details";
-import { CompareChoice, Comparison } from "./comparison";
 import type { SubmitEdit } from "./condition-editor";
 import { focusPendingFilter, pickerFacets } from "./condition-editor";
 import { ConditionToolbar } from "./condition-toolbar";
 import { CoverageTimeline } from "./coverage-timeline";
 import { DownloadShare } from "./download-share";
 import type { RestoreAction } from "./earlier-results";
-import { FindableGroup } from "./findable-group";
-import { FoldoutLabel } from "./foldout-label";
-import { makeTopicHighlighter } from "./highlight-topic";
 import { localize, useMessages } from "./locale";
 import { RelaxConditions } from "./relax-conditions";
-import { cardAnchor, ResultCard } from "./result-cards";
-import type { AppliedConditions } from "./result-conditions";
+import { ResultList, type Source } from "./result-list";
 import { ConditionChanges, ResultNotices } from "./result-notices";
 import type { RevealCard } from "./result-overview";
 import { OverviewPanel, WhereToLook } from "./result-overview";
@@ -46,91 +31,7 @@ import { mapCounts, type ResultSections } from "./search/result-sections";
 import type { SearchLink } from "./search/search-link";
 import type { ResultView } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
-
-/** The rest of the list. It is folded only below a list that fits. */
-function MoreResults({
-  children,
-  after,
-  open,
-  setOpen,
-}: {
-  children: ReactNode;
-  after: ReactNode;
-  open: boolean;
-  setOpen: (open: boolean) => void;
-}) {
-  const m = useMessages();
-  const region = useId();
-  return (
-    <div className="more-results">
-      <button
-        type="button"
-        className="pill more-results-toggle"
-        aria-expanded={open}
-        aria-controls={region}
-        onClick={() => {
-          setOpen(!open);
-        }}
-      >
-        {m.showMore}
-        <span className="disclosure-caret" aria-hidden="true">
-          ▾
-        </span>
-      </button>
-      <FindableGroup
-        id={region}
-        open={open}
-        onFound={() => {
-          setOpen(true);
-        }}
-      >
-        {children}
-      </FindableGroup>
-      {/* One button at a time: first what is folded, then what isn't loaded. */}
-      {open && after}
-    </div>
-  );
-}
-
-function MoreResultSection({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  const heading = useId();
-  if (!title) return <>{children}</>;
-  return (
-    <section className="more-results-section" aria-labelledby={heading}>
-      <h3 id={heading}>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-/** The datasets below the ones that surely fit, each group with its reason. */
-function OtherResults({
-  sections,
-  render,
-}: {
-  sections: ResultSections;
-  render: (indexes: number[], heading: "h4") => ReactNode;
-}) {
-  const m = useMessages();
-  return [
-    { title: m.conditionsNotConfirmed, indexes: sections.pending },
-    { title: m.areaNotConfirmed, indexes: sections.noLocation },
-    { title: sections.weakerTitle, indexes: sections.weaker },
-  ].map(
-    ({ title, indexes }) =>
-      indexes.length > 0 && (
-        <MoreResultSection key={title} title={title}>
-          {render(indexes, "h4")}
-        </MoreResultSection>
-      ),
-  );
-}
+import { KeepListInPlace, useSummarySpace } from "./summary-space";
 
 type ConditionEditor = {
   removedBox?: string;
@@ -139,7 +40,6 @@ type ConditionEditor = {
   disabled: boolean;
   notice?: ReactNode;
   onEdit: SubmitEdit;
-  canChoosePlace: boolean;
 };
 
 function ListEnd({
@@ -153,7 +53,7 @@ function ListEnd({
 }) {
   const m = useMessages();
   const { showMore, sections } = view;
-  const retryCheck = sections.checkFailed && view.canChoosePlace;
+  const retryCheck = sections.checkFailed && view.isLatestReply;
   if (!editor || !(showMore || retryCheck)) return null;
   return (
     <button
@@ -169,286 +69,6 @@ function ListEnd({
       {retryCheck ? m.retrySearch : m.loadMoreResults}
     </button>
   );
-}
-
-type Source = Pick<OverviewSentence, "field" | "resource_id"> & {
-  id: string;
-  citation: string;
-};
-
-/** Only the card that a citation has just opened leads back to it. */
-function sourceForCard(id: string, source: Source | undefined) {
-  if (source?.id !== id) return {};
-  return {
-    summaryHref: "#" + source.citation,
-    field: source.field,
-    resource_id: source.resource_id,
-  };
-}
-
-function ResultList({
-  source,
-  cards,
-  topic,
-  words,
-  sections,
-  applied,
-  report,
-  anchor,
-  summaryLink,
-  canCompare,
-  moreOpen,
-  setMoreOpen,
-  feedback,
-  children,
-}: {
-  cards: Card[];
-  topic: string | null;
-  words: TurnResult["search_words"];
-  sections: ResultSections;
-  applied: AppliedConditions;
-  report?: ReportInteraction;
-  anchor: string;
-  summaryLink: ResultView["summaryLink"];
-  source?: Source;
-  canCompare?: boolean;
-  moreOpen: boolean;
-  setMoreOpen: (open: boolean) => void;
-  feedback: ReactNode;
-  children: ReactNode;
-}) {
-  const m = useMessages();
-  const [selected, setSelected] = useState<number[]>([]);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const { relevant } = sections;
-  const translation = words?.translation;
-  const matchTopic = useMemo(
-    () => makeTopicHighlighter(topic, translation),
-    [topic, translation],
-  );
-  const selectable = canCompare && cards.length > 1;
-
-  const renderCard = (
-    index: number,
-    heading: "h3" | "h4",
-    duplicates?: ReactNode,
-  ) => {
-    const card = cards[index];
-    const rank = index + 1;
-    const id = cardAnchor(anchor, rank);
-    return (
-      <ResultCard
-        key={card.dataset_id}
-        {...{
-          card,
-          matchTopic,
-          report,
-          rank,
-          id,
-          applied,
-          duplicates,
-          heading,
-        }}
-        {...sourceForCard(id, summaryLink && source)}
-      >
-        <CardDetails
-          {...{ card, rank, applied, report }}
-          selection={
-            selectable && (
-              <CompareChoice
-                card={card}
-                selected={selected.includes(index)}
-                count={selected.length}
-                onChange={() => {
-                  setSelected(
-                    selected.includes(index)
-                      ? selected.filter((member) => member !== index)
-                      : [...selected, index],
-                  );
-                }}
-                dialog={dialog}
-              />
-            )
-          }
-        />
-      </ResultCard>
-    );
-  };
-  const renderSection = (indexes: number[], heading: "h3" | "h4") =>
-    indexes.map((index) => {
-      const duplicates = sections.duplicates.get(index) ?? [];
-      return renderCard(
-        index,
-        heading,
-        duplicates.length > 0 && (
-          <details>
-            <FoldoutLabel>{m.duplicates(duplicates.length)}</FoldoutLabel>
-            {duplicates.map((member) => renderCard(member, heading))}
-          </details>
-        ),
-      );
-    });
-  const { folds, nothingClose } = sections;
-  const others = (folds || nothingClose) && (
-    <OtherResults sections={sections} render={renderSection} />
-  );
-  return (
-    <>
-      {renderSection(sections.primary, "h3")}
-      {folds ? (
-        <MoreResults open={moreOpen} setOpen={setMoreOpen} after={children}>
-          {others}
-        </MoreResults>
-      ) : (
-        <>
-          {others}
-          {children}
-        </>
-      )}
-      {feedback}
-      {selectable && (
-        <Comparison
-          cards={cards}
-          selected={selected}
-          relevant={relevant}
-          report={report}
-          dialog={dialog}
-        />
-      )}
-    </>
-  );
-}
-
-type SummarySpace = {
-  overview?: OverviewView;
-  reserved: boolean;
-  panel: RefObject<HTMLDivElement | null>;
-  children: ReactNode;
-};
-
-const canHover = () => window.matchMedia("(hover: hover)").matches;
-
-// Read the place of the list before React removes the reserved space. A layout
-// effect would already see the shorter panel, even without browser scroll
-// anchoring.
-class KeepListInPlace extends Component<SummarySpace> {
-  getSnapshotBeforeUpdate(previous: SummarySpace) {
-    const { overview, reserved, panel } = this.props;
-    const gone = previous.overview && !overview;
-    if (!gone && !(previous.reserved && !reserved)) return null;
-    // Let someone who reads the summary, or that there is none, go on there.
-    return overview && isRead(panel.current) ? null : this.top();
-  }
-
-  componentDidUpdate(
-    _previous: SummarySpace,
-    _state: unknown,
-    before: number | null,
-  ) {
-    if (before !== null) window.scrollBy(0, this.top() - before);
-  }
-
-  /** The line with the count is the first thing below the summary. */
-  top() {
-    const count = this.props.panel.current?.querySelector(".result-note");
-    return count?.getBoundingClientRect().top ?? 0;
-  }
-
-  render() {
-    return this.props.children;
-  }
-}
-
-/** Whether something else would come under the pointer if the list moved. */
-const isInUse = (list: Element, space: Element) =>
-  // Nobody knows where a finger comes down next.
-  !canHover() || (list.matches(":hover") && !space.matches(":hover"));
-
-/** The files to look at stand in a box of the same class above the summary. */
-const summaryPlace = ".overview[data-reserved]";
-
-/** Whether the summary is on the screen, and nobody uses the list. */
-function isRead(list: Element | null) {
-  const space = list?.querySelector(summaryPlace);
-  if (!list || !space) return false;
-  return space.getBoundingClientRect().bottom > 0 && !isInUse(list, space);
-}
-
-/** How much of the place for the summary is empty below its text. */
-function emptyPlace(space: Element) {
-  const text = space.querySelector(".overview-preview");
-  const footer = space.querySelector(".overview-footer");
-  if (!text || !footer) return undefined;
-  const { paddingBlockEnd } = getComputedStyle(space);
-  const end =
-    space.getBoundingClientRect().bottom - parseFloat(paddingBlockEnd);
-  const height = end - footer.getBoundingClientRect().bottom;
-  const line = text.querySelector(".overview-text") ?? text;
-  const lines = height / parseFloat(getComputedStyle(line).lineHeight);
-  return { height, lines };
-}
-
-type Wait = (space: Element, list: Element, done: () => void) => () => void;
-
-const untilPointerLeaves: Wait = (space, list, done) => {
-  list.addEventListener("pointerleave", done);
-  space.addEventListener("pointerenter", done);
-  return () => {
-    list.removeEventListener("pointerleave", done);
-    space.removeEventListener("pointerenter", done);
-  };
-};
-
-const untilOutOfSight: Wait = (space, _list, done) => {
-  const sight = new IntersectionObserver(([{ isIntersecting }]) => {
-    if (!isIntersecting) done();
-  });
-  sight.observe(space);
-  return () => {
-    sight.disconnect();
-  };
-};
-
-/** What the rest of this place has to wait for before it goes. */
-function reasonToWait(
-  space: Element,
-  list: Element,
-  empty: ReturnType<typeof emptyPlace>,
-) {
-  if (!isInUse(list, space)) return undefined;
-  // What is above the list can come down instead.
-  if (empty && window.scrollY >= empty.height) return undefined;
-  if (canHover()) return untilPointerLeaves;
-  // An empty place is worse than a list that moves once.
-  return empty && untilOutOfSight;
-}
-
-/**
- * Keep the place of a summary that is being written. When it is shorter than
- * its place, or there is none, give the rest back.
- */
-function useSummarySpace(
-  overview: OverviewView | undefined,
-  panel: RefObject<HTMLDivElement | null>,
-) {
-  const loading = overview?.state === "loading";
-  const [reserved, setReserved] = useState(loading);
-  if (loading && !reserved) setReserved(true);
-  useLayoutEffect(() => {
-    const list = panel.current;
-    const space = list?.querySelector(summaryPlace);
-    if (loading || !reserved || !list || !space) return undefined;
-    const empty = emptyPlace(space);
-    if (empty && empty.lines <= 1.1) return undefined;
-    const release = () => {
-      setReserved(false);
-    };
-    const wait = reasonToWait(space, list, empty);
-    if (wait) return wait(space, list, release);
-    release();
-    return undefined;
-  }, [loading, reserved, panel]);
-  return reserved;
 }
 
 function ResultCount({
@@ -797,7 +417,7 @@ export function Results({
       {...filters.relaxChoices}
       sections={sections}
       topic={topic}
-      disabled={conditionEditor?.disabled ?? disabled}
+      disabled={disabled}
       onEdit={conditionEditor && guarded}
       onRelax={onRelax}
       editOmissions={view.editOmissions}
@@ -821,7 +441,7 @@ export function Results({
         />
       </KeepListInPlace>
       <ResultNotices
-        editor={conditionEditor}
+        editor={view.isLatestReply ? conditionEditor : undefined}
         result={result}
         unconfirmed={filters.unconfirmed}
         canRestore={Boolean(canRestore)}

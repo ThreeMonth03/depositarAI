@@ -5,8 +5,9 @@ import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 import { consentVersion } from "./api/endpoints";
 import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import { besideSearch } from "./new-tab";
 import { closePanel, PopupPanel } from "./popup-panel";
-import { besideSearch, siteHref } from "./site-chrome";
+import { siteHref } from "./site-chrome";
 import { siteFeaturesOf } from "./site-features";
 
 function captureMessage(status: CaptureStatus, m: Messages): string {

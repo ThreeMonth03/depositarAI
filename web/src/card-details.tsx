@@ -83,17 +83,13 @@ function FilePreview({
   descriptions,
 }: {
   file: ResourceContext;
-  descriptions: Card["presentation"];
+  descriptions: NonNullable<Card["presentation"]>["file_descriptions"];
 }) {
   const m = useMessages();
   const column = useSourceField("column", file.resource_id);
   const excerpt = useSourceField("excerpt", file.resource_id);
   return file.format === "CSV" ? (
-    <CsvPreview
-      file={file}
-      descriptions={descriptions?.file_descriptions}
-      source={column}
-    />
+    <CsvPreview file={file} descriptions={descriptions} source={column} />
   ) : (
     <details>
       <FoldoutLabel>{m.fileExcerpt}</FoldoutLabel>
@@ -124,7 +120,10 @@ function CardFile({
         {file.format && <span className="file-format">{file.format}</span>}
       </div>
       {preview && (
-        <FilePreview file={preview} descriptions={card.presentation} />
+        <FilePreview
+          file={preview}
+          descriptions={card.presentation?.file_descriptions}
+        />
       )}
     </div>
   );
@@ -163,8 +162,7 @@ function Citation({ card }: { card: Card }) {
   const m = useMessages();
   const [failed, setFailed] = useState(false);
   const title = card.title.trim();
-  const url = safeDatasetUrl(card.url);
-  if (!url || !title) return null;
+  if (!safeDatasetUrl(card.url) || !title) return null;
   return (
     <>
       <button
@@ -173,7 +171,7 @@ function Citation({ card }: { card: Card }) {
         aria-label={m.labelled(m.cite, title)}
         onClick={() => {
           try {
-            downloadCitation(card, url);
+            downloadCitation(card);
             setFailed(false);
           } catch {
             setFailed(true);

@@ -2,9 +2,6 @@
   .site-header {
     min-height: 4rem;
     padding-block: var(--space-1);
-  }
-
-  .site-header {
     gap: var(--space-1);
   }
 
@@ -42,7 +39,6 @@
   }
 
   .header-actions:has(.reset) .trace-choice > summary {
-    width: fit-content;
     margin-inline-start: auto;
   }
 }

@@ -136,11 +136,6 @@
   margin-block-start: var(--space-3);
 }
 
-/* Neither the arrow nor the gap before it is underlined. */
-.result-card .disclosure-caret {
-  margin-inline-start: var(--space-1);
-}
-
 .card-details {
   display: grid;
   grid-template-columns: fit-content(9rem) minmax(0, 1fr);

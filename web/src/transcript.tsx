@@ -1,8 +1,8 @@
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 
+import { inDistress } from "./api/decode-replies";
 import { withReference } from "./api/errors";
-import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
 import { HelpLines, HelpNote, helpText, searchHasHelp } from "./crisis-lines";
 import { ExpiryNotice } from "./download-share";
@@ -80,7 +80,7 @@ function ResultNavigation({ view }: { view: ResultView }) {
   return (
     <>
       {view.summaryLink && (
-        <a className="text-action jump-link" href={view.summaryLink.href}>
+        <a className="text-action jump-link" href={view.summaryLink}>
           {m.goToOverview}
         </a>
       )}
@@ -413,7 +413,7 @@ export function Transcript({
   searchAnyway,
 }: TranscriptProps) {
   const m = useMessages();
-  const { messages, latest, latestResult, conditionTurn, results } = turns;
+  const { messages, latest, latestResult, latestReply, results } = turns;
   const undo = undoTarget(turns, versions);
   const goesBack = (source: SearchMessage) =>
     source !== latestResult && versions.includes(source.searchVersion ?? 0);
@@ -432,8 +432,8 @@ export function Transcript({
     });
   }
   function currentResults(source: SearchMessage, view: ResultView) {
-    const tools = conditionTurn?.conditionEditor;
-    const state = conditionTurn?.result?.state;
+    const tools = latestReply?.conditionEditor;
+    const state = latestReply?.result?.state;
     const question = view.editQuestion;
 
     return (
@@ -469,11 +469,10 @@ export function Transcript({
             ? {
                 state,
                 tools,
-                removedBox: conditionTurn.removedBox,
+                removedBox: latestReply.removedBox,
                 disabled,
                 notice: conditionNotice,
                 onEdit: editCurrent,
-                canChoosePlace: view.canChoosePlace,
               }
             : undefined
         }
@@ -481,8 +480,8 @@ export function Transcript({
     );
   }
 
-  // A count brings its datasets along. Where the list failed, or with an API
-  // from before that, the page asks for it.
+  // A count brings its datasets along. Where the list failed, the page asks
+  // for it.
   function countAction(source: SearchMessage) {
     const version = source.result?.count_version;
     // The server keeps a count until it has answered the next question.

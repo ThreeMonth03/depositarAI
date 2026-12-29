@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from "react";
 
 import type { SearchState } from "./api/endpoints";
 import type { SubmitEdit } from "./condition-editor";
+import { FoldoutLabel } from "./foldout-label";
 import { useMessages } from "./locale";
 import { conditionChips } from "./result-conditions";
 import { type SearchMessage, searchState } from "./search/messages";
@@ -166,12 +167,7 @@ export function EarlierResults({
           onToggle(event.currentTarget.open);
         }}
       >
-        <summary className="text-action">
-          {m.previousResults(count)}
-          <span className="disclosure-caret" aria-hidden="true">
-            ▾
-          </span>
-        </summary>
+        <FoldoutLabel>{m.previousResults(count)}</FoldoutLabel>
         {children}
       </details>
     </>

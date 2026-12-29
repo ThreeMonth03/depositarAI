@@ -5,7 +5,14 @@ import { request } from "../api/http";
 import limits from "../generated/limits";
 import { isPublicExtensionReply } from "../generated/public-validators.mjs";
 import type { useConversation } from "./conversation";
-import { searchEnded, warningMs } from "./resume-after-reload";
+import {
+  type Handle,
+  longestMs,
+  type ResumedSearch,
+  resumeSearch,
+  searchEnded,
+  warningMs,
+} from "./resume-after-reload";
 
 const waitMs = 10_000;
 type History = ReturnType<typeof useConversation>;
@@ -47,10 +54,7 @@ async function extend(opened: Opened, signal: AbortSignal) {
     throw new Error("invalid_session_response");
   const { expires_in, extensions: count } = value.extension;
   const remaining = Math.floor(expires_in * 1000);
-  if (
-    count !== extensions + 1 ||
-    remaining > limits.searchMinutes * 60_000 + warningMs
-  )
+  if (count !== extensions + 1 || remaining > longestMs)
     throw new Error("invalid_session_response");
   const expiresAt = started + remaining;
   if (expiresAt <= opened.expiresAt)
@@ -66,6 +70,78 @@ function extensionState(opened: Opened, allowed: boolean, waiting?: Opened) {
     exhausted,
     pending:
       !allowed || waiting === opened || extensions === undefined || exhausted,
+  };
+}
+
+/**
+ * Ask the website whether a search that is due has ended. Another tab can have
+ * extended it or asked the next question.
+ */
+export function useDeadlineCheck(
+  history: History,
+  reloading: boolean,
+  on: {
+    ended: () => void;
+    changed: (saved: ResumedSearch) => void;
+    failed: (handle: Handle, error: unknown) => void;
+  },
+) {
+  const { opened } = history.conversation;
+  const checking = useRef<{
+    holdsQuestion: boolean;
+    controller: AbortController;
+    done: Promise<boolean>;
+  } | null>(null);
+  useEffect(
+    () => () => checking.current?.controller.abort(),
+    [opened, reloading],
+  );
+
+  async function confirm(current: Opened, { signal }: AbortController) {
+    const { session, expiresAt } = current;
+    const handle = { token: session.token, expiresAt };
+    const owns = () => history.current() === current && !signal.aborted;
+    try {
+      const saved = await resumeSearch(handle, signal);
+      if (!owns()) return false;
+      if (saved?.session.version === session.version) {
+        const { recording } = history;
+        history.extend(current, saved.expiresAt, saved.extensions);
+        recording.update(session, saved.session.trace, recording.generation());
+        return true;
+      }
+      if (saved) on.changed(saved);
+      else on.ended();
+    } catch (error) {
+      if (!owns()) return false;
+      if (searchEnded(error)) on.ended();
+      else on.failed(handle, error);
+    }
+    return false;
+  }
+
+  return {
+    /** Whether the search goes on. A question can wait for the answer. */
+    async check(holdsQuestion = false) {
+      const current = history.current();
+      if (!current || reloading) return false;
+      if (checking.current) {
+        if (holdsQuestion) checking.current.holdsQuestion = true;
+        return checking.current.done;
+      }
+      const controller = new AbortController();
+      const done = confirm(current, controller).finally(() => {
+        if (checking.current?.controller === controller)
+          checking.current = null;
+      });
+      checking.current = { controller, done, holdsQuestion };
+      return done;
+    },
+    isHoldingQuestion: () => !!checking.current?.holdsQuestion,
+    cancel() {
+      checking.current?.controller.abort();
+      checking.current = null;
+    },
   };
 }
 

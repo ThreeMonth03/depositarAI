@@ -162,7 +162,7 @@ class ResourceContextTests(unittest.TestCase):
         self.assertEqual(resources.MAX_EXCERPT_CHARS, int(limit))
 
     def test_the_browser_uses_the_same_confirmed_csv_readings(self):
-        page = Path("web/src/api/turn.ts").read_text()
+        page = Path("web/src/api/decode-replies.ts").read_text()
         layout = page.split("function validLayout(", 1)[1].split("\n}", 1)[0]
         [last] = re.findall(r"header_line <= (\d+) &&", layout)
         self.assertEqual(resources.MAX_CHECKED_LINE, int(last))

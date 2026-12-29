@@ -61,7 +61,7 @@ def test_an_answer_names_the_licence_of_the_card_and_quotes_no_other(
     ids=["zh-tw", "en"],
 )
 def test_the_card_says_the_same_without_a_licence(locale, words):
-    page = (ROOT / f"web/src/locale-{locale}.ts").read_text("utf-8")
+    page = (ROOT / f"web/src/locale-{locale}/datasets.ts").read_text("utf-8")
     assert f'noLicence: "{words}"' in page
 
 

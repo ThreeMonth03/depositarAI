@@ -28,9 +28,13 @@
 !web/src/generated/map-areas.json
 !web/src/help/*.ts
 !web/src/help/*.tsx
+!web/src/locale-en/*.ts
+!web/src/locale-zh-tw/*.ts
 !web/src/privacy/*.json
 !web/src/privacy/*.ts
 !web/src/privacy/*.tsx
+!web/src/privacy/en/*.tsx
+!web/src/privacy/zh-tw/*.tsx
 !web/src/search/*.ts
 
 !deploy/config/web-nginx/*.conf

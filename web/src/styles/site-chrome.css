@@ -62,7 +62,6 @@ a.brand-mark:hover {
   width: var(--brand-icon-size);
   height: auto;
   border-radius: var(--radius-sm);
-  background: var(--logo-surface);
 }
 
 .brand-mark-large {

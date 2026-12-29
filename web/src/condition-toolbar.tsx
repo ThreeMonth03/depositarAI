@@ -13,6 +13,7 @@ import type {
   ToolProps,
 } from "./condition-editor";
 import { catalogField, focusPendingFilter, Picker } from "./condition-editor";
+import { Caret } from "./foldout-label";
 import type { LocalizedText } from "./locale";
 import { localize, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
@@ -33,17 +34,6 @@ function canEdit(group: ConditionGroup, box?: boolean) {
     group === "time" ||
     group.startsWith("formats_") ||
     catalogField(group)
-  );
-}
-
-function PillLabel({ children }: { children: ReactNode }) {
-  return (
-    <>
-      {children}
-      <span className="disclosure-caret" aria-hidden="true">
-        ▾
-      </span>
-    </>
   );
 }
 
@@ -75,7 +65,8 @@ function PanelButton({
         onOpen(event.currentTarget);
       }}
     >
-      <PillLabel>{name}</PillLabel>
+      {name}
+      <Caret />
     </button>
   );
 }
@@ -361,7 +352,8 @@ export function ConditionToolbar(props: ToolbarProps) {
             setFiltersOpen(!filtersOpen);
           }}
         >
-          <PillLabel>{m.filters}</PillLabel>
+          {m.filters}
+          <Caret />
         </button>
         <div className="filter-actions" id={filtersId}>
           {filterButton(m.timeFilter, "time", tools.ids.time)}
@@ -383,7 +375,8 @@ export function ConditionToolbar(props: ToolbarProps) {
                 setMoreOpen(!moreOpen);
               }}
             >
-              <PillLabel>{m.moreConditions}</PillLabel>
+              {m.moreConditions}
+              <Caret />
             </button>
           )}
           <div className="other-conditions" id={moreId}>

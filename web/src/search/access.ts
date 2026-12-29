@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 
+import { retryWhileBusy } from "../api/busy-retry";
 import type { Access } from "../api/endpoints";
 import { requestAccess } from "../api/endpoints";
 import {
@@ -14,7 +15,6 @@ import {
   isVerificationRequired,
   maintenanceMessage,
 } from "../api/errors";
-import { BUSY_RETRY_ATTEMPTS, retryWhileBusy } from "../api/turn";
 import type { LocalizedText } from "../locale";
 import { setSite } from "../locale";
 import { siteFeaturesOf } from "../site-features";
@@ -110,17 +110,14 @@ export function useAccess({
     const controller = new AbortController();
     const isCurrent = () =>
       !controller.signal.aborted && requests === latestRequest.current;
-    retryWhileBusy(
-      requestAccess,
+    retryWhileBusy(requestAccess, {
       isCurrent,
-      BUSY_RETRY_ATTEMPTS,
-      (wait) => {
+      onWait(wait) {
         setWaiting(wait ? controller : null);
       },
-      undefined,
-      () => null,
-      controller.signal,
-    )
+      signal: controller.signal,
+      getRetryAfter: () => null,
+    })
       .then((value) => {
         if (!value || !isCurrent()) return;
         setSite(value.site, siteFeaturesOf(value.trace_policy).literal_search);

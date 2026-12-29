@@ -6,10 +6,6 @@
   margin-block: 0 var(--space-1);
 }
 
-:is(.previous-results, .diagnostics) > summary {
-  width: fit-content;
-}
-
 .result-details {
   margin-block-start: var(--space-2);
   padding: var(--space-3) var(--space-4);

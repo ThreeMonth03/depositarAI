@@ -3,7 +3,7 @@ import { useId, useRef, useState } from "react";
 
 import type { Card } from "./api/endpoints";
 import { useCopy } from "./clipboard";
-import { CopyByHand } from "./copy-link";
+import { CopyByHand } from "./copy-text";
 import { useMessages } from "./locale";
 import { closePanel, PopupPanel } from "./popup-panel";
 import type { ExpiryWarning } from "./search/expiry";
@@ -196,6 +196,7 @@ function DownloadItems({
   const [error, setError] = useState<
     "exportUnavailable" | "exportTooLarge" | "exportFailed" | ""
   >("");
+  // The menu can draw again on its own after the search has ended.
   const available = snapshot !== null && canExport?.(snapshot) === true;
 
   function download(format: "csv" | "json" | "ris") {

@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { decodeReply } from "../src/api/decode-replies";
 import type { Card, ResourceContext, ResourceLink } from "../src/api/endpoints";
-import { decodeReply } from "../src/api/turn";
 import { comparisonRows } from "../src/comparison-rows";
 import { firstNames, rowMeaning } from "../src/csv-preview-text";
 import type {

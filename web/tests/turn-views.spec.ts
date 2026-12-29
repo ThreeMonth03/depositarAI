@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { decodeReply } from "../src/api/decode-replies";
 import type { TurnResult } from "../src/api/endpoints";
-import { decodeReply } from "../src/api/turn";
 import { getMessages, getSiteAddress } from "../src/locale";
 import { createResultExport } from "../src/search/export";
 import {
@@ -449,7 +449,7 @@ test("views share one grouping and keep distinct newest turns", () => {
   const view = selectTurns(messages, new Set(["1"]));
   expect(visits).toBe(2);
   expect(view.latest).toBe(latest);
-  expect(view.conditionTurn).toBe(reply);
+  expect(view.latestReply).toBe(reply);
   expect(view.latestResult).toBe(second);
   expect(view.results.get("1")).toMatchObject({
     announce: false,
@@ -541,10 +541,8 @@ test("summary links belong to visible turns with a finished summary", () => {
   const closed = selectTurns([first, second]).results;
   expect(closed.get("first")?.summaryLink).toBeUndefined();
   const open = selectTurns([first, second], new Set([first.id])).results;
-  expect(open.get("first")?.summaryLink).toEqual({
-    href: "#overview-first",
-  });
-  expect(open.get("second")?.summaryLink?.href).toBe("#overview-second");
+  expect(open.get("first")?.summaryLink).toBe("#overview-first");
+  expect(open.get("second")?.summaryLink).toBe("#overview-second");
   const waiting = { ...second, overview: { state: "loading" as const } };
   expect(
     selectTurns([waiting]).results.get("second")?.summaryLink,

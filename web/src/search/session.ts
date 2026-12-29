@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
+import { decodeReply } from "../api/decode-replies";
 import type { Session } from "../api/endpoints";
 import {
   ApiError,
@@ -11,13 +12,14 @@ import {
   UnconfirmedTurn,
   withReference,
 } from "../api/errors";
-import type { ConditionEdit, TurnReconciliation } from "../api/turn";
-import { decodeReply, openSession, sendTurn } from "../api/turn";
+import type { TurnReconciliation } from "../api/turn";
+import { openSession, sendTurn } from "../api/turn";
+import type { Reject, SubmitEdit } from "../condition-editor";
 import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
 import { useRetryCountdown } from "../search-progress";
 import { useAccess } from "./access";
-import type { Attempt, AttemptOptions, NewAttempt, Retry } from "./attempt";
+import type { Attempt, AttemptOptions, NewAttempt } from "./attempt";
 import {
   isRecordingDeclined,
   isRefusedAsWritten,
@@ -27,7 +29,7 @@ import {
   traceOf,
 } from "./attempt";
 import { useConversation } from "./conversation";
-import { useSearchExpiry } from "./expiry";
+import { useDeadlineCheck, useSearchExpiry } from "./expiry";
 import { useQuestionBox } from "./question-box";
 import {
   MAX_QUERY_LENGTH,
@@ -38,67 +40,24 @@ import {
 import { useReloadStorage } from "./reload-storage";
 import {
   checkUntil,
+  type Handle,
   readReload,
+  type ResumedSearch,
   resumeSearch,
   searchEnded,
 } from "./resume-after-reload";
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
+import type { Notice } from "./session-notices";
+import {
+  lookupMessage,
+  reloadFailed,
+  restoredNotice,
+  turnLimit,
+} from "./session-notices";
 import { isOwnRecord, openCountVersion, useDeletion } from "./shared-search";
 import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
-
-type Notice = {
-  message: LocalizedText;
-  tone: "error" | "info";
-} & (
-  | { retry?: Retry; reset?: never; resume?: never }
-  | {
-      // The attempt whose answer can still be looked for.
-      reset: { lookup?: Attempt };
-      retry?: never;
-      resume?: boolean;
-    }
-);
-
-function reloadFailed(sendWhenReady = false): Notice {
-  return {
-    message: (m) =>
-      sendWhenReady
-        ? m.reloadUnavailable + " " + m.accessNotSent
-        : m.reloadUnavailable,
-    tone: "error",
-    reset: {},
-    resume: true,
-  };
-}
-
-function lookupMessage(sent?: TurnReconciliation): LocalizedText {
-  if (!sent || "reply" in sent) return (m) => m.replyUnknown;
-  if ("committedVersion" in sent) return (m) => m.turnResultMissing;
-  if (sent.uncommitted === "unknown") return (m) => m.replyUnknown;
-  if (sent.uncommitted === "not_admitted") return (m) => m.turnNotAdmitted;
-  return (m) => m.turnUnavailable;
-}
-
-function restoredNotice(
-  saved: NonNullable<Awaited<ReturnType<typeof resumeSearch>>>,
-  refreshing: boolean,
-  cancelled: boolean,
-): Notice {
-  if (cancelled) return { tone: "info", message: (m) => m.stoppedUnsent };
-  if (saved.reply) return { tone: "info", message: (m) => m.replyRecovered };
-  if (saved.topK && !saved.summary)
-    return { tone: "info", message: lookupMessage(saved.sent) };
-  return {
-    message: (m) => (refreshing ? m.searchUpdated : m.resumedSearch),
-    tone: "info",
-  };
-}
-
-function resetFor(attempt: Attempt, checkReply: boolean) {
-  return { lookup: checkReply ? attempt : undefined };
-}
 
 export function useSearchSession(
   showHelp: boolean,
@@ -115,12 +74,6 @@ export function useSearchSession(
   const [reload, setReload] = useState(() => readReload());
   const box = useQuestionBox(readBox);
   const { alternate, agent } = box;
-  const checking = useRef<{
-    submitting?: boolean;
-    controller: AbortController;
-    done: Promise<boolean>;
-  } | null>(null);
-  useEffect(() => () => checking.current?.controller.abort(), [opened, reload]);
   const work = useRunningRequest();
   const { runningRequest, isRunning } = work;
   const deletion = useDeletion();
@@ -177,22 +130,26 @@ export function useSearchSession(
     !!requiredReset?.lookup,
   );
 
-  function clearSession(keepTexts = true, saved?: typeof reload) {
-    checking.current?.controller.abort();
-    checking.current = null;
+  /** Keep the search that has to load before another question. */
+  function keepReload(handle?: Handle) {
+    storage.saveHandle(handle);
+    setReload(handle);
+  }
+
+  function clearSession(keepTexts = true, saved?: Handle) {
+    deadline.cancel();
     stopped.cancel();
     setFilterUntil(null);
     history.clear();
     check.end();
     setSendWhenReady(undefined);
-    storage.clear(saved);
-    setReload(saved);
+    keepReload(saved);
     setNotice(null);
     if (keepTexts) box.putBack();
     else box.forget();
   }
 
-  function restore(saved: Parameters<typeof history.restore>[0]) {
+  function restore(saved: ResumedSearch) {
     history.restore(saved);
     if (saved.reply) box.answer();
     else box.putBack();
@@ -208,7 +165,7 @@ export function useSearchSession(
       );
   }
 
-  async function resume(handle: NonNullable<typeof reload>, cancelled = false) {
+  async function resume(handle: Handle, cancelled = false) {
     if (isBusy()) return;
     const operation = {
       kind: "resume" as const,
@@ -284,18 +241,6 @@ export function useSearchSession(
     deletion.start(target, opening, withdrawal, recording);
   }
 
-  function turnLimit(current: Session, outcome: Notice | null = null) {
-    if (current.version < current.max_turns) return outcome;
-    return {
-      message: (m) =>
-        outcome
-          ? `${localize(outcome.message, m)} ${m.turnLimit}`
-          : m.turnLimit,
-      tone: "error",
-      reset: {},
-    } satisfies Notice;
-  }
-
   function stopRecovery() {
     if (!reload) return;
     // Give up the answer, but keep the handle for the earlier searches.
@@ -309,8 +254,7 @@ export function useSearchSession(
       return;
     }
     const handle = { token: reload.token, expiresAt: reload.expiresAt };
-    storage.clear(handle);
-    setReload(handle);
+    keepReload(handle);
     void resume(handle, true);
   }
 
@@ -326,12 +270,7 @@ export function useSearchSession(
     }
     const { attempt } = pending;
     if (!attempt.edit) box.putBack();
-    if (attempt.id)
-      changeMessages((prev) =>
-        prev.map((message) =>
-          message.id === attempt.id ? { ...message, stopped: true } : message,
-        ),
-      );
+    if (attempt.id) history.changeMessage(attempt.id, { stopped: true });
     // A disconnected turn can still commit against this session.
     setNotice(
       attempt.lookup
@@ -385,7 +324,7 @@ export function useSearchSession(
   function submission(text: string, options: AttemptOptions) {
     if (!text || !canSubmit() || (options.edit && filterWaiting)) return null;
     const message = newAttempt(text, messages, options, trace.isChosen);
-    if (checking.current?.submitting) {
+    if (deadline.isHoldingQuestion()) {
       if (!message.edit) box.put(message);
       return null;
     }
@@ -395,7 +334,7 @@ export function useSearchSession(
   async function submit(
     query: LocalizedText,
     options: AttemptOptions & { fromBox?: boolean } = { agent, fromBox: true },
-    onReject?: (message: LocalizedText, until?: number | null) => boolean,
+    onReject?: Reject,
   ): Promise<boolean> {
     const message = submission(localize(query), options);
     if (!message) return false;
@@ -417,7 +356,7 @@ export function useSearchSession(
   async function confirmSearch(message: NewAttempt) {
     // The box is empty by now. Show the question while the site answers.
     if (!message.edit) box.put(message);
-    return (await checkDeadline(true)) && canSubmit();
+    return (await deadline.check(true)) && canSubmit();
   }
 
   /** The session can end during each await, so check it before each step. */
@@ -476,7 +415,7 @@ export function useSearchSession(
 
   /** The POST and the deadline read can finish in either order. */
   async function deadlineHolds(turn: Turn) {
-    return work.owns(turn) && (!history.expired() || (await checkDeadline()));
+    return work.owns(turn) && (!history.expired() || (await deadline.check()));
   }
 
   function prepareBox(message: NewAttempt, isFromBox?: boolean) {
@@ -488,66 +427,8 @@ export function useSearchSession(
   /** A background tab or a sleeping computer can hold the timer back. */
   function endIfDue() {
     if (!history.expired()) return false;
-    void checkDeadline();
+    void deadline.check();
     return true;
-  }
-
-  async function checkDeadline(submitting = false) {
-    const current = history.current();
-    if (!current || reload) return false;
-    if (checking.current) {
-      if (submitting) checking.current.submitting = true;
-      return checking.current.done;
-    }
-    const controller = new AbortController();
-    const done = confirmDeadline(current, controller).finally(() => {
-      if (checking.current?.controller === controller) checking.current = null;
-    });
-    checking.current = { controller, done, submitting };
-    return done;
-  }
-
-  async function confirmDeadline(
-    current: NonNullable<typeof opened>,
-    controller: AbortController,
-  ) {
-    const { session, expiresAt } = current;
-    const handle = { token: session.token, expiresAt };
-    const owns = () =>
-      history.current() === current && !controller.signal.aborted;
-    try {
-      const saved = await resumeSearch(handle, controller.signal);
-      if (!owns()) return false;
-      if (!saved) {
-        expireSession();
-        return false;
-      }
-      if (saved.session.version === session.version) {
-        history.extend(current, saved.expiresAt, saved.extensions);
-        recording.update(session, saved.session.trace, recording.generation());
-        return true;
-      }
-      work.cancel();
-      restore(saved);
-      storage.clear();
-      setNotice(
-        turnLimit(saved.session, {
-          message: (m) => m.searchUpdated,
-          tone: "info",
-        }),
-      );
-    } catch (err) {
-      if (!owns()) return false;
-      if (searchEnded(err)) expireSession();
-      else {
-        work.cancel();
-        box.putBack();
-        storage.clear(handle);
-        setReload(handle);
-        resumeFailed(err);
-      }
-    }
-    return false;
   }
 
   function expireSession() {
@@ -564,13 +445,33 @@ export function useSearchSession(
       setNotice({ tone: "error", message: (m) => m.sessionExpired, reset: {} });
   }
 
+  const deadline = useDeadlineCheck(history, !!reload, {
+    ended: expireSession,
+    changed(saved) {
+      work.cancel();
+      restore(saved);
+      storage.clear();
+      setNotice(
+        turnLimit(saved.session, {
+          message: (m) => m.searchUpdated,
+          tone: "info",
+        }),
+      );
+    },
+    failed(handle, err) {
+      work.cancel();
+      box.putBack();
+      keepReload(handle);
+      resumeFailed(err);
+    },
+  });
   const expiring = useSearchExpiry(
     history,
     !!reload,
     !disabled,
     expireSession,
     () => {
-      void checkDeadline();
+      void deadline.check();
     },
   );
 
@@ -594,10 +495,8 @@ export function useSearchSession(
       access.info?.mode === "private",
       (lookup) => {
         attempt.lookup = lookup;
-        storage.beforePost(
-          { token: current.token, expiresAt: openedSession.expiresAt },
-          lookup,
-        );
+        const { expiresAt } = openedSession;
+        storage.saveHandle({ token: current.token, expiresAt, lookup });
       },
     );
   }
@@ -625,12 +524,7 @@ export function useSearchSession(
     }
     applySent(attempt, current, sent);
     if (current.version < current.max_turns) setNotice(null);
-    if (attempt.id)
-      changeMessages((prev) =>
-        prev.map((message) =>
-          message.id === attempt.id ? { ...message, stopped: false } : message,
-        ),
-      );
+    if (attempt.id) history.changeMessage(attempt.id, { stopped: false });
   }
 
   function applySent(
@@ -646,19 +540,13 @@ export function useSearchSession(
     if ("uncommitted" in sent) {
       recording.update(current, sent.trace, attempt.traceGeneration);
       const message = withReference(lookupMessage(sent), sent.requestId);
-      setNotice(
-        sent.uncommitted === "unknown"
-          ? {
-              message,
-              tone: "error",
-              reset: resetFor(attempt, true),
-            }
-          : {
-              message,
-              tone: "error",
-              retry: retryFor(messages, attempt, undefined, sent),
-            },
-      );
+      setNotice({
+        message,
+        tone: "error",
+        ...(sent.uncommitted === "unknown"
+          ? { reset: { lookup: attempt } }
+          : { retry: retryFor(messages, attempt, undefined, sent) }),
+      });
       return false;
     }
     let applied = false;
@@ -678,11 +566,7 @@ export function useSearchSession(
     return applied;
   }
 
-  function applyFailure(
-    attempt: Attempt,
-    err: unknown,
-    onReject?: (message: LocalizedText, until?: number | null) => boolean,
-  ) {
+  function applyFailure(attempt: Attempt, err: unknown, onReject?: Reject) {
     const current = attempt.session;
     if (current)
       recording.update(current, traceOf(err), attempt.traceGeneration);
@@ -737,12 +621,7 @@ export function useSearchSession(
     if (!isSessionChanged(err)) return false;
     if (!opened || !versions.length || trace.isBlocked) return false;
     if (!attempt.edit) box.putBack();
-    const handle = {
-      token: opened.session.token,
-      expiresAt: opened.expiresAt,
-    };
-    storage.clear(handle);
-    setReload(handle);
+    keepReload({ token: opened.session.token, expiresAt: opened.expiresAt });
     setNotice({
       message: (m) => m.searchChanged,
       tone: "error",
@@ -777,7 +656,9 @@ export function useSearchSession(
       box.putBack();
     if (err instanceof ApiError && err.status === 410) access.recheck();
     if (recovery === "reset")
-      return { reset: resetFor(attempt, err instanceof UnconfirmedTurn) };
+      return {
+        reset: { lookup: err instanceof UnconfirmedTurn ? attempt : undefined },
+      };
     return { retry: retryFor(messages, attempt, err) };
   }
 
@@ -872,10 +753,9 @@ export function useSearchSession(
     agent,
     setAgent: box.setAgent,
     searchInstead: (query: string) => submit(query, { agent: "search" }),
-    editConditions: (
-      edit: ConditionEdit,
-      label: LocalizedText,
-      onReject?: (message: LocalizedText, until?: number | null) => boolean,
-    ) => submit(label, { edit, agent }, onReject),
+    editConditions: ((edit, label, onReject) =>
+      submit(label, { edit, agent }, onReject)) satisfies SubmitEdit,
   };
 }
+
+export type SearchSession = ReturnType<typeof useSearchSession>;

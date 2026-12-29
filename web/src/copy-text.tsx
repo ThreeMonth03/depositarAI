@@ -37,7 +37,7 @@ export function CopyText({
   const m = useMessages();
   const { outcome, value, copy } = useCopy();
   return (
-    <div className="copy-link">
+    <div className="copy-text">
       <button
         type="button"
         className="text-action"
