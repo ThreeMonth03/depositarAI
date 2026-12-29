@@ -154,7 +154,7 @@ def test_an_empty_proposal_is_checked_like_an_empty_answer(monkeypatch):
 
 @pytest.mark.parametrize("spent", [4.5, 5])
 def test_the_hook_and_the_check_share_one_budget(monkeypatch, spent):
-    now = [time.monotonic()]
+    now = [float(round(time.monotonic()))]
     waits = []
 
     async def run(self, function, *args, seconds):
