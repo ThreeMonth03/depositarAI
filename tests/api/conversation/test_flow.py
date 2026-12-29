@@ -75,9 +75,9 @@ from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import CatalogLookups
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.turn import _overview_query
-from tests.api.conversation import test_conversation_retrieval as retrieval
 from tests.api.conversation import test_overview as overview
 from tests.api.conversation.agents.test_answer import SETTINGS, Site
+from tests.api.conversation.fixtures.withdrawal import WithdrawalCase
 from tests.fixtures.site_flow.judge import Refuse
 from tests.support.dataset_fixtures import (
     CONDITIONS,
@@ -1269,8 +1269,10 @@ def test_operator_file_inserts_and_replaces_pieces(operator, monkeypatch):
 @pytest.mark.parametrize(
     ("case", "method"),
     [
-        (
-            retrieval.WithdrawalTests,
+        pytest.param(
+            WithdrawalCase,
+            "check_withdrawn_datasets",
+            id="WithdrawalTests-"
             "test_withdrawn_datasets_never_reach_cards_or_condition_checks",
         ),
         (
