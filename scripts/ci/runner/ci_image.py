@@ -40,7 +40,6 @@ PACKAGE_INPUTS = (
 UNUSED_SECONDS = 3 * 24 * 60 * 60
 NETWORK_PROBE_TARGET = "/opt/ci-image-probe.py"
 NETWORK_PROBE = ["python3", "-I", "-B", NETWORK_PROBE_TARGET]
-IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
 
 
 def files_digest(root: Path, files: tuple[Path, ...]) -> str:
@@ -107,7 +106,7 @@ def image_id(image_tag: str) -> str | None:
     if result.returncode:
         return None
     identity = result.stdout.strip()
-    if not IMAGE_ID.fullmatch(identity):
+    if not registry.IMAGE_ID.fullmatch(identity):
         raise ValueError("Docker returned an invalid image ID")
     return identity
 
