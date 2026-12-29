@@ -48,8 +48,8 @@ After these messages, visitors can go on without you:
 ## A dataset doesn't appear
 
 Somebody asks why their dataset isn't in the results. This command says what happens to that
-dataset. It asks the question as the first one of a new conversation, with today's date in Taipei, so
-write filters from before into it. [Set the names](../operations.md#names-in-the-commands) first, and use
+dataset. It asks the question as the first one of a new conversation, with today's date in the [time
+zone of your site](another-ckan-site.md), so write filters from before into it. [Set the names](../operations.md#names-in-the-commands) first, and use
 the same settings as for a [withdrawal](withdraw-a-dataset.md):
 
 ```sh

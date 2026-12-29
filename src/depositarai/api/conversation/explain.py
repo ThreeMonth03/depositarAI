@@ -21,6 +21,7 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.presentation import public_key
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.catalog.search_terms import search_terms
+from depositarai.site import SITE
 
 from .engine import ConversationEngine
 from .wire.turn_replies import TurnResponse, as_shown
@@ -38,7 +39,7 @@ class ExplainRequest(StrictModel):
             top_k=self.top_k,
             context=QueryContext(
                 reference_time=datetime.now(timezone.utc).isoformat(),
-                timezone="Asia/Taipei",
+                timezone=SITE.timezone,
             ),
         )
 

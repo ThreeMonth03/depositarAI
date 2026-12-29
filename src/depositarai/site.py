@@ -13,6 +13,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+from zoneinfo import available_timezones
 
 from depositarai.serialization import compact_json, strict_json
 
@@ -31,6 +32,7 @@ _KEYS = {
     "address": "https, a host name and at most a path, without a last slash",
     "name": "zh and en, each with 1 to 60 characters",
     "country": "its English name such as Canada, up to 60 characters",
+    "timezone": "a time zone that this machine knows, such as America/Toronto",
     "filter": 'one part such as organization:parks, or ""',
     "types": 'a list such as ["info"], or []',
     "fields": f"a table with names among {', '.join(sorted(_FIELDS))}",
@@ -69,9 +71,11 @@ class Site:
     fields: Mapping[str, str | list[str]]
     # What visitors read at the top of the page.
     title: str = "depositar AI"
-    # What the datasets are about. The language models read this name. It
-    # makes no other site: the address, names and logo stay.
+    # The next two make no other site: the address, names and logo stay.
+    # What the datasets are about. The language models read this name.
     country: str = field(default="Taiwan", compare=False)
+    # The clock for words such as "last year" if a browser names none.
+    timezone: str = field(default="Asia/Taipei", compare=False)
 
     @property
     def in_taiwan(self) -> bool:
@@ -253,6 +257,8 @@ def _passes(key: str, value: Any) -> bool:
         )
     if key == "country":
         return _match([value], r"\S(?:.{0,58}\S)?")
+    if key == "timezone":
+        return isinstance(value, str) and value in available_timezones()
     if key == "filter":
         return _match([value], r"(?:[a-z_]+:[A-Za-z0-9_-]+)?")
     if key == "types":

@@ -14,9 +14,9 @@ Change `~/my-site/site.yaml`. What comes next depends on the setting:
   limit the disk.
 - **`identity.embeddingManifest`**, the model that compares the meaning: [exchange the
   model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#use-r07-instead).
-- **Everything else**, such as the names in `site.name`, the title below `page` or a language model:
-  [start `install` again](install.md#start-the-installation). It keeps the catalog, and the site may
-  stop answering for a minute.
+- **Everything else**, such as `name`, `country` and `timezone` below `site`, the title below `page`
+  or a language model: [start `install` again](install.md#start-the-installation). It keeps the
+  catalog, and the site may stop answering for a minute.
 
 ## See which release runs
 
@@ -206,6 +206,9 @@ running=    # the commit of the line with "deployed"
     If it says `The catalog needs a newer version of the program`, the site still searches the new
     catalog. Switch back to the commit in `running`, restore the previous catalog as in step 3, and
     then repeat this step.
+
+    If `install` calls `country` or `timezone` unknown, the old version doesn't have these settings
+    yet. Take both out of the copy, and start `install` again.
 
 **It worked if** the last lines say `Site: reachable (web and web-nginx ready)`, and the search that
 was wrong gives good results.

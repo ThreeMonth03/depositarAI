@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import unittest
+import zoneinfo
 from pathlib import Path
 from unittest.mock import patch
 
@@ -56,12 +57,23 @@ def start(text):
     )
 
 
+def clocks(zone):
+    return {
+        "browser": "UTC",
+        "browser without one": zone,
+        "explain-search": zone,
+        "trial of an agent": zone,
+    }
+
+
 class SiteFileTests(unittest.TestCase):
     def test_depositar_is_the_default(self):
         self.assertEqual("https://data.depositar.io", SITE.address)
         self.assertEqual({"zh": "depositar", "en": "depositar"}, SITE.name)
         self.assertEqual(("", [], {}), (SITE.filter, SITE.types, SITE.fields))
-        self.assertEqual("Taiwan", SITE.country)
+        self.assertEqual(
+            ("Taiwan", "Asia/Taipei"), (SITE.country, SITE.timezone)
+        )
         # The page of depositar gets the same replies as before, and its
         # caches stay valid.
         self.assertEqual({}, PUBLIC)
@@ -108,6 +120,7 @@ class SiteFileTests(unittest.TestCase):
                     ["address", OTHER["address"]],
                     ["name", "Open Data"],
                 ],
+                "clocks": clocks("Asia/Taipei"),
             },
             json.loads(started.stdout),
         )
@@ -122,10 +135,15 @@ class SiteFileTests(unittest.TestCase):
         self.assertEqual(name, report["reply"]["site"]["name"])
         self.assertEqual(["name", name["en"]], report["download"][1])
 
-    def test_the_download_keeps_the_names_even_after_a_title_change(self):
+    def test_the_download_keeps_the_names_but_no_title_country_or_clock(self):
         for absent in (None, ""):
             self.assertEqual("", site_settings(absent))
-        given = {**OTHER, "title": "City Search"}
+        given = {
+            **OTHER,
+            "title": "City Search",
+            "country": "Canada",
+            "timezone": "America/Toronto",
+        }
         self.assertEqual(OTHER, json.loads(site_settings(given)))
         self.assertEqual(OTHER, json.loads(site_settings(json.dumps(given))))
 
@@ -137,6 +155,12 @@ class SiteFileTests(unittest.TestCase):
         )
         self.assertEqual("", catalog_changes(OTHER, OTHER, json.dumps(OTHER)))
         self.assertEqual("", catalog_changes(None, "", SITE.settings()))
+
+    def test_the_clock_of_the_site_counts_if_the_browser_names_none(self):
+        started = start(json.dumps({**OTHER, "timezone": "America/Toronto"}))
+        self.assertEqual(
+            clocks("America/Toronto"), json.loads(started.stdout)["clocks"]
+        )
 
     def test_a_title_is_for_visitors_and_keeps_the_catalog(self):
         for given in (OTHER, vars(SITE)):
@@ -151,12 +175,24 @@ class SiteFileTests(unittest.TestCase):
                 before.pop("reply")
                 self.assertEqual(before, after)
 
-    def test_the_country_keeps_the_catalog(self):
-        given = site(country="Côte d’Ivoire")
-        self.assertEqual("Côte d’Ivoire", given.country)
-        self.assertEqual(site().source(), given.source())
-        # The pages keep the logo and the pictures of the site.
-        self.assertEqual(site(), given)
+    def test_the_country_and_the_clock_keep_the_catalog(self):
+        zones = ("America/Toronto", "UTC", "Asia/Kolkata", "Etc/GMT+5")
+        for zone in zones:
+            with self.subTest(zone=zone):
+                given = site(country="Côte d’Ivoire", timezone=zone)
+                self.assertEqual(zone, given.timezone)
+                self.assertEqual(site().source(), given.source())
+                # The pages keep the logo and the pictures of the site.
+                self.assertEqual(site(), given)
+
+    def test_without_a_list_of_time_zones_only_the_default_works(self):
+        self.addCleanup(zoneinfo.reset_tzpath)
+        zoneinfo.reset_tzpath(to=())
+        # Python also looks for them in a package of this name.
+        with patch.dict(sys.modules, tzdata=None):
+            self.assertEqual("Asia/Taipei", site().timezone)
+            with self.assertRaisesRegex(SiteError, "this machine knows"):
+                site(timezone="America/Toronto")
 
     def test_a_foreign_catalog_has_no_taiwanese_help_number(self):
         process = subprocess.run(
@@ -235,6 +271,13 @@ class SiteFileTests(unittest.TestCase):
             {"country": None},
             {"country": "Can\nada"},
             {"country": "a" * 61},
+            {"timezone": ""},
+            {"timezone": None},
+            {"timezone": ["UTC"]},
+            {"timezone": "Toronto"},
+            {"timezone": "America"},
+            {"timezone": "../UTC"},
+            {"timezone": "/etc/localtime"},
             {"filter": "organization:parks OR private:true"},
             {"filter": "*:*"},
             {"filter": None},
@@ -298,6 +341,10 @@ class SiteFileTests(unittest.TestCase):
                 r"site\.filter: .*\nsite\.types: .*",
             ),
             ({"country": 1}, r"site\.country: expected its English name.*"),
+            (
+                {"timezone": "Toronto"},
+                r"site\.timezone: expected a time zone that this machine .*",
+            ),
         ):
             with (
                 self.subTest(changes=changes),

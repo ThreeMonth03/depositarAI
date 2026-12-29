@@ -294,10 +294,10 @@ class MySiteTests(unittest.TestCase):
                     json.loads(changed),
                 )
 
-    def test_only_the_website_and_the_api_get_the_country(self):
+    def test_only_the_website_and_the_api_get_the_country_and_clock(self):
         reranker = ("--set", "models.reranker.enabled=true")
         site = SITE | {"filter": "", "types": [], "fields": {}}
-        changed = site | {"country": "Canada"}
+        changed = site | {"country": "Canada", "timezone": "America/Toronto"}
         for option in ("--set-literal", "--set-json"):
             first, second = (
                 containers(

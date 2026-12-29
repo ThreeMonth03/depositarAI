@@ -69,6 +69,7 @@ from depositarai.operations.shared.check_models import (
     Models,
     engine_without_catalog,
 )
+from depositarai.site import SITE
 from depositarai.transport.http import is_address
 
 from .mcp import as_settings, ask_for_tools
@@ -120,7 +121,7 @@ def _read_replies(path: Path):
 def _request(message: str, agent: str | None = None):
     # The page sends the clock and the zone of the visitor.
     now = datetime.now(UTC).isoformat(timespec="seconds")
-    context = QueryContext(reference_time=now, timezone="Asia/Taipei")
+    context = QueryContext(reference_time=now, timezone=SITE.timezone)
     try:
         return TurnRequest(query=message, agent=agent, context=context)
     except ValidationError:

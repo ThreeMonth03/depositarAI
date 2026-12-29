@@ -40,12 +40,12 @@ def test_release_names_only_changed_catalog_keys(folder, capsys):
     installed = folder / "values.json"
     installed.write_text(json.dumps({"sourceRevision": "a", "site": old}))
     values = folder / "site.yaml"
-    new = {**old, "country": "Canada"}
+    new = {**old, "country": "Canada", "timezone": "America/Toronto"}
     options = ("-f", str(installed), "-f", str(values))
     values.write_text(json.dumps({"site": new}))
     assert settings._release_values("site", folder, options)["site"] == new
     shown = capsys.readouterr().out
-    assert shown.split()[-1] == "site.country"
+    assert shown.split()[-2:] == ["site.country", "site.timezone"]
     new["name"] = {"zh": "公開資料", "en": "Public Data"}
     values.write_text(json.dumps({"site": new}))
     with pytest.raises(ValueError, match="^Only install changes site.name"):

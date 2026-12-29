@@ -153,6 +153,7 @@ examples in this table are read on 24 December 2026:
 | 「今年截至今天」 (this year until today) | 1 January to 24 December 2026 |
 
 "Today" comes from the clock of the website server and the time zone of the browser.
+If the browser names none, the [time zone of the site](../operations/another-ckan-site.md) counts.
 The search keeps the calculated dates, so a follow-up in the next year doesn't move
 them.
 
