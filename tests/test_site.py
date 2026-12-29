@@ -356,6 +356,20 @@ class TranslationTests(unittest.TestCase):
             self.assertEqual(expected, row["created_time"])
             self.assertEqual(7, row["title"])
 
+    def test_an_extra_is_found_only_by_its_own_name(self):
+        extras = [
+            {"key": "topic", "value": "water", "state": "active"},
+            {"key": "grant", "value": "A-1", "state": "active"},
+        ]
+        for name in ("key", "value", "state"):
+            with self.subTest(name=name):
+                reader = site(fields={"notes": [f"extras.{name}", "notes"]})
+                record = {"notes": "Rain", "extras": extras}
+                self.assertEqual("Rain", reader.translate(record)["notes"])
+                own = {"key": name, "value": "Rivers"}
+                record["extras"] = [*extras, own]
+                self.assertEqual("Rivers", reader.translate(record)["notes"])
+
     def test_first_populated_path_wins_in_the_original_record(self):
         fields = {
             "title": ["title_translated.en", "title"],

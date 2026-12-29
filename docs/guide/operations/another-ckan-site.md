@@ -190,7 +190,7 @@ the end names no field that you need. It shows the 60 most common fields, and co
 
 - No line means the field of the same name. A list of paths means the first one that has a value.
 - A path has up to five names with dots between them. A name with a space or a dot can't be used,
-  so the command doesn't show it. In `extras`, neither can `key`, `value`, `id` and `state`.
+  so the command doesn't show it.
 - Keywords, languages and data types are lists. A list as JSON text, such as `["水", "water"]`, or a
   single text needs a line in `fields`, even with the same name. Only `language` doesn't. Other text
   counts as one entry: `eng, chi` is a single language, which the filter for `eng` doesn't find.

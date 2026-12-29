@@ -114,16 +114,19 @@ def _first(record: Mapping[str, Any], field: str, paths: str | list[str]):
     return [] if field in _LISTS else None
 
 
+def _part(entry: Mapping[str, Any], name: str) -> Any:
+    # CKAN keeps additional fields as a list of keys and values. There, no
+    # other part of an entry is a field of the dataset.
+    if "key" in entry and "value" in entry:
+        return entry["value"] if entry["key"] == name else None
+    return entry.get(name)
+
+
 def _look(value: Any, path: str) -> Any:
     """Follow a path. In a list it collects the values of all entries."""
     for name in path.split("."):
         if isinstance(value, list):
-            # CKAN keeps additional fields as a list of keys and values.
-            found = [
-                entry.get("value" if entry.get("key") == name else name)
-                for entry in value
-                if isinstance(entry, dict)
-            ]
+            found = [_part(e, name) for e in value if isinstance(e, dict)]
             value = [
                 item
                 for one in found

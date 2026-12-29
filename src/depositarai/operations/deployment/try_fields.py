@@ -62,10 +62,8 @@ def _by_its_key(entry: Any) -> Any:
     """Read an entry of a list such as `extras` by the name in its key."""
     if not isinstance(entry, dict) or not {"key", "value"} <= entry.keys():
         return entry
-    name = str(entry["key"])
-    # Each entry of `extras` can have these names itself.
-    own = name in {"key", "value", "id", "state"}
-    return {} if own else {name: entry["value"]}
+    # The other parts of such an entry are no fields.
+    return {str(entry["key"]): entry["value"]}
 
 
 def _filled(part: Mapping[str, Any], prefix: str = "") -> Iterator[str]:
