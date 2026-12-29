@@ -400,11 +400,12 @@ def fess_document(
         yield corpus["process_step"]
         yield from (item["description"] for item in resources)
 
+    def text(value: str, limit_name: str) -> str:
+        return _redacted_fess_text(value, limit_name, counters)
+
     region_text = inferred_region_text(corpus.get("inferred_regions", []))
-    title = _redacted_fess_text(
-        corpus["title"] or corpus["name"] or corpus["dataset_id"],
-        "title",
-        counters,
+    title = text(
+        corpus["title"] or corpus["name"] or corpus["dataset_id"], "title"
     )
     important = _bounded_join(
         chain((region_text,), important_text()),
@@ -420,12 +421,8 @@ def fess_document(
     )
 
     def safe_list(values: Iterable[str]) -> list[str]:
-        redacted = [
-            _redacted_fess_text(value, "list_item", counters)
-            for value in values
-        ]
         return _unique_names(
-            redacted,
+            [text(value, "list_item") for value in values],
             counters,
             "fess_duplicate_list_items_removed_after_redaction",
         )
@@ -444,33 +441,19 @@ def fess_document(
         "virtual_host": [CATALOG_VIRTUAL_HOST],
         "dataset_id": corpus["dataset_id"],
         "name": corpus["name"],
-        "notes": _redacted_fess_text(corpus["notes"], "notes", counters),
-        "organization_id": _redacted_fess_text(
-            organization["id"], "organization", counters
-        ),
-        "organization_name": _redacted_fess_text(
-            organization["name"], "organization", counters
-        ),
-        "organization_title": _redacted_fess_text(
-            organization["title"], "organization", counters
-        ),
+        "notes": text(corpus["notes"], "notes"),
+        "organization_id": text(organization["id"], "organization"),
+        "organization_name": text(organization["name"], "organization"),
+        "organization_title": text(organization["title"], "organization"),
         "tags": safe_list(corpus["tags"]),
         "groups": safe_list(corpus["groups"]),
         "resource_formats": safe_list(
             _display_formats(resources, resource_context)
         ),
-        "license_id": _redacted_fess_text(
-            corpus["license_id"], "license", counters
-        ),
-        "license_title": _redacted_fess_text(
-            corpus["license_title"], "license", counters
-        ),
-        "metadata_created": _redacted_fess_text(
-            corpus["metadata_created"], "date", counters
-        ),
-        "metadata_modified": _redacted_fess_text(
-            corpus["metadata_modified"], "date", counters
-        ),
+        "license_id": text(corpus["license_id"], "license"),
+        "license_title": text(corpus["license_title"], "license"),
+        "metadata_created": text(corpus["metadata_created"], "date"),
+        "metadata_modified": text(corpus["metadata_modified"], "date"),
         "resource_count": corpus["resource_count"],
         "resource_context": [
             dict(entry["context"]) for entry in resource_context
