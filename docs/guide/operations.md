@@ -66,7 +66,7 @@ Some names of programs, files and alarms are older than the words above:
 | `eligibility` | The list of [withdrawn datasets](operations/withdraw-a-dataset.md) |
 | `visibility` | The hourly check |
 | `trace` | [Searches that visitors share with you](operations/visitor-data.md#let-visitors-share-a-search) |
-| `profile` | What a program has read in a file, as in `profile-resources` |
+| `profile` | What the [nightly refresh](operations/nightly-refresh.md#files-of-new-datasets) read in a file |
 
 ## Is the site well?
 

@@ -2,23 +2,24 @@
 
 import hashlib
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from depositarai.operations.documents import extractor
 from depositarai.serialization import strict_json
-from tests.support.extractor import FakeDocker
 
 from .fixtures import (
     TITLE,
     _document,
     _stream,
+    ask,
     compile_parser,
     csv_fixture,
-    image,
     packed,
     pdf_fixture,
+    start_service,
     text_pdf,
 )
 
@@ -27,76 +28,44 @@ class ExtractorRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if "DEPOSITAR_TEST_EXTRACTOR_IMAGE" in os.environ:
-            cls.image = image()
+            _, cls.port = start_service(cls.addClassCleanup)
             cls.parser = None
         else:
-            cls.image = {
-                "image_id": "sha256:" + "0" * 64,
-                "source_sha256": "0" * 64,
-                "base_image": extractor.BASE_IMAGE,
-            }
             temporary = tempfile.TemporaryDirectory(
                 prefix="extractor-classes-"
             )
             cls.addClassCleanup(temporary.cleanup)
             cls.parser = compile_parser(Path(temporary.name))
 
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="extractor-fixture-")
-        self.addCleanup(temporary.cleanup)
-        self.directory = Path(temporary.name)
-        self.commands = []
-        self.docker = FakeDocker(self.image)
-
-    def record_run(self, argv, **kwargs):
-        command = argv
-        if self.parser is not None:
-            if argv[5] != "run":
-                return self.docker(argv, **kwargs)
-            mount = argv[argv.index("--mount") + 1]
-            snapshot = mount.split("src=", 1)[1].split(",dst=", 1)[0]
-            command = [*self.parser, argv[-4], snapshot, *argv[-2:]]
-        result = extractor._run(
-            command, max_bytes=extractor.MAX_REPORT_BYTES, **kwargs
-        )
-        self.commands.append((list(argv), dict(kwargs), result))
-        return result
-
     def extract_report(
         self, raw, format, encoding="utf-8", header_policy="first_record"
     ):
-        path = self.directory / ("resource." + format.lower())
-        path.write_bytes(raw)
-        path.chmod(0o600)
-        start = len(self.commands)
-        try:
-            report = extractor.extract(
-                path,
-                format,
-                encoding,
-                header_policy,
-                image=self.image,
-                runner=self.record_run,
-            )
-        except extractor.ExtractorError as error:
-            # The product keeps the parser's own words to itself.
-            for _, _, result in self.commands[start:]:
-                # 124 is the time limit.
-                error.add_note(f"The parser ended with {result.returncode}.")
-                error.add_note(result.stderr.decode(errors="replace"))
-            raise
-        runs = [
-            result
-            for argv, _, result in self.commands[start:]
-            if argv[5:6] == ["run"]
-        ]
-        self.assertEqual(1, len(runs))
-        self.assertEqual(0, runs[0].returncode)
-        self.assertEqual(report, strict_json(runs[0].stdout))
+        if self.parser is None:
+            path = f"/read/{format}/{encoding}/{header_policy}"
+            status, body = ask(self.port, "POST", path, raw)
+            self.assertEqual(200, status)
+        else:
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / ("resource." + format.lower())
+                path.write_bytes(raw)
+                result = subprocess.run(
+                    [*self.parser, format, path, encoding, header_policy],
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                )
+            words = result.stderr.decode(errors="replace")
+            self.assertEqual(0, result.returncode, words)
+            body = result.stdout
+        self.assertLessEqual(len(body), extractor.MAX_REPORT_BYTES)
+        report = extractor.validate_report(
+            strict_json(body),
+            expected_format=format,
+            header_policy=header_policy,
+        )
         self.assertEqual(
             hashlib.sha256(raw).hexdigest(), report["input_sha256"]
         )
-        self.assertEqual(raw, path.read_bytes())
         return report
 
     def test_pdf_internal_and_repeated_nul_preserve_word_boundaries(self):
@@ -560,7 +529,8 @@ class ExtractorRuntimeTests(unittest.TestCase):
         if self.parser:
             # As millions of cells, the long one needs more memory than this.
             self.parser = [
-                word.replace("-Xmx1400m", "-Xmx150m") for word in self.parser
+                "-Xmx150m" if word.startswith("-Xmx") else word
+                for word in self.parser
             ]
         for separator in (b",", b";"):
             with self.subTest(separator=separator):

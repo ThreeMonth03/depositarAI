@@ -102,7 +102,6 @@ class CLIStartupTests(LauncherProbe):
             (["up-private"], 2),
             (["notice", "show"], 2),
             (["stage-catalog"], 2),
-            (["profile-resources", "derive"], 2),
             (["--", "edge-tls"], 2),
         ):
             with self.subTest(arguments=arguments):
@@ -118,7 +117,7 @@ class CLIStartupTests(LauncherProbe):
                 )
                 if expected_code == 0:
                     self.assertIn("usage: depositarai.py", report["out"])
-                    self.assertIn("profile-resources", report["out"])
+                    self.assertIn("stage-catalog", report["out"])
                     self.assertEqual("", report["err"])
                 else:
                     self.assertEqual("", report["out"])

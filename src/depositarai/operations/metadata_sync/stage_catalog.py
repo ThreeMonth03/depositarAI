@@ -16,7 +16,7 @@ from depositarai.operations.shared.source_identity import (
 )
 from depositarai.site import SITE
 
-from . import failures, options, profiles, sync
+from . import failures, options, sync
 from .errors import ProductLifecycleError
 from .receipts import (
     StateStore,
@@ -78,7 +78,6 @@ def sync_metadata(
     *,
     cache_ttl_seconds: int = 0,
     snapshot: str | Path | None = None,
-    selection: profiles.ProfileSelection | None = None,
     baseline: Baseline | tuple[str | Path, str] | None = None,
     repo_root: Path = ROOT,
     fetch: PageFetch | None = None,
@@ -90,10 +89,7 @@ def sync_metadata(
     commit.
     """
     # A wrong option must not create the folder or use up a receipt.
-    if selection is None:
-        selection = profiles.ProfileSelection()
     options.check_ttl(cache_ttl_seconds)
-    profiles.check_profile_selection(selection)
     source_revision = revision(repo_root)
     publishing = False
     report = None
@@ -136,7 +132,6 @@ def sync_metadata(
             cache,
             baseline=baseline,
             snapshot=snapshot,
-            selection=selection,
             fetch=fetch,
             # With a filter, only another download can settle a difference.
             settings=options.SyncPolicy(

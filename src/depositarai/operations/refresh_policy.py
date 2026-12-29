@@ -330,8 +330,7 @@ def review(
     doesn't accept something in vain. Missing datasets are next: a source
     outage that hides datasets must not withdraw them from search.
 
-    With automatic carry-forward, profile losses are part of the document
-    diff and count toward the same limit as other changes.
+    Lost file texts count toward the same limit as other changes.
 
     :param waived: Datasets that don't count toward a limit, because an
         operator accepted them or the source confirmed that they are gone.

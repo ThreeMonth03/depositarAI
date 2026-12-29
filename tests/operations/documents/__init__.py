@@ -1,1 +1,1 @@
-"""Mirror the document acquisition, profiling and derivation modules."""
+"""Check file identity, reader reports and saved texts."""

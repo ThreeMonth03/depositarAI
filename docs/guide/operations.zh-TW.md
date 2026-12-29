@@ -52,7 +52,7 @@ python3 scripts/depositarai.py site
 | `eligibility` | [已移除的資料集](operations/withdraw-a-dataset.md)清單（英文） |
 | `visibility` | 每小時的檢查 |
 | `trace` | [訪客分享給你的搜尋](operations/visitor-data.md#let-visitors-share-a-search)（英文） |
-| `profile` | 程式從檔案讀到的內容，例如 `profile-resources` |
+| `profile` | [每晚更新](operations/nightly-refresh.md#files-of-new-datasets)從檔案讀到的內容（英文） |
 
 <a id="is-the-site-well"></a>
 
@@ -364,4 +364,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: c03e3e438f06 -->
+<!-- English: 8535a204cf92 -->

@@ -82,48 +82,6 @@ The nightly refresh reads [some new files each
 night](../operations/nightly-refresh.md#files-of-new-datasets). It keeps the contents that
 the catalog of the site already has, as long as the entry of the file doesn't change.
 
-For a catalog that you build yourself, you do this by hand. The result stays on your
-disk, because no command brings it into a site. You need [the
-tools](../operations/install.md#get-the-code-and-the-tools), Docker, and the bundle from
-[the next section](#build-one-yourself). `$private_dir` is a folder that belongs only
-to you.
-
-1. Write the IDs of the files into `resource-ids.json`, as a JSON list. The folder needs
-   the mode 0700 and the file the mode 0600.
-2. Make a plan. It downloads nothing yet, and prints `plan_sha256`:
-
-    ```sh
-    python3 scripts/depositarai.py profile-resources prepare \
-      --bundle "$bundle_path" --expected-manifest-sha256 "$manifest_sha256" \
-      --state-root "$private_dir/profiles" \
-      --resource-id-file "$private_dir/resource-input/resource-ids.json"
-    ```
-
-    For files in Big5, add `--encoding cp950`. If the first line has no names, add
-    `--header-policy absent`.
-
-3. Read the files. Each run takes up to 20 of them and ends with 2 while some are left,
-   so repeat it as long as it does. If it ends with 1 and the status `partial`, [some
-   files couldn't be read](#if-a-file-cant-be-read), and you can go on without them:
-
-    ```sh
-    python3 scripts/depositarai.py profile-resources run \
-      --bundle "$bundle_path" --state-root "$private_dir/profiles" \
-      --expected-plan-sha256 "$plan_sha256"
-    ```
-
-4. Build a bundle with the contents. `profile_set_file` stands in the output of the last
-   run, and `snapshot_path` in that of the first `stage-catalog`:
-
-    ```sh
-    python3 scripts/depositarai.py stage-catalog --state-root "$private_dir/sync" \
-      --snapshot "$snapshot_path" --profile-set "$private_dir/profiles/$profile_set_file"
-    ```
-
-A plan belongs to one bundle. For newer metadata, make a new plan in a new folder.
-`profile-resources derive` then takes over what hasn't changed. The options of all
-commands are in `--help`.
-
 A bundle holds the contents of at most three files for each dataset: up to 32 column
 names of a CSV file, and up to 8,192 characters of a PDF file. The program that reads
 the files is in `deploy/docker/extractor`.
@@ -135,15 +93,16 @@ the places of all of them.
 ## Build one yourself
 
 `stage-catalog` downloads all public records and builds a bundle from them. It never touches a
-running site. Use it to try a change of the build, or to see what is new at the source:
+running site. Use it to try a change of the build, or to see what is new at the source. The bundle has
+no texts from files, because only the nightly refresh reads them:
 
 ```sh
 python3 scripts/depositarai.py stage-catalog --state-root "$private_dir/sync"
 ```
 
 You need [the tools](../operations/install.md#get-the-code-and-the-tools) and a checkout without local
-changes. The folder must lie outside the repository, and nobody else may read it. The
-download takes some minutes.
+changes. `$private_dir` is a folder outside the repository that nobody else may read. The download
+takes some minutes.
 
 The output is JSON:
 
@@ -153,6 +112,7 @@ The output is JSON:
 | `diff.status` | `initial_snapshot` the first time, `no_search_change`, or `review_required` with `added`, `missing` and `changed` |
 | `source_consistency` | `two_matching_full_scans`, `two_reconciled_full_scans` if up to 10 datasets had to be asked for again, or `offline_not_checked` for a file of your own |
 | `source_count_checks` | Records that were left out, because they can't be read or are too big |
+| `resource_profiles` | Always `{}` here, because this bundle has no texts from files |
 
 A record of more than 1 MiB is too big. If a page of the source has more than 8 MiB,
 `stage-catalog` asks for smaller ones, down to a single record. It stops if it has to leave out
@@ -175,16 +135,16 @@ and how you add a field of your own or let visitors choose by it.
 
 ## Codes
 
-`stage-catalog`, `profile-resources` and the refresh print JSON. If they fail,
-`error_code` says why, and the last good result stays.
+`stage-catalog` and the refresh print JSON. If they fail, `error_code` says why, and the last good
+result stays.
 
 ### Exit codes
 
 | Exit code | Meaning | What to do |
 | ---: | --- | --- |
 | 0 | It worked. | |
-| 1 | It failed (`failed`), or some files couldn't be read (`partial`). | Keep the output, and find the reason first. |
-| 2 | More files are left (`checkpoint`), or an option is wrong. | Run the same command again, or correct the option. |
+| 1 | It failed (`failed`). | Keep the output, and find the reason first. |
+| 2 | An option is wrong. | Correct the option. |
 
 ### If the download fails
 
@@ -209,20 +169,6 @@ folder keeps the details. For `install`, the file is `failure.json`, and the mes
 is. If the file has `candidate_publish_started: true`, the fault happened while the result was
 written, for example because the disk was full. Repair that, and run `stage-catalog` again before
 you use a bundle.
-
-### If a file can't be read
-
-| Code | Meaning |
-| --- | --- |
-| `document_source_http_failed`, `…_timeout`, `…_incomplete` | The download failed. |
-| `document_source_too_large`, `…_empty` | It has more than 16 MiB, or nothing in it. |
-| `document_source_url_unsupported` | Only direct HTTPS links to files of the source site are allowed. |
-| `document_source_url_malformed`, `…_headers_invalid`, `…_metadata_invalid` | The link, the answer or the entry is unusual. |
-| `empty_text`, `unsupported_format`, `parse_error` | The PDF file has no text, the file isn't what its entry says, or it is damaged. |
-
-With `--retry-failed`, a run tries failed downloads once more if that can help, after all new
-files and up to three times in all for each file. Any other error stops the run, because it can
-come from your disk or the network.
 
 ### If the hourly check fails
 
