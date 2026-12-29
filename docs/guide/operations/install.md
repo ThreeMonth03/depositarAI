@@ -29,7 +29,7 @@ Some things don't work yet, so this site is for trying and not for visitors:
 | Part | Amount |
 | --- | --- |
 | Machine | Linux on x86-64, with 4 cores and 16 GB of memory. This is enough if the language models run elsewhere or you leave them out. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
-| Disk | 60 GB free on the disk of the site folder at the first `install`, which refuses less. The programs take about 15 GB of it. Allow 12 GB for uncached images. Even on a shared disk, the image filesystem must stay below 80% used after the download. |
+| Disk | 60 GB free for the folder of the site at the first `install`, which refuses less. The images of the programs take 12 GB on the disk of k3s, which must stay less than 80% full with them. If this is the same disk, they are part of the 60 GB. |
 | Rights | An ordinary account that may use `sudo` |
 | Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama), or [do without a language model](models.md#search-without-a-language-model). |
 | Catalog | A CKAN site with at most 10,000 public datasets after filtering, reachable over `https` |
@@ -262,8 +262,9 @@ the counts after the download.
 
 The preview shows who can open the site, where questions go and when the catalog changes. It has
 the names, addresses and limits of your site, so that you can check them, but never a password, key
-or token. Compare the CPU and memory requests and the disk space with your machine. If a line
-surprises you, change the settings before you install.
+or token. Compare the CPU and memory requests with your machine. For the disks, it measures the
+folders that it names, so start it on the machine of the site. If a line surprises you, change the
+settings before you install.
 
 If it stops, correct the named settings and try again. [Messages and codes](messages.md)
 explains the errors. The installation repeats these checks before it changes the site.

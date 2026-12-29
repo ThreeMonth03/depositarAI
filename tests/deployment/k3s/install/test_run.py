@@ -932,6 +932,73 @@ def test_a_private_site_hears_that_its_limits_do_nothing(machine, file):
     assert "the limits in entryPolicy have no effect" in out
 
 
+def test_preview_shows_the_names_that_visitors_read(machine, file):
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "title Open Data Search." in out
+    assert "Open Data (開放資料) at https://ckan.example.org." in out
+    assert "names nobody as the operator" in out
+
+    values = yaml.safe_load(file.read_text())
+    values["site"]["name"] = {"zh": "Library", "en": "Library"}
+    values["operator"] = {"name": "Example Library", "email": "a@example.org"}
+    file.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "searches Library at" in out
+    assert "names Example Library, a@example.org." in out
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_preview_says_that_a_private_site_still_names_addresses(
+    machine, file, on
+):
+    values = yaml.safe_load(file.read_text())
+    values["entryPolicy"] = {"observability_access": on}
+    file.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert ("the logs contain IP addresses" in out) == on
+
+
+def test_preview_names_both_disks(machine, file, folder, monkeypatch):
+    values = yaml.safe_load(file.read_text())
+    values["models"] = {
+        "answer": {"device": "0"},
+        "scope": {"use": "answer"},
+        "reranker": {"device": "1"},
+    }
+    file.write_text(yaml.safe_dump(values))
+    store = folder.parent / "k3s"
+    monkeypatch.setenv("K3S_IMAGE_STORE", str(store))
+    _, out, _ = invoke(file, "--check")
+    assert f"74 GB free for {folder}." in out
+    assert f"12 GB for {store}." in out
+    assert "This folder can't be measured here. Install Kubernetes" in out
+    assert "same disk" not in out
+
+    # The answer model comes to this disk before the images.
+    store.mkdir()
+    _, out, _ = invoke(file, "--check")
+    assert "The images come to the same disk." in out
+    measured = [w for w in machine.programs if "preview" in w]
+    assert [w[-2] for w in measured] == [
+        "--beside=0",
+        f"--beside={14 * 10**9}",
+    ]
+
+
+def test_preview_asks_for_the_folder_that_is_missing(
+    machine, file, folder, monkeypatch
+):
+    folder.rmdir()
+    monkeypatch.setattr(
+        shutil, "disk_usage", unittest.mock.Mock(side_effect=OSError)
+    )
+    _, out, _ = invoke(file, "--check")
+    assert f"60 GB free for {folder}.\nThis folder can't be measured" in out
+
+
 def test_preview_names_the_inaccessible_site_folder(
     machine, refresh_config, monkeypatch
 ):
@@ -2051,7 +2118,7 @@ def test_check_renders_both_manifests_without_touching_the_site(
 def test_check_the_shipped_site(machine):
     status, out, err = invoke(EXAMPLE, "--check")
     assert (status, err) == (0, "")
-    assert "the catalog at https://ckan.example.org" in out
+    assert "Open Data (開放資料) at https://ckan.example.org." in out
     assert "Example Ltd." in out and "asks for data" in out
     assert "Example Ltd.." not in out
     assert "updated every night" in out and "every hour" in out
@@ -2069,7 +2136,7 @@ def test_check_who_receives_the_question(machine, file, shared):
     file.write_text(yaml.safe_dump(values))
     status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
-    assert "the catalog at https://data.depositar.io" in out
+    assert "searches depositar at https://data.depositar.io." in out
     assert "Each question goes in full to your answer model." in out
     assert ("Example Ltd." in out) is not shared
     check = (
@@ -2775,7 +2842,7 @@ def test_old_setting_names_are_checked_before_writes(machine, file, flags):
     assert file.read_text() == legacy
     if flags:
         assert not machine.changes and not machine.asked
-        assert out.startswith("The site searches the catalog")
+        assert out.startswith("The page has the title Open Data Search.")
 
 
 def test_check_names_every_replacement_in_the_previous_release(machine, file):

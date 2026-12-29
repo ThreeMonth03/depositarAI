@@ -36,6 +36,10 @@ EMBEDDING = (
     "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/"
     "6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf"
 )
+# What the first installation needs on the disk of the site, and what the
+# local answer model needs beside it.
+SITE_BYTES = 60_000_000_000
+ANSWER_BYTES = 14_000_000_000
 LISTS = {
     "withdrawals": "withdrawals",
     "notice": "notice",
@@ -346,5 +350,5 @@ def required_install_bytes(
     from . import models
 
     if models.local_answer(roles) and not (folder / "models/api").exists():
-        return 74_000_000_000
-    return 60_000_000_000
+        return SITE_BYTES + ANSWER_BYTES
+    return SITE_BYTES

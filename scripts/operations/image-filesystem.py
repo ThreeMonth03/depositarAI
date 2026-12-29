@@ -24,22 +24,29 @@ def _room(fs: os.statvfs_result):
     return (fs.f_bavail - fs.f_blocks // 5) * fs.f_frsize
 
 
-def preview(path: Path):
+def preview(path: Path, beside: int):
+    """Say whether the images fit.
+
+    :param beside: what else the installation writes to this disk before them
+    """
     print(
-        f"Uncached images need {RESERVE // 10**9} GB. "
-        "Keep the image disk below 80% used."
+        f"The images need {RESERVE // 10**9} GB for {path}. "
+        "That disk must stay below 80% used."
     )
     try:
         percent, fs = _usage(path)
     except (OSError, ValueError):
-        print("The image disk could not be measured.")
+        print(
+            "This folder can't be measured here. "
+            "Install Kubernetes on this machine and check again."
+        )
         return
-    print(f"Image disk in use: {percent:.2f}%.")
-    missing = RESERVE + 1 - _room(fs)
+    missing = RESERVE + beside + 1 - _room(fs)
+    print(f"It is {percent:.2f}% used.")
     if missing > 0:
-        print(f"Extra space needed before pulling images (bytes): {missing}")
+        print(f"Make room before the installation. Bytes to free: {missing}")
     else:
-        print("The image disk has room for the download.")
+        print("This leaves enough room.")
 
 
 def check(path: Path, *, reserve: bool = False) -> int:
@@ -67,6 +74,9 @@ def main() -> int:
     parser.add_argument(
         "action", choices=("check", "guard", "reserve", "preview")
     )
+    parser.add_argument(
+        "--beside", type=int, default=0, help="only for the preview"
+    )
     parser.add_argument("path", type=Path)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -83,7 +93,7 @@ def main() -> int:
     if args.command:
         parser.error("only guard takes a release command")
     if args.action == "preview":
-        preview(args.path)
+        preview(args.path, args.beside)
         return 0
     return check(args.path, reserve=args.action == "reserve")
 

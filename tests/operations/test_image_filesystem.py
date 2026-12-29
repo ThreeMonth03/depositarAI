@@ -116,3 +116,18 @@ class ImageFilesystemGuardTests(unittest.TestCase):
                 self.assertEqual(statvfs.call_count, 3)
                 self.assertIn("80.0%", output.getvalue())
                 self.assertIn("79.9%", output.getvalue())
+
+    def test_preview_counts_what_else_comes_to_the_same_disk(self):
+        for beside, enough in ((0, True), (14, True), (15, False)):
+            options = ["preview", f"--beside={beside}000000000", "/"]
+            with (
+                self.subTest(beside=beside),
+                patch.object(
+                    image_filesystem.os, "statvfs", return_value=reading(227)
+                ),
+                patch("sys.argv", ["image-filesystem.py", *options]),
+                redirect_stdout(StringIO()) as output,
+            ):
+                self.assertEqual(image_filesystem.main(), 0)
+            self.assertIn("The images need 12 GB for /.", output.getvalue())
+            self.assertEqual("enough room" in output.getvalue(), enough)
