@@ -141,7 +141,7 @@ def _page(reply: TurnResponse, target: str, limit: int):
 def _count_loss(evidence: DatasetSearchExplanation, limit: int):
     if evidence.counted:
         return {"reason": "newest", "limit": limit}
-    if "unknown" in evidence.parts.values():
+    if evidence.counted is False:
         return {"reason": "unconfirmed"}
     return {"reason": "no_hit"}
 

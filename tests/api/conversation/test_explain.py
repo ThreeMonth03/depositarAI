@@ -58,6 +58,7 @@ def built():
     records[1]["title"] = "River"
     records[1]["notes"] = "River readings"
     records[5]["notes"] = "Rain gauge"
+    records[-1]["resources"][0].update(format="", mimetype="")
     catalog_copy = SealedCatalogFixture(records)
     yield catalog_copy
     catalog.clear()
@@ -638,6 +639,20 @@ def test_a_count_explains_its_page_without_recall(site):
     site.plan["topic"] = "River"
     assert run(site, query="How many River datasets?") == {
         "reason": "no_hit",
+        "outcome": "catalog_count",
+    }
+
+
+def test_unknown_format_cannot_rescue_a_failed_count_subject(site):
+    site.plan.update(kind="count", topic="River", roles={"CSV": "include"})
+    query = "How many CSV River datasets?"
+    assert run(site, "rain-63", query=query) == {
+        "reason": "no_hit",
+        "outcome": "catalog_count",
+    }
+    site.plan["topic"] = None
+    assert run(site, "rain-63", query="How many CSV datasets?") == {
+        "reason": "unconfirmed",
         "outcome": "catalog_count",
     }
 
