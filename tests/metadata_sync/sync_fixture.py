@@ -7,21 +7,8 @@ import unittest
 from pathlib import Path
 
 from depositarai.operations.metadata_sync import sync as syncer
-from tests.metadata_sync.fixtures import keyset_page
-
-
-def dataset(number=1, **changes):
-    return {
-        "id": f"00000000-0000-4000-8000-{number:012d}",
-        "name": f"dataset-{number}",
-        "title": f"Dataset {number}",
-        "private": False,
-        "state": "active",
-        "type": "dataset",
-        "notes": "Public dataset metadata",
-        "resources": [],
-        **changes,
-    }
+from tests.support.ckan import keyset_page
+from tests.support.ckan import sync_dataset as dataset
 
 
 class SyncFixture(unittest.TestCase):

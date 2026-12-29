@@ -21,21 +21,12 @@ from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from depositarai.operations.metadata_sync.receipts import locked_state
 from depositarai.operations.shared import persistent_usage
 from depositarai.site import SITE
-from tests.metadata_sync.fixtures import keyset_page
+from tests.support.ckan import dataset, keyset_page
 
 REVISION = "a" * 40
 
 
-def dataset():
-    return {
-        "id": "00000000-0000-4000-8000-000000000001",
-        "name": "test-dataset",
-        "title": "Public metadata",
-        "private": False,
-        "state": "active",
-        "type": "dataset",
-        "resources": [],
-    }
+STAGED = {"name": "test-dataset", "title": "Public metadata"}
 
 
 class ProductLifecycleTests(unittest.TestCase):
@@ -46,7 +37,7 @@ class ProductLifecycleTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.state_root = self.root / "product"
-        self.rows, self.fetch_calls = [dataset()], 0
+        self.rows, self.fetch_calls = [dataset(**STAGED)], 0
         self.addCleanup(patch.stopall)
         patch.object(stage_catalog, "revision", return_value=REVISION).start()
 
@@ -92,7 +83,8 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertFalse((self.state_root / "active.json").exists())
 
     def test_only_a_site_with_a_filter_repeats_the_download(self):
-        first, second = dataset(), {**dataset(), "title": "Changed"}
+        first = dataset(**STAGED)
+        second = {**first, "title": "Changed"}
         for site, scans, expected in (
             (SITE, [first, second], None),
             (

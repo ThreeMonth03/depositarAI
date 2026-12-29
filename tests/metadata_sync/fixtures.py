@@ -3,23 +3,8 @@
 import json
 from email.message import Message
 
-
-def keyset_page(records, after_id, size):
-    items = [row for row in records if row["id"] > (after_id or "")]
-    return {"count": len(items), "results": items[:size]}
-
-
-def dataset(number=1, **changes):
-    return {
-        "id": f"00000000-0000-4000-8000-{number:012d}",
-        "name": f"dataset-{number}",
-        "title": f"Dataset {number}",
-        "private": False,
-        "state": "active",
-        "type": "dataset",
-        "resources": [],
-        **changes,
-    }
+from tests.support.ckan import dataset as dataset
+from tests.support.ckan import keyset_page as keyset_page
 
 
 def wire(result=None, *, success=True):
