@@ -15,6 +15,12 @@ from .fixtures import commit
 ROOT = repository_root()
 
 
+@pytest.fixture(autouse=True)
+def every_cpu(all_cpus):
+    """Let each test here choose any CPU of the host."""
+    return all_cpus
+
+
 @pytest.fixture
 def checkout(tmp_path):
     ci_image_dev.git(tmp_path, "init", "-q")

@@ -1,11 +1,8 @@
 """Commit changes in a disposable CI checkout."""
 
-from depositarai.operations.shared.paths import repository_root
 from scripts.ci.runner import (
     ci_image_dev,
 )
-
-ROOT = repository_root()
 
 
 def commit(checkout):

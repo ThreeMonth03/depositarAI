@@ -20,9 +20,6 @@ ROOT = repository_root()
 CPUS = list(range(4, 12))
 
 
-pytestmark = pytest.mark.usefixtures("all_cpus")
-
-
 def test_observability_lane_runs_shared_suite_with_frozen_assets():
     jobs = ci_job.manifest(ROOT)
     command = ci_image_dev.lane_command(
