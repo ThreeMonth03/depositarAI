@@ -65,8 +65,7 @@ test("a classroom shares the entry without retrying in lockstep", async () => {
             slots.set(second, used + 1);
             return page;
           },
-          () => true,
-          3,
+          { isCurrent: () => true },
         );
       });
       await Promise.resolve();
@@ -104,10 +103,7 @@ test("mixed refusals share the budget and grow the spread", async () => {
         const code = waits.length === 1 ? "busy" : "rate_limited";
         throw new ApiError(429, code, 1);
       },
-      () => true,
-      3,
-      undefined,
-      180_000,
+      { isCurrent: () => true, budgetMs: 180_000 },
     );
     await expect(pending).rejects.toMatchObject({ code: "rate_limited" });
     expect(waits).toHaveLength(3);
@@ -119,10 +115,7 @@ test("mixed refusals share the budget and grow the spread", async () => {
       async () => {
         throw new ApiError(429, waits.length ? "busy" : "rate_limited", 1);
       },
-      () => true,
-      3,
-      undefined,
-      2000,
+      { isCurrent: () => true, budgetMs: 2000 },
     );
     await expect(limited).rejects.toMatchObject({ code: "busy" });
     expect(waits).toHaveLength(1);
@@ -192,12 +185,7 @@ test("cancelling a hidden retry removes its listener", async () => {
   try {
     const pending = retryWhileBusy(
       () => Promise.reject(new ApiError(429, "rate_limited", 0)),
-      () => true,
-      3,
-      undefined,
-      undefined,
-      undefined,
-      controller.signal,
+      { isCurrent: () => true, signal: controller.signal },
     );
     await added.promise;
     controller.abort();
@@ -215,13 +203,12 @@ test("a retry that would use the whole budget never starts", async () => {
   performance.now = () => 0;
   try {
     const refusal = new ApiError(429, "busy", 1);
-    const pending = retryWhileBusy(
-      () => Promise.reject(refusal),
-      () => true,
-      1,
-      (wait) => waits.push(wait),
-      1000,
-    );
+    const pending = retryWhileBusy(() => Promise.reject(refusal), {
+      isCurrent: () => true,
+      onWait: (wait) => waits.push(wait),
+      attempts: 1,
+      budgetMs: 1000,
+    });
     await expect(pending).rejects.toBe(refusal);
     expect(waits).toEqual([]);
   } finally {
@@ -234,15 +221,14 @@ test("a busy search respects the full retry hint", async () => {
   const waits: number[] = [];
   const pending = retryWhileBusy(
     () => Promise.reject(new ApiError(429, "busy", 30)),
-    () => true,
-    3,
-    (wait) => {
-      if (wait) waits.push(wait.seconds);
-      controller.abort();
+    {
+      isCurrent: () => true,
+      onWait(wait) {
+        if (wait) waits.push(wait.seconds);
+        controller.abort();
+      },
+      signal: controller.signal,
     },
-    undefined,
-    undefined,
-    controller.signal,
   );
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   expect(waits[0]).toBeGreaterThanOrEqual(30);
@@ -307,10 +293,12 @@ test("a reset during the wait prevents the next POST", async () => {
       posts++;
       throw new ApiError(429, "busy", 1);
     },
-    () => current,
-    1,
-    (wait) => {
-      if (wait) current = false;
+    {
+      isCurrent: () => current,
+      onWait(wait) {
+        if (wait) current = false;
+      },
+      attempts: 1,
     },
   );
   expect(result).toBeNull();

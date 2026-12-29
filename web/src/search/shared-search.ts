@@ -49,20 +49,21 @@ function deleteSession(
       if (cleared.enabled) throw new Error("trace_not_stopped");
       return cleared;
     },
-    () => !signal.aborted && Date.now() < expiresAt,
-    Infinity,
-    undefined,
-    expiresAt - Date.now(),
-    (error) => {
-      if (searchEnded(error)) return null;
-      // A question that still runs only delays the deletion.
-      if (!(error instanceof ApiError && error.code === "session_busy"))
-        unconfirmed();
-      seconds = Math.min(seconds * 2, RETRY_MAX_SECONDS);
-      return Math.max(recoveryDelay(error, seconds), seconds);
+    {
+      isCurrent: () => !signal.aborted && Date.now() < expiresAt,
+      signal,
+      attempts: Infinity,
+      budgetMs: expiresAt - Date.now(),
+      getRetryAfter(error) {
+        if (searchEnded(error)) return null;
+        // A question that still runs only delays the deletion.
+        if (!(error instanceof ApiError && error.code === "session_busy"))
+          unconfirmed();
+        seconds = Math.min(seconds * 2, RETRY_MAX_SECONDS);
+        return Math.max(recoveryDelay(error, seconds), seconds);
+      },
+      polling: true,
     },
-    signal,
-    true,
   );
 }
 

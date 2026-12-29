@@ -95,7 +95,7 @@ export function newTurnAttempt(): string {
   ).join("");
 }
 
-export const BUSY_RETRY_ATTEMPTS = 3;
+const BUSY_RETRY_ATTEMPTS = 3;
 const BUSY_RETRY_BUDGET_MS = 60_000;
 const RATE_SPREAD_MS = 24_000;
 
@@ -183,19 +183,35 @@ function rateRetryAfter(error: unknown, polling: boolean) {
     : null;
 }
 
+/** The caller that waits for a reply. */
+type Waiting<Wait> = {
+  /** Whether it still wants the reply. */
+  isCurrent: () => boolean;
+  /** Learns what it waits for, and with null that this is over. */
+  onWait?: (wait: Wait | null) => void;
+  signal?: AbortSignal;
+};
+
 /**
  * Send, then retry refusals at most `attempts` times within one budget.
  * Polling keeps its own delays. Return null if ownership ends during a wait.
  */
 export async function retryWhileBusy<T>(
   send: () => Promise<T>,
-  isCurrent: () => boolean,
-  attempts: number,
-  onWait: (wait: BusyWait | null) => void = () => {},
-  budgetMs = BUSY_RETRY_BUDGET_MS,
-  getRetryAfter = busyRetryAfter,
-  signal?: AbortSignal,
-  polling = false,
+  {
+    isCurrent,
+    onWait,
+    signal,
+    attempts = BUSY_RETRY_ATTEMPTS,
+    budgetMs = BUSY_RETRY_BUDGET_MS,
+    getRetryAfter = busyRetryAfter,
+    polling = false,
+  }: Waiting<BusyWait> & {
+    attempts?: number;
+    budgetMs?: number;
+    getRetryAfter?: (error: unknown) => number | null;
+    polling?: boolean;
+  },
 ): Promise<T | null> {
   const deadline = performance.now() + budgetMs;
   for (let retries = 0; ; retries++) {
@@ -216,14 +232,14 @@ export async function retryWhileBusy<T>(
         rate !== null,
         polling,
       );
-      onWait({
+      onWait?.({
         kind: "busy",
         seconds: Math.round(delayMs / 1000),
         retry: retries + 1,
         attempts,
       });
       await wait(delayMs, signal, deadline);
-      onWait(null);
+      onWait?.(null);
       if (!isCurrent()) return null;
       if (performance.now() >= deadline) throw error;
     }
@@ -337,28 +353,26 @@ const REPLY_WAIT_MAX_SECONDS = 5;
 
 async function reconcileWhileBusy(
   reconcile: ReconcileTurn,
-  isCurrent: () => boolean,
-  onWait: (wait: TurnWait | null) => void,
-  turnFailure?: unknown,
+  waiting: Waiting<TurnWait>,
+  turnFailure: unknown,
   pending = false,
-  signal?: AbortSignal,
 ): Promise<TurnReconciliation | null> {
   let sawBusy = pending;
   // A disconnected worker can still hold the 150-second Redis write lease.
   try {
     return await retryWhileBusy(
       () => reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure),
-      isCurrent,
-      80,
-      onWait,
-      160_000,
-      (error) => {
-        const hint = busyRetryAfter(error);
-        if (hint !== null) sawBusy = true;
-        return hint ?? (sawBusy && isLookupInterruption(error) ? 2 : null);
+      {
+        ...waiting,
+        attempts: 80,
+        budgetMs: 160_000,
+        getRetryAfter(error) {
+          const hint = busyRetryAfter(error);
+          if (hint !== null) sawBusy = true;
+          return hint ?? (sawBusy && isLookupInterruption(error) ? 2 : null);
+        },
+        polling: true,
       },
-      signal,
-      true,
     );
   } catch (error) {
     return throwLookupFailure(error, error);
@@ -368,11 +382,10 @@ async function reconcileWhileBusy(
 async function retryInterruptedTurn(
   resend: (() => Promise<TurnResponse>) | null,
   reconcile: ReconcileTurn,
-  isCurrent: () => boolean,
-  onWait: (wait: TurnWait | null) => void,
+  waiting: Waiting<TurnWait>,
   firstFailure: unknown,
-  signal?: AbortSignal,
 ): Promise<TurnReconciliation | null> {
+  const { isCurrent, onWait, signal } = waiting;
   let deadline = performance.now() + SWITCH_RETRY_BUDGET_MS;
   const remaining = () => Math.max(0, Math.ceil(deadline - performance.now()));
   let backoffMs = SWITCH_RETRY_INITIAL_MS;
@@ -408,7 +421,7 @@ async function retryInterruptedTurn(
   }
 
   async function resendTurn(send: () => Promise<TurnResponse>) {
-    onWait(null);
+    onWait?.(null);
     pending = false;
     const started = performance.now();
     try {
@@ -417,20 +430,13 @@ async function retryInterruptedTurn(
       if (!isCurrent()) return null;
       if (!isSwitchFailure(error) && busyRetryAfter(error) === null) {
         if (mayHaveCommitted(error))
-          return reconcileWhileBusy(
-            reconcile,
-            isCurrent,
-            onWait,
-            error,
-            false,
-            signal,
-          );
+          return reconcileWhileBusy(reconcile, waiting, error);
         throw error;
       }
       // The search uses its normal timeout. Charge only reconnection time.
       deadline += performance.now() - started;
       turnFailure = failure = error;
-      onWait({ kind: "reconnect" });
+      onWait?.({ kind: "reconnect" });
       return undefined;
     }
   }
@@ -457,15 +463,8 @@ async function retryInterruptedTurn(
   function finishLookup() {
     if (!isCurrent()) return null;
     if (pending) {
-      onWait(null);
-      return reconcileWhileBusy(
-        reconcile,
-        isCurrent,
-        onWait,
-        turnFailure,
-        pending,
-        signal,
-      );
+      onWait?.(null);
+      return reconcileWhileBusy(reconcile, waiting, turnFailure, pending);
     }
     return throwLookupFailure(failure, turnFailure);
   }
@@ -496,46 +495,46 @@ async function waitForLookup(
  */
 async function awaitReply(
   reconcile: ReconcileTurn,
-  isCurrent: () => boolean,
-  onWait: (wait: TurnWait | null) => void,
+  { isCurrent, onWait, signal }: Waiting<TurnWait>,
   turnFailure?: unknown,
-  signal?: AbortSignal,
 ): Promise<TurnReconciliation | null> {
   if (!mayHaveCommitted(turnFailure) && !isEntryLost(turnFailure))
     throw turnFailure;
   const deadline = performance.now() + REPLY_WAIT_BUDGET_MS;
   let pauses = 0;
-  onWait({ kind: "reconnect" });
+  onWait?.({ kind: "reconnect" });
   try {
     if (turnFailure !== undefined)
       await waitForLookup(turnFailure, deadline, signal);
     if (!isCurrent()) return null;
     return await retryWhileBusy(
       () => reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure),
-      isCurrent,
-      Infinity,
-      undefined,
-      deadline - performance.now(),
-      (error) => {
-        if (isEntryLost(error)) {
-          onWait({ kind: "reconnect" });
-          const backoff = Math.min(++pauses, REPLY_WAIT_MAX_SECONDS);
-          return recoveryDelay(error, backoff);
-        }
-        // The site answers again, and "busy" means that the search still runs.
-        onWait(null);
-        // A crowded entry says nothing about the search.
-        if (error instanceof ApiError && error.code === "rate_limited")
-          return error.retryAfterSeconds ?? REPLY_WAIT_MAX_SECONDS;
-        return busyRetryAfter(error);
+      {
+        isCurrent,
+        signal,
+        attempts: Infinity,
+        budgetMs: deadline - performance.now(),
+        getRetryAfter(error) {
+          if (isEntryLost(error)) {
+            onWait?.({ kind: "reconnect" });
+            const backoff = Math.min(++pauses, REPLY_WAIT_MAX_SECONDS);
+            return recoveryDelay(error, backoff);
+          }
+          // The site answers again, and "busy" means that the search still
+          // runs.
+          onWait?.(null);
+          // A crowded entry says nothing about the search.
+          if (error instanceof ApiError && error.code === "rate_limited")
+            return error.retryAfterSeconds ?? REPLY_WAIT_MAX_SECONDS;
+          return busyRetryAfter(error);
+        },
+        polling: true,
       },
-      signal,
-      true,
     );
   } catch (error) {
     return throwLookupFailure(error, error);
   } finally {
-    onWait(null);
+    onWait?.(null);
   }
 }
 
@@ -597,10 +596,7 @@ export function readTurnReply(
         !!protectedAttempt && ids.length === 1,
         signal,
       ),
-    isCurrent,
-    () => {},
-    undefined,
-    signal,
+    { isCurrent, signal },
   );
 }
 
@@ -613,13 +609,14 @@ export async function sendTurn(
   token: string,
   isCurrent: () => boolean,
   onWait: (wait: TurnWait | null) => void,
-  busyRetries = BUSY_RETRY_ATTEMPTS,
+  busyRetries?: number,
   signal?: AbortSignal,
   mayResend = true,
   beforePost?: (lookup: TurnLookup) => void,
 ): Promise<TurnReconciliation | null> {
   const { attempt: firstAttempt, ...fields } = submission;
   const body = { ...fields, locale: getLocale() };
+  const waiting = { isCurrent, onWait, signal };
   let attempt = firstAttempt;
   // The website can prove for a protected attempt that it never arrived.
   let protectedAttempt = mayResend;
@@ -675,12 +672,7 @@ export async function sendTurn(
         protectedAttempt = mayResend;
         return send(protectedAttempt);
       },
-      isCurrent,
-      busyRetries,
-      onWait,
-      undefined,
-      undefined,
-      signal,
+      { ...waiting, attempts: busyRetries },
     ).catch((error) => {
       if (
         !protectedAttempt ||
@@ -694,32 +686,22 @@ export async function sendTurn(
     });
   } catch (error) {
     if (!isCurrent()) return null;
-    if (!mayResend)
-      return await awaitReply(reconcile, isCurrent, onWait, error, signal);
+    if (!mayResend) return await awaitReply(reconcile, waiting, error);
     if (isSwitchFailure(error)) {
       onWait({ kind: "reconnect" });
       try {
         return await retryInterruptedTurn(
           protectedAttempt ? () => send(true) : null,
           reconcile,
-          isCurrent,
-          onWait,
+          waiting,
           error,
-          signal,
         );
       } finally {
         onWait(null);
       }
     }
     if (!mayHaveCommitted(error)) throw error;
-    return reconcileWhileBusy(
-      reconcile,
-      isCurrent,
-      onWait,
-      error,
-      false,
-      signal,
-    );
+    return reconcileWhileBusy(reconcile, waiting, error);
   }
 }
 
@@ -745,7 +727,7 @@ export async function openSession(
   capture: boolean,
   signal: AbortSignal,
   onWait?: (wait: BusyWait | null) => void,
-  attempts = BUSY_RETRY_ATTEMPTS,
+  attempts?: number,
   isCurrent = () => !signal.aborted,
 ): Promise<Session & { expiresAt: number }> {
   let choice = capture && { capture, consent_version: consentVersion };
@@ -771,12 +753,7 @@ export async function openSession(
         trace: { ...session.trace, capture_status: "unavailable" as const },
       };
     },
-    isCurrent,
-    attempts,
-    onWait,
-    undefined,
-    () => null,
-    signal,
+    { isCurrent, onWait, signal, attempts, getRetryAfter: () => null },
   );
   if (!opened) throw new DOMException("Aborted", "AbortError");
   return opened;

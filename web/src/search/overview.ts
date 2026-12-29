@@ -9,7 +9,6 @@ import {
 } from "../api/errors";
 import { currentPage, fetchApi } from "../api/http";
 import {
-  BUSY_RETRY_ATTEMPTS,
   busyRetryAfter,
   decodeOverview,
   manualRetryUntil,
@@ -139,17 +138,18 @@ export function useOverviews(
             currentPage,
           ).then((response): Promise<unknown> => response.json());
         },
-        () => isCurrent() && currentVersion(),
-        BUSY_RETRY_ATTEMPTS,
-        (wait) => {
-          const pending = { id, target, action: "offer" as const, cancel };
-          offer.current = wait ? pending : null;
-          const stop = wait ? cancel : undefined;
-          show(id, { state: "loading", manual, stop });
+        {
+          isCurrent: () => isCurrent() && currentVersion(),
+          onWait(wait) {
+            const pending = { id, target, action: "offer" as const, cancel };
+            offer.current = wait ? pending : null;
+            const stop = wait ? cancel : undefined;
+            show(id, { state: "loading", manual, stop });
+          },
+          signal: controller.signal,
+          budgetMs: overviewBudgetMs,
+          getRetryAfter: retryAfter,
         },
-        overviewBudgetMs,
-        retryAfter,
-        controller.signal,
       );
       if (sent === null || !isCurrent()) return;
       const overview = decodeOverview(
