@@ -43,7 +43,7 @@ class GoodNightTests(PendingExtractionFixture):
         self.add_files(file_entry(2))
         self.answer = self.read_file
         self.night(16)
-        self.assertEqual(["PDF/utf-8/first_record"], self.reads)
+        self.assertEqual(["PDF/utf-8"], self.reads)
         path = Path(self.state()["active"]["bundle_path"])
         with gzip.open(path / "resource-context.v1.jsonl.gz") as lines:
             entry = next(
@@ -104,9 +104,7 @@ class GoodNightTests(PendingExtractionFixture):
         self.assertNotIn("next_step", result)
         self.assertEqual("", errors)
         # The file that changed last comes first.
-        self.assertEqual(
-            ["CSV/cp950/first_record", "PDF/utf-8/first_record"], self.reads
-        )
+        self.assertEqual(["CSV/cp950", "PDF/utf-8"], self.reads)
         self.assertEqual([1, 0], self.reader_scales)
         self.assertEqual(
             {"read"}, {entry["status"] for entry in self.tried().values()}

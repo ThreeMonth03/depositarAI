@@ -16,7 +16,6 @@ MAX_TEXT_CHARS = 65536
 MAX_COLUMN_CHARS = 512
 MAX_COLUMN_TOTAL_CHARS = 8192
 MAX_ROWS_OBSERVED = 10000
-HEADER_POLICIES = frozenset({"first_record", "absent"})
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
 _MIME = re.compile(r"[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*\Z")
 _REPORT_KEYS = frozenset(
@@ -186,27 +185,15 @@ def _csv_read(value: Mapping[str, Any], columns: list[str]):
 
 
 def validate_report(
-    value: Mapping[str, Any],
-    *,
-    expected_format: str | None = None,
-    header_policy: str | None = None,
+    value: Mapping[str, Any], *, expected_format: str | None = None
 ):
     """Validate the closed output contract, including empty-content
     semantics.
     """
     error = "document_extractor_report_invalid"
-    if (
-        expected_format is not None
-        and (
-            type(expected_format) is not str
-            or expected_format not in {"CSV", "PDF"}
-        )
-    ) or (
-        header_policy is not None
-        and (
-            type(header_policy) is not str
-            or header_policy not in HEADER_POLICIES
-        )
+    if expected_format is not None and (
+        type(expected_format) is not str
+        or expected_format not in {"CSV", "PDF"}
     ):
         raise ExtractorError(error)
     mime, columns, rows = _validate_fields(value)
@@ -214,8 +201,6 @@ def validate_report(
     _validate_content(value, status, mime, columns, rows)
     if "password_required" in value:
         _validate_password_error(value, expected_format)
-    if header_policy == "absent" and columns:
-        raise ExtractorError(error)
     if expected_format is not None and status in {"ok", "empty_text"}:
         allowed = (
             {"text/csv", "text/plain"}

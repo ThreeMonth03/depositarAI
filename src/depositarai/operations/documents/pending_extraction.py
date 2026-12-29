@@ -220,11 +220,7 @@ def _entry(
     :param image: The digest of the reader's image.
     """
     file_format = resource["format"].strip().upper()
-    report = extractor.validate_report(
-        answer,
-        expected_format=file_format,
-        header_policy="first_record",
-    )
+    report = extractor.validate_report(answer, expected_format=file_format)
     if report["input_sha256"] != digest:
         raise extractor.ExtractorError("document_extractor_input_changed")
     if "page_count" in report:

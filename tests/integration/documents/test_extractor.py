@@ -37,11 +37,9 @@ class ExtractorRuntimeTests(unittest.TestCase):
             cls.addClassCleanup(temporary.cleanup)
             cls.parser = compile_parser(Path(temporary.name))
 
-    def extract_report(
-        self, raw, format, encoding="utf-8", header_policy="first_record"
-    ):
+    def extract_report(self, raw, format, encoding="utf-8"):
         if self.parser is None:
-            path = f"/read/{format}/{encoding}/{header_policy}"
+            path = f"/read/{format}/{encoding}"
             status, body = ask(self.port, "POST", path, raw)
             self.assertEqual(200, status)
         else:
@@ -49,7 +47,7 @@ class ExtractorRuntimeTests(unittest.TestCase):
                 path = Path(folder) / ("resource." + format.lower())
                 path.write_bytes(raw)
                 result = subprocess.run(
-                    [*self.parser, format, path, encoding, header_policy],
+                    [*self.parser, format, path, encoding],
                     capture_output=True,
                     timeout=30,
                     check=False,
@@ -59,9 +57,7 @@ class ExtractorRuntimeTests(unittest.TestCase):
             body = result.stdout
         self.assertLessEqual(len(body), extractor.MAX_REPORT_BYTES)
         report = extractor.validate_report(
-            strict_json(body),
-            expected_format=format,
-            header_policy=header_policy,
+            strict_json(body), expected_format=format
         )
         self.assertEqual(
             hashlib.sha256(raw).hexdigest(), report["input_sha256"]
@@ -220,12 +216,6 @@ class ExtractorRuntimeTests(unittest.TestCase):
             'name score site\nname: A, B score: 7 site: East\nRoom "2"',
             headed["text"],
         )
-        absent = self.extract_report(raw, "CSV", header_policy="absent")
-        self.assertEqual([], absent["columns"])
-        self.assertEqual(2, absent["rows_observed"])
-        self.assertEqual(
-            'name score site\nA, B 7 East\nRoom "2"', absent["text"]
-        )
 
     def test_csv_table_starts(self):
         # Raw text, physical header line, separator and expected confidence.
@@ -365,11 +355,6 @@ class ExtractorRuntimeTests(unittest.TestCase):
                 report = self.extract_report(raw, "CSV", encoding)
                 self.assertEqual(["測站", "水溫"], report["columns"])
                 self.assertEqual(2, report["rows_observed"])
-                absent = self.extract_report(raw, "CSV", encoding, "absent")
-                self.assertEqual([], absent["columns"])
-                self.assertIn(
-                    titles.splitlines()[0].strip('"'), absent["text"]
-                )
 
     def test_csv_padded_title_rows(self):
         for titles, sep, line in (
@@ -587,7 +572,7 @@ class ExtractorRuntimeTests(unittest.TestCase):
 
     def test_csv_text_limit_counts_utf16_and_does_not_split_surrogates(self):
         maximum = extractor.MAX_TEXT_CHARS
-        prefix = "column\n"
+        prefix = "column\ncolumn: "
         at_limit = "A" * (maximum - len(prefix))
         for value, expected, truncated in (
             (at_limit, prefix + at_limit, False),
@@ -596,8 +581,6 @@ class ExtractorRuntimeTests(unittest.TestCase):
         ):
             with self.subTest(truncated=truncated, final_character=value[-1]):
                 raw = csv_fixture(["column"], [value])
-                result = self.extract_report(
-                    raw, "CSV", header_policy="absent"
-                )
+                result = self.extract_report(raw, "CSV")
                 self.assertEqual(expected, result["text"])
                 self.assertIs(truncated, result["text_truncated"])

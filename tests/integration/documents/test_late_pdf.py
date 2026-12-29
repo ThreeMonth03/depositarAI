@@ -31,16 +31,14 @@ def read(directory, raw, milliseconds):
     file.write_bytes(raw)
     command = compile_parser(directory, directory)
     answer = subprocess.run(
-        [*command, "PDF", file, "utf-8", "absent"],
+        [*command, "PDF", file, "utf-8"],
         capture_output=True,
         timeout=60,
         check=False,
     )
     assert answer.returncode == 0, answer.stderr.decode()
     return extractor.validate_report(
-        strict_json(answer.stdout),
-        expected_format="PDF",
-        header_policy="absent",
+        strict_json(answer.stdout), expected_format="PDF"
     )
 
 

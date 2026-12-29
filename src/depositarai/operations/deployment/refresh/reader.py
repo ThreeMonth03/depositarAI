@@ -100,7 +100,7 @@ class Reader:
         self, raw: bytes, file_format: str, encoding: str, deadline: float
     ):
         """Return the report of the Pod, which nobody has checked yet."""
-        path = f"/read/{file_format}/{encoding}/first_record"
+        path = f"/read/{file_format}/{encoding}"
         limit = extractor.MAX_REPORT_BYTES
         longest = time.monotonic() + pending_extraction.READ_SECONDS
         return strict_json(self._ask(path, min(deadline, longest), limit, raw))

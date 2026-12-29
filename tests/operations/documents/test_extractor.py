@@ -242,7 +242,7 @@ class ReportContractTests(unittest.TestCase):
                     "text_truncated": True,
                     "rows_observed": None,
                 },
-                {"expected_format": "CSV", "header_policy": "absent"},
+                {"expected_format": "CSV"},
             ),
             (
                 {
@@ -261,31 +261,17 @@ class ReportContractTests(unittest.TestCase):
                     value, extractor.validate_report(value, **settings)
                 )
 
-    def test_report_must_match_declared_format_and_header_policy(self):
-        with self.assertRaises(extractor.ExtractorError):
-            extractor.validate_report(
-                {**report(), "columns": [""]}, header_policy="absent"
-            )
+    def test_report_must_match_declared_format(self):
         value = report()
         self.assertEqual(
-            value,
-            extractor.validate_report(
-                value, expected_format="CSV", header_policy="first_record"
-            ),
+            value, extractor.validate_report(value, expected_format="CSV")
         )
-        for context in (
-            {"expected_format": "PDF"},
-            {"header_policy": "absent"},
-            {"expected_format": []},
-            {"header_policy": []},
-        ):
-            with self.subTest(context=context):
-                with self.assertRaises(extractor.ExtractorError):
-                    extractor.validate_report(value, **context)
-        with self.assertRaises(extractor.ExtractorError):
-            extractor.validate_report(
-                {**value, "rows_observed": 0}, header_policy="absent"
-            )
+        for other in ("PDF", []):
+            with (
+                self.subTest(other),
+                self.assertRaises(extractor.ExtractorError),
+            ):
+                extractor.validate_report(value, expected_format=other)
 
     def test_success_and_empty_pdf_have_distinct_semantics(self):
         value = report()

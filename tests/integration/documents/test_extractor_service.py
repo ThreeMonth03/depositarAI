@@ -36,7 +36,7 @@ class Main { public static void main(String[] words) throws Exception {
 
 class LeftProcessTests(unittest.TestCase):
     def test_the_container_ends_if_a_file_leaves_a_process_behind(self):
-        for path in ("/read/CSV/utf-8/absent", ServiceTests.PDF):
+        for path in ("/read/CSV/utf-8", ServiceTests.PDF):
             with self.subTest(path):
                 container, port = start_service(self.addCleanup, LEFT_PROCESS)
                 self.assertEqual((None, b""), ask(port, "POST", path, b"x"))
@@ -44,7 +44,7 @@ class LeftProcessTests(unittest.TestCase):
 
 
 class ServiceTests(unittest.TestCase):
-    PDF = "/read/PDF/utf-8/absent"
+    PDF = "/read/PDF/utf-8"
 
     @classmethod
     def setUpClass(cls):
@@ -62,15 +62,13 @@ class ServiceTests(unittest.TestCase):
         )
         return report
 
-    def test_files_are_read_with_their_policy(self):
+    def test_files_are_read_in_their_encoding(self):
         report = self.read(pdf_fixture("ALPHA BETA"))
         self.assertEqual("ok", report["status"])
         self.assertIn("ALPHA BETA", report["text"])
         raw = csv_fixture(["測站", "數值"], ["臺灣", "7"], "cp950")
-        report = self.read(raw, "/read/CSV/cp950/first_record")
+        report = self.read(raw, "/read/CSV/cp950")
         self.assertEqual(["測站", "數值"], report["columns"])
-        report = self.read(raw, "/read/CSV/cp950/absent")
-        self.assertEqual([], report["columns"])
 
     def test_a_harmful_file_does_not_stop_the_next_one(self):
         status, body = self.ask("POST", self.PDF, endless_pdf())
@@ -90,8 +88,8 @@ class ServiceTests(unittest.TestCase):
         for method, path, body, status in (
             ("GET", self.PDF, None, 400),
             ("POST", self.PDF, b"", 400),
-            ("POST", "/read/PDF/latin-1/absent", b"x", 400),
-            ("POST", "/read/ZIP/utf-8/absent", b"x", 400),
+            ("POST", "/read/PDF/latin-1", b"x", 400),
+            ("POST", "/read/ZIP/utf-8", b"x", 400),
             ("GET", "/etc/passwd", None, 404),
         ):
             with self.subTest(method=method, path=path):
@@ -102,7 +100,7 @@ class ServiceTests(unittest.TestCase):
         table = b"station,value\n" + b"A,1.50\n" * (size // 7 - 2)
         for raw, path, text in (
             (scan_of(size), self.PDF, "Title"),
-            (table.ljust(size, b"7"), "/read/CSV/utf-8/absent", "A 1.50"),
+            (table.ljust(size, b"7"), "/read/CSV/utf-8", "value: 1.50"),
         ):
             with self.subTest(path):
                 self.assertEqual(size, len(raw))

@@ -16,6 +16,7 @@ from depositarai.operations.documents import (
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from tests.support.private_files import private_text
 
+from . import stand_in_reader
 from .stand_in_reader import (
     ROBOTS,
     TOO_SLOW_FOR_VERSION_4,
@@ -111,6 +112,21 @@ class RereadTests(PendingExtractionFixture):
         )
         self.night(18)
         self.assertEqual([], self.requests)
+
+    def test_a_new_image_with_the_same_reader_version_rereads_nothing(self):
+        self.add_files(file_entry(1, format="CSV"))
+        # A later version of the reader would read this file again.
+        self.answer = lambda raw: report_of(raw, columns=["Title"])
+        self.night()
+        texts = self.texts()
+        self.assertEqual(1, len(texts))
+        new_image = "example/resource-extractor@sha256:" + "f" * 64
+        self.assertNotEqual(new_image, stand_in_reader.IMAGE)
+        with patch.object(stand_in_reader, "IMAGE", new_image):
+            result, _ = self.night(16)
+        self.assertEqual("unchanged", result["status"])
+        self.assertEqual([], self.requests)
+        self.assertEqual(texts, self.texts())
 
     def test_a_picture_after_a_cover_keeps_the_text_and_its_page_count(self):
         pdf = file_entry(1)
