@@ -274,6 +274,12 @@ class TurnRequest(StrictModel):
         max_length=MAX_SAVED_SEARCHES,
         exclude_if=lambda value: not value,
     )
+    # The searches that a message can return to, the latest first.
+    earlier_searches: list[SearchState] = Field(
+        default_factory=list,
+        max_length=MAX_SAVED_SEARCHES,
+        exclude_if=lambda value: not value,
+    )
     map_area: MapArea | None = OMITTED
     state: SearchState = Field(default_factory=SearchState)
     context: QueryContext | None = None
@@ -298,8 +304,9 @@ class TurnRequest(StrictModel):
 
     @model_validator(mode="after")
     def override_requires_initial_search(self):
-        if self.earlier_topics and not self.state.has_search:
-            raise ValueError("earlier topics require a current search")
+        earlier = self.earlier_topics or self.earlier_searches
+        if earlier and not self.state.has_search:
+            raise ValueError("earlier searches require a current search")
         if self.scope_override and self.state.topic:
             raise ValueError("scope override requires an initial search")
         return self

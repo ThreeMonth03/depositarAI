@@ -225,6 +225,23 @@ The input also has open_question. It is what the user asked about one of the
 shown datasets before the program asked which dataset was meant. A message
 that only picks a dataset is a record_question about that dataset.
 """
+# Sent only when the visit had other searches.
+EARLIER = """
+The input also has earlier: the numbered searches before the one in force,
+the latest first. back_to is the number of the search that the message returns
+to, or null. That search then comes back with its filters. The kind is refine,
+and topic has only the words that the message adds to it.
+
+With the same search in force, and with the earlier searches 1: 野薑花 in CSV,
+2: 梯田 without filters:
+還是看剛才的野薑花好了
+{"topic":null,"kind":"refine","back_to":1,"record":null,"roles":{}}
+回到最開始那次，但只要 2015 年的
+{"topic":null,"kind":"refine","back_to":2,"record":null,"roles":{
+"1":"include"}}
+那風速呢
+{"topic":"風速","kind":"replace","back_to":null,"record":null,"roles":{}}
+"""
 # Sent only when the scope model has refused the message.
 DOUBTED = """
 Another program would refuse this message. Use unsafe also when it asks for
@@ -270,7 +287,21 @@ class Reply:
     foreign_topic: bool = False
     # A place and a period can belong to a correction or a record question.
     reread: bool = False
+    # The earlier search that the message returns to. The roles edit it.
+    base: SearchState | None = None
 
+
+@dataclass(frozen=True)
+class Before:
+    """What came before the message, other than the search in force."""
+
+    # What the user asked before the program asked which dataset was meant.
+    open_question: str | None = None
+    # The earlier searches, the latest first.
+    searches: Sequence[SearchState] = ()
+
+
+_NOTHING_BEFORE = Before()
 
 Values = Sequence[str | int]
 Order = Callable[[Values], Values]
@@ -282,18 +313,24 @@ def turn_message(
     state: SearchState,
     mentions: tuple[Mention, ...],
     shown: Titles,
-    open_question: str | None = None,
+    before: Before = _NOTHING_BEFORE,
     order: Order = tuple,
 ) -> str:
     """Describe the turn; shown maps each result number to its title."""
     slots = planner_slots(mentions, state)
+    question = before.open_question
+    earlier = {
+        str(number): _in_force(search, mentions)
+        for number, search in enumerate(before.searches, 1)
+    }
     given = {
         "search": _in_force(state, mentions) if state.has_search else None,
+        **({"earlier": earlier} if earlier else {}),
         "shown": {
             str(number): title[:MAX_TITLE_CHARS]
             for number, title in islice(shown.items(), MAX_SHOWN_RECORDS)
         },
-        **({"open_question": open_question} if open_question else {}),
+        **({"open_question": question} if question else {}),
         "conditions": {
             key: {
                 "field": _FIELD_MEANINGS[mention.field],
@@ -381,18 +418,23 @@ def reply_schema(
     allowed: Sequence[str] = KINDS,
     *,
     query: str = "",
+    earlier: int = 0,
 ) -> dict[str, Any]:
     """Constrain the reply. The order hook rearranges every enum alike."""
 
     def choice(values: Values, kind: str = "string"):
         return {"type": kind, "enum": list(order(values))}
 
+    def number(values: Values):
+        return {"anyOf": [{"type": "null"}, choice(values, "integer")]}
+
     def reply(kinds: Sequence[str], topic: Mapping[str, Any]):
         # Ollama writes properties in order. The topic settles the kind.
         fields = {"topic": topic, "kind": choice(kinds)}
+        if earlier:
+            fields["back_to"] = number(range(1, earlier + 1))
         if shown and not stated_rank(query):
-            number = choice(tuple(shown)[:MAX_SHOWN_RECORDS], "integer")
-            fields["record"] = {"anyOf": [{"type": "null"}, number]}
+            fields["record"] = number(tuple(shown)[:MAX_SHOWN_RECORDS])
         return closed_object({**fields, "roles": closed_object(roles)})
 
     topic = {"type": "string", "minLength": 1, "maxLength": MAX_TOPIC_CHARS}
@@ -420,6 +462,7 @@ class Reading:
     allowed: Sequence[str] = KINDS
     own_topic: bool = False
     open_question: bool = False
+    earlier: Sequence[SearchState] = ()
 
 
 _AS_USUAL = Reading()
@@ -442,11 +485,19 @@ def read_reply(
     """
     raw = strict_json(text.encode())
     schema = reply_schema(
-        state, mentions, shown, allowed=reading.allowed, query=query
+        state,
+        mentions,
+        shown,
+        allowed=reading.allowed,
+        query=query,
+        earlier=len(reading.earlier),
     )
     if not matches_schema(raw, schema):
         raise ValueError("the reply does not match the schema")
     kind, topic, roles = raw["kind"], raw["topic"], raw["roles"]
+    if raw.get("back_to") and kind in (*_SEARCHES, *COUNT_KINDS):
+        base = reading.earlier[raw["back_to"] - 1]
+        return _returned(raw, query, base, shown)
     if kind in COUNT_KINDS:
         return Reply(kind, topic, roles, raw.get("record"))
     # After "Which dataset do you mean?", the winter one is no new search.
@@ -464,6 +515,17 @@ def read_reply(
     elif kind == "refine":
         topic = _joined(state.topic, topic)
     return Reply(kind, topic, roles, raw.get("record"), foreign, reread)
+
+
+def _returned(
+    raw: Mapping[str, Any], query: str, base: SearchState, shown: Titles
+):
+    """Go back to an earlier search and add what the message says to it."""
+    topic = checked_query(raw["topic"]) if raw["topic"] else None
+    if _is_foreign(topic, query, base.topic, shown):
+        topic = None
+    kind = raw["kind"] if raw["kind"] in COUNT_KINDS else "refine"
+    return Reply(kind, _joined(base.topic, topic), raw["roles"], base=base)
 
 
 def _question(
@@ -699,6 +761,7 @@ class PlannerRequest(StrictModel):
     open_question: bool = False
     doubted: bool = False
     counts: bool = False
+    earlier: bool = False
     which_list: bool = False
     # Tell the model why it must plan again so it can revise its reply.
     second_try: (
@@ -712,19 +775,24 @@ def planner_request(
     mentions: tuple[Mention, ...],
     shown: Titles,
     order: Order = tuple,
-    open_question: str | None = None,
+    before: Before = _NOTHING_BEFORE,
     allowed: Sequence[str] = KINDS,
 ) -> PlannerRequest:
     return PlannerRequest(
-        message=turn_message(
-            query, state, mentions, shown, open_question, order
-        ),
+        message=turn_message(query, state, mentions, shown, before, order),
         reply_schema=reply_schema(
-            state, mentions, shown, order, allowed, query=query
+            state,
+            mentions,
+            shown,
+            order,
+            allowed,
+            query=query,
+            earlier=len(before.searches),
         ),
-        open_question=open_question is not None,
+        open_question=before.open_question is not None,
         doubted=allowed == OVERRULED_KINDS,
         counts=any(kind in allowed for kind in COUNT_KINDS),
+        earlier=bool(before.searches),
     )
 
 
@@ -768,6 +836,7 @@ def generate(
 ) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
     notes = COUNTS * request.counts
+    notes += EARLIER * request.earlier
     notes += OPEN_QUESTION * request.open_question
     notes += DOUBTED * request.doubted
     notes += SECOND_TRY[request.second_try] if request.second_try else ""

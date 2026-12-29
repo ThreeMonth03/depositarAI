@@ -182,6 +182,7 @@ def conversation(settings: Settings, models: Models):
         state=state,
         previous_answer=previous,
         earlier_topics=[WORDS["earlier"]],
+        earlier_searches=[{"topic": WORDS["earlier"]}],
         previous_dataset_ids=[PONDS],
     )
     models.plan = {"kind": "refine", "topic": "observations"}

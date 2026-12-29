@@ -944,6 +944,21 @@ def test_earlier_topics_alone_need_the_contract_lookup():
     assert payload["earlier_topics"] == ["Water"]
 
 
+@pytest.mark.parametrize("version", [32, 39, 40])
+def test_only_a_current_api_gets_the_earlier_searches(version):
+    upstream = Upstream(SETTINGS)
+    earlier = {"earlier_searches": [{"topic": "Water"}]}
+    payload = {"query": "Rain", **earlier}
+    with patch.object(
+        upstream,
+        "_version",
+        return_value={"conversation_contract_version": version},
+    ):
+        sent = asyncio.run(upstream._turn_payload(payload))
+    assert sent == {"query": "Rain"} | (earlier if version == 40 else {})
+    assert payload == {"query": "Rain", **earlier}
+
+
 def test_card_status_ignores_unsupported_file_access():
     reply = next(
         item

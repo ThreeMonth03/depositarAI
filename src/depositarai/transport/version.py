@@ -94,7 +94,9 @@ CHANGES = (
     "A card can explain the first file matching a requested format. "
     "A card without any other text can name two files. "
     "A catalog count can commit a search with count_selection and give "
-    "its answer in followup_notice.",
+    "its answer in followup_notice. "
+    "A turn can carry the earlier searches with their conditions, and its "
+    "message can return to one.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 # Remove after 2027-03-31: a site can go back to these versions, or update
@@ -113,6 +115,7 @@ PLACE_RELATION_VERSION = 38
 COUNT_SELECTION_VERSION = 39
 FORMAT_MATCH_VERSION = 40
 COUNT_PAGE_VERSION = 40
+EARLIER_SEARCHES_VERSION = 40
 SUPPORTED_CONTRACTS = (
     OLDEST_VERSION,
     CITATION_VERSION,

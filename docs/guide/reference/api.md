@@ -113,6 +113,7 @@ whose data covers 2020 to 2025.
 | `locale` | Optional page language, `en` or `zh-TW`, for site steps, agent answers and catalog counts. |
 | `state` | The `state` of the last reply, for a [follow-up](#ask-a-follow-up) |
 | `earlier_topics` | The subjects of up to five earlier searches, newest first, each up to 128 characters. Only together with `state`. With them, the search notices a question about an earlier list. |
+| `earlier_searches` | The `state` of up to five earlier searches, newest first. Only together with `state`. With them, "back to the butterflies" brings that search back with its filters. |
 | `top_k` | How many cards you want, from 1 to 20. Without it, you get 5. |
 | `context` | The time and place of the asker, for words such as "last year": `{"reference_time": "2026-10-16T08:00:00+00:00", "timezone": "Asia/Taipei"}` |
 

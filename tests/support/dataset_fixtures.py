@@ -99,8 +99,8 @@ def planner_reply(
             ]
         )
     reply = {"topic": None, **plan, "roles": roles}
-    if "record" in fields:
-        reply.setdefault("record", None)
+    for name in {"record", "back_to"} & fields.keys():
+        reply.setdefault(name, None)
     return _checked(reply, schema, outside)
 
 

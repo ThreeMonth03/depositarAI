@@ -78,6 +78,7 @@ from depositarai.serialization import canonical_json, strict_json
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
     COUNT_SELECTION_VERSION,
+    EARLIER_SEARCHES_VERSION,
     OLDEST_VERSION,
     PLACE_CHOICES_VERSION,
     PLACE_RELATION_VERSION,
@@ -95,6 +96,11 @@ TURN_TIMEOUT = TURN_DEADLINE_S + _REPLY_MARGIN_S
 OVERVIEW_TIMEOUT = OVERVIEW_DEADLINE_S + _REPLY_MARGIN_S
 OVERVIEW_BUDGET = 55
 READ_MARGIN_SECONDS = 3
+# The first contract with each of these fields.
+_FIRST_VERSIONS = {
+    "locale": TURN_LOCALE_VERSION,
+    "earlier_searches": EARLIER_SEARCHES_VERSION,
+}
 
 
 @dataclass
@@ -445,6 +451,7 @@ class Upstream:
             newest
             or payload.get("locale")
             or payload.get("earlier_topics")
+            or payload.get("earlier_searches")
             or state.get("place_choices")
             or state.get("file_access")
             or edit.get("op") == "restore"
@@ -458,10 +465,13 @@ class Upstream:
         version = await self._contract()
         if version < COUNT_SELECTION_VERSION and newest:
             raise UpstreamError(422)
+        old = {
+            name: value
+            for name, value in payload.items()
+            if version >= _FIRST_VERSIONS.get(name, 0)
+        }
         if version >= TURN_LOCALE_VERSION:
-            return payload
-        old = dict(payload)
-        old.pop("locale", None)
+            return old
         for name in texts:
             if name in old and old[name] is not None:
                 old[name] = dict(old[name])

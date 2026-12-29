@@ -344,6 +344,41 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertNotIn("place", changes["removed"])
         self.assertIsNone(changes["removed"]["time"])
 
+    def test_a_message_returns_to_an_earlier_search_with_its_filters(self):
+        newer = {"topic": "潮間帶", "formats": format_state(["CSV"])}
+        older = {"topic": "潮間帶", "time": {"start": "2015", "end": "2018"}}
+        for query, plan, expected in (
+            (
+                "回到最早的潮間帶",
+                {"kind": "refine", "topic": None, "back_to": 2},
+                older,
+            ),
+            (
+                "回到剛才的潮間帶，改成 PDF",
+                {
+                    "kind": "refine",
+                    "topic": None,
+                    "back_to": 1,
+                    "roles": {"1": "only"},
+                },
+                newer | {"formats": format_state(["PDF"])},
+            ),
+        ):
+            with self.subTest(query=query):
+                result, messages = self.planned_turn(
+                    query, plan, earlier_searches=[newer, older]
+                )
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(
+                    SearchState.model_validate(expected).model_dump(),
+                    result["state"],
+                )
+                self.assertEqual([], result["notices"])
+                self.assertEqual(["1", "2"], [*messages[0]["earlier"]])
+                self.assertIn("潮間帶", self.retrieved()["query"])
+        removed = result["changes"]["removed"]
+        self.assertEqual("2011", removed["time"]["start"])
+
     @patch.object(FacetLabels, "supports_place", True)
     def test_a_complete_request_after_an_unrelated_list_retrieves(self):
         result, _ = self.planned_turn(

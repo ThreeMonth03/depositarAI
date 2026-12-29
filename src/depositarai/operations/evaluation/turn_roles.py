@@ -49,6 +49,7 @@ from depositarai.api.conversation.planning import (
 from depositarai.api.conversation.turn import roles
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
+    Before,
     Order,
     PlannerRequest,
     Reading,
@@ -353,7 +354,7 @@ def replay(
         mentions,
         shown,
         order,
-        open_question=request.record_question if shown else None,
+        before=Before(request.record_question if shown else None),
         allowed=allowed,
     )
     result = generate(planner, question, think=think)

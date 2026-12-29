@@ -184,6 +184,7 @@ def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
         state=previous,
         context=NOW,
         previous_dataset_ids=[record.dataset_id for record in records],
+        earlier_searches=case.get("earlier", []),
     )
     with (
         patch.object(backend, "call", answer),

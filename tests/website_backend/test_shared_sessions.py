@@ -298,6 +298,22 @@ class SessionSchemaTests(unittest.TestCase):
             session.remember_search()
         self.assertEqual([2], [s.version for s in session.earlier_searches()])
 
+    def test_a_message_can_return_to_each_other_saved_search(self):
+        """The filters tell two searches for the topic on the page apart."""
+        first = SearchState(topic="rain")
+        csv = SearchState(topic="rain", formats={"include": ["CSV"]})
+        wind = SearchState(topic="wind")
+        session = Session(0)
+        for state in (first, wind, csv, first, csv):
+            session.advance_turn()
+            session.state = state
+            session.remember_search()
+        turn = session.previous_turn()
+        self.assertEqual([first, wind], turn["earlier_searches"])
+        self.assertEqual(["wind"], turn["earlier_topics"])
+        sent = TurnRequest(query="Go back", state=session.state, **turn)
+        self.assertEqual([first, wind], sent.earlier_searches)
+
     def test_long_topics_with_the_same_prefix_stay_distinct(self):
         from depositarai.api.conversation.turn.ask import read_list
 

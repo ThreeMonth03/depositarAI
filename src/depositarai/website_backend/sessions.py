@@ -260,6 +260,13 @@ class Session:
         found = self.has_previous_results
         return {
             "earlier_topics": self._earlier_topics(),
+            # Also those of the topic on the page. Their filters tell them
+            # apart.
+            "earlier_searches": [
+                saved.state
+                for saved in reversed(self.history)
+                if saved.state != self.state
+            ],
             "previous_answer": self.previous_answer,
             "previous_search": self.retrieval_text if found else None,
             "previous_dataset_ids": list(self.previous_dataset_ids),
