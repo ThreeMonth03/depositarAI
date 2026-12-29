@@ -137,3 +137,11 @@ def test_a_cycle_reaches_the_scheduler_without_repeating_the_walk():
     graph = ci_image_dev.lane_graph(ROOT, local)
     with pytest.raises(ValueError, match="cycle"):
         ci_image_graph.run_graph(graph, pytest.fail, pytest.fail)
+
+
+def test_a_lane_without_a_measurement_follows_a_short_measured_lane(tmp_path):
+    durations = tmp_path / ci_image_dev.LANE_DURATIONS
+    durations.parent.mkdir(parents=True, exist_ok=True)
+    durations.write_text('{"short": 0.5}')
+    graph = ci_image_dev.lane_graph(tmp_path, {"unknown": {}, "short": {}})
+    assert list(graph) == ["short", "unknown"]

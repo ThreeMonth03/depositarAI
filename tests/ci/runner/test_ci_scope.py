@@ -151,6 +151,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         for path in ("", "/docs/a", "docs/../a", "docs/a\n"):
             self.assertEqual(self.scope.required_jobs([path]), self.scope.JOBS)
         self.assertEqual(
+            {"docs"}, self.scope.required_jobs(["docs/guide/a b"])
+        )
+        self.assertEqual(
             self.scope.required_jobs(["mkdocs/sub.yml"]), {"private-website"}
         )
 
