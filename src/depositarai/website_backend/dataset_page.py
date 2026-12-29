@@ -324,6 +324,13 @@ class _Page:
             end = self.say(
                 "。發布者還沒確認。", ". The publisher hasn't confirmed it."
             )
+            if key == "time":
+                # Two readers could confirm only 2 and 11 of 45 such years.
+                end = self.say(
+                    "。這可能是計畫的年份，不一定是資料記錄的時間。",
+                    ". This may be the year of the project, and not the "
+                    "time that the data covers.",
+                )
             return self.of(_FOUND[item.source]) + words + end
         if words or item.state == "stated":
             # Beside the date of the last update, "time" alone is not clear.
