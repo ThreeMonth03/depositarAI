@@ -83,6 +83,7 @@ def test_civil_period(query, phrase, first, last):
         ("2020-2-1至2日", "2020-02-01", "2020-02-02"),
         ("2020年1月1日～2日", "2020-01-01", "2020-01-02"),
         ("民國109年1月1日-31日", "2020-01-01", "2020-01-31"),
+        ("2020年1月1號到2號", "2020-01-01", "2020-01-02"),
     ],
 )
 def test_shared_year_months_give_the_same_coverage_as_the_search(
@@ -102,6 +103,24 @@ def test_shared_year_months_give_the_same_coverage_as_the_search(
 )
 def test_descending_expanded_periods(query, first, last):
     check_period(query, query, (first, last))
+
+
+@pytest.mark.parametrize(
+    ("query", "first", "last"),
+    [
+        ("2019年底到2020年上半年", "2019", "2020-06"),
+        ("2019年初到2020年第1季", "2019", "2020-03"),
+    ],
+)
+def test_a_range_can_name_a_part_of_a_year_at_each_end(query, first, last):
+    check_period(query, query, (first, last))
+
+
+@pytest.mark.parametrize(
+    "query", ["2020年5月1日-5號測站的水質", "2020年5月1日到4號公園的水質"]
+)
+def test_the_number_of_a_station_is_no_day(query):
+    check_period(query, "2020年5月1日", ("2020-05-01", "2020-05-01"))
 
 
 @pytest.mark.parametrize(

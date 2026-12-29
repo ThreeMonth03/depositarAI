@@ -164,8 +164,8 @@ def _joined(first: Operand, between: str, last: Operand):
             RANGE_LINK.fullmatch(between) or BACK_LINK.fullmatch(between)
         )
     # The civil range reader sees only the year of a quarter or a half-year.
-    link = _RANGE_LINK if any(expanded) else RANGE_LINK
-    return bool(link.fullmatch(between))
+    linked = any(expanded) and _RANGE_LINK.fullmatch(between)
+    return bool(linked or RANGE_LINK.fullmatch(between))
 
 
 def _envelope(dates: Sequence[Operand]):

@@ -600,6 +600,9 @@ def _shared_end(query: str, match: re.Match[str]):
     has_day = match["day"] or iso.count("-") == 2 or iso.count("/") == 2
     if end is None and has_day:
         end = _SHARED_MONTH_DAY.match(query, match.end())
+        # 5月1日-5號測站 names station 5, and 5月1號到5號 a range.
+        if end and end[0][-1] in "號号" and match[0][-1] not in "號号":
+            return None
     return end
 
 
