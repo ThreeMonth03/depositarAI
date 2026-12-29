@@ -158,7 +158,9 @@ class CatalogBundle:
             frozen = freeze_document(document, manifest["bundle_id"])
             documents.append(frozen)
             by_url[url] = frozen
-            conditions[dataset_id] = condition_entry(row)
+            conditions[dataset_id] = condition_entry(
+                row, recipe_version=files.recipe_version
+            )
             presentation[dataset_id] = row.presentation
             if retain_display:
                 display[dataset_id] = row.display

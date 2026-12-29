@@ -62,12 +62,17 @@ def choice_labels(
     return (*(value for value in values if value in clean), *groups)
 
 
-def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
+def condition_entry(
+    row: VerifiedRow, *, recipe_version: int | None
+) -> Mapping[str, Any]:
     corpus = row.corpus
     # Validates each resource as a mapping before names are read.
     evidence = _resource_evidence(corpus, row.document["resource_context"])
     if not isinstance(corpus.get("temporal"), dict):
         raise BundleError("condition metadata shape is invalid")
+    file_years = coverage.file_years
+    if (recipe_version or 0) >= 7:
+        file_years = coverage.filename_years
     return MappingProxyType(
         {
             "temporal": MappingProxyType(dict(corpus["temporal"])),
@@ -116,7 +121,7 @@ def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
                     )
                 ],
             ),
-            "file_years": coverage.file_years(
+            "file_years": file_years(
                 [resource.get("name") for resource in corpus["resources"]],
                 corpus.get("metadata_modified"),
             ),

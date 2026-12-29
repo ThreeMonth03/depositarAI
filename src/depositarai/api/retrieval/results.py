@@ -466,7 +466,7 @@ def card_fields(
 ):
     """Return what a card shows beyond the text of the source record."""
     projected = condition_fields(metadata)
-    time = card_time(projected, interval)
+    time = card_time(projected, interval, metadata.get("file_years", ()))
     fields = {
         "resource_formats": format_labels(document, metadata),
         "licence": card_licence(document, metadata),

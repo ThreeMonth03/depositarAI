@@ -80,8 +80,11 @@ years after. If the title says 2020:
 | 2019, 2021, 2022 or 2023 | It can't be known. We keep the dataset, marked "Unconfirmed". |
 | Any other year | It doesn't fit. |
 
-In file names, a year is a number of four digits that stands alone, from 1950 to the
-year after the last change of the dataset. So `v2023a` and `20240320` don't count.
+The name of a file is the label that the publisher gave it, not the name in its link. A
+year there is a number of four digits that stands alone, from 1950 to the year after the
+last change of the dataset. So `v2023a` and `20240320` don't count. For depositar, years of
+the Taiwanese calendar count too, such as 「111年1月」 for 2022. A range gives only its
+first and its last year.
 
 ### Licences
 
