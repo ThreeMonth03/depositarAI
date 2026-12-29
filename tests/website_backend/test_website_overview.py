@@ -65,6 +65,7 @@ from tests.support.web_support import (
     plain_search,
 )
 
+from .overview.fixtures import OverviewUpstream, ScoredFixture
 from .search_replies import full_search_reply
 
 
@@ -75,17 +76,6 @@ def test_a_follow_up_sends_the_applied_area_with_the_topic():
     request = _overview_request(search, "水質", "淡水區附近").model_dump()
     assert request["query"] == "水質"
     assert request["place"] == "near:65000100"
-
-
-class ScoredFixture(ConversationFixture):
-    """The first two of five results reach the relevance floor."""
-
-    async def call(self, operation, payload, timeout):
-        if operation == "rerank":
-            return rank_scores(
-                [5.0 - i if i < 2 else -9.0 - i for i in range(5)]
-            )
-        return await super().call(operation, payload, timeout)
 
 
 class LandUseFixture(ScoredFixture):
@@ -372,32 +362,6 @@ class OverviewRoundTripTests(unittest.TestCase):
         self.assertEqual("conversation_overview", operation)
         self.assertEqual(IDS[:2], payload["dataset_ids"])
         self.assertEqual([1], payload["confirmed_sources"])
-
-
-class OverviewUpstream(FakeUpstream):
-    def __init__(self, result):
-        super().__init__()
-        self.result, self.overviews, self.options = result, [], []
-        self.overview_error, self.gate = None, None
-        self.sentences = OverviewResponse(
-            status="ok",
-            sentences=[{"text": "氣候觀測涵蓋 2020 年。", "sources": [1, 2]}],
-            revision="b" * 40,
-        )
-
-    async def turn(self, *request, **options):
-        await super().turn(*request, **options)
-        return self.result
-
-    async def overview(self, payload, *, on_dispatch, **options):
-        on_dispatch()
-        self.overviews.append(payload)
-        self.options.append(options)
-        if self.gate is not None:
-            await self.gate.wait()
-        if self.overview_error:
-            raise self.overview_error
-        return self.sentences
 
 
 def test_no_overview_of_a_list_missing_a_requested_filter():

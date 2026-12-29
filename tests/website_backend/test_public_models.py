@@ -66,9 +66,9 @@ from depositarai.website_backend.upstream import (
 from depositarai.website_backend.visitor_data import read_features
 from tests.support.dataset_fixtures import IDS
 from tests.support.web_support import SETTINGS
-from tests.website_backend.test_website_trace import MemorySink
 
 from .search_replies import full_search_reply, recovery_request
+from .trace.fixtures import MemorySink
 
 
 def _count():
