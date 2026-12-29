@@ -1,7 +1,9 @@
 """What a release changes, which options it takes, and what its errors say."""
 
 import json
+import shutil
 import subprocess
+import unittest
 from contextlib import redirect_stderr
 from copy import deepcopy
 from io import StringIO
@@ -194,12 +196,65 @@ class ReleaseTests(ReleaseFixture):
             transaction.pin_input_checksums({"public-edge": row})
         self.assertEqual("", err.getvalue())
 
+    @staticmethod
+    def helm_commands(previous):
+        """Return the preview and the upgrade that Helm gets for a release."""
+        transaction = release.Release("fixture", "fixture", "")
+        shown = {"manifest": "", "config": {"images": {}}}
+        with (
+            patch.object(transaction, "plan", return_value=(previous, {}, {})),
+            patch.object(release, "release_workloads", return_value=[]),
+            patch.object(transaction, "plan_budget"),
+            patch.object(transaction, "pin_input_checksums", return_value=()),
+            patch.object(
+                transaction, "helm", return_value=json.dumps(shown).encode()
+            ) as preview,
+            patch.object(transaction, "forward") as forward,
+            patch.object(release, "record"),
+        ):
+            transaction.apply([], ("--set-string", "key=value"))
+        return [list(preview.call_args.args), [*forward.call_args.args[0]]]
+
+    def test_a_first_installation_and_a_later_release_get_these_commands(self):
+        start = "upgrade --install fixture deploy/k3s/chart"
+        start += " --set-string key=value"
+        look = "--server-side=false --dry-run=server --hide-secret -o json"
+        change = "--server-side=false --wait --timeout 300s --history-max 10"
+        first = self.helm_commands(None)
+        self.assertEqual(
+            [
+                f"{start} {look}".split(),
+                f"{start} {change} --rollback-on-failure".split(),
+            ],
+            first,
+        )
+        later = self.helm_commands({"version": 1})
+        start += " --reset-values"
+        self.assertEqual(
+            [f"{start} {look}".split(), f"{start} {change}".split()], later
+        )
+
+    @unittest.skipUnless(shutil.which("helm"), "local Helm required")
+    def test_helm_knows_the_options_of_each_command(self):
+        # This release changes the catalog in Helm, fails and goes back.
+        fake, *_ = self.run_release("failed", promoted=True)
+        actions = {"list", "status", "template", "upgrade", "rollback"}
+        ours = [args for args, _ in fake.calls if args[0] in actions]
+        self.assertEqual(actions, {args[0] for args in ours})
+        for command in self.helm_commands(None) + ours:
+            # Helm reads the options up to this one, and stops at a wrong one.
+            subprocess.run(
+                ("helm", *command, "--help"), check=True, capture_output=True
+            )
+
     def test_passthrough_rejects_helm_transaction_flags(self):
         flags = (
             "--atomic --rollback-on-failure --wait --wait=false "
             "--wait-for-jobs --timeout --timeout=1s --force --force-replace "
+            "--force-conflicts --server-side --server-side=true "
             "--reset-values --reuse-values --reset-then-reuse-values "
-            "--cleanup-on-fail --history-max --history-max=1"
+            "--cleanup-on-fail --history-max --history-max=1 "
+            "--dry-run --dry-run=client"
         )
         for flag in flags.split():
             with self.subTest(flag=flag):

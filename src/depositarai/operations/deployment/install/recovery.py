@@ -10,7 +10,11 @@ from depositarai.operations.deployment.refresh.record import (
     first_state,
 )
 from depositarai.operations.deployment.release import settings
-from depositarai.operations.deployment.release.commands import _require, _run
+from depositarai.operations.deployment.release.commands import (
+    CLIENT_SIDE,
+    _require,
+    _run,
+)
 from depositarai.operations.deployment.release.slot import stored_slot
 
 from . import inputs, models, network
@@ -34,7 +38,8 @@ def _preflight(
     versions = inputs.service_keys(folder, keys)
     _check_models(roles, keys, versions, installed, probe_rows)
     if rollback:
-        _run("helm", SCOPE, "rollback", (RELEASE, rollback), timeout=300)
+        words = (RELEASE, rollback, CLIENT_SIDE)
+        _run("helm", SCOPE, "rollback", words, timeout=300)
     return installed, versions
 
 

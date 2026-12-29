@@ -257,7 +257,9 @@ def test_a_refreshed_site_goes_back_before_reading_its_settings(
     assert machine.releases[0][1]["nameOverride"] == name
     assert json.loads((folder / STATE).read_text()) == state
     commands = [words[3:] for words in machine.programs if words[0] == "helm"]
-    rollback = commands.index(["rollback", "depositarai", "3"])
+    rollback = commands.index(
+        ["rollback", "depositarai", "3", "--server-side=false"]
+    )
     for words in commands[:rollback]:
         if words[:2] == ["get", "values"]:
             assert words[3:5] == ["--revision", "3"]

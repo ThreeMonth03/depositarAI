@@ -10,6 +10,7 @@ from typing import Any
 
 from depositarai.operations.deployment.refresh.record import API, SLOT
 from depositarai.operations.deployment.release.commands import (
+    CLIENT_SIDE,
     HELM_COMMAND_SECONDS,
     HELM_WAIT_SECONDS,
     WAIT,
@@ -79,6 +80,7 @@ class SlotSync(ReleaseCommands):
                 chart,
                 "--reset-values",
                 "--no-hooks",
+                CLIENT_SIDE,
                 "-f",
                 str(values),
             )

@@ -61,7 +61,10 @@ class RollbackTests(ReleaseFixture):
         self.assertEqual(fake.history[7]["config"], fake.current["config"])
         self.assertEqual(SLOT, fake.live_slot)
         [rollback] = [a for a, _ in fake.calls if a[0] == "rollback"]
-        self.assertEqual(commands.HELM_HISTORY, tuple(rollback[-2:]))
+        options = "--server-side=false --wait --timeout 300s --history-max 10"
+        self.assertEqual(
+            ["rollback", "fixture", "7", *options.split()], rollback
+        )
         # Incumbent, sync, upgrade and rollback revisions stay in history.
         self.assertGreaterEqual(int(commands.HELM_HISTORY[1]), 4)
         # The routed drain settings roll and are restored with the image.

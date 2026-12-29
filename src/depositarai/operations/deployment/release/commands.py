@@ -41,6 +41,9 @@ HELM_STATES = (
     "--uninstalled",
     "--superseded",
 )
+# Helm 4 has a second way of changing objects. It stops at each field that the
+# refresh, a release or an operator has set. So all sites keep the first way.
+CLIENT_SIDE = "--server-side=false"
 WAIT = ("--wait", "--timeout", f"{HELM_WAIT_SECONDS}s", *HELM_HISTORY)
 COMMAND_TIMEOUT_GRACE = 10
 RUN_SECONDS = 35 * 60
@@ -318,6 +321,7 @@ class ReleaseCommands:
             "rollback",
             self.name,
             str(version),
+            CLIENT_SIDE,
             "--wait",
             "--timeout",
             f"{seconds}s",
