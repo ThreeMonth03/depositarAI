@@ -30,6 +30,13 @@ _PHONE = re.compile(
     re.ASCII | re.IGNORECASE | re.VERBOSE,
 )
 
+# What a text has where a contact or its end was taken out. An address in an
+# unusual form goes with it, and so does a last word that can be incomplete.
+_GAP = re.compile(
+    r"\0|\[[a-z -]{1,20} removed\]|[!-~]{0,64} ?[@＠] ?[!-~]{0,64}"
+    r"|[\d ()+-]{0,20}[!-~]{0,64}\.\.\.\[truncated\]"
+)
+
 
 def _without_contacts(value: str, email: str, phone: str):
     # SQLite refuses half of a surrogate pair.
@@ -49,6 +56,11 @@ def citation_text(value: str, *, version: bool = False):
     if clean != value:
         return clean.strip(" ,;:")
     return clean
+
+
+def between_contacts(value: str) -> list[str]:
+    """Return the pieces of a text that no contact detail interrupts."""
+    return _GAP.split(_without_contacts(value, "\0", "\0"))
 
 
 def public_value(value: Any) -> Any:
