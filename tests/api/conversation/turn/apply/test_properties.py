@@ -30,8 +30,8 @@ from depositarai.conditions.predicates import date_bounds
 from tests.api.conversation.fixtures.applied import HUALIEN, YILAN, run
 from tests.api.conversation.fixtures.mentions import CLOCK
 
-CHIAYI_COUNTY = "10010"
-CHIAYI_CITY = "10020"
+# A county and a city have this name.
+CHIAYI = ("county:10010", "county:10020")
 
 TIMES = (
     ("1999年", ("1999", "1999")),
@@ -54,7 +54,7 @@ PLACES = (
     ("宜蘭", (f"county:{YILAN}",)),
     ("Yilan", (f"county:{YILAN}",)),
     ("Hualien", (f"county:{HUALIEN}",)),
-    ("嘉義", (f"county:{CHIAYI_COUNTY}", f"county:{CHIAYI_CITY}")),
+    ("嘉義", CHIAYI),
     ("南部", ("region:南部",)),
     ("韓國", ()),
 )
@@ -432,6 +432,53 @@ def check_place(place, mention, state):
         "new_search",
     )
 )
+@example(
+    (
+        SearchState(),
+        (
+            Mention("extensions", "不限副檔名", cue="any"),
+            Mention("time", "1999年", ("1999", "1999"), "from"),
+        ),
+        {"1": "remove", "2": "from"},
+        None,
+        "new_search",
+    )
+)
+@example(
+    (
+        SearchState(),
+        (Mention("time", "1999年", ("1999", "1999"), "until"),),
+        {"1": "until"},
+        "朱鷺",
+        "new_search",
+    )
+)
+@example(
+    (
+        SearchState(),
+        (
+            Mention("place", "宜蘭", (f"county:{YILAN}",)),
+            Mention("place", "嘉義", CHIAYI),
+            Mention("place", "同樣地區", cue="keep"),
+        ),
+        {"1": "include", "2": "include", "3": "unsure"},
+        "朱鷺",
+        "new_search",
+    )
+)
+@example(
+    (
+        SearchState(),
+        (
+            Mention("all", "取消所有條件", cue="any"),
+            Mention("place", "不限地區", cue="any"),
+            Mention("place", "嘉義", CHIAYI),
+        ),
+        {"1": "unsure", "2": "remove", "3": "include"},
+        "朱鷺",
+        "new_search",
+    )
+)
 @EXAMPLES
 @given(turns())
 def test_every_mention_has_exactly_one_place(turn):
@@ -518,7 +565,11 @@ def check_visible(state, mentions, applied):
     for mention, place in zip(mentions, applied.placed.values(), strict=True):
         if (mention.field, mention.text) in named:
             continue
-        if place == "topic":
+        if mention.field == "other" and mention.anchor:
+            # 學校附近 needs no notice, because the school is in the topic.
+            assert place in {"notice", "topic"}
+            assert mention.anchor.feature in applied.state.topic
+        elif place == "topic":
             assert shown_as_filter(applied.state, mention)
         elif mention.cue in {"any", "keep"}:
             assert place == "state"
@@ -557,6 +608,19 @@ def messages(draw):
     return query, state, mentions, roles, draw(st.sampled_from(kinds))
 
 
+TWICE_NEAR = "1999年附近附近"
+
+
+@example(
+    (
+        TWICE_NEAR,
+        SearchState(),
+        read_mentions(TWICE_NEAR, CLOCK),
+        {"1": "unsure", "2": "unsure", "3": "topic"},
+        "new_search",
+    ),
+    False,
+)
 @EXAMPLES
 @given(messages(), st.booleans())
 def test_a_topic_from_the_message_hides_no_mention(message, own_topic):
@@ -577,9 +641,16 @@ def test_a_topic_from_the_message_hides_no_mention(message, own_topic):
 
 def check_state_from_placements(turn, applied):
     state, mentions, roles, topic, kind = turn
-    kept = {n: r for n, r in roles.items() if applied.placed[n] != "notice"}
-    # Without its role, a name would take the one of the area's other name.
     slots = numbered(mentions)
+    # The state offers the areas of 嘉義, and every phrase about the place
+    # decides whether 嘉義 is also a word of the subject.
+    offered = {"place"} if applied.state.place_choices else set()
+    kept = {
+        n: role
+        for n, role in roles.items()
+        if applied.placed[n] != "notice" or slots[n].field in offered
+    }
+    # Without its role, a name would take the one of the area's other name.
     kept |= {n: roles[n] for n in roles if role_of(n, slots, kept) != "unsure"}
     fields = {"time", "formats", "extensions", "place", *CATALOG_FIELDS}
     assert (
@@ -624,8 +695,9 @@ def check_wording(turn, applied):
         "remove": {"remove"},
         "any": {"remove"},
         "nearby": {"include", "near"},
-        "from": {"include", "remove"},
-        "until": {"include", "remove"},
+        # Beside "since 1999", include and from mean the same.
+        "from": {"include", "from", "remove"},
+        "until": {"include", "until", "remove"},
         "whole": {"include", "remove"},
     }
     for number, mention in enumerate(mentions, 1):
