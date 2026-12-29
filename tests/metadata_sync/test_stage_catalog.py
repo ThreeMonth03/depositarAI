@@ -651,6 +651,7 @@ class ProductLifecycleTests(unittest.TestCase):
             "depositarai.operations.shared.source_identity.subprocess.run",
             side_effect=[
                 CompletedProcess([], 0, REVISION + "\n"),
+                CompletedProcess([], 0, f"{stage_catalog.ROOT}\n"),
                 CompletedProcess(
                     [],
                     0,

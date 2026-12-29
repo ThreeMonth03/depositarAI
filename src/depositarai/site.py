@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -26,19 +26,35 @@ _ADDRESS = (
     r"https://(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z][a-z0-9-]{0,62}"
     r"(?:/(?!\.{1,2}(?:/|$))[A-Za-z0-9._~-]+)*"
 )
-_EXPECTED = {
+# What each key must be. A site can leave out all but the first two.
+_KEYS = {
     "address": "https, a host name and at most a path, without a last slash",
     "name": "zh and en, each with 1 to 60 characters",
-    "title": "1 to 40 characters, or no such key",
     "filter": 'one part such as organization:parks, or ""',
     "types": 'a list such as ["info"], or []',
-    "fields": f"one of {', '.join(sorted(_FIELDS))}, and a path of 1 to 5 "
-    "names such as extras.spatial, or a nonempty list of such paths",
+    "fields": f"a table with names among {', '.join(sorted(_FIELDS))}",
 }
+_TITLE_FORM = r"\S(?:.{0,38}\S)?"
+_TITLE = "1 to 40 characters, or no such key"
+_PATHS = (
+    "one to five names without spaces, with dots between them, such as "
+    "extras.spatial, or a list of such paths"
+)
 
 
 class SiteError(ValueError):
     """The site file has a value that the product can't work with."""
+
+    def __init__(self, message: str, *, paths: Sequence[str] = ()):
+        super().__init__(message)
+        self.paths = paths
+
+
+def safe_key(name: Any) -> str:
+    """A complex key or a pasted URL can contain private data."""
+    if isinstance(name, str) and re.fullmatch(r"[\w.-]{1,64}", name):
+        return name
+    return "key"
 
 
 @dataclass(frozen=True)
@@ -54,8 +70,17 @@ class Site:
     title: str = "depositar AI"
 
     def source(self) -> dict[str, Any]:
-        """Return what decides about the catalog, so all but the title."""
-        return {k: v for k, v in vars(self).items() if k != "title"}
+        """Return the settings that decide which records the catalog holds."""
+        return {
+            "address": self.address,
+            "filter": self.filter,
+            "types": self.types,
+            "fields": self.fields,
+        }
+
+    def settings(self) -> dict[str, Any]:
+        """Keep the names for the API and the download, without the title."""
+        return {**self.source(), "name": self.name}
 
     def translate(self, record: Any) -> Any:
         """Give a downloaded record our field names; keep all other fields."""
@@ -139,10 +164,14 @@ def _value(field: str, value: Any) -> Any:
         return _list_value(value)
     if isinstance(value, list) and len(value) < 2:
         value = value[0] if value else None
-    day = field in _DATES and isinstance(value, str) and _DAY.fullmatch(value)
-    if day:
+    if field in _DATES and type(value) is int:
+        value = str(value)  # A year can be a number.
+    if field in _DATES and isinstance(value, str):
+        if day := _DAY.fullmatch(value):
+            value = day[1]
         # Some sites write the year 1 for "no date".
-        return None if day[1].startswith("0001-") else day[1]
+        if re.fullmatch(r"\s*0001(?:-[0-9]{1,2}){0,2}\s*", value):
+            return None
     return value
 
 
@@ -154,17 +183,90 @@ def _match(values: Iterable[Any], pattern: str) -> bool:
 
 
 def page_title(value: Any) -> str:
-    if not _match([value], r"\S(?:.{0,38}\S)?"):
-        raise SiteError(f"page.title: expected {_EXPECTED['title']}")
+    if not _match([value], _TITLE_FORM):
+        raise SiteError(f"page.title: expected {_TITLE}")
     return value
 
 
-def catalog_source(value: Any):
-    """Compare the catalog settings independently of the page title."""
-    if not value:
-        return ""
+def _configured(value: Any) -> Site:
+    if value is None or value == "":
+        return BUILT_IN
     raw = value.encode() if isinstance(value, str) else compact_json(value)
-    return compact_json(read_site(raw).source()).decode()
+    return read_site(raw)
+
+
+def site_settings(value: Any) -> str:
+    """Give DEPOSITAR_SITE the full source file in its existing format."""
+    if value is None or value == "":
+        return ""
+    return compact_json(_configured(value).settings()).decode()
+
+
+def catalog_source(value: Any) -> dict[str, Any]:
+    return _configured(value).source()
+
+
+def catalog_changes(value: Any, *saved: Any) -> str:
+    """Name the keys that differ from any saved source, without its values."""
+    current = catalog_source(value)
+    previous = [catalog_source(item) for item in saved]
+    return ", ".join(
+        key
+        for key, field in current.items()
+        if any(old[key] != field for old in previous)
+    )
+
+
+def _passes(key: str, value: Any) -> bool:
+    if key == "address":
+        return _match([value], _ADDRESS)
+    if key == "name":
+        return (
+            isinstance(value, dict)
+            and value.keys() == {"zh", "en"}
+            and _match(value.values(), r"\S(?:.{0,58}\S)?")
+        )
+    if key == "filter":
+        return _match([value], r"(?:[a-z_]+:[A-Za-z0-9_-]+)?")
+    if key == "types":
+        return isinstance(value, list) and _match(value, r"[A-Za-z0-9_-]+")
+    return isinstance(value, dict)
+
+
+def _faults(given: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
+    """Name each key that is unknown, missing or wrong."""
+    # Remove the title after 2027-03-31: earlier site files carry it.
+    for key in sorted(given.keys() - _KEYS.keys() - {"title"}):
+        name = safe_key(key)
+        yield (
+            f"site.{name}",
+            (f"site: unknown key {name!r:.42}. Use only {', '.join(_KEYS)}"),
+        )
+    for key, expected in _KEYS.items():
+        if key in given and not _passes(key, given[key]):
+            yield f"site.{key}", f"site.{key}: expected {expected}"
+        elif key not in given and key in ("address", "name"):
+            yield f"site.{key}", f"site.{key} is missing: expected {expected}"
+    if "title" in given and not _match([given["title"]], _TITLE_FORM):
+        yield "site.title", f"site.title: expected {_TITLE}"
+    table = given.get("fields")
+    for field, paths in table.items() if isinstance(table, dict) else ():
+        if field not in _FIELDS:
+            name = safe_key(field)
+            yield (
+                f"site.fields.{name}",
+                (
+                    f"site.fields: unknown field {name!r:.42}. Use only "
+                    + ", ".join(sorted(_FIELDS))
+                ),
+            )
+        elif not _paths(paths) or not _match(
+            _paths(paths), r"[^\s.]+(?:\.[^\s.]+){0,4}"
+        ):
+            yield (
+                f"site.fields.{field}",
+                f"site.fields.{field}: expected {_PATHS}",
+            )
 
 
 def read_site(raw: bytes, *, built_in: bool = False) -> Site:
@@ -175,39 +277,17 @@ def read_site(raw: bytes, *, built_in: bool = False) -> Site:
     """
     try:
         given = strict_json(raw)
-        if not isinstance(given, dict):
-            raise ValueError("expected a JSON object")
-        if unknown := given.keys() - _EXPECTED.keys():
-            raise ValueError(f"unknown key {min(unknown)!r:.42}")
-        # Remove after 2027-03-31: earlier site files carry the title.
-        site = Site(**given)
-        table = site.fields if isinstance(site.fields, dict) else {}
-        good = {
-            "address": _match([site.address], _ADDRESS),
-            "name": isinstance(site.name, dict)
-            and site.name.keys() == {"zh", "en"}
-            and _match(site.name.values(), r"\S(?:.{0,58}\S)?"),
-            "title": _match([site.title], r"\S(?:.{0,38}\S)?"),
-            "filter": _match([site.filter], r"(?:[a-z_]+:[A-Za-z0-9_-]+)?"),
-            "types": isinstance(site.types, list)
-            and _match(site.types, r"[A-Za-z0-9_-]+"),
-            "fields": isinstance(site.fields, dict),
-        } | {
-            f"fields.{field if field in _FIELDS else repr(field):.42}": (
-                field in _FIELDS
-                and bool(_paths(paths))
-                and _match(_paths(paths), r"[^\s.]+(?:\.[^\s.]+){0,4}")
-            )
-            for field, paths in table.items()
-        }
-        if wrong := [
-            f"{key}: expected {_EXPECTED[key.split('.')[0]]}"
-            for key, passed in good.items()
-            if not passed
-        ]:
-            raise ValueError("; ".join(wrong))
-    except (ValueError, TypeError) as error:
-        raise SiteError(f"site file: {error}") from None
+    except ValueError:
+        given = None
+    if not isinstance(given, dict):
+        raise SiteError(
+            "site: expected a table with address and name, or such a table "
+            "as JSON text"
+        )
+    if faults := [*_faults(given)]:
+        paths, messages = zip(*faults, strict=True)
+        raise SiteError("\n".join(messages), paths=paths)
+    site = Site(**{"filter": "", "types": [], "fields": {}, **given})
     if (
         not built_in
         and "title" not in given

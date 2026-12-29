@@ -89,7 +89,7 @@ def _is_setting(name: Any, **settings: Any):
     if not isinstance(name, str) or len(name) > 100 or "@" in name:
         return False
     with suppress(ValueError):
-        return bool(read_site(compact_json({**SITE.source(), **settings})))
+        return bool(read_site(compact_json({**SITE.settings(), **settings})))
     return False
 
 

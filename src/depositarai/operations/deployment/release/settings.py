@@ -59,7 +59,7 @@ from depositarai.operations.deployment.release.commands import (
 from depositarai.operations.deployment.release.retired_settings import migrate
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json, strict_json
-from depositarai.site import SiteError, catalog_source
+from depositarai.site import SiteError, catalog_source, site_settings
 
 CHART = repository_root() / "deploy/k3s/chart"
 
@@ -303,7 +303,7 @@ def catalog_settings(file: Path):
 
 def restart_with_site(site: str | Mapping[str, Any] | None):
     """Start this program again if it has loaded with another site."""
-    site = catalog_source(site)
+    site = site_settings(site)
     if site != os.environ.get("DEPOSITAR_SITE", ""):
         # The modules read the site when they load.
         os.environ["DEPOSITAR_SITE"] = site

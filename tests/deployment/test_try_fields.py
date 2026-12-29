@@ -267,7 +267,7 @@ def test_it_ends_with_an_error_if_the_copy_would_stop(
         ([dataset(notes="x" * 8 * 1024**2)], SITE, "larger than 8 MiB, "),
         ([{"title": "Trees"}], SITE, "datasets.json: expected the reply"),
         ("trees", SITE, "datasets.json: expected the reply"),
-        ([], SITE + "  fields: {titel: name}", "fields.'titel': expected"),
+        ([], SITE + "  fields: {titel: name}", "unknown field 'titel'"),
         ([], SITE + SITE, "site stands twice"),
         ([], "- site", "site.yaml: expected settings such as `site:`"),
     ],

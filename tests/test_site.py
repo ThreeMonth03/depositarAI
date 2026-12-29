@@ -7,11 +7,20 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.catalog import metadata
 from depositarai.operations.metadata_sync import storage
-from depositarai.site import _FIELDS, PUBLIC, SITE, SiteError, read_site
+from depositarai.site import (
+    _FIELDS,
+    PUBLIC,
+    SITE,
+    SiteError,
+    catalog_changes,
+    read_site,
+    site_settings,
+)
 from tests.metadata_sync.fixtures import dataset
 from tests.support.site_report import FILE
 
@@ -102,6 +111,32 @@ class SiteFileTests(unittest.TestCase):
             json.loads(started.stdout),
         )
 
+    def test_both_names_change_the_page_but_keep_the_catalog(self):
+        name = {"zh": "公開資料", "en": "Public Data"}
+        self.assertEqual(site().source(), site(name=name).source())
+        self.assertEqual(
+            {"address", "filter", "types", "fields"}, site().source().keys()
+        )
+        report = json.loads(start(json.dumps({**OTHER, "name": name})).stdout)
+        self.assertEqual(name, report["reply"]["site"]["name"])
+        self.assertEqual(["name", name["en"]], report["download"][1])
+
+    def test_the_download_keeps_the_names_even_after_a_title_change(self):
+        for absent in (None, ""):
+            self.assertEqual("", site_settings(absent))
+        given = {**OTHER, "title": "City Search"}
+        self.assertEqual(OTHER, json.loads(site_settings(given)))
+        self.assertEqual(OTHER, json.loads(site_settings(json.dumps(given))))
+
+    def test_each_saved_copy_must_match_the_catalog(self):
+        first = {**OTHER, "filter": ""}
+        nightly = {**OTHER, "types": []}
+        self.assertEqual(
+            "filter, types", catalog_changes(OTHER, first, nightly)
+        )
+        self.assertEqual("", catalog_changes(OTHER, OTHER, json.dumps(OTHER)))
+        self.assertEqual("", catalog_changes(None, "", SITE.settings()))
+
     def test_a_title_is_for_visitors_and_keeps_the_catalog(self):
         for given in (OTHER, vars(SITE)):
             before, after = (
@@ -135,6 +170,11 @@ class SiteFileTests(unittest.TestCase):
         started = start('{"address": "https://open.example.org"}')
         self.assertNotEqual(0, started.returncode)
         self.assertIn("SiteError", started.stderr)
+        with (
+            patch("depositarai.site.strict_json", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            read_site(b"{}")
 
     def test_addresses(self):
         for address in (
@@ -201,7 +241,7 @@ class SiteFileTests(unittest.TestCase):
         ):
             with self.subTest(changes=changes), self.assertRaises(SiteError):
                 site(**changes)
-        missing = {k: v for k, v in OTHER.items() if k != "filter"}
+        missing = {k: v for k, v in OTHER.items() if k != "name"}
         for raw in (b"", b"[]", b"{", b"\xff", json.dumps(missing).encode()):
             with self.subTest(raw=raw), self.assertRaises(SiteError):
                 read_site(raw)
@@ -210,27 +250,74 @@ class SiteFileTests(unittest.TestCase):
         for changes, message in (
             (
                 {"address": "https://user:geheim@ckan.example.org"},
-                r"address: expected https, a host name",
+                r"site\.address: expected https, a host name.*",
             ),
-            ({"name": "Open Data"}, "name: expected zh and en"),
-            ({"filter": "a b"}, "filter: expected one part"),
-            ({"types": "info"}, "types: expected a list"),
-            ({"fields": {"tags": "tags"}}, r"fields\.'tags': expected one of"),
-            ({"fields": {"title": "a..b"}}, r"fields\.title: .* a path of 1"),
-            ({"fields": []}, "fields: expected one of"),
-            ({"fields": {"a\n\x1b[2J": "x"}}, r"fields\.'a\\n\\x1b\[2J': "),
-            ({"adress": "x"}, "unknown key 'adress'$"),
-            ({"a\n" + "b" * 99: "x"}, r"unknown key 'a\\nb{38}$"),
-            ({"filter": 1, "types": 1}, "filter: .*; types: "),
+            ({"name": "Open Data"}, r"site\.name: expected zh and en.*"),
+            ({"filter": "a b"}, r"site\.filter: expected one part.*"),
+            ({"types": "info"}, r"site\.types: expected a list.*"),
+            (
+                {"fields": {"tags": "geheim"}},
+                r"site\.fields: unknown field 'tags'\. Use only .*",
+            ),
+            (
+                {"fields": {"title": "geheim..b"}},
+                r"site\.fields\.title: expected one to five names.*",
+            ),
+            ({"fields": []}, r"site\.fields: expected a table.*"),
+            (
+                {"fields": {"a\n\x1b[2J": "x"}},
+                r"site\.fields: unknown field 'key'\. .*",
+            ),
+            (
+                {"https://example.org/?key=geheim": "x"},
+                r"site: unknown key 'key'\. .*",
+            ),
+            (
+                {"fields": {"https://example.org/?key=geheim": "x"}},
+                r"site\.fields: unknown field 'key'\. .*",
+            ),
+            (
+                {"adress": "geheim"},
+                r"site: unknown key 'adress'\. Use only address, name, .*",
+            ),
+            ({"a\n" + "b" * 99: "x"}, r"site: unknown key 'key'\. .*"),
+            (
+                {"filter": 1, "types": 1},
+                r"site\.filter: .*\nsite\.types: .*",
+            ),
         ):
             with (
                 self.subTest(changes=changes),
-                self.assertRaisesRegex(
-                    SiteError, "^site file: .*" + message
-                ) as caught,
+                self.assertRaisesRegex(SiteError, f"^{message}$") as caught,
             ):
                 site(**changes)
             self.assertNotIn("geheim", str(caught.exception))
+
+    def test_only_the_address_and_the_name_are_needed(self):
+        short = {k: OTHER[k] for k in ("address", "name")}
+        read = read_site(json.dumps(short).encode())
+        defaults = {"filter": "", "types": [], "fields": {}}
+        self.assertEqual({**short, **defaults}, read.settings())
+        self.assertEqual(
+            {"address": short["address"], **defaults}, read.source()
+        )
+        with self.assertRaises(SiteError) as caught:
+            read_site(b"{}")
+        self.assertEqual(
+            "site.address is missing: expected https, a host name and at "
+            "most a path, without a last slash\n"
+            "site.name is missing: expected zh and en, each with 1 to 60 "
+            "characters",
+            str(caught.exception),
+        )
+        for raw in (b"site.json", b"[]", b'"geheim"'):
+            with (
+                self.subTest(raw=raw),
+                self.assertRaisesRegex(
+                    SiteError, "^site: expected a table with address and name"
+                ),
+            ):
+                read_site(raw)
 
 
 class TranslationTests(unittest.TestCase):
@@ -261,6 +348,13 @@ class TranslationTests(unittest.TestCase):
             {"extras": [{"keywords": ['["water"]', "rain"]}]}
         )
         self.assertEqual(mixed["keywords"], ['["water"]', "rain"])
+
+    def test_only_dates_take_a_number_as_a_year(self):
+        reader = site(fields={"created_time": "year", "title": "number"})
+        for year, expected in ((2015, "2015"), (True, True)):
+            row = reader.translate({"year": year, "number": 7})
+            self.assertEqual(expected, row["created_time"])
+            self.assertEqual(7, row["title"])
 
     def test_first_populated_path_wins_in_the_original_record(self):
         fields = {
@@ -402,6 +496,10 @@ class TranslationTests(unittest.TestCase):
             ("2020-02", "2020-02"),
             ("January 2020 to May 2020", "January 2020 to May 2020"),
             ("0001-01-01", None),
+            ("0001-05-01 00:00", None),
+            ("0001-05", None),
+            ("0001", None),
+            ("0011", "0011"),
             (["2020-02-03 10:00"], "2020-02-03"),
         ):
             with self.subTest(value=value):

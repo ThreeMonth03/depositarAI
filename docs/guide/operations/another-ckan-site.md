@@ -1,9 +1,8 @@
 # Use another CKAN site
 
-This page is for you if your site should search your own CKAN catalog. Without a setting, it
-searches data.depositar.io. For another catalog, write its address and the names of its fields into
-the part `site` of your [settings](install.md#write-the-settings). What the page itself shows, such as
-its title, has [a part of its own](#the-title-the-logo-and-the-examples).
+This page is for you if your site should search your own CKAN catalog. Write its address and the
+names of its fields into the part `site` of your [settings](install.md#write-the-settings). What the
+page itself shows, such as its title, has [a part of its own](#the-title-the-logo-and-the-examples).
 
 ```yaml
 site:
@@ -22,11 +21,11 @@ site:
 | `types` | Other values of the site's `type` field that count as a dataset, besides `dataset` itself. Leave it out for none |
 | `fields` | Our field, and the path to the site's field with the same meaning, or a list of such paths. A path can go through objects, lists and `extras` |
 
-If a key is wrong, `install` stops before it changes anything. The message names the
-key and what it should be. After a change of these keys, [make the catalog
-anew](update-the-site.md#make-the-catalog-anew). The nightly refresh and the hourly check for
-withdrawn datasets use the same keys. The refresh starts at night in Taiwan, so [choose another
-time](nightly-refresh.md#choose-when-it-starts) if your visitors live elsewhere.
+If a key is wrong, `install` stops and says what it should be. To correct either
+name, [run `install` again](install.md#start-the-installation). After a change
+to `address`, `filter`, `types` or `fields`, [make the catalog
+anew](update-the-site.md#make-the-catalog-anew). The refresh starts at night in Taiwan, so [choose
+another time](nightly-refresh.md#choose-when-it-starts) if your visitors live elsewhere.
 
 ## The title, the logo and the examples
 
@@ -211,9 +210,9 @@ at any dataset that isn't public, because CKAN doesn't show one to anonymous rea
 ### Give the keys to another command
 
 Commands such as [`stage-catalog`](../reference/catalog.md#build-one-yourself) read the same
-keys as JSON from the variable `DEPOSITAR_SITE`. After any change of the keys, give
-`stage-catalog` a new, empty folder. It refuses the old one, because the records in it were read
-with the old keys.
+keys as JSON from the variable `DEPOSITAR_SITE`. You can reuse the folder after
+a name change. After a change to `address`, `filter`, `types` or `fields`, give
+`stage-catalog` a new, empty folder.
 
 ```sh
 export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
