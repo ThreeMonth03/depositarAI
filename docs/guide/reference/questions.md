@@ -20,7 +20,7 @@ Tainan from 2016, only CSV". Three steps turn it into a search:
 The model sees the phrases only with their numbers. It never writes a year, a
 place or a format, so no condition can appear that isn't in the message.
 
-A click in the row of conditions, on the map or on "Load more results" is already
+A click in the row of conditions, on the map or on "Show more results" is already
 exact. It skips the first two steps.
 
 ## What the model decides

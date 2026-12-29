@@ -577,7 +577,11 @@ REFERENCE = "reference/limits.md"
         ("reference/results.md", r"The best (\d+) stay", KEPT),
         ("architecture.md", r"each of up to (\d+) datasets", SCORED),
         ("architecture.md", r"has up to (\w+) datasets", SMALL_LIST),
-        ("architecture.md", r"up to (\w+) after \*\*Load", LARGE_LIST),
+        (
+            "architecture.md",
+            r"up to (\w+) after \*\*Show\s+more\s+results",
+            LARGE_LIST,
+        ),
         ("architecture.zh-TW.md", r"最多處理 (\d+) 個", SCORED),
         ("architecture.zh-TW.md", r"一開始最多有(\w+)個資料集", SMALL_LIST),
         ("architecture.zh-TW.md", r"後最多有(\w+)個", LARGE_LIST),

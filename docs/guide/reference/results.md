@@ -211,9 +211,9 @@ were no scores.
 Two programs do this. The search API sorts by the scores and counts scores that are almost
 equal as the same. The website server then makes the groups above.
 
-## Load more
+## Show more results
 
-"Load more results" repeats the search with the same words and conditions and asks for
+"Show more results" repeats the search with the same words and conditions and asks for
 more cards. The cards on the page keep their order, and the new ones follow. There are two
 exceptions:
 

@@ -40,7 +40,7 @@ _ADVICE = {
     "candidate": "The joined list was full.",
     "ranking": "Other datasets ranked higher.",
     "newest": "Outside the newest results. Narrow the search.",
-    "page": "Beyond the page. Try Load more results.",
+    "page": "Beyond the page. Try Show more results.",
     "shown": "Shown. No change needed.",
     "unconfirmed": "Unconfirmed. Check the publisher's metadata.",
     "weaker": "Weaker match. Show weaker matches.",

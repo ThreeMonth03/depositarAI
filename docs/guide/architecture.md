@@ -31,7 +31,7 @@ Suppose that somebody writes:
    together with each of up to 40 datasets and says how well they fit. This is more exact than the
    search before, but too slow for the whole catalog. A site without a graphics card can leave this
    step out. Then it has no summary either, because only datasets that fit well get into one.
-6. **It shows the list,** which has up to ten datasets, and up to twenty after **Load more
+6. **It shows the list,** which has up to ten datasets, and up to twenty after **Show more
    results** or if you choose a place under **Area**. Those that clearly fit come first, and the
    weaker ones are behind a button. If a dataset doesn't say which years it covers, it stays in the
    list with the mark "Unconfirmed".

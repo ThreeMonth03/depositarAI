@@ -173,21 +173,22 @@ export const results = (literal?: boolean) => ({
   content: (
     <>
       <p>
-        Select “Download results list” to save it as CSV or JSON. It includes
-        the collapsed results. “Download citation”, under “Details” in a result,
-        saves a file for programs that manage references, such as Zotero.
+        Select “Download and share” to save the list as CSV or JSON, or its
+        citations as RIS. The collapsed results are included. “Download
+        citation”, under “Details” in a result, saves a file for programs that
+        manage references, such as Zotero.
       </p>
       {literal ? (
         <p>
-          “Copy link” shares the words that you searched for, without your
-          filters.
+          “Copy link to this search” in the same menu shares the words that you
+          searched for, without your filters.
         </p>
       ) : (
         <p>
-          “Copy link” shares your first question. “Copy current search” turns
-          your topic and filters into a new question. Check it before copying.
-          The page names any filters it leaves out. Whoever opens the link can
-          edit the question before sending it. Their results may differ.
+          “Copy link to this search” in the same menu turns your topic and
+          filters into one question. The page then names the question and any
+          filters it leaves out. Whoever opens the link can edit the question
+          before sending it. Their results may differ.
         </p>
       )}
     </>
@@ -211,7 +212,7 @@ export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
             Each visitor can ask up to {allowance.turns} questions every{" "}
             {period(allowance.seconds)}
           </Value>
-          . Changed filters and “Load more results” count as well.
+          . Changed filters and “Show more results” count as well.
         </p>
       )}
     </>

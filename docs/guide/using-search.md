@@ -134,10 +134,10 @@ and read the page of a dataset before you cite it.
 You can ask about a dataset in the list, for example: "Does number 2 record water temperature,
 and how was it measured?" The page then shows what the catalog says about it, and quotes up to
 three passages from its files, word for word, with links to the files. If your question isn't quite
-right, select **Edit this question** next to it.
+right, select **Edit** next to it.
 
 The page can only describe the datasets of the current list. If you ask about one of an earlier
-search, it says so and shows **Search again · 1 question**. Select it, then ask again.
+search, it says so and shows **Search again**. Select it, then ask again.
 
 We have read only the beginning of some PDF files and the names of the columns in some CSV
 files. If nothing fits, the page says so, but the answer can still be in the file. To look
@@ -157,8 +157,7 @@ publisher has the most datasets, or which years they cover.
 ## If you find too little
 
 1. Remove a filter, first the format and then the years. If nothing fits all your filters, the page
-   offers what helps, such as "Remove “CSV”: then 21 datasets mention “rain”", or a search without
-   any filter. The new list can be shorter than that number, because it shows only the datasets that
+   offers what helps, such as "Remove “CSV”: 21 datasets", or a search without any filter. The new list can be shorter than that number, because it shows only the datasets that
    fit best. With one to three results, the number counts the further datasets in the catalog that
    fit. Each offer can show one of them as an example, which you can open first.
 2. Use a wider word. If there is nothing about "chlorophyll a", try "water quality".
@@ -183,10 +182,20 @@ possible, so download the list in time if you need it.
 
 You can ask up to 20 questions in one search, and each changed filter counts as one. **View previous
 results** opens the earlier list and costs no question, but your next question is still about the
-latest list. **Search again · 1 question** runs an earlier search again with its filters, also after
-you load the page again. Save what you want to keep:
+latest list. **Search again** runs an earlier search again with its filters, also after you load the
+page again. It counts as one question. Save what you want to keep. **Download and share**, to the
+right of the number of results, opens this menu:
 
-- **Download results list** saves the list as a CSV or JSON file, with a link to each dataset.
+- **Download list** saves the list as a CSV or JSON file, with a link to each dataset.
+- **Download citations** saves a RIS file with all datasets of the list, for programs that manage
+  references, such as Zotero.
+- **Copy summary and sources** copies the AI summary with the links to its datasets.
+- **Copy link to this search** makes a link with one question, written from the topic and the
+  filters you have now. The page says which filters it can't express. Whoever opens the link finds
+  the question in the search box, can change it, and has to send it.
+
+You can also save less than the whole list:
+
 - **Add to comparison**, under **Details** in a result, puts two or three datasets side by side.
   **Download comparison** saves the table as a text file, with the links and room for your notes.
   **Days in common** includes both ends: a period that ends on March 14 and one that starts on March
@@ -197,10 +206,6 @@ you load the page again. Save what you want to keep:
 - **Download citation**, under **Details** in a result, saves a file for programs that manage
   references, such as Zotero. Look up the year of publication on the dataset's page. The catalog
   knows only the date of the last change.
-- **Copy link** makes a link with your first question. **Copy current search** writes one new
-  question from the topic and the filters you have now, and tells you which filters it can't
-  express. Whoever opens the link finds the question in the search box, can change it, and has
-  to send it.
 
 The site's **Help** page says how many questions you can ask in an hour.
 
