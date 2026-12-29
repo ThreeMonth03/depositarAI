@@ -7,15 +7,17 @@ set -euo pipefail
 git cat-file -e "$BASE_SHA^{commit}"
 report_dir="$RUNNER_TEMP/python-coverage-report"
 if [[ ${1:-} == --local ]]; then
-  mapfile -t shards <<< "${CI_COVERAGE_SHARDS:?Missing local coverage shards}"
+  directories=${CI_COVERAGE_SHARDS:?Missing local coverage shards}
   head="${CI_HEAD_SHA:?Missing tested source SHA}"
 else
-  shards=("$RUNNER_TEMP/python-coverage-shards/python-coverage-"{core-host,core-host-api,core-host-contracts,k3s-install,k3s-offline})
+  prefix=$RUNNER_TEMP/python-coverage-shards/python-coverage-
+  directories=$(python3 -S -B -m scripts.ci.runner.ci_job --manifest |
+    jq -er --arg prefix "$prefix" '."python-coverage".needs[] | $prefix + .')
   head="${GITHUB_SHA:?Missing tested source SHA}"
 fi
-tested_head=$(git rev-parse HEAD)
-[[ "$tested_head" == "$head" ]]
+mapfile -t shards <<< "$directories"
 tested_source=$(git rev-parse HEAD 'HEAD^{tree}')
+[[ ${tested_source%%$'\n'*} == "$head" ]]
 for shard in "${shards[@]}"; do
   diff -q "$shard/source" - <<< "$tested_source"
   compgen -G "$shard/coverage.*" > /dev/null

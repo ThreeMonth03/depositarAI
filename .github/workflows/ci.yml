@@ -137,11 +137,12 @@ jobs:
           CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
           HYPOTHESIS_PROFILE: ${{ github.event_name == 'schedule' && 'random' || 'fixed' }}
         run: bash scripts/ci/ci.sh "$SUITE"
-      - name: Upload Python coverage data
+      - &upload-coverage
+        name: Upload Python coverage data
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: python-coverage-${{ matrix.suite }}
+          name: python-coverage-${{ matrix.suite || github.job }}
           path: ${{ runner.temp }}/python-coverage
           if-no-files-found: error
           overwrite: true
@@ -171,15 +172,7 @@ jobs:
         env:
           CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
         run: bash scripts/ci/ci.sh k3s-offline
-      - name: Upload Python coverage data
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: python-coverage-${{ github.job }}
-          path: ${{ runner.temp }}/python-coverage
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 7
+      - *upload-coverage
 
   observability-offline:
     needs: [main-mode, prepare-ci-image]
