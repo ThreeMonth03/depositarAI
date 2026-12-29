@@ -274,11 +274,11 @@ class TraceSink:
         if self._thread is not None:
             self._thread.join(budget)
 
-    def _allowed(self, event: Mapping[str, Any]):
+    def _allowed(self, identifier: str, epoch: int):
         with self._condition:
-            session = self._sessions[event["shared_search_id"]]
+            session = self._sessions[identifier]
             return (
-                session.epoch == event["epoch"]
+                session.epoch == epoch
                 and session.deletion_status == "none"
                 and (
                     self._deadline is None or time.monotonic() < self._deadline
@@ -375,14 +375,15 @@ class TraceSink:
 
     def _write(self, store: TraceStore, event: Mapping[str, Any]):
         identifier = event["shared_search_id"]
-        if not self._allowed(event):
+        allowed = partial(self._allowed, identifier, event["epoch"])
+        if not allowed():
             return
         write = (
             store.attach_overview
             if "overview_update" in event
             else store.append
         )
-        status = write(event, allowed=lambda: self._allowed(event))
+        status = write(event, allowed=allowed)
         with self._condition:
             session = self._sessions[identifier]
             if session.deletion_status == "none":
@@ -440,17 +441,6 @@ class TraceSink:
                     session.gaps.update(value[1])
                     session.retry_at = time.monotonic() + 1
 
-    def _seal_allowed(self, identifier: str, epoch: int):
-        with self._condition:
-            session = self._sessions[identifier]
-            deadline = self._deadline
-            return (
-                session.epoch == epoch
-                and session.deletion_status == "none"
-                and deadline is not None
-                and time.monotonic() < deadline
-            )
-
     def _seal(self, store: TraceStore):
         with self._condition:
             identifiers = [
@@ -461,15 +451,13 @@ class TraceSink:
                 and session.capture_status == "captured"
             ]
         for identifier, epoch in identifiers:
-            if not self._seal_allowed(identifier, epoch):
+            allowed = partial(self._allowed, identifier, epoch)
+            if not allowed():
                 continue
             try:
                 with self._condition:
                     self._inflight = identifier
-                store.seal(
-                    identifier,
-                    allowed=partial(self._seal_allowed, identifier, epoch),
-                )
+                store.seal(identifier, allowed=allowed)
             except (OSError, ValueError, TypeError, RecursionError):
                 with self._condition:
                     if self._sessions[identifier].deletion_status == "none":
