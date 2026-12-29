@@ -22,6 +22,7 @@ from tests.deployment.k3s.chart.render import render
 
 from .stand_in_commands import (
     BUNDLE,
+    FORMER_SLOT,
     MANIFEST,
     NEW,
     OLD,
@@ -77,6 +78,95 @@ class RolloutTests(ReleaseFixture):
         self.assertIn(f"release_standby_stopped={STANDBY}", out)
         # Its catalog stays, for the way back by hand.
         self.assertIn(STANDBY, fake.live)
+
+    def test_a_standby_without_a_replica_count_is_running(self):
+        standby = deployment(STANDBY, OLD, slot=FORMER_SLOT)
+        self.assertEqual(
+            [STANDBY], rollout._standbys({STANDBY: standby}, SLOT)
+        )
+
+    def test_helm_must_start_the_planned_revision_with_the_planned_images(
+        self,
+    ):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        target = FakeCommands.status(7, "deployed", NEW, None)
+        wrong = FakeCommands.status(7, "deployed", OLD, None)
+        stale = FakeCommands.status(5, "deployed", OLD, None)
+        job = Future()
+        for row, guard in (
+            (wrong, "target Helm images"),
+            (stale, "target Helm revision"),
+        ):
+            with (
+                patch.object(transaction, "status", side_effect=[row, target]),
+                patch.object(rollout.time, "sleep"),
+                self.assertRaisesRegex(commands.ReleaseError, guard),
+            ):
+                transaction.wait_started(job, 7, {record.API: NEW})
+
+    def test_helm_cannot_start_after_the_wait_budget(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        previous = FakeCommands.status(6, "deployed", OLD, None)
+        target = FakeCommands.status(7, "deployed", NEW, None)
+        with (
+            patch.object(
+                transaction, "status", side_effect=[previous, target]
+            ),
+            patch.object(rollout.time, "monotonic", side_effect=[0, 50]),
+            patch.object(rollout.time, "sleep"),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "target Helm revision"
+            ),
+        ):
+            transaction.wait_started(Future(), 7, {record.API: NEW})
+
+    def test_a_finished_helm_failure_precedes_any_status_read(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        job = Future()
+        job.set_exception(commands.ReleaseError("failed upgrade"))
+        with (
+            patch.object(transaction, "status") as status,
+            self.assertRaisesRegex(commands.ReleaseError, "failed upgrade"),
+        ):
+            transaction.wait_started(job, 7, {record.API: NEW})
+        status.assert_not_called()
+
+    def test_a_changed_api_after_rollout_cannot_be_verified(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        candidate = deployment(ROUTED, NEW, slot=SLOT)
+        transaction.route = ("service", {record.SLOT: SLOT})
+        replaced = deepcopy(candidate)
+        replaced["metadata"]["uid"] = "replaced"
+        with (
+            patch.object(
+                transaction, "inventory", return_value={ROUTED: replaced}
+            ),
+            patch.object(
+                transaction, "wait_endpoint", side_effect=AssertionError
+            ),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "routed Deployment identity or settings"
+            ),
+        ):
+            transaction.verify_routed(candidate, candidate, None)
+
+    def test_a_matching_candidate_must_still_serve_the_selected_slot(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        transaction.route = ("service", {record.SLOT: SLOT})
+        candidate = deployment(ROUTED, NEW, slot=SLOT)
+        candidate["spec"]["selector"]["matchLabels"][record.SLOT] = "seed"
+        with (
+            patch.object(
+                transaction, "inventory", return_value={ROUTED: candidate}
+            ),
+            patch.object(
+                transaction, "wait_endpoint", side_effect=AssertionError
+            ),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "Deployment selector"
+            ),
+        ):
+            transaction.verify_routed(candidate, candidate, None)
 
     def test_a_refused_release_leaves_the_api_of_the_day_before_on(self):
         self.change = FakeCommands.add_standby

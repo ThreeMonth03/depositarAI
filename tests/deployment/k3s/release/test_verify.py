@@ -71,6 +71,42 @@ class VersionTests(ReleaseFixture):
         self.assertIn("routed_version_stale_answers=2", out)
         self.assertIn("routed_version_first_error=none\n", out)
 
+    def test_a_wrong_reply_for_the_same_revision_is_never_stale(self):
+        wrong = {**VERSION, "catalog_manifest_sha256": "c" * 64}
+        with self.assertRaisesRegex(commands.ReleaseError, "version mismatch"):
+            verify._check_reply(wrong, VERSION, REVISION)
+
+    def test_a_good_reply_after_the_deadline_is_too_late(self):
+        with (
+            patch.object(verify.time, "monotonic", side_effect=[9, 10]),
+            patch.object(verify, "read_routed_version", return_value=VERSION),
+            self.assertRaisesRegex(commands.ReleaseError, "version budget"),
+        ):
+            verify._check_version("fixture", "key", VERSION, None, deadline=10)
+
+    def test_an_expired_endpoint_budget_stops_before_the_first_read(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        row = deployment(ROUTED, OLD, slot=SLOT)
+        with (
+            patch.object(verify.time, "monotonic", return_value=10),
+            patch.object(
+                transaction, "template_hash", side_effect=AssertionError
+            ) as read,
+            self.assertRaisesRegex(commands.ReleaseError, "endpoint budget"),
+        ):
+            transaction.wait_endpoint(row, 10)
+        read.assert_not_called()
+
+    def test_a_malformed_release_revision_stops_before_reading_the_key(self):
+        row = deployment(ROUTED, OLD, slot=SLOT)
+        with (
+            patch.dict(os.environ, {"K3S_RELEASE_REVISION": "short"}),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "routed API revision"
+            ),
+        ):
+            verify._version_plan(row, MANIFEST, Path("fixture"))
+
     def test_version_http_503_fails_without_retry(self):
         fake, code, out, err = self.run_release("helm-first", answers=(503,))
         self.assertEqual(1, code)
