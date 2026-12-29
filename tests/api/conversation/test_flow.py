@@ -382,6 +382,16 @@ def test_main_wiring_cannot_send_ordinary_plans_to_count(tmp_path):
         site_engine(tmp_path)
 
 
+def test_main_wiring_cannot_send_counts_to_ordinary_apply():
+    plan = rows()
+    plan[4]["next"]["count"] = "apply"
+    plan.pop(6)
+    with pytest.raises(
+        SettingsError, match=r"row 5: next\.count.*CountCatalog"
+    ):
+        prepare(plan, MessagePiece)
+
+
 class CustomCount(MessagePiece[PlannerDecision]):
     Input = PlannerDecision
     Output: ClassVar[dict[str, type]] = {"search_words": TurnResponse}

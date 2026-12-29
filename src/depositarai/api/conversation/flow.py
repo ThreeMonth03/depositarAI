@@ -315,24 +315,29 @@ def _entries(steps: dict[str, PlacedPiece], links: Mapping[str, Any]):
 
 def _check_message(steps: dict[str, PlacedPiece]):
     # Steps import this module to declare their inputs and outputs.
+    from .actions import ApplyPlan
     from .message import Judged
     from .planning import CountCatalog, NoPlan, PlanSearch
 
     for index, (name, step) in enumerate(steps.items(), 2):
-        if isinstance(step.piece, PlanSearch) and "count" in step.targets:
+        if not isinstance(step.piece, PlanSearch):
+            continue
+        for port, wrong in (("planned", CountCatalog), ("count", ApplyPlan)):
+            if port not in step.targets:
+                continue
+            target = steps[step.targets[port]]
+            if isinstance(target.piece, wrong):
+                raise SettingsError(
+                    f"row {index}: {_row_name(name)}next.{port}: send "
+                    "ordinary plans to ApplyPlan and use next.count "
+                    "for CountCatalog"
+                )
+        if "count" in step.targets:
             target = steps[step.targets["count"]]
             step.piece.retry_counts = any(
                 port in target.targets and target.piece.Output[port] is NoPlan
                 for port in ("no_count", "search_words")
             )
-        if isinstance(step.piece, PlanSearch) and "planned" in step.targets:
-            target = steps[step.targets["planned"]]
-            if isinstance(target.piece, CountCatalog):
-                raise SettingsError(
-                    f"row {index}: {_row_name(name)}next.planned: send "
-                    "ordinary plans to ApplyPlan and use next.count "
-                    "for CountCatalog"
-                )
 
     judged = any(Judged in s.piece.Output.values() for s in steps.values())
     plain = [
