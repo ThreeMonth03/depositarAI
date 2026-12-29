@@ -15,6 +15,7 @@ from unittest import mock
 
 from depositarai.api.conversation.app import create_app
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.operations.deployment import tls
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
     stage_entry,
@@ -22,6 +23,7 @@ from tests.integration.public_entry.entry_fixture import (
 )
 from tests.support.asgi_client import ASGITestClient
 from tests.support.public_entry import fixture
+from tests.support.public_entry_antibot import NETWORK, pinned_edge
 from tests.support.public_entry_compose import (
     example_config,
     render_public_entry,
@@ -74,10 +76,23 @@ class FixtureTests(unittest.TestCase):
             state = {"state": reply["state"]}
 
     def test_runtime_materializes_the_retained_admission_assets(self):
+        tls.create_ca(self.root / "ca")
+        tls.issue_generation(
+            self.root / "ca", self.root / "tls", tls.NATIVE_PEERS
+        )
         config = example_config(state_root=self.root)
         expected = render_public_entry(config)
         composition = stage_entry(config)
         self.assertEqual(expected["compose"], composition)
+        gateway = expected["assets"]["config.yaml"]
+        self.assertIn("ssl_verify_client on;", gateway)
+        # Otherwise all visitors would have the address of the edge.
+        _, edge = pinned_edge(config.network_subnets[NETWORK])
+        http = json.loads(gateway)["nginx_config"]["http"]
+        self.assertIn(edge, http["real_ip_from"])
+        self.assertIn(
+            "proxy_ssl_verify on;", expected["assets"]["antibot-nginx.conf"]
+        )
         directory = self.root / "public-entry"
         for name, asset in expected["assets"].items():
             with self.subTest(asset=name):

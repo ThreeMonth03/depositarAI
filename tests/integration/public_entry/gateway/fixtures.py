@@ -50,7 +50,11 @@ http {
     uwsgi_temp_path /tmp/uwsgi;
     scgi_temp_path /tmp/scgi;
     server {
-        listen 8080;
+        listen 8081 ssl;
+        ssl_certificate /fixture-tls/native-gateway.pem;
+        ssl_certificate_key /fixture-tls/native-gateway.key;
+        ssl_client_certificate /fixture-tls/ca.pem;
+        ssl_verify_client on;
         add_header X-Fixture-Kind $http_x_depositar_principal_kind;
         add_header X-Fixture-Subject $http_x_depositar_subject;
         return 200;
@@ -108,7 +112,10 @@ def _fixture_services(root):
             "entrypoint": ["nginx", "-p", "/tmp", "-c", "/fixture.conf"],
             "command": ["-g", "daemon off; pid /tmp/nginx.pid;"],
             "networks": ["website"],
-            "volumes": [f"{upstream}:/fixture.conf:ro"],
+            "volumes": [
+                f"{upstream}:/fixture.conf:ro",
+                f"{root / 'tls'}:/fixture-tls:ro",
+            ],
         },
         "probe": {
             **common,
@@ -131,8 +138,10 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
     publish_entry = False
 
     @classmethod
-    def profile_overrides(cls, _root):
-        return {}
+    def profile_overrides(cls, root):
+        tls.create_ca(root / "ca")
+        tls.issue_generation(root / "ca", root / "tls", tls.NATIVE_PEERS)
+        return {"native_gateway_tls": root / "tls"}
 
     @classmethod
     def configure_website(cls, root, services):
@@ -233,9 +242,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
 
     @classmethod
     def profile_overrides(cls, root):
-        ca, directory = root / "ca", root / "tls"
-        tls.create_ca(ca)
-        tls.issue_generation(ca, directory, tls.NATIVE_PEERS)
+        native = super().profile_overrides(root)
         now = int(time.time())
         window = next(
             seconds
@@ -244,7 +251,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
         )
         return {
             "native_gateway_subnet": cls.subnet,
-            "native_gateway_tls": directory,
+            **native,
             "quota_per_guest": 2,
             "quota_per_network": 3,
             "quota_global": 12,

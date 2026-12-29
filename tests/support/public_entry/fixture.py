@@ -540,6 +540,7 @@ def audit_api():
 
 def observed_web_app():
     from depositarai.website_backend.app import create_app
+    from depositarai.website_backend.origin import NATIVE_PUBLIC_PREFIX
 
     app = create_app()
 
@@ -549,8 +550,8 @@ def observed_web_app():
 
     async def count_forwarded_requests(scope, receive, send):
         if scope["type"] == "http" and scope["path"] in (
-            "/api/session",
-            "/api/turn",
+            NATIVE_PUBLIC_PREFIX + "/api/session",
+            NATIVE_PUBLIC_PREFIX + "/api/turn",
         ):
             count_forward()
         await app(scope, receive, send)

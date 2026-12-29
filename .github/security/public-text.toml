@@ -124,6 +124,7 @@ regexes = [
   '''^elsewhere\.invalid:''',
   '''^conversation-api\.fixture-product\.svc:''',
   '''^fixture-obs-qa:''',
+  '''^public-web:''',
   '''^webodm\.twgrid\.org:''',
   '''(?i)^fd00[:]1$''',
   '''^(?:after|ark|before|discarded|i|ID-before|near|prefer|turn):\d+$''',

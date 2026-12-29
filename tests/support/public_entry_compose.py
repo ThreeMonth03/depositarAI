@@ -8,7 +8,11 @@ from itertools import chain
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from depositarai.operations.deployment import gateway_config, tls
+from depositarai.operations.deployment import (
+    entry_settings,
+    gateway_config,
+    tls,
+)
 from depositarai.operations.deployment.public_entry.policy import EntryQuotas
 from depositarai.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
 from depositarai.operations.shared import redis_retention
@@ -45,7 +49,7 @@ class PublicEntryConfig(EntryQuotas):
     antibot_signing_key_file: Path
     loopback_port: int = 18084
     native_gateway_subnet: str | None = None
-    native_gateway_tls: Path | None = None
+    native_gateway_tls: Path
     edge_tls_subnet: str | None = None
     abuse_allowlist: tuple[str, ...] = ()
     observability_access: bool = False
@@ -53,12 +57,13 @@ class PublicEntryConfig(EntryQuotas):
 
 def example_config(**settings):
     """Return settings for a test that starts no container."""
-    root = Path("/fixture")
+    root = settings.get("state_root", Path("/fixture"))
     private = IPv4Network("10.0.0.0/26")
     names = ("website", "quota", "outbound", NETWORK)
     return PublicEntryConfig(
         **{
             "state_root": root,
+            "native_gateway_tls": root / "tls",
             "public_origin": "https://search.example.org",
             "trusted_proxy_cidrs": ("127.0.0.2/32",),
             "network_subnets": {
@@ -101,11 +106,10 @@ def publishing_subnet(config):
 
 
 def _website_upstream(config):
-    host, port = "public-frontend", 8080
+    host = "public-frontend"
     if config.native_gateway_subnet is not None:
         host = IPv4Network(config.native_gateway_subnet)[2]
-        port = gateway_config.PUBLIC_GATEWAY_PORT
-    return f"{host}:{port}"
+    return f"{host}:{gateway_config.PUBLIC_GATEWAY_PORT}"
 
 
 def _attach_native_gateway(config, compose):
@@ -121,29 +125,24 @@ def _attach_native_gateway(config, compose):
         **{name: {} for name in entry["networks"]},
         "native-gateway": {"ipv4_address": str(network[3])},
     }
-    entry["volumes"].extend(
-        bind_mount(
-            config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}"
-        )
-        for name in generation_files("public-entry")
-    )
+
+
+def gateway_mounts(directory, peer):
+    return [
+        bind_mount(directory / name, f"{tls.MOUNT_ROOT}/{name}")
+        for name in generation_files(peer)
+    ]
 
 
 def _apisix_healthcheck(config):
-    # The edge's own readiness is local. Once APISIX starts, this probe
-    # follows both authenticated hops and waits for the routed website server.
-    address = (
-        "public-edge/8080"
-        if config.native_gateway_subnet
-        else "127.0.0.1/9080"
-    )
+    # Follow both authenticated hops to the website.
     authority = urlsplit(config.public_origin).netloc
     return {
         "test": [
             "CMD",
             "/bin/bash",
             "-c",
-            f"exec 3<>/dev/tcp/{address}; printf "
+            "exec 3<>/dev/tcp/public-edge/8080; printf "
             f"'GET /healthz HTTP/1.1\\r\\nHost: {authority}"
             "\\r\\nConnection: close\\r\\n\\r\\n' >&3;"
             " IFS=' ' read -r protocol status message "
@@ -164,20 +163,29 @@ def _apisix_assets(config):
             *config.network_subnets.values(),
         ),
         website=_website_upstream(config),
-        gateway_tls=bool(config.native_gateway_subnet),
     )
     _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
-    serial = None
-    if config.native_gateway_subnet is not None:
-        serial = tls.certificate_serial(
+    assets = gateway_config.render_apisix_config(
+        routes,
+        tls_client_serial=tls.certificate_serial(
             config.native_gateway_tls / "public-edge.pem"
-        )
-    return gateway_config.render_apisix_config(
-        routes, edge_peer=edge_peer, tls_client_serial=serial
+        ),
+        dns="127.0.0.11",
     )
+    # The fixture runs its edge in a separate container with a pinned IP.
+    settings = json.loads(assets["config.yaml"])
+    nginx = settings["nginx_config"]
+    nginx["http"]["real_ip_from"].append(edge_peer)
+    nginx["http_configuration_snippet"] = (
+        nginx["http_configuration_snippet"]
+        .replace("127.0.0.1/32 1;", f"{edge_peer}/32 1;")
+        .replace("listen 127.0.0.1:9443", "listen 9443")
+    )
+    assets["config.yaml"] = gateway_config.asset_json(settings)
+    return assets
 
 
-def _attach_origin_link(config, compose):
+def _attach_origin_link(config, compose, assets):
     if config.edge_tls_subnet is None:
         return
     name = "edge-tls"
@@ -187,18 +195,30 @@ def _attach_origin_link(config, compose):
         "name": EDGE_LINK,
     }
     entry = compose["services"]["public-edge"]
-    if isinstance(entry["networks"], list):
-        entry["networks"] = {peer: {} for peer in entry["networks"]}
-    entry["networks"][name] = {"ipv4_address": str(network[3])}
+    entry["networks"][name] = {
+        "ipv4_address": str(network[3]),
+        "aliases": ["public-edge.fixture.test"],
+    }
+    hop = config.state_root / "office-certs/hop"
+    entry["volumes"].extend(
+        bind_mount(hop / name, f"{tls.MOUNT_ROOT}/{name}")
+        for name in (
+            "public-edge-hop.pem",
+            "public-edge-hop.key",
+            "office-hop-ca.pem",
+        )
+    )
+    key = "antibot-nginx.conf"
+    assets[key] = entry_settings._entry_hop_listener(
+        assets[key], [f"{network[2]}/32"]
+    )
 
 
 def render_public_entry(config):
     """Return the Compose project and the files of a disposable entry."""
     uid, gid = os.geteuid(), os.getegid()
     root = config.state_root / "public-entry"
-    startup = (
-        "/etc/depositar" if config.native_gateway_subnet else "/run/entry"
-    )
+    startup = "/etc/depositar"
     assets = _apisix_assets(config)
     runtime = {
         "user": f"{uid}:{gid}",
@@ -220,14 +240,6 @@ def render_public_entry(config):
                 "cpus": 1,
                 "mem_limit": "512m",
                 "pids_limit": 64,
-                "ports": [
-                    {
-                        "target": 9080,
-                        "published": str(config.loopback_port),
-                        "host_ip": "127.0.0.1",
-                        "protocol": "tcp",
-                    }
-                ],
                 "networks": ["website", "quota", "outbound"],
                 "depends_on": {
                     "quota-redis": {"condition": "service_healthy"}
@@ -325,6 +337,9 @@ def render_public_entry(config):
         },
     }
     entry = compose["services"]["public-entry"]
+    entry["volumes"].extend(
+        gateway_mounts(config.native_gateway_tls, "public-entry")
+    )
     entry["volumes"].append(
         bind_mount(
             config.guest_session_secret_file,
@@ -332,16 +347,14 @@ def render_public_entry(config):
         )
     )
     protection = render_antibot(config, uid=uid, gid=gid)
-    if config.tightened_quotas:
-        entry["volumes"].append(
-            bind_mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
-        )
+    entry["volumes"].append(
+        bind_mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
+    )
     assets.update(protection["assets"])
     compose["services"].update(protection["services"])
     compose["networks"].update(protection["networks"])
     state_directories = ["redis-data", *protection["state_directories"]]
     overrides = protection["apisix_overrides"]
-    entry["ports"] = overrides["ports"]
     entry["networks"] += overrides["add_networks"]
     entry["depends_on"].update(overrides["depends_on"])
     for name, subnet in config.network_subnets.items():
@@ -356,7 +369,7 @@ def render_public_entry(config):
         dynamic
     )
     _attach_native_gateway(config, compose)
-    _attach_origin_link(config, compose)
+    _attach_origin_link(config, compose, assets)
     return {
         "state_directories": state_directories,
         "compose": compose,

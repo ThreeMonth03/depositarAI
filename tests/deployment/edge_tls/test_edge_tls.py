@@ -112,8 +112,9 @@ class EdgeTransportTests(unittest.TestCase):
             self.entry.public_origin,
             "192.0.2.20",
             ["a" * 64],
-            "192.0.2.10",
-            8080,
+            "public-edge.example.test",
+            9444,
+            entry_dns_resolver="192.0.2.53",
         )
         directives = set(map(bytes.strip, origin.splitlines()))
         self.assertIn(b"error_page 502 = @bad_gateway;", directives)

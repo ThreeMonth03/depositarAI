@@ -248,7 +248,6 @@ def asset_json(value: Mapping[str, Any]):
 def _sanitize(
     public_origin: str,
     *,
-    gateway_tls: bool,
     api: bool = False,
     mutating: bool = False,
     cookie_auth: bool = False,
@@ -317,7 +316,7 @@ end"""
         (
             "\n core.request.set_header(ctx, 'X-Depositar-Edge-Key', "
             "os.getenv('DEPOSITAR_EDGE_KEY'))"
-            if gateway_tls and not cookie_auth
+            if not cookie_auth
             else ""
         ),
         (
@@ -329,13 +328,11 @@ end"""
     )
 
 
-def _apisix_start(gateway_tls: bool):
-    generation = ""
-    if gateway_tls:
-        generation = (
-            'digest=$(printf "%s" "$DEPOSITAR_EDGE_KEY" | sha256sum)\n'
-            'export DEPOSITAR_EDGE_KEY_SHA256="${digest%% *}"\n'
-        )
+def _apisix_start():
+    generation = (
+        'digest=$(printf "%s" "$DEPOSITAR_EDGE_KEY" | sha256sum)\n'
+        'export DEPOSITAR_EDGE_KEY_SHA256="${digest%% *}"\n'
+    )
     template = (ASSETS / "apisix-start.sh").read_text(encoding="utf-8")
     return template.replace("# @NATIVE_GENERATION@\n", generation)
 
@@ -358,7 +355,6 @@ def render_policy_routes(
     public_origin: str,
     trusted_networks: Sequence[str],
     website: str,
-    gateway_tls: bool,
 ):
     """Render the public route policy for an explicit gateway and peers."""
     origin_host = urlsplit(public_origin).hostname
@@ -370,7 +366,7 @@ def render_policy_routes(
         "timeout": {"connect": 3, "send": 5, "read": 128},
         # Retire idle connections before the frontend's 5s keepalive timeout.
         "keepalive_pool": {"idle_timeout": 4},
-        "scheme": "https" if gateway_tls else "http",
+        "scheme": "https",
     }
     routes = []
 
@@ -391,7 +387,6 @@ def render_policy_routes(
                 "functions": [
                     _sanitize(
                         public_origin,
-                        gateway_tls=gateway_tls,
                         api=api,
                         mutating=api and methods != ["GET"],
                         cookie_auth=authenticated,
@@ -586,21 +581,16 @@ access_log /dev/stdout depositar_abuse if=$audit_keep;
 """
 
 
-def _apisix_tls(
-    apisix: dict[str, Any], edge_peer: str, serial: str, listener: str
-):
+def _apisix_tls(apisix: dict[str, Any], serial: str):
     mount = tls.MOUNT_ROOT
     nginx = apisix["nginx_config"]
-    apisix["apisix"]["node_listen"] = [{"ip": "127.0.0.1", "port": 9080}]
     nginx["envs"].append("DEPOSITAR_EDGE_KEY_SHA256")
-    if edge_peer != "127.0.0.1":
-        nginx["http"]["real_ip_from"].append("127.0.0.1")
     # Keep TLS termination in a separate nginx server. The APISIX access
     # phase expects HTTPS requests to have matched an APISIX SSL object.
     nginx["http_configuration_snippet"] += f"""
 geo $realip_remote_addr $audit_native_edge {{
     default 0;
-    {edge_peer}/32 1;
+    127.0.0.1/32 1;
 }}
 server {{
     listen 127.0.0.1:9081;
@@ -611,7 +601,7 @@ server {{
     }}
 }}
 server {{
-    listen {listener} ssl;
+    listen 127.0.0.1:{APISIX_TLS_PORT} ssl;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_certificate {mount}/public-entry.pem;
     ssl_certificate_key {mount}/public-entry.key;
@@ -656,15 +646,14 @@ proxy_ssl_verify on;
 def render_apisix_config(
     routes: Sequence[Mapping[str, Any]],
     *,
-    edge_peer: str,
-    tls_client_serial: str | None = None,
-    tls_address: str | None = None,
-    dns: str | None = None,
+    tls_client_serial: str,
+    dns: str,
 ):
     """Render APISIX settings from its ordered routes and ingress peers."""
     apisix_config = {
         "apisix": {
-            "node_listen": 9080,
+            "node_listen": [{"ip": "127.0.0.1", "port": 9080}],
+            "dns_resolver": [dns],
             "enable_admin": False,
             "enable_control": False,
             "enable_server_tokens": False,
@@ -719,7 +708,7 @@ def render_apisix_config(
                 "send_timeout": "5s",
                 "real_ip_header": "X-Real-IP",
                 "real_ip_recursive": "off",
-                "real_ip_from": [edge_peer],
+                "real_ip_from": ["127.0.0.1"],
             },
         },
     }
@@ -730,11 +719,7 @@ def render_apisix_config(
                 "id": "depositar-abuse",
                 "plugins": {
                     "depositar-abuse": {
-                        "peer": (
-                            "127.0.0.1"
-                            if tls_client_serial is not None
-                            else edge_peer
-                        ),
+                        "peer": "127.0.0.1",
                     },
                 },
             },
@@ -743,7 +728,7 @@ def render_apisix_config(
     assets = {
         "apisix.yaml": asset_json(routes_config) + "#END\n",
         "redis.conf": REDIS_CONFIG,
-        "apisix-start.sh": _apisix_start(tls_client_serial is not None),
+        "apisix-start.sh": _apisix_start(),
         "redis-start.sh": redis_disk.START,
         "depositar_identity.lua": identity_lua(),
         "depositar-quota-response.lua": lua_source("quota_response.lua"),
@@ -752,14 +737,6 @@ def render_apisix_config(
             encoding="utf-8"
         ),
     }
-    if tls_client_serial is not None:
-        listener = (
-            f"{tls_address}:{APISIX_TLS_PORT}"
-            if tls_address is not None
-            else str(APISIX_TLS_PORT)
-        )
-        _apisix_tls(apisix_config, edge_peer, tls_client_serial, listener)
-    if dns is not None:
-        apisix_config["apisix"]["dns_resolver"] = [dns]
+    _apisix_tls(apisix_config, tls_client_serial)
     assets["config.yaml"] = asset_json(apisix_config)
     return assets

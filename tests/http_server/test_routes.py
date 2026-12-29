@@ -107,7 +107,6 @@ def gateway_methods():
         public_origin="https://example.test",
         trusted_networks=(),
         website="gateway.example.test",
-        gateway_tls=True,
     )
     # nginx serves these files and pages, including the rewritten 404.
     static = {

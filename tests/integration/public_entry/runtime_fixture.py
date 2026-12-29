@@ -14,12 +14,14 @@ import uuid
 from pathlib import Path
 from typing import ClassVar
 
+from depositarai.operations.deployment import gateway_config, tls
 from depositarai.operations.image_recipes import (
     APISIX_IMAGE,
     NGINX_BASE,
     REDIS_BASE,
 )
 from depositarai.operations.shared.paths import repository_root
+from scripts.ci.web.web_sessions import bind_mount
 from tests.integration import network_fixture
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
@@ -30,7 +32,10 @@ from tests.integration.public_entry.session_fixture import (
     configure_session_fixture,
     session_failure,
 )
-from tests.support.public_entry_compose import PublicEntryConfig
+from tests.support.public_entry_compose import (
+    PublicEntryConfig,
+    gateway_mounts,
+)
 
 ROOT = repository_root()
 ORIGIN = "https://public.test:9443"
@@ -270,7 +275,10 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
         cls.tls_front_address = str(
             ipaddress.ip_network(subnets["antibot-gateway"])[-3]
         )
+        tls.create_ca(root / "ca")
+        tls.issue_generation(root / "ca", root / "tls", tls.NATIVE_PEERS)
         cls.entry_settings = {
+            "native_gateway_tls": root / "tls",
             "state_root": root,
             "public_origin": ORIGIN,
             "edge_secret_file": root / "edge-key",
@@ -372,7 +380,8 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             "image": images["web"],
             "environment": {
                 **common["environment"],
-                "WEB_ORIGIN": ORIGIN,
+                "WEB_ORIGIN": "http://127.0.0.1:8080",
+                "WEB_PUBLIC_ORIGIN": ORIGIN,
                 "WEB_UPSTREAM": "http://conversation-api:8000",
                 "WEB_EDGE_SECRET_FILE": "/run/secrets/edge-key",
                 **cls.web_environment,
@@ -435,7 +444,16 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             "timeout": "3s",
             "retries": 15,
         }
+        serial = tls.certificate_serial(root / "tls/public-entry.pem")
+        gateway = gateway_config.render_cluster_gateway(serial).replace(
+            "server web:8000;", "server public-web:8000 resolve;"
+        )
+        (root / "active.conf").write_text(gateway)
         services["public-frontend"] = {
+            "volumes": [
+                *gateway_mounts(root / "tls", "native-gateway"),
+                bind_mount(root / "active.conf", "/etc/nginx/nginx.conf"),
+            ],
             **common,
             "image": images["frontend"],
             "networks": ["website"],

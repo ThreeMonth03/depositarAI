@@ -10,7 +10,6 @@ http {
 @@ABUSE@@
     geo $realip_remote_addr $entry_audit_peer {
         default 0;
-@@AUDIT_PEER@@
     }
     map "$entry_audit_peer:$http_x_request_id" $audit_id {
         default $request_id;
@@ -70,13 +69,12 @@ http {
     fastcgi_temp_path /tmp/fastcgi;
     uwsgi_temp_path /tmp/uwsgi;
     scgi_temp_path /tmp/scgi;
-    resolver 127.0.0.11 valid=10s ipv6=off;
+    resolver @@DNS@@ valid=10s ipv6=off;
     resolver_timeout 3s;
 
     # Only explicitly configured upstream proxies may supply a client address.
     real_ip_header X-Real-IP;
     real_ip_recursive off;
-@@TRUSTED_PROXIES@@
     limit_req_zone $binary_remote_addr zone=entry_ip:1m rate=20r/s;
     map $entry_route $entry_expensive_source {
         default '';
@@ -153,8 +151,7 @@ http {
     map $proxy_host $entry_authorization {
         volatile;
         default '';
-        public-entry:9080 $http_authorization;
-        public-entry:9443 $http_authorization;
+        127.0.0.1:9443 $http_authorization;
     }
     # Auth subrequests share request headers and indexed variables. Compute
     # these values for each request, using nginx's own proxy framing.
@@ -223,9 +220,14 @@ http {
         proxy_hide_header Cache-Control;
         proxy_hide_header X-Request-ID;
 
-        # Runtime DNS avoids a dependency cycle: this entry can start first.
-        set $gateway http://public-entry:9080;
-        set $antibot http://antibot:8923;
+        set $gateway https://127.0.0.1:9443;
+        proxy_ssl_certificate @@TLS@@/public-edge.pem;
+        proxy_ssl_certificate_key @@TLS@@/public-edge.key;
+        proxy_ssl_trusted_certificate @@TLS@@/ca.pem;
+        proxy_ssl_name public-entry;
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        set $antibot http://127.0.0.1:8923;
         proxy_http_version 1.1;
         # Every proxied location inherits this allowlist. Client forwarding
         # and identity headers are excluded by default.

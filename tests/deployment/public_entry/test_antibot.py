@@ -38,6 +38,7 @@ class AntibotTests(unittest.TestCase):
         self.config = SimpleNamespace(
             antibot_signing_key_file=root / "signing-key",
             state_root=root,
+            native_gateway_tls=root / "tls",
             public_origin="https://public.example.org:9443",
             trusted_proxy_cidrs=("192.0.2.0/24",),
             loopback_port=18084,
@@ -75,7 +76,9 @@ class AntibotTests(unittest.TestCase):
         )
         edge = plan["services"]["public-edge"]
         self.assertEqual(edge["networks"][INGRESS], {"gw_priority": 1})
-        self.assertEqual(plan["services"]["antibot"]["networks"], [NETWORK])
+        self.assertEqual(
+            plan["services"]["antibot"]["network_mode"], "service:public-edge"
+        )
         self.assertNotIn(INGRESS, plan["apisix_overrides"]["add_networks"])
         ports = edge["ports"]
         self.assertEqual(ports[0]["host_ip"], "127.0.0.1")
@@ -207,6 +210,8 @@ class AntibotTests(unittest.TestCase):
         plan = self.plan()
         nginx = plan["assets"]["antibot-nginx.conf"]
         self.assertIn("set_real_ip_from 192.0.2.0/24;", nginx)
+        self.assertIn("proxy_ssl_verify on;", nginx)
+        self.assertNotIn("public-entry:9080", nginx)
         self.assertIn("real_ip_header X-Real-IP;", nginx)
         self.assertIn("real_ip_recursive off;", nginx)
         self.assertIn("proxy_set_header X-Forwarded-Proto https;", nginx)
@@ -219,7 +224,6 @@ class AntibotTests(unittest.TestCase):
         self.assertNotIn("proxy_set_header ", locations)
         self.assertNotIn("@@", nginx)
         overrides = plan["apisix_overrides"]
-        self.assertEqual(overrides["ports"], [])
         self.assertEqual(overrides["add_networks"], [NETWORK])
 
     def test_the_browser_name_has_a_limit_of_its_own(self):

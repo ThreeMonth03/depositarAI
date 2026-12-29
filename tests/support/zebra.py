@@ -46,7 +46,7 @@ def pages():
         pattern = re.compile("|".join(map(re.escape, rules)))
         html[path] = pattern.sub(lambda match: rules[match[0]], text)
     edge = render_challenge_assets(
-        ORIGIN, (), mode_enabled=False, title=first["title"]
+        ORIGIN, dns_resolver="192.0.2.53", title=first["title"]
     )
     front = front_proxy_config.render_front_proxy(
         ORIGIN,

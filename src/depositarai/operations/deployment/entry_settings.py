@@ -93,36 +93,25 @@ def _entry_settings(
         public_origin=policy.public_origin,
         trusted_networks=(f"{LOOPBACK}/32", *internal_cidrs),
         website=f"web-nginx:{gateway_config.PUBLIC_GATEWAY_PORT}",
-        gateway_tls=True,
     )
     assets = gateway_config.render_apisix_config(
         routes,
-        edge_peer=LOOPBACK,
         tls_client_serial=tls.certificate_serial(
             policy.tls_directory / "public-edge.pem"
         ),
-        tls_address=LOOPBACK,
         dns=dns,
     )
     assets.update(
         render_challenge_assets(
             policy.public_origin,
-            (),
             abuse_allowlist=policy.abuse_allowlist,
             observability_access=policy.observability_access,
-            # The chart always mounts the switch, even with one set of quotas.
-            mode_enabled=True,
-            mtls_gateway=LOOPBACK,
             dns_resolver=dns,
             title=policy.title,
         )
     )
-    audit_peers = "".join(f"        {cidr} 1;\n" for cidr in internal_cidrs)
-    assets["antibot-nginx.conf"] = _replace(
-        _entry_hop_listener(assets["antibot-nginx.conf"], internal_cidrs),
-        "geo $realip_remote_addr $entry_audit_peer {\n        default 0;\n",
-        "geo $realip_remote_addr $entry_audit_peer {\n        default 0;\n"
-        + audit_peers,
+    assets["antibot-nginx.conf"] = _entry_hop_listener(
+        assets["antibot-nginx.conf"], internal_cidrs
     )
     return assets
 
@@ -141,7 +130,11 @@ def _entry_hop_listener(nginx: str, networks: Sequence[str]):
         ssl_client_certificate {mount}/office-hop-ca.pem;
         ssl_verify_client on;
 {trust}"""
-    return nginx.removesuffix("}\n") + listener + body
+    audit = "geo $realip_remote_addr $entry_audit_peer {\n        default 0;\n"
+    peers = "".join(f"        {cidr} 1;\n" for cidr in networks)
+    return _replace(
+        nginx.removesuffix("}\n") + listener + body, audit, audit + peers
+    )
 
 
 def render(

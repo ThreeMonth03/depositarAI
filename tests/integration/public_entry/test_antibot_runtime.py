@@ -19,9 +19,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from depositarai.operations.deployment import tls
 from depositarai.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
 from tests.integration.network_fixture import retry_networks
 from tests.integration.public_entry import runtime_fixture
+from tests.support import public_entry_modes as modes
 from tests.support.public_entry.fixture import BROWSER_HEADERS
 from tests.support.public_entry_antibot import (
     INGRESS,
@@ -157,7 +159,11 @@ class AntibotRuntimeTests(unittest.TestCase):
             network = runtime_fixture.PublicEntryRuntimeFixture.networks()[
                 "website"
             ]
+            tls.create_ca(root / "ca")
+            tls.issue_generation(root / "ca", root / "tls", tls.NATIVE_PEERS)
+            modes.initialize(root)
             config = SimpleNamespace(
+                native_gateway_tls=root / "tls",
                 network_subnets={
                     NETWORK: network["ipam"]["config"][0]["subnet"]
                 },
@@ -172,7 +178,7 @@ class AntibotRuntimeTests(unittest.TestCase):
                 path = private / name
                 if name == "antibot-nginx.conf":
                     content = content.replace(
-                        "http://antibot:8923", "http://anubis-observer:8924"
+                        "http://127.0.0.1:8923", "http://127.0.0.1:8924"
                     ).replace(
                         "listen 8080;",
                         "listen 8080; listen 9443 ssl; "
@@ -248,7 +254,9 @@ class AntibotRuntimeTests(unittest.TestCase):
             services["anubis-observer"] = {
                 **common,
                 "entrypoint": ["python", "/fixture/observer.py"],
+                "network_mode": "service:public-edge",
             }
+            services["anubis-observer"].pop("networks")
             services["probe"] = {
                 **common,
                 "entrypoint": ["python", "-c", "import time; time.sleep(600)"],

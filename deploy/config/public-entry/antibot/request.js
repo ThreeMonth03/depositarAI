@@ -34,7 +34,7 @@ function invalid(request) {
 
 function destination(request) {
   const open = request.variables.entry_open;
-  if (open && !isOpen(open)) {
+  if (!isOpen(open)) {
     return request.variables.entry_maintenance;
   }
   return request.variables.entry_route;

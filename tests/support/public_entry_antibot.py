@@ -40,24 +40,6 @@ def pinned_edge(subnet):
     return str(lower), str(network.broadcast_address - 1)
 
 
-def _native_antibot(config, result):
-    # The challenge HTTP service listens only inside the edge namespace.
-    # The edge derives the challenge header from a successful auth_request.
-    edge = result["services"]["public-edge"]
-    anubis = result["services"]["antibot"]
-    anubis.pop("networks")
-    anubis["network_mode"] = "service:public-edge"
-    anubis["environment"]["BIND"] = "127.0.0.1:8923"
-    anubis["environment"]["POLICY_FNAME"] = "/etc/anubis/policy.yaml"
-    anubis["volumes"][0]["target"] = "/etc/anubis/policy.yaml"
-    edge["volumes"].extend(
-        bind_mount(
-            config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}"
-        )
-        for name in generation_files("public-edge")
-    )
-
-
 def render_antibot(config, *, uid=None, gid=None):
     """Return the files and services of the challenge for this entry."""
     uid = os.geteuid() if uid is None else uid
@@ -67,24 +49,23 @@ def render_antibot(config, *, uid=None, gid=None):
 
 def render_antibot_assets(config):
     """Render the challenge policy for this entry."""
-    proxy_sources = config.trusted_proxy_cidrs
-    audit_peer = None
-    if subnet := getattr(config, "edge_tls_subnet", None):
-        audit_peer = f"{ipaddress.IPv4Network(subnet)[2]}/32"
-        proxy_sources = (audit_peer,)
-    return render_challenge_assets(
+    assets = render_challenge_assets(
         config.public_origin,
-        proxy_sources,
-        audit_peer=audit_peer,
+        dns_resolver="127.0.0.11",
         abuse_allowlist=getattr(config, "abuse_allowlist", ()),
         observability_access=getattr(config, "observability_access", False),
-        mode_enabled=bool(getattr(config, "tightened_quotas", None)),
-        mtls_gateway=(
-            "public-entry"
-            if getattr(config, "native_gateway_tls", None) is not None
-            else None
-        ),
     )
+    # Compose separates APISIX from the edge and uses a test proxy.
+    trust = "\n".join(
+        f"    set_real_ip_from {cidr};" for cidr in config.trusted_proxy_cidrs
+    )
+    key = "antibot-nginx.conf"
+    assets[key] = (
+        assets[key]
+        .replace("127.0.0.1:9443", "public-entry:9443")
+        .replace("real_ip_recursive off;", "real_ip_recursive off;\n" + trust)
+    )
+    return assets
 
 
 def _compose_antibot(config, *, uid, gid):
@@ -100,7 +81,6 @@ def _compose_antibot(config, *, uid, gid):
         "restart": "unless-stopped",
         "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
         "logging": logging_config(),
-        "networks": [NETWORK],
     }
     result = {
         "assets": render_antibot_assets(config),
@@ -160,16 +140,17 @@ def _compose_antibot(config, *, uid, gid):
             "antibot": {
                 **runtime,
                 "image": ANUBIS_IMAGE,
+                "network_mode": "service:public-edge",
                 "cpus": 0.5,
                 "mem_limit": "128m",
                 "pids_limit": 32,
                 "ulimits": {"core": 0},
                 "environment": {
                     "NVIDIA_VISIBLE_DEVICES": "void",
-                    "BIND": ":8923",
+                    "BIND": "127.0.0.1:8923",
                     "TARGET": " ",
                     "PUBLIC_URL": "",
-                    "POLICY_FNAME": "/run/antibot/policy.yaml",
+                    "POLICY_FNAME": "/etc/anubis/policy.yaml",
                     ("ED25519_PRIVATE_KEY_HEX_FILE"): (
                         "/run/secrets/antibot-signing-key"
                     ),
@@ -189,7 +170,7 @@ def _compose_antibot(config, *, uid, gid):
                 "volumes": [
                     bind_mount(
                         root / "antibot-policy.yaml",
-                        "/run/antibot/policy.yaml",
+                        "/etc/anubis/policy.yaml",
                     ),
                     bind_mount(
                         config.antibot_signing_key_file,
@@ -212,16 +193,17 @@ def _compose_antibot(config, *, uid, gid):
         },
         "state_directories": ["antibot-data"],
         "apisix_overrides": {
-            "ports": [],
             "add_networks": [NETWORK],
             "depends_on": {"public-edge": {"condition": "service_healthy"}},
         },
     }
-    if getattr(config, "native_gateway_tls", None) is not None:
-        _native_antibot(config, result)
-    if getattr(config, "tightened_quotas", None):
-        edge = result["services"]["public-edge"]
-        edge["volumes"].append(
-            bind_mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
+    result["services"]["public-edge"]["volumes"].extend(
+        bind_mount(
+            config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}"
         )
+        for name in generation_files("public-edge")
+    )
+    result["services"]["public-edge"]["volumes"].append(
+        bind_mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
+    )
     return result
