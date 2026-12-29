@@ -3,6 +3,7 @@
 import json
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 from depositarai.operations.catalog import (
@@ -278,3 +279,47 @@ class NightlyCandidateTests(RefreshFixture):
         self.time.sleep.assert_not_called()
         self.assertEqual([], self.patches)
         self.assert_rolled_back()
+
+
+class CandidateWithdrawalTests(unittest.TestCase):
+    def test_generation_keeps_the_live_eligibility_configmap(self):
+        volumes = [
+            {"name": "catalog-bundle", "persistentVolumeClaim": {}},
+            {"name": "query-binding", "configMap": {"name": "old-binding"}},
+            {"name": "query-credentials", "secret": {}},
+            {
+                "name": "eligibility",
+                "configMap": {"name": "eligibility-fixture"},
+            },
+        ]
+        template = {
+            "metadata": {"labels": {}},
+            "spec": {
+                "containers": [{"env": [], "volumeMounts": []}],
+                "volumes": volumes,
+            },
+        }
+        cluster = SimpleNamespace(
+            get=lambda *_: {
+                "spec": {"selector": {"matchLabels": {}}, "template": template}
+            },
+            create=lambda *_args, **_kwargs: None,
+            call=lambda *_args, **_kwargs: None,
+            probe=lambda *_args: None,
+            target=lambda *_args: ("uid", "192.0.2.1"),
+            key="fixture-key",
+        )
+        candidate.deploy(
+            cluster,
+            "new-catalog",
+            {"slot": "seed"},
+            {"slot": "new", "bundle_id": "fixture"},
+            {},
+            "fixture-password",
+        )
+        self.assertEqual(
+            "eligibility-fixture", volumes[3]["configMap"]["name"]
+        )
+        self.assertEqual(
+            "conversation-api-new", volumes[1]["configMap"]["name"]
+        )
