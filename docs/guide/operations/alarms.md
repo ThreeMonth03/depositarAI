@@ -277,7 +277,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 | Code from `site` | What to do |
 | --- | --- |
-| `catalog_embedding_mismatch` | The embedding model and the index differ. [Make the catalog anew](update-the-site.md#make-the-catalog-anew) with the model in use. |
+| `catalog_embedding_mismatch` | The index doesn't fit the embedding model or the version of the program. **Look at the setting `identity.embeddingManifest` first.** Start `install` or the release again, and the message names the model of the index and the one of the setting. If the setting is wrong, correct it. Only if it is right, [make the catalog anew](update-the-site.md#make-the-catalog-anew), because nobody can search until that has ended. |
 
 The end of the second output has the reason: no room, a missing image or volume, or a check that
 fails.

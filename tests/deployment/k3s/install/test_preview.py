@@ -22,6 +22,7 @@ from .stand_in_machine import (
     EXAMPLE,
     installed,
     invoke,
+    model_folder,
     visitor_settings,
 )
 
@@ -75,7 +76,7 @@ def test_preview_names_both_disks(machine, file, folder, monkeypatch):
     store.mkdir()
     _, out, _ = invoke(file, "--check")
     assert "The images come to the same disk." in out
-    (folder / "models/embedding").mkdir(parents=True)
+    model_folder(folder / "models/embedding")
     invoke(file, "--check")
     (folder / "models/api").mkdir()
     invoke(file, "--check")

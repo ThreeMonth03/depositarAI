@@ -115,14 +115,44 @@ before you add this one.
       --source "$embedding_gguf" --destination "$embedding_model_root"
     ```
 
-[r07](../../docs/models/r07-model-card.md) is this model after our own training. **We haven't
-published its file yet.** If you have it, choose it for your site like this:
+### Use r07 instead
 
-1. Do step 2 with an empty folder, the file of r07 and `--model-set embedding-r07`.
-2. In the values of the site, set `identity.embeddingManifest` to the `digest` of r07 in
-   [serving-manifest.json](serving-manifest.json).
-3. Build the index with the same model. A release stops with `catalog_embedding_mismatch`, before it
-   changes anything, if the index has the vectors of the other model.
+[r07](../../docs/models/r07-model-card.md) is this model after our own training. **Our own site
+doesn't use it, and we haven't published its file yet.** Alone, r07 finds datasets better. Together
+with the search by words and the reranker, it brought no gain on depositar, and two of 75 known
+datasets fell out of the first ten.
+
+So before you choose it, [compare both
+models](../../docs/development/OUR_SITE.md#compare-two-embedding-models) with questions about your
+own datasets. The settings of the site name the model:
+
+```yaml
+identity: {embeddingManifest: 4069ae9b7c907a15b61f04f33491804583c546d81fd829720114b02ae2a2ad20}
+```
+
+**For a new site,** do step 2 from above with the file of r07 and `--model-set embedding-r07`. Add
+the line to `site.yaml`, and start `install`.
+
+**A site that already runs** has an index with the vectors of the other model. It must be made anew,
+and nobody can search until that has ended, often for hours. Put the model there first:
+
+1. Do step 2 with the file of r07, `--model-set embedding-r07` and the new folder `embedding-r07`
+   beside `embedding`.
+2. Exchange the folders. The site runs on with the old model until its program restarts:
+
+    ```sh
+    cd /srv/depositarai/models &&
+    mv embedding embedding-before && mv embedding-r07 embedding
+    ```
+
+3. Add the line to `site.yaml`, and start `install --check`. It stops if the folder has another
+   model than the settings.
+4. [Make the catalog
+   anew](../../docs/guide/operations/update-the-site.md#make-the-catalog-anew).
+
+To go back, exchange the folders again, delete the line, and do step 4 again. If you use `make
+release` and not `install`, no program looks into the folder. A release only stops with
+`catalog_embedding_mismatch` if the index has the vectors of the other model.
 
 ## Reranker
 

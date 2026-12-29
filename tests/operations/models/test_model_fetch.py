@@ -234,15 +234,19 @@ class ModelFetchTests(unittest.TestCase):
             redirect_stdout(output),
             redirect_stderr(error),
         ):
-            source.write_bytes(self.weights)
+            source.write_bytes(b"!" + trained[1:])
             with self.assertRaises(SystemExit):
                 cli.main()
-            self.assertIn("size mismatch", error.getvalue())
+            self.assertIn("digest mismatch", error.getvalue())
             self.assertFalse((self.stage / "manifests").exists())
             source.write_bytes(trained)
             cli.main()
         report = json.loads(output.getvalue().splitlines()[-1])
         self.assertEqual({self.model: expected}, report["models"])
+        for path in models.embedding_manifest_paths(self.model):
+            written = (self.stage / path).read_bytes()
+            self.assertEqual(expected, self.digest(written))
+        self.assertEqual(trained, self.blob_path(trained).read_bytes())
 
     def test_bad_blob_leaves_no_temporary_file_or_manifest(self):
         for data, reason in (

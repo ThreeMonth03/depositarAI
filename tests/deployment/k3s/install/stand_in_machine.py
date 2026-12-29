@@ -19,6 +19,7 @@ import yaml
 
 from depositarai.api import check_model_service
 from depositarai.api.shared.model_service import ModelService
+from depositarai.catalog import embedding
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.catalog.build_index import COMPLETION
@@ -36,6 +37,9 @@ from depositarai.operations.deployment.refresh.record import (
 from depositarai.operations.deployment.release import (
     settings,
     units,
+)
+from depositarai.operations.models.preparation import (
+    embedding_manifest_paths,
 )
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.serialization import compact_json
@@ -77,6 +81,15 @@ OUTSIDE = (
     "hostport",
     "hostnetwork",
 )
+
+
+def model_folder(folder, pin="270m-q8-local"):
+    """Give a site the manifest of its embedding model, without the weights."""
+    source = DEPLOY / f"models/ollama/embeddinggemma-2/{pin}.json"
+    for path in embedding_manifest_paths(embedding.MODEL):
+        file = folder / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(source.read_bytes())
 
 
 def space(**labels):

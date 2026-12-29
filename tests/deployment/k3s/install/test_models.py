@@ -39,6 +39,7 @@ from .stand_in_machine import (
     as_new,
     installed,
     invoke,
+    model_folder,
     pods,
     refused,
     refused_probe,
@@ -313,6 +314,7 @@ def test_models_of_the_operator_stay(machine, folder, file):
     models.chmod(0o700)
     for name in ("embedding.gguf", "embedding/weights", "answer.gguf"):
         (models / name).write_text("theirs")
+    model_folder(models / "embedding")
     (models / "embedding/link").symlink_to("weights")
     before = tree(models)
     installed(file)

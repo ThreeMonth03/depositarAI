@@ -56,6 +56,15 @@ def _embedding_pin(digest, name=embedding.MODEL):
     return "embedding", name, digest
 
 
+C1 = "009082b0cb5ee99f639fe3a2d8fe3debc678bef976e8e51b6d4be2b1d973b94b"
+
+
+@pytest.mark.parametrize("digest", [C1, "a" * 64])
+def test_the_search_refuses_a_model_that_the_code_doesnt_name(digest):
+    with pytest.raises(ValueError, match="identity mismatch"):
+        _embedding_pin(digest)
+
+
 def _check_profile(pins, records):
     for role, name, digest in pins:
         candidates = [

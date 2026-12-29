@@ -1,10 +1,17 @@
 """Wrong, old, empty and repeated settings in site.yaml."""
 
+import json
+
 import pytest
 import yaml
 
+from depositarai.catalog import embedding
+from depositarai.operations.deployment.install import inputs, nightly
 from depositarai.operations.deployment.release import settings
 from depositarai.operations.deployment.release.retired_settings import RENAMES
+from depositarai.operations.models.preparation import (
+    embedding_manifest_paths,
+)
 from tests.deployment.k3s.chart.render import CHART
 
 from .stand_in_machine import (
@@ -12,7 +19,10 @@ from .stand_in_machine import (
     OFF,
     installed,
     invoke,
+    model_folder,
+    pods,
     refused,
+    render,
 )
 
 
@@ -151,15 +161,82 @@ def test_blank_tables_cannot_remove_generated_values(machine, file):
         assert f"{path}: " in error
 
 
-def test_a_site_can_name_its_embedding_and_download(machine, file):
-    digest = "a" * 64
+def choose_model(file, digest):
     with file.open("a") as settings_file:
-        settings_file.write(
-            f"identity: {{embeddingManifest: {digest}}}\n"
-            "inputs: {catalogDownload: cache}\n"
-        )
+        settings_file.write(f"identity: {{embeddingManifest: {digest}}}\n")
+
+
+def test_every_part_of_a_site_with_r07_uses_it(
+    machine, folder, refresh_config, tmp_path
+):
+    file, r07 = refresh_config, embedding.R07_MODEL_DIGEST
+    choose_model(file, r07)
+    with file.open("a") as settings_file:
+        settings_file.write("inputs: {catalogDownload: cache}\n")
+    model_folder(folder / "models/embedding", "270m-q8-r07")
+    assert invoke(file, "--check")[0] == 0
     installed(file)
-    assert machine.releases[-1][1]["identity"]["embeddingManifest"] == digest
+    inputs.import_embedding.assert_not_called()
+    assert machine.copy.call_args.args[2] == r07
+    [_, _, _, builder, _] = machine.fill.call_args.args
+    refresh = json.loads((folder / nightly.SETTINGS).read_text())["embedding"]
+    for model in (builder, refresh):
+        assert model[embedding.CATALOG_MANIFEST] == r07
+    [api, *_] = pods(render(tmp_path, machine.values, file))[
+        "conversation-api"
+    ]["containers"]
+    env = {row["name"]: row.get("value") for row in api["env"]}
+    assert env[embedding.API_MANIFEST] == r07
+
+
+C1 = "009082b0cb5ee99f639fe3a2d8fe3debc678bef976e8e51b6d4be2b1d973b94b"
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+@pytest.mark.parametrize(
+    "digest", ["a" * 64, C1, embedding.R07_WEIGHTS_DIGEST]
+)
+def test_only_a_model_that_the_search_accepts(machine, file, digest, flags):
+    choose_model(file, digest)
+    code, _, err = invoke(file, *flags)
+    assert code == 1 and not machine.changes
+    for part in (
+        "identity.embeddingManifest must be",
+        embedding.MODEL_DIGEST,
+        embedding.R07_MODEL_DIGEST,
+    ):
+        assert part in err
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+@pytest.mark.parametrize(
+    ("digest", "pin"),
+    [
+        (embedding.R07_MODEL_DIGEST, None),
+        (embedding.R07_MODEL_DIGEST, "270m-q8-local"),
+        (embedding.MODEL_DIGEST, "270m-q8-r07"),
+    ],
+)
+def test_the_model_folder_has_the_model_of_the_settings(
+    machine, folder, file, digest, pin, flags
+):
+    choose_model(file, digest)
+    model = folder / "models/embedding"
+    if pin:
+        model_folder(model, pin)
+    code, _, err = invoke(file, *flags)
+    assert code == 1 and not machine.changes
+    assert f"{model} doesn't have the model" in err
+    assert "deploy/models/README.md#embedding-model" in err
+    assert not (folder / "private").exists()
+    inputs.import_embedding.assert_not_called()
+
+
+def test_a_half_model_folder_is_refused(machine, folder, file):
+    model = folder / "models/embedding"
+    model_folder(model)
+    (model / embedding_manifest_paths(embedding.MODEL)[1]).unlink()
+    assert f"{model} doesn't have the model" in refused(file, machine)
 
 
 OWN = {"address": "", "api": "ollama"}

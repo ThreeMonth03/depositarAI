@@ -39,6 +39,10 @@ DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
 CATALOG_MISMATCH = "catalog_embedding_mismatch"
 
 
+def is_known(digest: str):
+    return digest in (MODEL_DIGEST, R07_MODEL_DIGEST)
+
+
 def catalog_manifest(settings: Mapping[str, str]):
     return settings.get(CATALOG_MANIFEST, MODEL_DIGEST)
 
@@ -94,7 +98,7 @@ def verify_model(tags: Any, expected: str | None = None):
         expected = MODEL_DIGEST
     models = tags.get("models") if type(tags) is dict else None
     if (
-        expected not in (MODEL_DIGEST, R07_MODEL_DIGEST)
+        not is_known(expected)
         or type(models) is not list
         or [
             item.get("digest")

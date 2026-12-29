@@ -56,6 +56,8 @@ OTHERS = {
     "invalid public metadata cache marker",
     "the timer stays off until a comparison result names …",
     "public_entry_network_limits_invalid",
+    "identity.embeddingManifest must be … or …",
+    "catalog_embedding_mismatch: …",
     JOURNAL_MISSING,
 }
 
@@ -206,6 +208,7 @@ def test_each_message_of_the_release_script_is_explained():
                     "refresh_binding",
                     "Helm upgraded but refresh binding update failed",
                 ),
+                ("refresh_binding", "identity.embeddingManifest must be "),
                 ("settings", "kube-dns has no IPv4 address"),
                 ("preflight", "k3s_tls_release_input_invalid"),
             )

@@ -12,6 +12,8 @@ Change `~/my-site/site.yaml`. What comes next depends on the setting:
   field: [make the catalog anew](#make-the-catalog-anew).
 - **`storage`**: leave it as it is. The folder and the sizes can't change later, and the sizes don't
   limit the disk.
+- **`identity.embeddingManifest`**, the model that compares the meaning: [exchange the
+  model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#use-r07-instead).
 - **Everything else**, such as the title below `page` or a language model: [start `install`
   again](install.md#start-the-installation). It keeps the catalog, and the site may stop answering
   for a minute.
