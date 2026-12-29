@@ -61,6 +61,20 @@ class WorkerTests(unittest.TestCase):
         self.sink = TraceSink(self.root)
         self.addCleanup(self.sink.close)
 
+    def wait_for_capture(self):
+        wait_for(
+            lambda: (
+                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
+            )
+        )
+
+    def wait_for_deletion(self):
+        wait_for(
+            lambda: (
+                self.sink.status(IDENTIFIER)["deletion_status"] == "complete"
+            )
+        )
+
     def test_extending_a_reservation_preserves_the_capture_fence(self):
         sink = TraceSink(Path("fixture"))
         identifier = "a" * 32
@@ -87,11 +101,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.sink.enqueue(value), "queued")
         value["input"]["query"] = "later mutation"
         self.sink.start()
-        wait_for(
-            lambda: (
-                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
-            )
-        )
+        self.wait_for_capture()
         self.assertFalse(self.sink.store.export(IDENTIFIER)["complete"])
         self.sink.close()
         exported = self.sink.store.export(IDENTIFIER)
@@ -138,11 +148,7 @@ class WorkerTests(unittest.TestCase):
     def test_a_later_success_cannot_hide_an_already_written_gap(self):
         self.sink.enqueue(event())
         self.sink.start()
-        wait_for(
-            lambda: (
-                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
-            )
-        )
+        self.wait_for_capture()
         self.sink.note_gap(IDENTIFIER, 0, 2, "queue_full")
         # The writer drains pending gaps before the next queued event.
         self.assertEqual(self.sink.enqueue(event(3)), "queued")
@@ -205,11 +211,7 @@ class WorkerTests(unittest.TestCase):
     def test_late_overview_gap_cannot_reopen_an_operator_deleted_turn(self):
         self.sink.enqueue(event())
         self.sink.start()
-        wait_for(
-            lambda: (
-                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
-            )
-        )
+        self.wait_for_capture()
         self.assertTrue(TraceStore(self.root).delete(IDENTIFIER))
         self.sink.note_gap(IDENTIFIER, 0, 1, "projection_invalid")
         self.sink.close()
@@ -241,12 +243,7 @@ class WorkerTests(unittest.TestCase):
                 )
             finally:
                 release.set()
-            wait_for(
-                lambda: (
-                    self.sink.status(IDENTIFIER)["deletion_status"]
-                    == "complete"
-                )
-            )
+            self.wait_for_deletion()
         self.assertFalse((self.root / IDENTIFIER).exists())
 
     def test_revoke_cancels_queue_and_fences_item_before_publication(self):
@@ -266,12 +263,7 @@ class WorkerTests(unittest.TestCase):
                 self.sink.status(IDENTIFIER)["deletion_status"], "pending"
             )
             write.release.set()
-            wait_for(
-                lambda: (
-                    self.sink.status(IDENTIFIER)["deletion_status"]
-                    == "complete"
-                )
-            )
+            self.wait_for_deletion()
         self.assertFalse((self.root / IDENTIFIER).exists())
         self.assertEqual(
             self.sink.status(IDENTIFIER)["capture_status"], "revoked"
@@ -295,12 +287,7 @@ class WorkerTests(unittest.TestCase):
                 self.sink.status(IDENTIFIER)["deletion_status"], "pending"
             )
             write.release.set()
-            wait_for(
-                lambda: (
-                    self.sink.status(IDENTIFIER)["deletion_status"]
-                    == "complete"
-                )
-            )
+            self.wait_for_deletion()
         self.assertFalse((self.root / IDENTIFIER).exists())
 
     def test_full_queue_still_accepts_revoke_control(self):
@@ -317,11 +304,7 @@ class WorkerTests(unittest.TestCase):
     def test_delete_failure_is_honest_and_repeated_revoke_retries(self):
         self.sink.enqueue(event())
         self.sink.start()
-        wait_for(
-            lambda: (
-                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
-            )
-        )
+        self.wait_for_capture()
         with patch.object(
             self.sink.store, "delete", side_effect=OSError("private")
         ):
@@ -334,21 +317,13 @@ class WorkerTests(unittest.TestCase):
             )
             self.assertTrue((self.root / IDENTIFIER).exists())
         self.assertEqual(self.sink.revoke(IDENTIFIER, 2), "pending")
-        wait_for(
-            lambda: (
-                self.sink.status(IDENTIFIER)["deletion_status"] == "complete"
-            )
-        )
+        self.wait_for_deletion()
         self.assertEqual(self.sink.revoke(IDENTIFIER, 3), "complete")
 
     def test_disk_failure_and_failed_gap_never_seal_old_prefix(self):
         self.sink.enqueue(event())
         self.sink.start()
-        wait_for(
-            lambda: (
-                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
-            )
-        )
+        self.wait_for_capture()
         original = self.sink.store.gap
         failed = threading.Event()
         saved = threading.Event()
@@ -425,11 +400,7 @@ class WorkerTests(unittest.TestCase):
         """Capture one event, then hold the worker while it seals the trace."""
         self.sink.enqueue(event())
         self.sink.start()
-        wait_for(
-            lambda: (
-                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
-            )
-        )
+        self.wait_for_capture()
         original = private_io.write_file
         write = StalledWrite(original)
 
@@ -466,12 +437,7 @@ class WorkerTests(unittest.TestCase):
                 self.sink.status(IDENTIFIER)["deletion_status"], "pending"
             )
             write.release.set()
-            wait_for(
-                lambda: (
-                    self.sink.status(IDENTIFIER)["deletion_status"]
-                    == "complete"
-                )
-            )
+            self.wait_for_deletion()
             closer.join(1)
             self.assertFalse(closer.is_alive())
         self.assertFalse((self.root / IDENTIFIER).exists())
