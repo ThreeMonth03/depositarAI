@@ -29,9 +29,19 @@ sudo "$(command -v k3s)" secrets-encrypt status
 
 If it says `Disabled`, follow [the steps for an existing
 cluster](https://docs.k3s.io/cli/secrets-encrypt#enable-secrets-encryption-on-an-existing-cluster).
-They restart k3s twice. You are done when the status is `Enabled` and the stage is
-`reencrypt_finished`: now the old Secrets are encrypted too. Do this on another day than an update,
-and delete the copies of the database from before, because they aren't encrypted.
+They restart k3s twice. Do this on another day than an update. The status must then be `Enabled`, and
+the stage `reencrypt_finished`.
+
+**The database still has the readable text of each Secret,** because k3s keeps the version before
+the last one. So make new keys once more:
+
+```sh
+sudo "$(command -v k3s)" secrets-encrypt rotate-keys &&
+  sudo systemctl restart k3s
+```
+
+k3s deletes the readable versions after 1,000 more changes in the cluster, which takes some hours.
+The next day, delete the copies of the database from before, because they aren't encrypted.
 
 ## 1. Get the new version
 
