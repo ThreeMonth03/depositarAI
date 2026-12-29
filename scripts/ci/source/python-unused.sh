@@ -20,12 +20,14 @@ excluded_paths="$(
   printf '%s' "${excluded_files[*]}"
 )"
 
-python3 -I -B -m vulture src scripts tests deploy/docker \
+python3 -I -B -m vulture src scripts tests deploy \
   --min-confidence 100 --exclude "$excluded_paths"
 for entry in "${framework_arguments[@]}"; do
   python3 -I -B -m vulture "${entry%%:*}" \
     --min-confidence 100 --ignore-names "${entry#*:}"
 done
+# The API loads these classes by name.
+flow_classes=$(sed -nE 's/^ +class: .*\.//p' src/depositarai/flow.yaml | paste -sd,)
 # A function that only tests call counts as used above. Look again without the
 # tests, for functions, classes and methods. Each name here has a caller that
 # Vulture can't see, or a reason to stay.
@@ -38,16 +40,12 @@ called_by_name=(
   "http_open,https_open,redirect_request"                                         # urllib.request
   "__getattr__"                                                                   # Python, for a missing name of a module
   "publisher_shape"                                                               # where tests of the shape rules start
-  # Classes loaded by name from flow.yaml.
-  "ReadMessage,JudgeMessage,AskAgents,PlanSearch"
-  "AnswerAboutDataset,CountCatalog,ApplyPlan,EditConditions,Search,PlainSearch"
-  "LiteralTopic,LiteralSearch"
-  "CollectRecords,WriteDrafts,CheckSentences"
+  "$flow_classes"
 )
 # Vulture ends with 3 if it finds anything, also what the filter drops.
 unused=$(
   IFS=,
-  python3 -I -B -m vulture src scripts deploy/docker --min-confidence 60 \
+  python3 -I -B -m vulture src scripts deploy --min-confidence 60 \
     --ignore-decorators "@*_validator" --ignore-names "${called_by_name[*]}" |
     sed -nE '/: unused (class|function|method) /p'
 ) || [[ $? == 3 ]]
