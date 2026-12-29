@@ -71,6 +71,7 @@ MAX_TITLE_CHARS = 128
 _BACK_TO = re.compile(
     r"(?:\b(?:back|return)\s+to(?:\s+(?:the|that|my))?|回到?)\s*$", re.I
 )
+_GOES_BACK = re.compile(r"\b(?:back|return)\s+to\b|回到|[換换]回", re.I)
 _WORD = re.compile(r"[a-z0-9]+|[^\W\d_a-z]")
 _FIELD_NAMES = {
     "time": "period",
@@ -566,10 +567,9 @@ def _returned(
 ):
     """Go back to an earlier search and add what the message says to it."""
     topic = checked_query(raw["topic"]) if raw["topic"] else None
-    if topic == checked_query(query):
-        # The planner copied the message. Its first clause is the return.
-        own = _own_topic(raw["roles"], query, mentions) or ""
-        topic = " ".join(DATE_CLAUSE.split(with_breaks(own))[1:]).strip()
+    if copied := topic == checked_query(query):
+        topic = _own_topic(raw["roles"], query, mentions)
+    topic = _without_return(topic or "", copied)
     if _is_foreign(topic, query, base.topic, shown) or _names_return(
         topic, query, base.topic
     ):
@@ -581,6 +581,19 @@ def _returned(
     counts = raw["kind"] in COUNT_KINDS and not topic
     kind = raw["kind"] if counts else "refine"
     return Reply(kind, topic, raw["roles"], base=base)
+
+
+def _without_return(topic: str, copied: bool):
+    """Drop the clause that names the earlier search.
+
+    A copied message without such words begins with it: 濕地那次，加上鹽度.
+    """
+    clauses = DATE_CLAUSE.split(with_breaks(topic))
+    found = [n for n, text in enumerate(clauses) if _GOES_BACK.search(text)]
+    if not found and not copied:
+        return topic
+    del clauses[found[0] if found else 0]
+    return " ".join(clauses).strip()
 
 
 def _names_return(topic: str | None, query: str, subject: str):

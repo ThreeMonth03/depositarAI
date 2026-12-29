@@ -1306,6 +1306,48 @@ def test_only_earlier_searches_let_a_message_return_to_one():
             WETLANDS,
             "濕地 sediment",
         ),
+        (
+            "濕地那次，加上沉積物",
+            {"back_to": 2, "topic": "濕地那次，加上沉積物", "roles": {}},
+            WETLANDS,
+            "濕地 加上沉積物",
+        ),
+        # The return can also stand last, and a part of it can be copied.
+        (
+            "salt marshes, back to 濕地",
+            {
+                "back_to": 2,
+                "topic": "salt marshes, back to 濕地",
+                "roles": {},
+            },
+            WETLANDS,
+            "濕地 salt marshes",
+        ),
+        (
+            "加上沉積物，換回濕地",
+            {"back_to": 2, "topic": "加上沉積物，換回濕地", "roles": {}},
+            WETLANDS,
+            "濕地 加上沉積物",
+        ),
+        (
+            "please go back to 濕地, sediment",
+            {"back_to": 2, "topic": "back to 濕地, sediment", "roles": {}},
+            WETLANDS,
+            "濕地 sediment",
+        ),
+        (
+            "請回到濕地",
+            {"back_to": 2, "topic": "回到濕地", "roles": {}},
+            WETLANDS,
+            None,
+        ),
+        # 回波 is an echo and no return.
+        (
+            "回到濕地，雷達回波",
+            {"back_to": 2, "topic": "雷達回波", "roles": {}},
+            WETLANDS,
+            "濕地 雷達回波",
+        ),
         # The name of the search in the other language adds nothing.
         (
             "back to the otters",
