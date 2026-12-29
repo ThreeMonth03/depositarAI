@@ -13,9 +13,9 @@ import {
   counted,
   ifShared,
   ifSummarized,
-  maySend,
   mixed,
   providers,
+  sentOnlySometimes,
 } from "./facts";
 import { sentCell } from "./inputs";
 import { chinese as searchLinks } from "./links";
@@ -320,7 +320,7 @@ function sharing(facts: Facts) {
         {facts.services && (
           <p data-promise="sent-outside-anyway">
             在這兩種情況下，你的提問都
-            {maySend(facts.services) ? "可能" : "會"}傳送給
+            {sentOnlySometimes(facts.services) ? "可能" : "會"}傳送給
             <a href="#ai-services">{ofAgents.outside(facts.services)}</a>
             。撤回或刪除紀錄時，不會一併刪除對方保存的內容。
           </p>
@@ -638,7 +638,7 @@ const services = ({ services: known, ...facts }: Facts) => ({
       <p data-promise="outside-without-address">
         傳送的內容不包含你的 IP 位址、Cookie
         和瀏覽器的版本資訊。提問不會先遮蔽，其中的電子郵件、電話號碼等內容也
-        {maySend(known) ? "可能" : "會"}一併傳送。
+        {sentOnlySometimes(known) ? "可能" : "會"}一併傳送。
       </p>
       <p data-promise="rules-of-the-service">
         {rulesOf(known)}刪除網站上的紀錄時，不會一併刪除對方保存的內容。

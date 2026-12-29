@@ -3,7 +3,7 @@ import { useId, useRef, useState } from "react";
 
 import type { Card } from "./api/endpoints";
 import { useCopy } from "./clipboard";
-import { CopyByHand } from "./copy-link";
+import { CopyByHand } from "./copy-text";
 import { useMessages } from "./locale";
 import { closePanel, PopupPanel } from "./popup-panel";
 import type { ExpiryWarning } from "./search/expiry";

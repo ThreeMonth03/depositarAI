@@ -15,7 +15,7 @@ import TextareaAutosize from "react-textarea-autosize";
 import { AgentChoice, useAgentTitle } from "./agents";
 import type { Access } from "./api/endpoints";
 import { followVisualViewport } from "./composer-viewport";
-import { CopyText } from "./copy-link";
+import { CopyText } from "./copy-text";
 import { HelpNote, helpPlace } from "./crisis-lines";
 import { isEnter } from "./enter-key";
 import { examplesFor, getSiteAddress, localize, useMessages } from "./locale";

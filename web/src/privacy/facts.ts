@@ -75,7 +75,7 @@ export const mixed = (services: Facts["services"]) =>
   !!services?.some(({ work }) => work === "agents");
 
 /** A summary or an agent may never be asked about a particular message. */
-export const maySend = (services: Service[]) =>
+export const sentOnlySometimes = (services: Service[]) =>
   services.every(({ work }) => work === "agents" || work === "summary");
 
 /** Name each provider once. */

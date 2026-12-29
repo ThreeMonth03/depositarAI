@@ -13,8 +13,8 @@ import {
   counted,
   ifShared,
   ifSummarized,
-  maySend,
   providers,
+  sentOnlySometimes,
 } from "./facts";
 import { sentCell } from "./inputs";
 import { english as searchLinks } from "./links";
@@ -368,7 +368,7 @@ function sharing(facts: Facts) {
         {facts.services && (
           <p data-promise="sent-outside-anyway">
             In both cases, your questions{" "}
-            {maySend(facts.services) ? "can be" : "are"} sent to{" "}
+            {sentOnlySometimes(facts.services) ? "can be" : "are"} sent to{" "}
             <a href="#ai-services">{ofAgents.outside(facts.services)}</a>. If a
             record is withdrawn or deleted here, that deletes nothing there.
           </p>
@@ -725,7 +725,7 @@ const services = ({ services: known, ...facts }: Facts) => ({
       <p data-promise="outside-without-address">
         Your IP address, your cookies and the version of your browser are not
         sent. The question isn’t masked first, so any email address or phone
-        number in it {maySend(known) ? "can be" : "is"} sent too.
+        number in it {sentOnlySometimes(known) ? "can be" : "is"} sent too.
       </p>
       <p data-promise="rules-of-the-service">
         {rulesOf(known)} If a record of this site is deleted, that deletes
