@@ -37,7 +37,7 @@ PROMPT = (
     'Output JSON {"topic_zh": "..."}.\n'
     'Example: "mangrove carbon stock" -> {"topic_zh":"紅樹林碳儲存"}'
 )
-# The same bound as the plan's topic_zh.
+# The planner and the Chinese translation return topics of the same length.
 MAX_TOPIC_CHARS = 256
 SCHEMA = {
     "type": "object",

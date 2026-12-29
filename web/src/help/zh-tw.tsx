@@ -12,7 +12,7 @@ import { address, choiceTexts, largestUnit } from "./facts";
 export const labels = { find: "搜尋資料", catalog: "下載完整目錄" };
 
 // Only a browser knows the address that the link needs.
-export const usage = (example?: string, literal?: boolean) => ({
+export const usage = ({ example, literal, hasSearch }: HelpFacts) => ({
   id: "usage",
   heading: "搜尋資料",
   content: (
@@ -25,7 +25,7 @@ export const usage = (example?: string, literal?: boolean) => ({
           {example ? "，例如：" : "。"}
         </p>
       )}
-      <ExampleLink question={example} />
+      <ExampleLink question={example} hasSearch={hasSearch} />
       {literal ? (
         <p>
           搜尋後，你可以在結果上方選擇期間，或在地圖上框選地區。重新搜尋時，這些條件會清除。這個網站不會翻譯你輸入的文字，也不會回答問題。
@@ -34,7 +34,7 @@ export const usage = (example?: string, literal?: boolean) => ({
         <p>
           網站會辨識句子中的條件，並同時搜尋以中文和英文撰寫的資料集。看到結果後，可以繼續輸入條件，例如「只看
           2022
-          年」，也可以使用結果上方的條件列。需要更換主題時，請按「新搜尋」。
+          年」，也可以使用結果上方的篩選條件。需要更換主題時，請按「新搜尋」。
         </p>
       )}
       <p>點選資料集的標題，即可前往原始資料頁，並下載其中提供的檔案。</p>
@@ -79,7 +79,7 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
         寫成「可以商用」時，網站會尋找採用開放授權的資料集。許多資料集沒有標示授權，個別檔案也可能另有條款，使用前請在原始資料頁確認。
       </p>
       <p>
-        條件列也可以依{choiceTexts.zh.names}
+        結果上方也可以依{choiceTexts.zh.names}
         篩選，或在地圖上框選地區。資料目錄沒有的項目，不會顯示對應的按鈕。目前無法排除某個地區，也無法指定與某地的距離
         {usesTaiwan && "，例如「淡水區五公里內」"}。
       </p>
@@ -97,7 +97,8 @@ export const noResults = (site: string, literal?: boolean) => ({
         a」時，可以改找「水質」。
       </p>
       <p>
-        標示「時間待確認」的資料集仍可能符合需求，只是發布者沒有註明時間，或註明的時間不足以判斷。請開啟原始資料頁確認。其他條件也可能出現相同的標示。
+        有些資料集會註明「資料沒有標示時間，不能確定有沒有 2022
+        年的資料。」這些資料集仍可能符合需求，請開啟原始資料頁確認。地區、格式等條件也可能有同樣的說明。
       </p>
       <p data-promise="searches-only-this-catalog">
         本網站只搜尋 {site}{" "}
@@ -151,15 +152,15 @@ export const results = (literal?: boolean) => ({
   content: (
     <>
       <p>
-        按「下載清單」，可以將清單存成 CSV 或
-        JSON，收合的結果也包含在內。按資料集旁的「引用」，可以下載引用資料，再匯入
+        按「下載與分享」，可以將清單存成 CSV 或 JSON，或將引用資料存成
+        RIS，收合的結果也包含在內。「詳細資料」裡的「下載引用」會存下單筆的引用資料，可以匯入
         Zotero 等書目管理軟體。
       </p>
       {literal ? (
-        <p>「複製連結」會分享你搜尋的文字，不包含條件。</p>
+        <p>同一個選單的「複製搜尋連結」會分享你搜尋的文字，不包含篩選條件。</p>
       ) : (
         <p>
-          「複製連結」會分享你的第一個問題。「複製目前搜尋」會把主題和篩選條件寫成新問題。複製前，你可以確認問題，頁面也會列出未包含的條件。對方開啟連結後，可以先修改問題再送出，搜尋結果也可能不同。
+          同一個選單的「複製搜尋連結」會把主題和篩選條件寫成一個問題。複製後，頁面會顯示這個問題，並列出未包含的條件。對方開啟連結後，可以先修改問題再送出，搜尋結果也可能不同。
         </p>
       )}
     </>
@@ -182,7 +183,7 @@ export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
             每位訪客每{period(allowance.seconds)}最多可以提問 {allowance.turns}{" "}
             次
           </Value>
-          ，調整條件和「載入更多結果」也計入次數。
+          ，調整條件和「看更多結果」也計入次數。
         </p>
       )}
     </>
@@ -220,9 +221,7 @@ export const catalog = (site: string) => ({
           </a>
         </li>
         <li>
-          <a href={address.skill} target="_blank" rel="noopener">
-            給 AI 工具的說明
-          </a>
+          <a href={address.skill}>給 AI 工具的說明</a>
         </li>
       </ul>
       <h3>目錄的內容</h3>

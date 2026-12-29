@@ -12,40 +12,47 @@ import { useMessages } from "./locale";
 import { DatasetLink, reportDatasetOpen } from "./result-cards";
 import { unknownFields, unknownLabel } from "./result-conditions";
 import { downloadFile, serializeCitations } from "./search/export";
+import { keepInPlace } from "./search-position";
+
+const MAX_COMPARED_DATASETS = 3;
 
 export function CompareChoice({
   card,
   selected,
-  canSelect,
   count,
   onChange,
   dialog,
 }: {
   card: Card;
   selected: boolean;
-  canSelect: boolean;
   count: number;
   onChange: () => void;
   dialog: RefObject<HTMLDialogElement | null>;
 }) {
   const m = useMessages();
   const text = m.comparison;
+  const action = selected ? text.remove : text.add;
+  const isFull = !selected && count >= MAX_COMPARED_DATASETS;
   return (
-    <div className="compare-choice">
-      <label>
-        <input
-          type="checkbox"
-          aria-label={text.choose(datasetName(card.title, m))}
-          checked={selected}
-          disabled={!selected && !canSelect}
-          onChange={onChange}
-        />
-        {text.select}
-      </label>
+    <>
+      <button
+        type="button"
+        className="text-action"
+        aria-label={m.labelled(action, datasetName(card.title, m))}
+        aria-disabled={isFull}
+        onClick={({ currentTarget }) => {
+          // The other chosen cards get or lose a button as well.
+          if (!isFull) keepInPlace(currentTarget, onChange);
+        }}
+      >
+        {action}
+      </button>
+      {isFull && <span>{text.full}</span>}
       {selected && count === 1 && <span>{text.more}</span>}
       {selected && count > 1 && (
         <button
           type="button"
+          className="text-action"
           aria-haspopup="dialog"
           onClick={(event) => {
             // Some browsers don't focus a clicked button before opening.
@@ -56,7 +63,7 @@ export function CompareChoice({
           {text.view(count)}
         </button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -159,6 +166,7 @@ export function Comparison({
             <h2 id={heading}>{text.title}</h2>
             <button
               type="button"
+              className="pill"
               onClick={() => {
                 dialog.current?.close();
               }}
@@ -213,6 +221,7 @@ export function Comparison({
           <div className="comparison-heading comparison-downloads">
             <button
               type="button"
+              className="text-action"
               onClick={() => {
                 save("txt");
               }}
@@ -221,6 +230,7 @@ export function Comparison({
             </button>
             <button
               type="button"
+              className="text-action"
               onClick={() => {
                 save("ris");
               }}

@@ -42,6 +42,20 @@ export function isValueSearch(result: PublicTurnResult) {
   );
 }
 
+/** The answer to "how many", if the list has the datasets that it counts. */
+export function countAnswer(
+  { search, followup_notice: notice }: PublicTurnResult,
+  catalog: NoticeCatalog,
+) {
+  // Every other notice has a code. A counted list has no order of relevance.
+  if (!notice || "code" in notice || search?.relevant_count !== null) return "";
+  const answer = renderNotice(notice, catalog);
+  // A site that can't count says so, and then lists what a search finds.
+  if (!/\d/.test(answer)) return "";
+  // It is a heading, and a heading of one sentence has no full stop.
+  return answer.replace(/^([^。.]+)[。.]$/, "$1");
+}
+
 const regionKeys = {
   北部: "regionNorth",
   中部: "regionCentral",

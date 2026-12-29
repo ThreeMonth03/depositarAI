@@ -4,21 +4,15 @@
     padding-block: var(--space-1);
   }
 
-  .site-header,
+  .site-header {
+    gap: var(--space-1);
+  }
+
   .header-actions {
-    gap: var(--space-1);
+    gap: var(--space-1) var(--space-4);
   }
 
-  .header-disclosure > summary {
-    gap: var(--space-1);
-  }
-
-  .header-disclosure > summary,
-  .help-link,
-  .locale-toggle,
-  .reset {
-    padding-inline: var(--space-2);
-    white-space: normal;
+  .header-actions > * {
     overflow-wrap: anywhere;
   }
 
@@ -35,8 +29,9 @@
     width: 100%;
   }
 
-  .header-disclosure > summary {
-    line-height: 1.25;
+  /* The links are already as high as a finger needs. */
+  .site-footer {
+    padding-block: var(--space-1);
   }
 }
 
@@ -58,13 +53,31 @@
     margin-block-end: var(--space-1);
   }
 
+  /* The buttons share the first line, and the rest gets the whole width. The
+     notice then fits into the space above the name of the site. */
   .site-notice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     padding-block: var(--space-1);
     line-height: 1.25;
   }
 
+  .site-notice-content,
   .site-notice-meta {
-    line-height: 1.2;
+    display: grid;
+    grid-row: 1;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  .site-notice-content > :last-child,
+  .site-notice-meta > span {
+    grid-column: 1 / -1;
+  }
+
+  .site-notice-actions {
+    grid-area: 1 / 2;
+    margin-block-start: calc((1lh - var(--target)) / 2);
   }
 
   .has-conversation .viewport {
@@ -74,9 +87,5 @@
   .result-card,
   .overview {
     padding: var(--space-4);
-  }
-
-  .card-title {
-    font-size: var(--text-lg);
   }
 }

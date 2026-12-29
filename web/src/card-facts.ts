@@ -1,4 +1,5 @@
 import type { Card, ResourceContext, ResourceLink } from "./api/endpoints";
+import type { CsvResourceContext } from "./generated/public-types";
 import { getMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
@@ -49,6 +50,18 @@ export function cardFiles(card: Card) {
   return [...files.values()];
 }
 
+export const hasFittingColumn = (
+  file: ResourceLink | ResourceContext,
+): file is CsvResourceContext =>
+  "matching_columns" in file && Boolean(file.matching_columns?.length);
+
+/** The file that fits best, and the first one with a column that fits. */
+export function fittingFiles(card: Card) {
+  const files = cardFiles(card);
+  const best = card.matched_resources?.length ? files.slice(0, 1) : [];
+  return [...new Set([...best, ...files.filter(hasFittingColumn).slice(0, 1)])];
+}
+
 /** The previews come by ID. Show the ones that fit the search first. */
 export function cardPreviews(card: Card) {
   return cardFiles(card).filter((file) => "resource_id" in file);
@@ -60,8 +73,8 @@ export function cardPeriod(card: Card, m: Messages) {
   if (!years?.length) return { coverage };
   const names = years.join(m.listSeparator);
   return coverage
-    ? { coverage: coverage + " · " + m.unconfirmedFileYears(names) }
-    : { filename: m.filenameYears(names) };
+    ? { coverage: coverage + " · " + m.namesMention(names) }
+    : { filename: m.labelled(m.yearsInNames, names) };
 }
 
 export function licenceText(
@@ -98,22 +111,16 @@ export function countyNames(
   return counties?.flatMap((code) => areaLabel(`county:${code}`, m) ?? []);
 }
 
+/** The counties of a dataset, and how they relate to the chosen town. */
 export function cardArea(card: Card, m: Messages) {
-  if (card.place_relation === "unknown") {
-    const label = m.placeRelation.unknown;
-    return { full: label, short: label };
-  }
-  const names = countyNames(card.coverage_counties, m);
-  if (!names || (!names.length && card.coverage_counties?.length))
+  const { coverage_counties: counties, place_relation: relation } = card;
+  const names = countyNames(counties, m);
+  if (relation === "unknown" || !names || (!names.length && counties?.length))
     return undefined;
   const full = names.join(m.listSeparator) || m.mappedArea;
   const short =
-    names.length > 2
-      ? m.areaMore(names.slice(0, 2).join(m.listSeparator), names.length - 2)
-      : full;
-  const relation = card.place_relation && m.placeRelation[card.place_relation];
-  const suffix = relation ? " · " + relation : "";
-  return { full: full + suffix, short: short + suffix };
+    names.length > 2 ? m.areaMore(names.slice(0, 2), names.length) : full;
+  return { full, short, relation: relation && m.placeRelation[relation] };
 }
 
 export function datasetLanguage(card: Card, m: Messages) {

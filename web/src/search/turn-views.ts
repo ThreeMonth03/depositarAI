@@ -2,6 +2,7 @@ import type { TurnResult } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
 import type { ConditionChip } from "../condition-editor";
 import { namesSubject, searchHasHelp } from "../crisis-lines";
+import { literalText } from "../literal-text";
 import type { Messages } from "../locale-zh-tw";
 import { isAreaPreference } from "../map-area";
 import { hasChangedConditions, resultChips } from "../result-conditions";
@@ -28,12 +29,10 @@ export type ResultView = {
   replaced: boolean;
   previousId?: string;
   nextId?: string;
-  summaryLink?: { href: string; ranks: Set<number> };
-  showNote: boolean;
+  summaryLink?: { href: string };
   announce: boolean;
   canRetry: boolean;
   showMore: boolean;
-  isSettled: boolean;
   canChoosePlace: boolean;
 };
 
@@ -51,10 +50,7 @@ export function overviewAnchor(id: string) {
 function summaryLink({ overview, id }: SearchMessage) {
   if (overview?.state !== "ready" || !overview.sentences.length)
     return undefined;
-  return {
-    href: "#" + overviewAnchor(id),
-    ranks: new Set(overview.sentences.flatMap(({ sources }) => sources)),
-  };
+  return { href: "#" + overviewAnchor(id) };
 }
 
 function announceSummary(message: SearchMessage, announcing?: SearchMessage) {
@@ -84,9 +80,16 @@ function suggestedChoices(
   return { choices, topicOnlyOffer };
 }
 
+/** The topic, unless the question above the list says it already. */
+function topicOf({ state, status }: TurnResult, question = "") {
+  const says = literalText(question).includes(literalText(state.topic));
+  return status !== "ok" || says ? "" : state.topic;
+}
+
 function resultFilters(
   result: ResultView["result"],
   conditionTurn?: SearchMessage,
+  question?: string,
 ) {
   const { search } = result;
   const editor =
@@ -102,7 +105,7 @@ function resultFilters(
     chips,
     appliedCount,
     relaxChoices: suggestedChoices(chips, search, editor),
-    showTopic: !editor && chips.length === 0,
+    topic: topicOf(result, question),
     unconfirmed:
       search.cards.length > 0 &&
       !search.cards.some((card) => card.condition_status === "match"),
@@ -114,8 +117,13 @@ function resultDetails(
   current: boolean,
   conditionTurn?: SearchMessage,
   question?: string,
+  typed?: string,
 ) {
-  const filters = resultFilters(result, current ? conditionTurn : undefined);
+  const filters = resultFilters(
+    result,
+    current ? conditionTurn : undefined,
+    typed,
+  );
   const { choices, topicOnlyOffer } = filters.relaxChoices;
   const hasRemoval =
     choices.length > 0 || Boolean(result.state.topic && topicOnlyOffer);
@@ -154,28 +162,30 @@ function resultView(
   current: boolean,
   replaced: boolean,
   visible: boolean,
-  noted: boolean,
   announcing: SearchMessage | undefined,
   conditionTurn: SearchMessage | undefined,
 ): ResultView {
   const { search, status } = result;
-  const { overview } = message;
   const link = visible ? summaryLink(message) : undefined;
   const canChoosePlace = message === conditionTurn;
   const wording = editWording(message, result);
   return {
     result,
     requestId: message.requestId,
-    ...resultDetails(result, current, conditionTurn, wording.editQuestion),
+    ...resultDetails(
+      result,
+      current,
+      conditionTurn,
+      wording.editQuestion,
+      message.question,
+    ),
     ...wording,
     current,
     replaced,
     summaryLink: link,
-    showNote: !noted && visible && overview?.state === "ready",
     announce: current && announceSummary(message, announcing),
-    canRetry: current && canRequestSummary(overview),
+    canRetry: current && canRequestSummary(message.overview),
     showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),
-    isSettled: message === announcing && status === "ok",
     canChoosePlace,
   };
 }
@@ -215,7 +225,6 @@ export function selectTurns(
   const latestResult = newestFirst.find((item) => item.result?.search);
   const conditionTurn = newestFirst.find((item) => item.role === "assistant");
   let replaced = false;
-  let noted = false;
   for (const message of newestFirst) {
     const { id, result } = message;
     if (!result?.search) continue;
@@ -226,12 +235,10 @@ export function selectTurns(
       current,
       replaced,
       !replaced && (current || openResults.has(id)),
-      noted,
       announcing,
       conditionTurn,
     );
     results.set(id, view);
-    if (view.showNote) noted = true;
     // Load more replaces the preceding list, even if it was open.
     replaced = Boolean(message.expandedResults);
   }

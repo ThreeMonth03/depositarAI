@@ -100,7 +100,6 @@ Reason = Literal[
 ]
 # The search in force stays as it is.
 WITHOUT_SEARCH: set[Reason] = {
-    "catalog_count",
     "catalog_metadata",
     "catalog_reference",
     "earlier_search",
@@ -170,6 +169,13 @@ ResultNote = Annotated[
         pattern=r"^\S(?:[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]*\S)?$",
     ),
 ]
+
+
+def without_search(reason: str, search: object | None):
+    """Only text counts leave the active list in place."""
+    return reason in WITHOUT_SEARCH or (
+        reason == "catalog_count" and search is None
+    )
 
 
 class TurnResponse(StrictModel):
@@ -269,9 +275,8 @@ class TurnResponse(StrictModel):
 
     @property
     def is_catalog_turn(self):
-        return (
-            isinstance(self.plan, CatalogTurnPlan)
-            or self.reason in WITHOUT_SEARCH
+        return isinstance(self.plan, CatalogTurnPlan) or without_search(
+            self.reason, self.search
         )
 
     @property
@@ -288,12 +293,27 @@ class TurnResponse(StrictModel):
             or self.plan.action not in {"new_search", "refine"}
         ):
             raise ValueError("search result needs its executed plan")
+        if self.count_selection or self.reason == "catalog_count":
+            self._check_count_page()
         return self.suggestions_name_removable_groups()
+
+    def _check_count_page(self):
+        if (
+            self.status != "ok"
+            or not self.search
+            or self.search.ranking != "catalog-selection"
+            or not self.followup_notice
+            or not self.count_selection
+            or self.count_selection.scope != self.state
+        ):
+            raise ValueError("count page needs its selection and answer")
 
     def _check_catalog_reply(self):
         count = self.is_catalog_count
         if self.search or self.followup_notice or (self.notices and not count):
             raise ValueError("catalog replies do not run search")
+        if self.count_selection and not count:
+            raise ValueError("only a count can offer a selection")
         if self.reason == "catalog_count" and self.plan is not None:
             raise ValueError("catalog counts do not commit a plan")
         if self.reason in {"catalog_metadata", "earlier_search"} and (

@@ -58,6 +58,7 @@ def built():
     records[1]["title"] = "River"
     records[1]["notes"] = "River readings"
     records[5]["notes"] = "Rain gauge"
+    records[-1]["resources"][0].update(format="", mimetype="")
     catalog_copy = SealedCatalogFixture(records)
     yield catalog_copy
     catalog.clear()
@@ -626,6 +627,34 @@ def test_a_question_without_a_subject_names_its_reason(site):
         "status": "clarification_required",
     }
     assert not site.traces
+
+
+def test_a_count_explains_its_page_without_recall(site):
+    site.plan.update(kind="count", topic=None)
+    query = "How many datasets?"
+    report = run(site, query=query)
+    assert report["outcome"] == "catalog_count"
+    assert report["reason"] in {"shown", "newest"}
+    assert not site.traces
+    site.plan["topic"] = "River"
+    assert run(site, query="How many River datasets?") == {
+        "reason": "no_hit",
+        "outcome": "catalog_count",
+    }
+
+
+def test_unknown_format_cannot_rescue_a_failed_count_subject(site):
+    site.plan.update(kind="count", topic="River", roles={"CSV": "include"})
+    query = "How many CSV River datasets?"
+    assert run(site, "rain-63", query=query) == {
+        "reason": "no_hit",
+        "outcome": "catalog_count",
+    }
+    site.plan["topic"] = None
+    assert run(site, "rain-63", query="How many CSV datasets?") == {
+        "reason": "unconfirmed",
+        "outcome": "catalog_count",
+    }
 
 
 def test_a_count_that_asks_back_gives_its_status(site):

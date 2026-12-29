@@ -22,13 +22,25 @@ export function Value({
   return <span data-value={name}>{children}</span>;
 }
 
-/** A question of this site. The link opens a new page with it in the box. */
-export function ExampleLink({ question }: { question?: string }) {
+/** A question of this site. The link leads to the search with it in the box. */
+export function ExampleLink({
+  question,
+  hasSearch = false,
+}: {
+  question?: string;
+  /** A search in this tab would end, so the example opens beside it. */
+  hasSearch?: boolean;
+}) {
   return (
     question && (
       <p className="page-example">
-        <a href={linkToSearch(question)} target="_blank" rel="noopener">
+        <a
+          className="pill"
+          href={linkToSearch(question)}
+          {...(hasSearch && { target: "_blank", rel: "noopener" })}
+        >
           {question}
+          {hasSearch && <span aria-hidden="true">↗</span>}
         </a>
       </p>
     )

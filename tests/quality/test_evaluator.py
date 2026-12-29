@@ -48,6 +48,28 @@ class SearchQualityTests(unittest.TestCase):
                     length > MAX_QUERY_CHARS, "topic_missing" in issues
                 )
 
+    def test_count_pages_and_text_counts_keep_their_reason(self):
+        value = turn(None)
+        value["expected"]["reason"] = "catalog_count"
+        result = value["response"]["result"]
+        result["reason"] = "catalog_count"
+        self.assertIn("count_ranking_invalid", self.check(value)["issues"])
+        result["search"].update(
+            ranking="catalog-selection", rerank_status="not_run"
+        )
+        for notices in ([], ["Missing PDF"], ["2020", "5 datasets match."]):
+            result["notices"] = notices
+            self.assertIn("count_answer_missing", self.check(value)["issues"])
+        result["notices"] = ["1 dataset matches: title contains “rain”."]
+        self.assertEqual([], self.check(value)["issues"])
+        result["reason"] = "none"
+        self.assertIn("reason_mismatch", self.check(value)["issues"])
+        text = non_search("ok", "catalog_count")
+        self.assertIn("count_answer_missing", self.check(text)["issues"])
+        text["response"]["result"]["message"] = "No dataset matches: rain."
+        self.assertEqual([], self.check(text)["issues"])
+        self.assertEqual("catalog_count", self.check(text)["reason"])
+
     def test_a_search_needs_a_subject_or_an_explicit_browse_flag(self):
         for fields in ({"topic": None}, {"topic": ""}, {"browse": 1}):
             value = turn(None)
@@ -662,7 +684,7 @@ class QualityPlanTests(unittest.TestCase):
         # Plain searches, questions about one dataset and answers of an agent
         # have no plan.
         others = {"plan_unavailable", "agent_answer"}
-        others |= {"catalog_count", "catalog_metadata", "earlier_search"}
+        others |= {"catalog_metadata", "earlier_search"}
         self.assertEqual(
             {*get_args(Reason)} - others,
             set().union(*contract.OUTCOMES.values()),

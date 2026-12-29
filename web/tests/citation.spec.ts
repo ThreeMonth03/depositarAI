@@ -10,7 +10,7 @@ import { newAttempt, newSubmission } from "../src/search/attempt";
 import { downloadCitation, serializeCitations } from "../src/search/export";
 import { queryTooLong } from "../src/search/question-texts";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { ask, submitWithEnter } from "./ask";
+import { ask, openDetails, submitWithEnter, switchCompared } from "./ask";
 import citations from "./citations.json" with { type: "json" };
 import {
   fixture,
@@ -154,10 +154,10 @@ const useSite = (page: Page) =>
   });
 
 for (const [locale, name] of [
-  ["en", "Cite 河川水質監測紀錄"],
-  ["zh-TW", "引用「河川水質監測紀錄」"],
+  ["en", "Download citation: 河川水質監測紀錄"],
+  ["zh-TW", "下載引用：河川水質監測紀錄"],
 ] as const) {
-  test(`Cite downloads one dataset in ${locale}`, async ({ page }) => {
+  test(`a card downloads its own citation in ${locale}`, async ({ page }) => {
     const cards = sampleCards(4);
     cards[0].citation = {
       author: "林小明, 水文研究室",
@@ -173,7 +173,12 @@ for (const [locale, name] of [
     await page.clock.setFixedTime(new Date(2026, 11, 24, 12));
     await page.goto(`/?lang=${locale}`);
     await submitWithEnter(page, "River water quality");
-    const buttons = page.locator(".result-card .cite");
+    await expect(page.locator(".result-card")).toHaveCount(4);
+    for (const card of await page.locator(".result-card").all())
+      await openDetails(card);
+    const buttons = page.getByRole("button", {
+      name: /^(Download citation|下載引用)[:：]/,
+    });
     await expect(buttons).toHaveCount(2);
     await expect(buttons.first()).toHaveAccessibleName(name);
 
@@ -257,13 +262,10 @@ test("comparison saves only the selected columns in their order", async ({
   await useSite(page);
   await page.goto("/?lang=en");
   await search(page);
-  const choices = page.locator(".compare-choice input");
-  await choices.nth(2).check();
-  await choices.first().check();
-  await page
-    .getByRole("button", { name: "View comparison (2)" })
-    .first()
-    .click();
+  const shown = page.locator(".result-card");
+  await switchCompared(shown.nth(2));
+  await switchCompared(shown.first());
+  await page.getByRole("button", { name: "Compare these 2" }).first().click();
   const dialog = page.getByRole("dialog");
   const save = dialog.getByRole("button", { name: "Download citations (RIS)" });
   await expect(save).toBeInViewport({ ratio: 1 });
@@ -294,7 +296,10 @@ test("a citation that can't be saved says so", async ({ page }) => {
   await page.goto("/?lang=en");
   await search(page);
   await expect(activeAlert(page)).toHaveCount(0);
-  await page.locator(".cite").first().press("Enter");
+  await openDetails(page.locator(".result-card").first());
+  await page
+    .getByRole("button", { name: /^Download citation:/ })
+    .press("Enter");
   await expect(activeAlert(page)).toHaveText(
     "Couldn’t download the citation. Try again.",
   );

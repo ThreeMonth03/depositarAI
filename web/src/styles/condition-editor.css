@@ -1,6 +1,14 @@
+.conditions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .condition-tools {
   min-width: 0;
-  margin-block-end: var(--space-2);
+  margin-block-end: var(--space-4);
 }
 
 .condition-row {
@@ -8,144 +16,118 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-block-end: var(--space-2);
 }
 
-.condition-tools .conditions {
-  align-items: center;
-  margin: 0;
+.condition-row + * {
+  margin-block-start: var(--space-3);
 }
 
-.filter-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
+.condition-row > .search-topic {
+  margin-inline-end: var(--space-1);
+  overflow-wrap: anywhere;
 }
 
-.filter-disclosure {
-  display: none;
-}
-
-/* Its buttons are items of the row, so that they wrap with the others. */
+/* The buttons are items of the row, so that they wrap with the filters. */
+.filter-actions,
 .other-conditions {
   display: contents;
 }
 
-.condition-action.tucked {
+.filter-disclosure,
+.pill.tucked {
   display: none;
 }
 
-.condition-tools .condition-chip,
-.place-exclusion-notice .condition-chip {
+.condition-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: var(--space-8);
-  padding-block: 0;
-  font-size: var(--text-sm);
-}
-
-.place-exclusion-notice .condition-chip {
-  background: var(--warning-bg);
-  color: var(--warning-ink);
-}
-
-.condition-group {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.condition-join {
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.condition-control button,
-.condition-action,
-.condition-fields :is(select, input) {
-  min-height: var(--space-8);
-  color: inherit;
-  font-size: var(--text-sm);
+  max-width: 100%;
+  min-height: 2.25rem;
+  padding-inline: var(--space-3);
+  /* Forced colors drop the tint and show this line. */
+  border: 1px solid transparent;
+  border-radius: calc(var(--target) / 2);
+  background: var(--tint);
+  overflow-wrap: anywhere;
 }
 
 .condition-control button {
-  min-width: 2rem;
-  padding-inline: var(--space-1);
-  border: 0;
-  background: transparent;
-  border-radius: var(--radius-pill);
-  overflow-wrap: anywhere;
-}
-
-.condition-control > :first-child {
+  min-height: 2.25rem;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.condition-control .condition-remove {
+  flex: none;
+  min-width: 2rem;
+  text-align: center;
+  margin-inline-end: calc(-1 * var(--space-2));
+}
+
+.condition-control button:is(:hover, :active):not(:disabled) {
+  color: var(--accent);
+}
+
+.condition-control:has(> [aria-expanded="true"]) {
+  border-color: var(--accent);
+}
+
+.condition-control button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.condition-info {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
   overflow-wrap: anywhere;
 }
 
-.condition-remove {
-  flex-shrink: 0;
+/* The page moves the focus here when the panel opens. */
+.condition-info:focus {
+  outline: none;
 }
 
-.condition-control button:hover:not(:disabled),
-.condition-control button:active:not(:disabled),
-.condition-cancel:hover {
-  text-decoration: underline;
+.condition-info dl {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
 }
 
-.condition-action {
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--ink);
+.condition-info dt {
+  color: var(--muted);
 }
 
-.condition-action:hover:not(:disabled),
-.condition-action[aria-expanded="true"] {
-  background: var(--tint);
-  color: var(--ink);
+.condition-info dd {
+  margin: 0;
 }
 
-.condition-apply {
-  border-color: transparent;
-  background: var(--action);
-  color: var(--on-action);
-  font-weight: 650;
-}
+@media (max-width: 40rem) {
+  .filter-disclosure {
+    display: inline-flex;
+  }
 
-.condition-apply:hover:not(:disabled) {
-  background: var(--action-hover);
-  color: var(--on-action);
-}
+  .filter-actions {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
 
-.condition-cancel {
-  border-color: transparent;
-}
+  .filter-disclosure[aria-expanded="false"] + .filter-actions,
+  /* The button above has already asked for more. */
+  .more-conditions {
+    display: none;
+  }
 
-:is(
-    .help-link,
-    .locale-toggle,
-    .examples button,
-    .page-example a,
-    .header-disclosure > summary,
-    .result-export > summary,
-    .answer-feedback button,
-    .overview-toggle,
-    .overview-retry,
-    .show-more-results,
-    .more-results-toggle,
-    .condition-action:not(.condition-apply)
-  ):active:not(:disabled):not([aria-disabled="true"]) {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  background: var(--tint);
-}
-
-:is(.reset, .primary-action, .composer button, .condition-apply):active:not(
-    :disabled
-  ) {
-  background: var(--action-hover);
+  .pill.tucked {
+    display: inline-flex;
+  }
 }

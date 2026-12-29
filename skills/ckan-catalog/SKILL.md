@@ -5,8 +5,8 @@ description: Find, count and compare public CKAN datasets offline. Check publish
 
 # CKAN catalog
 
-Save this guide and `catalog.py` from the site's **Help → Full catalog**
-or `/catalog` in one folder. Run these commands there with Python 3.9 or
+Save this guide and `catalog.py` from the site's **Help → Download
+full catalog** or `/catalog` in one folder. Run these commands there with Python 3.9 or
 later. Replace SITE with the search site's address, or ask for it.
 
 ```sh
@@ -77,6 +77,9 @@ decade of its period.
   range with 9999. Use exact `publisher`, `licence`, `language` or
   `data_type` values (`--data-type` on the command line). Use canonical
   formats such as CSV.
+- A dataset without a licence ID or a language is uncertain for such a filter.
+  The site also finds the language from the text, this tool doesn't.
+  One without a publisher or a data type doesn't match.
 - The year and format filters choose the same datasets as on the site:
   - `period` has the dates as the publisher wrote them, `years` what the
     filter compares. If `period` is empty and `years` isn't, say that the

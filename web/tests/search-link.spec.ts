@@ -1,14 +1,26 @@
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { topicLink } from "../src/copy-link";
 import type { SearchMessage } from "../src/search/messages";
 import { linkToSearch, takeLinkedQuestion } from "../src/search/question-link";
 import { questionForSearch } from "../src/search/question-texts";
+import { searchLink } from "../src/search/search-link";
 import { anonymousAccess, privateAccess } from "./access-fixture";
-import { ask, composerReady, searchEnded, submitWithEnter } from "./ask";
-import { conditions, fixture, reply, results } from "./english-fixture";
-import { sendAccess } from "./fixture-replies";
+import {
+  ask,
+  composerReady,
+  openDownloads,
+  searchEnded,
+  submitWithEnter,
+} from "./ask";
+import {
+  conditions,
+  fixture,
+  reply,
+  results,
+  sampleCards,
+} from "./english-fixture";
+import { sendAccess, sendOverview } from "./fixture-replies";
 
 test("a shared question stays in the fragment and leaves the language", () => {
   const origin = "https://example.test";
@@ -47,38 +59,58 @@ test("a shared question stays in the fragment and leaves the language", () => {
   }
 });
 
-test("literal links belong only to typed messages without help", () => {
-  const typed: SearchMessage = { id: "1", role: "user", text: "rain" };
-  const edit: SearchMessage = {
-    id: "2",
-    role: "user",
-    text: "CSV",
-    localizedText: () => "CSV",
+test("a site without a language model links to the typed words", () => {
+  const typed: SearchMessage = {
+    id: "1",
+    role: "assistant",
+    text: "",
+    question: "rain",
   };
-  expect(topicLink(typed)).not.toBeNull();
-  expect(topicLink(edit)).toBeNull();
-  expect(topicLink({ ...typed, text: "suicide rates" })).toBeNull();
+  const found = results({ applied_conditions: null });
+  const link = (message: SearchMessage, result = found) =>
+    searchLink(message, result, true);
+  expect(link(typed)).toMatchObject({ text: "rain", leftOut: [] });
+  expect(link(typed, results())?.leftOut).toHaveLength(2);
+  expect(link({ ...typed, question: "suicide rates" })).toBeUndefined();
+  expect(link({ ...typed, question: undefined })).toBeUndefined();
+});
+
+test("a search that failed in part links to the typed words", () => {
+  const message: SearchMessage = {
+    id: "1",
+    role: "assistant",
+    text: "",
+    question: "rain in 2024",
+  };
+  const degraded = { ...results(), status: "degraded" } as const;
+  expect(searchLink(message, degraded)).toMatchObject({
+    text: "rain in 2024",
+    leftOut: [],
+  });
+  const edited = { ...message, editedFilters: true };
+  const link = searchLink(edited, degraded);
+  expect(link?.text).toBeTruthy();
+  expect(link?.leftOut).not.toEqual([]);
 });
 
 const texts = {
   "zh-TW": {
     question: "宜蘭 2024 年的水質 & 空氣（100%）#1 + C++？",
     input: "搜尋或追問",
-    copy: "複製連結",
-    current: "複製目前搜尋",
-    copyDraft: "複製這個連結",
-    draft: "雨量，只限宜蘭縣，2022 年，CSV，不含 PDF",
-    copied: "已複製，連結裡有這個問題。",
+    copy: "複製搜尋連結",
+    topic: "雨量（100%）#1 + C++",
+    draft: "雨量（100%）#1 + C++，只限宜蘭縣，2022 年，CSV，不含 PDF",
+    copied: (text: string) => `已複製「${text}」的搜尋連結。`,
     byHand: "瀏覽器不讓網站複製，請自己複製這個連結：",
   },
   en: {
     question: "Water quality in Yilan & “PM2.5”, 50% + more #1?",
     input: "Search or ask a follow-up",
-    copy: "Copy link",
-    current: "Copy current search",
-    copyDraft: "Copy this link",
-    draft: "rain, only in Yilan County, 2022, CSV, excluding PDF",
-    copied: "Copied. The link contains this question.",
+    copy: "Copy link to this search",
+    topic: "rain & “PM2.5”, 50% + #1",
+    draft:
+      "rain & “PM2.5”, 50% + #1, only in Yilan County, 2022, CSV, excluding PDF",
+    copied: (text: string) => `Copied a link to “${text}”.`,
     byHand: "Your browser doesn’t let the site copy. Copy this link yourself:",
   },
 };
@@ -109,60 +141,35 @@ async function openElsewhere(
   return { context, page, searches };
 }
 
-for (const language of ["zh-TW", "en"] as const)
-  for (const viewport of [
-    { width: 1280, height: 800 },
-    { width: 390, height: 844 },
-  ])
-    test(`a copied link brings the question: ${language}, ${viewport.width} px`, async ({
-      page,
-      context,
-      browser,
-      baseURL,
-    }) => {
-      const { question, copy, copied } = texts[language];
-      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-      await page.setViewportSize(viewport);
-      await fixture(page, (route) => reply(route));
-      await page.goto(`/?lang=${language}`);
-      await submitWithEnter(page, question);
-      await expect(page.locator(".results")).toHaveCount(1);
-      await searchEnded(page, 1);
-      await submitWithEnter(page, "CSV");
-      await expect(page.locator(".message.user")).toHaveCount(2);
-      const button = page.getByRole("button", { name: copy, exact: true });
-      await expect(button).toHaveCount(1);
-      const status = page.locator(
-        '.message.user .copy-link [aria-live="polite"]',
-      );
-      await expect(status).toBeEmpty();
-      const region = await status.elementHandle();
-      await button.click();
-      await expect(page.getByText(copied)).toBeVisible();
-      expect(await region.evaluate((node) => node.textContent)).toBe(copied);
-      const link = await page.evaluate(() => navigator.clipboard.readText());
-      expect(link).toMatch(new RegExp(`^${baseURL}/#q=[^\\s]+$`));
+/** Copy the link of the latest list, and return it with what the page says. */
+async function copyLink(page: Page, language: Language = "zh-TW") {
+  const menu = await openDownloads(page);
+  const outcome = menu.locator('[aria-live="polite"]');
+  await expect(outcome).toBeEmpty();
+  const region = (await outcome.elementHandle())!;
+  await menu.getByRole("button", { name: texts[language].copy }).press("Enter");
+  await expect(outcome).not.toBeEmpty();
+  // A screen reader hears a change only inside the same live region.
+  const said = await region.evaluate((node) => node.textContent);
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  return { said, link };
+}
 
-      const other = await openElsewhere(browser, link, {
-        locale: language,
-        viewport,
-      });
-      await expect(box(other.page, language)).toBeEnabled();
-      await expect(box(other.page, language)).toHaveValue(question);
-      await expect(other.page).toHaveURL(`${baseURL}/`);
-      expect(other.searches).toEqual([]);
-      await other.context.close();
-    });
-
-for (const language of ["en", "zh-TW"] as const)
-  test(`copy the committed search after a follow-up in ${language}`, async ({
+for (const [language, viewport] of [
+  ["zh-TW", { width: 1280, height: 800 }],
+  ["zh-TW", { width: 390, height: 844 }],
+  ["en", { width: 1280, height: 800 }],
+  ["en", { width: 390, height: 844 }],
+] as const)
+  test(`a copied link brings the search as it is now: ${language}, ${viewport.width} px`, async ({
     page,
-    browser,
     context,
+    browser,
     baseURL,
   }) => {
-    const { question, current, copyDraft, draft } = texts[language];
+    const { question, topic, draft, copied } = texts[language];
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.setViewportSize(viewport);
     await fixture(page, (route) => {
       const first = route.request().postDataJSON().version === 0;
       const result = results({
@@ -177,26 +184,23 @@ for (const language of ["en", "zh-TW"] as const)
           formats: { mode: "any", include: ["CSV"], exclude: ["PDF"] },
         },
       });
-      result.state.topic = language === "en" ? "rain" : "雨量";
+      result.state.topic = topic;
       return reply(route, result);
     });
     await page.goto(`/?lang=${language}`);
     await submitWithEnter(page, question);
-    await expect(page.locator(".results")).toHaveCount(1);
     await searchEnded(page, 1);
     await submitWithEnter(page, "2022");
-    await expect(page.locator(".message.assistant")).toHaveCount(2);
+    await searchEnded(page, 2);
     await box(page, language).fill("Unsent");
-    await page.getByRole("button", { name: current }).click();
-    await expect(page.getByText(draft, { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: copyDraft }).click();
-    await expect(page.getByText(texts[language].copied)).toBeVisible();
-    const link = await page.evaluate(() => navigator.clipboard.readText());
+    const { said, link } = await copyLink(page, language);
+    expect(said).toBe(copied(draft));
     expect(link).toBe(baseURL + linkTo(draft));
     expect(await box(page, language).inputValue()).toBe("Unsent");
+
     const other = await openElsewhere(browser, link, {
       locale: language,
-      viewport: { width: 390, height: 844 },
+      viewport,
     });
     const input = box(other.page, language);
     await expect(input).toHaveValue(draft);
@@ -207,58 +211,43 @@ for (const language of ["en", "zh-TW"] as const)
     await other.context.close();
   });
 
-test("the copy preview identifies the refused area", async ({ page }) => {
-  await fixture(page, (route) => {
-    const result = results({
-      warnings: ["condition_filter_unavailable"],
-      parsed_conditions: { ...conditions, place: "county:63000" },
+for (const [kind, name] of [
+  ["a refused area", "Taipei City"],
+  ["a filter without words", "Example"],
+])
+  test(`the page names ${kind} that the link leaves out`, async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await fixture(page, (route) => {
+      const publisher = {
+        mode: "any" as const,
+        include: ["Example"],
+        exclude: [],
+      };
+      const refused = name === "Taipei City";
+      const result = refused
+        ? results({
+            warnings: ["condition_filter_unavailable"],
+            parsed_conditions: { ...conditions, place: "county:63000" },
+          })
+        : results({ applied_conditions: { ...conditions, publisher } });
+      if (refused) result.state.place = "county:63000";
+      return reply(route, result);
     });
-    result.state.place = "county:63000";
-    return reply(route, result);
+    await page.goto("/?lang=en");
+    await submitWithEnter(page, "rain");
+    await searchEnded(page, 1);
+    const { said } = await copyLink(page, "en");
+    expect(said).toMatch(
+      new RegExp(`“River water quality, 2020–2025, CSV”, without .*${name}`),
+    );
   });
-  await page.goto("/?lang=en");
-  await submitWithEnter(page, "rain");
-  await page.getByRole("button", { name: "Copy current search" }).click();
-  await expect(page.locator(".copy-preview p").first()).toHaveText(
-    "River water quality, 2020–2025, CSV",
-  );
-  await expect(page.locator(".copy-preview")).toContainText(
-    "Not applied: Taipei City.",
-  );
-});
-
-test("a filter the question cannot carry is named before copying", async ({
-  page,
-}) => {
-  await fixture(page, (route) => {
-    const result = results({
-      applied_conditions: {
-        ...conditions,
-        publisher: {
-          mode: "any",
-          include: ["Example"],
-          exclude: [],
-        },
-      },
-    });
-    result.state.publisher = {
-      mode: "any",
-      include: ["Example"],
-      exclude: [],
-    };
-    return reply(route, result);
-  });
-  await page.goto("/?lang=en");
-  await submitWithEnter(page, "rain");
-  await page.getByRole("button", { name: "Copy current search" }).click();
-  await expect(page.locator(".copy-preview")).toContainText(
-    /This question leaves out .*Example/,
-  );
-});
 
 for (const [topic, why] of [
-  ["", "There’s no question to copy."],
-  ["水".repeat(500), "The question is too long to copy."],
+  ["", "A link can’t hold this search."],
+  ["水".repeat(500), "This search is too long for a link."],
 ])
   test(`a search that can’t be copied says so: ${why}`, async ({ page }) => {
     await fixture(page, (route) => {
@@ -273,9 +262,10 @@ for (const [topic, why] of [
     });
     await page.goto("/?lang=en");
     await submitWithEnter(page, "rain");
-    await page.getByRole("button", { name: "Copy current search" }).click();
-    await expect(page.getByText(why)).toBeVisible();
-    await expect(page.locator(".copy-preview")).toHaveCount(0);
+    const menu = await openDownloads(page);
+    const copy = menu.getByRole("button", { name: texts.en.copy });
+    await expect(copy).toBeDisabled();
+    await expect(copy).toHaveAccessibleDescription(why);
   });
 
 test("the page shows the link if the browser refuses to copy it", async ({
@@ -286,18 +276,79 @@ test("the page shows the link if the browser refuses to copy it", async ({
     navigator.clipboard.writeText = () =>
       Promise.reject(new DOMException("refused", "NotAllowedError"));
   });
-  await fixture(page, (route) => reply(route));
+  const publisher = { mode: "any" as const, include: ["Example"], exclude: [] };
+  await fixture(page, (route) =>
+    reply(route, results({ applied_conditions: { ...conditions, publisher } })),
+  );
   await page.goto("/");
   await submitWithEnter(page, "河川水質");
-  await page.getByRole("button", { name: "複製連結" }).click();
+  const menu = await openDownloads(page);
+  await menu.getByRole("button", { name: texts["zh-TW"].copy }).press("Enter");
+  await expect(menu.getByText("這個問題未包含")).toContainText("Example");
   const link = page.getByRole("textbox", { name: texts["zh-TW"].byHand });
   await expect(link).toBeFocused();
-  await expect(link).toHaveValue(baseURL + linkTo("河川水質"));
+  await expect(link).toHaveValue(
+    baseURL + linkTo("River water quality，2020～2025 年，CSV"),
+  );
   expect(
     await link.evaluate((field: HTMLInputElement) =>
       field.value.slice(field.selectionStart!, field.selectionEnd!),
     ),
   ).toBe(await link.inputValue());
+});
+
+test("a late answer to one copy says nothing about the next", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const first = Promise.withResolvers<undefined>();
+    let isFirst = true;
+    navigator.clipboard.writeText = () => {
+      if (!isFirst)
+        return Promise.reject(new DOMException("refused", "NotAllowedError"));
+      isFirst = false;
+      return first.promise;
+    };
+    addEventListener("copy-ends", () => {
+      first.resolve(undefined);
+    });
+  });
+  await fixture(page, (route) =>
+    reply(route, results({ cards: sampleCards(2) })),
+  );
+  await page.route("**/api/overview", (route) =>
+    sendOverview(route, {
+      version: 1,
+      overview: {
+        status: "ok",
+        sentences: [{ text: "Rivers.", sources: [1] }],
+      },
+    }),
+  );
+  await page.goto("/?lang=en");
+  await submitWithEnter(page, "rain");
+  await expect(page.locator(".overview")).toContainText("Rivers.");
+  const menu = await openDownloads(page);
+  await menu.getByRole("button", { name: texts.en.copy }).press("Enter");
+  await menu.getByRole("button", { name: "Copy summary" }).press("Enter");
+  const byHand = menu.getByRole("textbox");
+  await expect(byHand).toHaveValue(/Rivers/);
+  await page.evaluate(() => dispatchEvent(new Event("copy-ends")));
+  await expect(byHand).toHaveValue(/Rivers/);
+  await expect(menu.locator('[aria-live="polite"]')).toBeEmpty();
+});
+
+test("the menu of a search without results stays on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page, (route) =>
+    reply(route, results({ cards: [], relevant_count: 0 })),
+  );
+  await page.goto("/");
+  await submitWithEnter(page, "河川水質");
+  const menu = await openDownloads(page);
+  await expect(menu).toBeInViewport({ ratio: 1 });
 });
 
 for (const way of ["by itself", "by hand"] as const)

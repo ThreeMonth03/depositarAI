@@ -17,14 +17,13 @@ from depositarai.api.shared.config import Settings
 from depositarai.catalog.errors import BundleError
 
 
-def _reference(
+def _resource_words(
     request: TurnRequest | ConditionEditRequest, planned: PlannedSearch
 ):
-    if isinstance(request, ConditionEditRequest):
-        count = request.count_selection
-        if count and count.reference:
-            return count.scope.topic
-    return request.message if planned.exact_ids else None
+    """A count uses the same words on its first page and after a restore."""
+    if count := planned.count_selection:
+        return None, count.scope.topic if count.reference else None
+    return request.message, request.message if planned.exact_ids else None
 
 
 async def link_resources(
@@ -37,8 +36,7 @@ async def link_resources(
     if not search.cards:
         return search
     state = planned.state
-    message = request.message or state.topic
-    reference = _reference(request, planned)
+    message, reference = _resource_words(request, planned)
     if reference and filename(reference):
         try:
             matched = await asyncio.to_thread(
@@ -55,7 +53,7 @@ async def link_resources(
         return search
     named = set(state.formats.include)
     if len(named) > 1:
-        named &= stated_formats(request.message or "")
+        named &= stated_formats(message or "")
     if len(named) != 1:
         return search
     try:
@@ -64,7 +62,7 @@ async def link_resources(
             settings,
             search.cards,
             named.pop(),
-            message,
+            message or state.topic,
             state.time,
         )
     except (BundleError, OSError):

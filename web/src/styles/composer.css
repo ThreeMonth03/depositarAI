@@ -32,6 +32,7 @@
   margin: var(--space-2) 0 0;
   color: var(--ink);
   font-size: var(--text-base);
+  text-wrap: balance;
 }
 
 .composer-area {
@@ -42,19 +43,11 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  max-width: 100%;
-  min-height: var(--target);
-  margin-block-end: var(--space-1);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--accent);
-  font-size: var(--text-sm);
+  margin-block-end: var(--space-2);
   white-space: nowrap;
 }
 
 .switch-question span {
-  color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -71,6 +64,22 @@
   overflow-anchor: none;
 }
 
+/* The list ends above the box, and not with half a line below it. */
+.has-conversation .composer {
+  position: relative;
+}
+
+.has-conversation .composer::before {
+  position: absolute;
+  z-index: -1;
+  /* The edges count from inside the border of the box. */
+  inset: calc(-1 * var(--space-4)) calc(-1 * var(--space-2))
+    calc(-1 * var(--conversation-inset) - var(--keyboard-inset, 0px) - 1px);
+  background: linear-gradient(transparent, var(--canvas) var(--space-4));
+  content: "";
+  pointer-events: none;
+}
+
 .has-conversation .composer-area:focus-within {
   inset-block-end: calc(var(--conversation-inset) + var(--keyboard-inset, 0px));
 }
@@ -83,6 +92,10 @@
   .viewport:has(:focus-visible:not([tabindex="-1"]))
   .composer-area:not(:focus-within) {
   position: static;
+
+  .composer::before {
+    content: none;
+  }
 }
 
 /* A press moves the focus and so brings the input back at once. It must not
@@ -94,6 +107,10 @@
 @media (max-height: 30rem) {
   .has-conversation .composer-area {
     position: static;
+
+    .composer::before {
+      content: none;
+    }
   }
 }
 
@@ -144,21 +161,28 @@
 }
 
 .composer button {
-  border: 0;
-  background: var(--action);
-  color: var(--on-action);
   flex: none;
-  display: grid;
-  place-items: center;
   min-width: var(--target);
-  min-height: var(--target);
-  border-radius: var(--radius-md);
-  font-size: var(--text-xl);
-  line-height: 1;
+  padding: 0;
 }
 
-.composer button:hover:not(:disabled) {
-  background: var(--action-hover);
+.composer svg {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  margin-inline: auto;
+}
+
+/* Without a text there is nothing to send, so the arrow only shows its place. */
+.composer button:disabled {
+  color: var(--muted);
+  background: none;
+  cursor: default;
 }
 
 .examples {
@@ -169,17 +193,15 @@
   margin-block-start: var(--space-4);
 }
 
+.examples button {
+  text-align: center;
+  text-wrap: balance;
+}
+
 .agent-choice {
   align-items: center;
 }
 
 .agent-choice > span {
   color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.examples button[aria-pressed="true"] {
-  border-color: var(--action);
-  background: var(--tint);
-  font-weight: 650;
 }

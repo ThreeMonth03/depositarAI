@@ -138,6 +138,14 @@ def _page(reply: TurnResponse, target: str, limit: int):
     return None
 
 
+def _count_loss(evidence: DatasetSearchExplanation, limit: int):
+    if evidence.counted:
+        return {"reason": "newest", "limit": limit}
+    if evidence.counted is False:
+        return {"reason": "unconfirmed"}
+    return {"reason": "no_hit"}
+
+
 def _loss(
     reply: TurnResponse,
     evidence: DatasetSearchExplanation,
@@ -154,6 +162,8 @@ def _loss(
     for field, state in evidence.parts.items():
         if state == "outside":
             return {"reason": "condition", "condition": field}
+    if reply.is_catalog_count:
+        return _count_loss(evidence, limit)
     if reply.state.browse:
         return {"reason": "newest", "limit": limit}
     if evidence.version_excluded:
@@ -218,6 +228,8 @@ async def explain(
             else None
         )
         report = page or _loss(reply, evidence, request.top_k)
+        if reply.is_catalog_count and reply.search:
+            report["outcome"] = reply.reason
         if reply.status == "degraded":
             report["plain"] = True
         elif reply.search and reply.search.rerank_status == "fallback":

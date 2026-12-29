@@ -62,7 +62,7 @@ test("loading more and removing an offer require a filter decision", async ({
   await bar.getByRole("button", { name: "Format", exact: true }).click();
   const pdf = bar.getByRole("checkbox", { name: "PDF" });
   await pdf.check();
-  for (const name of ["Load more results", /^Remove “2020/]) {
+  for (const name of ["Show more results", /^Remove “2020/]) {
     await page.getByRole("button", { name }).click();
     await expect(
       bar.getByText("Apply or cancel your filter changes first."),
@@ -71,7 +71,7 @@ test("loading more and removing an offer require a filter decision", async ({
     expect(turns).toHaveLength(1);
   }
   await bar.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("button", { name: "Load more results" }).click();
+  await page.getByRole("button", { name: "Show more results" }).click();
   await expect.poll(() => turns.length).toBe(2);
 });
 
@@ -116,7 +116,7 @@ test("an empty chip edit still needs a decision", async ({ page }) => {
   await expect(
     bar.getByRole("button", { name: "Apply and search" }),
   ).toBeDisabled();
-  await bar.getByRole("button", { name: "Time", exact: true }).click();
+  await bar.getByRole("button", { name: "Period", exact: true }).click();
   await expect(csv).not.toBeChecked();
   await expect(bar.getByRole("button", { name: "Go to results" })).toHaveCount(
     0,
@@ -191,7 +191,7 @@ test("switching pickers requires a decision and Apply uses the last change", asy
   await page.goto("/?lang=en");
   await search(page);
   const toolbar = page.locator(".condition-tools");
-  const time = toolbar.getByRole("button", { name: "Time", exact: true });
+  const time = toolbar.getByRole("button", { name: "Period", exact: true });
   const format = toolbar.getByRole("button", { name: "Format", exact: true });
   const apply = toolbar.getByRole("button", { name: "Apply and search" });
   await time.click();
@@ -223,31 +223,23 @@ test("switching pickers requires a decision and Apply uses the last change", asy
   });
 });
 
-test("a folded copy with a confirmed year rules out the year label", () => {
-  const [first, second] = sampleCards(2);
+test("a copy with a confirmed year stands for the one without", () => {
+  const [first, second, other] = sampleCards(3);
   first.presentation = second.presentation = { duplicate_key: "a".repeat(64) };
-  first.condition_parts.time = "unknown";
-  second.condition_parts.formats = "unknown";
-  first.condition_status = second.condition_status = "unknown";
+  first.condition_parts.time = other.condition_parts.time = "unknown";
+  first.condition_status = other.condition_status = "unknown";
   const replySearch = {
     applied_conditions: {
       ...conditions,
       time: { ...conditions.time!, start: "2035-01-01", end: "2035-12-31" },
     },
-    condition_counts: { match: 0, unknown: 2, outside: 0, not_checked: 0 },
-    relevant_count: 1,
+    condition_counts: { match: 1, unknown: 2, outside: 0, not_checked: 0 },
+    relevant_count: 3,
     warnings: [],
-    cards: [first, second],
+    cards: [first, second, other],
   };
-  const label = (value: Parameters<typeof resultSections>[0]) =>
-    resultSections(value).moreLabel;
-  const yearsOnly = "no confirmed year";
-  expect(label(replySearch)).not.toContain(yearsOnly);
-  const one = { ...replySearch, cards: [first] };
-  expect(label(one)).toContain(yearsOnly);
-  const month = {
-    ...conditions,
-    time: { ...conditions.time!, start: "2035-01-01", end: "2035-01-31" },
-  };
-  expect(label({ ...one, applied_conditions: month })).not.toContain(yearsOnly);
+  const sections = resultSections(replySearch);
+  expect(sections.primary).toEqual([1]);
+  expect(sections.pending).toEqual([2]);
+  expect(sections.folds).toBe(true);
 });

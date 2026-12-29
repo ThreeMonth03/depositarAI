@@ -7,7 +7,14 @@ import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/api/endpoints";
 import type { ConditionEdit } from "../src/api/turn";
 import { activeAlert, anonymousAccess, pauseClock } from "./access-fixture";
-import { composerReady, pressEnter, submit, submitWithEnter } from "./ask";
+import {
+  composerReady,
+  openDetails,
+  openRest,
+  pressEnter,
+  submit,
+  submitWithEnter,
+} from "./ask";
 import {
   apply,
   byName,
@@ -52,7 +59,7 @@ test("an uncounted empty search still offers the filters", async ({ page }) => {
     "可以放寬條件再試。",
   );
   await expect(
-    relax(page).getByRole("button", { name: "不限年份" }),
+    relax(page).getByRole("button", { name: "移除「2090 年」" }),
   ).toBeVisible();
 });
 
@@ -82,7 +89,7 @@ test("an uncertain empty page explains the count before offering a filter", asyn
   );
   await expect(relax(page)).toContainText("放寬條件再試：");
   await expect(relax(page).getByRole("button")).toHaveText(
-    "移除「2090 年」後，有 2 筆資料集提到「氣候」",
+    "移除「2090 年」：2 筆",
   );
 });
 
@@ -101,7 +108,7 @@ test("an empty suggestion list offers only rephrasing", async ({ page }) => {
     "這組條件沒有找到資料。你可以換個搜尋詞再試。",
   );
   await expect(
-    page.getByRole("button", { name: "調整搜尋文字" }),
+    page.getByRole("button", { name: "換個說法再找" }),
   ).toBeVisible();
 });
 
@@ -137,7 +144,7 @@ test("the topic-only offer clears all filters in one edit", async ({
   await pressEnter(byName(page, "時間"));
   await setYears(page, "2090");
   const button = relax(page).getByRole("button");
-  await expect(button).toHaveText("移除所有條件，只搜尋「氣候」 · 27 筆資料集");
+  await expect(button).toHaveText("只搜尋「氣候」：27 筆");
   await expect(
     relax(page).getByRole("link", { name: "氣候觀測" }),
   ).toHaveAttribute("href", "https://data.depositar.io/dataset/climate");
@@ -194,11 +201,11 @@ test("the suggested removal uses the current chip ID on Enter", async ({
   const empty = await setYears(page, "2090");
   const buttons = relax(page).getByRole("button");
   await expect(buttons).toHaveText([
-    "移除「CSV」後，有 6 筆資料集提到「颱風」",
-    "移除「2090 年」後，有 2 筆資料集提到「颱風」",
+    "移除「CSV」：6 筆",
+    "移除「2090 年」：2 筆",
   ]);
   const remove = relax(page).getByRole("button", {
-    name: "移除「CSV」後，有 6 筆資料集提到「颱風」",
+    name: "移除「CSV」：6 筆",
   });
   await expect(remove).toBeEnabled();
   const link = relax(page).getByRole("link", { name: "颱風觀測" });
@@ -275,7 +282,7 @@ test("area preference stays removable without becoming a filter", async ({
 }) => {
   const first = await firstSearch(page, "找宜蘭縣的海岸侵蝕");
   const key = `prefer:${10002}`;
-  const label = "宜蘭縣（優先排序）";
+  const label = "宜蘭縣優先";
   expect(first.result.search?.applied_conditions?.place).toBe(key);
   expect(first.result.search?.parsed_conditions?.place).toBeNull();
   expect(
@@ -292,7 +299,7 @@ test("area preference stays removable without becoming a filter", async ({
   await expect(relax(page)).toBeVisible();
   const download = page.waitForEvent("download");
   await page.locator(".result-export > summary").last().click();
-  await page.getByRole("button", { name: "下載清單 JSON" }).last().click();
+  await page.getByRole("button", { name: "下載清單（JSON）" }).last().click();
   const saved = JSON.parse(
     await readFile(await (await download).path(), "utf8"),
   );
@@ -365,16 +372,21 @@ for (const { name, width, height } of languageViewports) {
     await expect(byName(page, "修改條件：語言 中文（含推測）")).toBeVisible();
     const card = (title: string) =>
       page.locator(".result-card").filter({ has: page.getByText(title) });
-    await expect(
-      card("河川水質監測紀錄").getByText("推測：中文"),
-    ).toBeVisible();
-    await expect(
-      card("湖泊水質採樣紀錄").getByText("中文", { exact: true }),
-    ).toBeVisible();
+    for (const [title, label] of [
+      ["河川水質監測紀錄", "中文（推測）"],
+      ["湖泊水質採樣紀錄", "中文"],
+    ]) {
+      await openDetails(card(title));
+      await expect(
+        card(title).locator("dd").getByText(label, { exact: true }),
+      ).toBeVisible();
+    }
     await expect(card("海岸水質觀測紀錄")).toHaveCount(0);
     await expect(card("Station 42")).toBeHidden();
     await page.locator(".more-results-toggle").click();
-    await expect(card("Station 42").getByText("語言待確認")).toBeVisible();
+    await expect(card("Station 42").locator(".unknown")).toHaveText(
+      "資料沒有標示語言。",
+    );
     await page.screenshot({
       path: `${output}/applied-language-${name}.png`,
       fullPage: true,
@@ -455,6 +467,7 @@ test("catalog languages use the same labels on cards and facet options", async (
   const card = page
     .locator(".result-card")
     .filter({ has: page.getByRole("heading", { name: title }) });
+  await openDetails(card);
   await expect(
     card.getByText(Object.values(labels).join("、"), { exact: true }),
   ).toBeVisible();
@@ -484,29 +497,31 @@ for (const { name, width, height } of languageViewports) {
   }) => {
     await page.setViewportSize({ width, height });
     const reply = await firstSearch(page, "水質資料");
-    const tags = (title: string) =>
+    const card = (title: string) =>
       page
         .locator(".result-card")
-        .filter({ has: page.getByRole("heading", { name: title }) })
-        .getByLabel("資料集資訊");
+        .filter({ has: page.getByRole("heading", { name: title }) });
     for (const [title, label] of [
-      ["河川水質監測紀錄", "推測：中文"],
+      ["河川水質監測紀錄", "中文（推測）"],
       ["湖泊水質採樣紀錄", "中文"],
       ["海岸水質觀測紀錄", "英文、荷蘭文"],
-      ["River water observations", "推測：英文"],
+      ["River water observations", "英文（推測）"],
     ]) {
-      await expect(tags(title).getByText(label, { exact: true })).toBeVisible();
+      await openDetails(card(title));
+      await expect(
+        card(title).locator("dd").getByText(label, { exact: true }),
+      ).toBeVisible();
     }
     const unknown = reply.result.search?.cards.find(
-      (card) => card.title === "Station 42",
+      ({ title }) => title === "Station 42",
     );
     expect(unknown).toBeDefined();
     expect(unknown).not.toHaveProperty("language");
     expect(unknown).not.toHaveProperty("inferred_language");
-    await expect(tags("Station 42").locator(".dataset-chip")).toHaveText([
-      "地區待確認",
-      ...unknown!.resource_formats,
-    ]);
+    await openDetails(card("Station 42"));
+    await expect(
+      card("Station 42").getByText("語言", { exact: true }),
+    ).toHaveCount(0);
     await page.screenshot({
       path: `${output}/card-language-${name}.png`,
       fullPage: true,
@@ -521,7 +536,7 @@ test("load more submits one structured search and exports the expanded list", as
   const first = await firstSearch(page, "氣候觀測樣本");
   expect((await firstRequest).postDataJSON().top_k).toBe(10);
   await expect(page.getByLabel("結果數")).toHaveCount(0);
-  const more = page.getByRole("button", { name: "載入更多結果" });
+  const more = page.getByRole("button", { name: "看更多結果" });
   const cards = page.locator(".results").last().locator(".result-card");
   await expect(cards).toHaveCount(10);
   await expect(more).toBeEnabled();
@@ -567,7 +582,7 @@ test("load more submits one structured search and exports the expanded list", as
 
   const downloaded = page.waitForEvent("download");
   await page.locator(".result-export > summary").click();
-  await page.getByRole("button", { name: "下載清單 JSON" }).click();
+  await page.getByRole("button", { name: "下載清單（JSON）" }).click();
   const saved = JSON.parse(
     await readFile(await (await downloaded).path(), "utf8"),
   );
@@ -582,12 +597,12 @@ test("load more submits one structured search and exports the expanded list", as
   const nextRequest = page.waitForRequest("**/api/turn");
   await followUp(page, "只要 CSV");
   expect((await nextRequest).postDataJSON().top_k).toBe(10);
-  await expect(page.locator(".previous-results > summary")).toHaveText([
-    `先前的結果（${expanded.result.search!.relevant_count} 筆較相關）`,
-  ]);
+  await expect(page.locator(".previous-results > summary")).toHaveText(
+    `先前的結果（${expanded.result.search!.relevant_count} 筆相關資料）▾`,
+  );
   await followUp(page, "顯示更多結果");
   await expect(page.locator(".message.user").last()).toHaveText(
-    "你的搜尋顯示更多結果修改這個問題",
+    "你的搜尋顯示更多結果修改",
   );
 });
 
@@ -599,7 +614,7 @@ test("a different follow-up keeps the earlier search results available", async (
 
   const earlier = page.locator(".previous-results");
   const summary = earlier.locator(":scope > summary");
-  const caption = `先前的結果（${first.result.search!.relevant_count} 筆較相關）`;
+  const caption = `先前的結果（${first.result.search!.relevant_count} 筆相關資料）▾`;
   await expect(summary).toHaveText(caption);
   const cards = earlier.locator(".result-card");
   await expect(cards.first()).toBeHidden();
@@ -607,7 +622,7 @@ test("a different follow-up keeps the earlier search results available", async (
   await expect(cards).toHaveCount(10);
   await expect(cards.first()).toBeVisible();
 
-  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await (await openRest(page)).click();
   await expect(page.getByText("已載入更多結果", { exact: true })).toBeVisible();
   await expect(summary).toHaveText(caption);
   await expect(cards.first()).toBeVisible();
@@ -616,7 +631,7 @@ test("a different follow-up keeps the earlier search results available", async (
 test("load more belongs only to a full latest default search", async ({
   page,
 }) => {
-  const more = page.getByRole("button", { name: "載入更多結果" });
+  const more = page.getByRole("button", { name: "看更多結果" });
   await firstSearch(page, "氣候");
   await expect(page.locator(".result-count")).toHaveText("5");
   await expect(more).toHaveCount(0);
@@ -629,7 +644,7 @@ test("load more belongs only to a full latest default search", async ({
   await expect(more).toHaveCount(1);
   await expect(
     page.locator(".results").last().getByRole("button", {
-      name: "載入更多結果",
+      name: "看更多結果",
     }),
   ).toBeVisible();
 });
@@ -638,7 +653,7 @@ test("load more is offered once when an expanded search still returns ten", asyn
   page,
 }) => {
   await firstSearch(page, "氣候觀測樣本");
-  const more = page.getByRole("button", { name: "載入更多結果" });
+  const more = page.getByRole("button", { name: "看更多結果" });
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
     const reply: Reply = await response.json();
@@ -981,7 +996,9 @@ test("the toolbar combines flat format groups with one ordered time interval", a
   expectTime(result, "2024");
   expectFormats(result, ["CSV", "JSON"], []);
   const applied = page.getByRole("group", { name: "這次的搜尋條件" }).last();
-  await expect(applied.getByText("且", { exact: true })).toBeVisible();
+  await expect(
+    applied.getByRole("button", { name: "修改條件：2024 年" }),
+  ).toBeVisible();
   await expect(byName(page, "修改條件：CSV 或 JSON")).toBeVisible();
   await byName(page, "時間").click();
   await expect(toolbar(page).getByRole("form")).toHaveAccessibleName(
@@ -1100,17 +1117,13 @@ for (const [device, viewport] of Object.entries({
       await showFilters();
       await pressEnter(byName(page, "時間"));
       await setYears(page, "2090");
-      await expect(
-        page.locator(".results").last().locator(".result-total"),
-      ).toContainText("0 筆確認符合");
       await expect(page.locator(".message.assistant").last()).toContainText(
         "這組條件沒有找到資料。",
       );
       await expect(relax(page)).toBeVisible();
       if (device === "mobile") {
-        await expect(filterToggle(page)).toContainText("已套用 2 項");
         const metrics = await toolbar(page)
-          .locator(".conditions")
+          .locator(".condition-row")
           .evaluate((row) => ({
             scrollWidth: row.scrollWidth,
             clientWidth: row.clientWidth,
@@ -1364,14 +1377,13 @@ for (const [field, label, value, count, operator] of [
   });
 }
 
-for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
+for (const [locale, name, open, chip, possible, missing, messages] of [
   [
     "zh-TW",
     "授權",
     "開放（可商用） 3 筆",
     "修改條件：授權 開放（可商用）",
-    "查看 1 筆條件待確認的資料集",
-    "授權待確認",
+    "看更多",
     "資料沒有標示授權。",
     ["不限授權", "也要可以商用的"],
   ],
@@ -1380,8 +1392,7 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
     "Licence",
     "Open (commercial use allowed) 3 results",
     "Edit filter: Licence Open (commercial use allowed)",
-    "Show 1 dataset with unconfirmed conditions",
-    "Unconfirmed: licence",
+    "Show more",
     "No licence is listed.",
     ["any license is fine", "only what I may use commercially"],
   ],
@@ -1397,7 +1408,7 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
       tools.getByRole("button", { name: label, exact: true });
     await button(name).click();
     await tools.getByRole("checkbox", { name: open, exact: true }).check();
-    const applyButton = tools.locator(".condition-apply");
+    const applyButton = tools.locator(".primary-action");
     await expect(applyButton).toBeEnabled();
     const { result } = await turn(page, () => applyButton.press("Enter"));
     expect(result.state.licence?.include).toEqual(["open"]);
@@ -1407,10 +1418,8 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
     await expect(button(chip)).toBeVisible();
     // The page says that the site names no licence for the last dataset.
     await page.getByRole("button", { name: possible }).click();
-    const note = page.locator("details.unknown");
-    await expect(note).toHaveCount(1);
-    await note.getByText(unknown).click();
-    await expect(note).toContainText(missing);
+    const note = page.locator(".result-card .unknown");
+    await expect(note).toHaveText(missing);
 
     for (const [index, message] of messages.entries()) {
       await composerReady(page);

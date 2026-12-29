@@ -37,6 +37,17 @@ test("the smoke check uses the results as a visitor does", async ({ page }) => {
   expect(page.context().pages()).toEqual([page]);
 });
 
+test("the smoke check waits while the summary is written", async ({ page }) => {
+  await page.route("**/api/overview", async (route) => {
+    await page.waitForResponse("**/api/interactions");
+    // The check has used a result, and now looks for the summary.
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await route.fallback();
+  });
+  const { report } = await visit(page, "颱風路徑");
+  expect(report).toMatchObject({ summary_source_opened: true });
+});
+
 test("the smoke check needs no summary", async ({ page }) => {
   const { report } = await visit(page, "找河川水質");
   expect(report).toMatchObject({ summary_source_opened: false });

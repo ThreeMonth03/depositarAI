@@ -140,7 +140,7 @@ test("Load more copies the question behind the list", async ({ page }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const question = "Where are the river stations?";
   await ask(page, question);
-  await page.getByRole("button", { name: "Load more results" }).click();
+  await page.getByRole("button", { name: "Show more results" }).click();
   await pressEnter(retry(page));
   await notice(page).getByRole("button", { name: "Copy question" }).click();
   const copied = notice(page).getByText("Copied", { exact: true });

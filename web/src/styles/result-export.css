@@ -1,55 +1,69 @@
 .result-export {
   position: relative;
+  /* The panel hangs from the right edge, also where no count stands beside. */
+  margin-inline-start: auto;
 }
 
-.result-export > summary {
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  background: var(--surface);
-}
-
-.result-export > summary:hover,
-.result-export[open] > summary {
-  background: var(--tint);
-}
-
-.export-actions {
+.export-panel {
   position: absolute;
-  z-index: 1;
+  z-index: 3;
   inset-inline-end: 0;
   width: max-content;
-  max-width: calc(100vw - 2 * var(--gutter));
-  min-width: 8rem;
-  margin-block-start: var(--space-1);
-  padding: var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  min-width: 16rem;
+  max-width: min(22rem, 100vw - 2 * var(--gutter));
+  margin-block-start: var(--space-2);
+  padding-block: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
   background: var(--surface);
   box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
 }
 
-.export-actions button {
+.export-panel hr {
+  margin-block: var(--space-2);
+  border: 0;
+  border-block-start: 1px solid var(--line);
+}
+
+.menu-item {
   display: block;
   width: 100%;
   min-height: var(--target);
-  padding-inline: var(--space-2);
+  padding-inline: var(--space-4);
   border: 0;
-  border-radius: var(--radius-sm);
   color: var(--ink);
-  background: transparent;
+  background: none;
   text-align: start;
 }
 
-.export-actions button:hover:not(:disabled) {
+.menu-item:hover:not(:disabled) {
   background: var(--tint);
 }
 
-.result-export p {
-  width: 12rem;
+.menu-item:focus-visible {
+  outline-offset: -2px;
+}
+
+.menu-item:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.export-panel p {
   margin: 0;
-  padding: var(--space-2);
+  padding: var(--space-1) var(--space-4) var(--space-2);
+}
+
+.export-panel .menu-outcome:empty {
+  padding: 0;
+}
+
+.export-panel [role="alert"] {
   color: var(--error-ink);
-  white-space: normal;
+}
+
+.export-panel .copy-by-hand {
+  display: block;
+  padding: var(--space-1) var(--space-4) var(--space-2);
 }

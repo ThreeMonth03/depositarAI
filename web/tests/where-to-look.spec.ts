@@ -122,6 +122,37 @@ for (const [lang, first, other, followup, title, column, button] of [
   });
 }
 
+test("a short summary below the files gives its rest back at once", async ({
+  page,
+}) => {
+  const arrival = Promise.withResolvers<void>();
+  await fixture(page, (route) => {
+    const result = valueResults("Water temperature");
+    result.notices = [{ code: "value_not_answered", params: {} }];
+    return reply(route, result);
+  });
+  await page.route("**/api/overview", async (route) => {
+    await arrival.promise;
+    await sendOverview(route, {
+      version: 1,
+      overview: {
+        status: "ok",
+        sentences: [{ text: "Rivers.", sources: [1] }],
+      },
+    });
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "What was the average water temperature in Taipei?");
+  await page.getByRole("button", { name: "Generate AI summary" }).click();
+  const place = page.locator(".overview[data-reserved]");
+  await expect(place).toHaveAttribute("data-reserved", "true");
+  // The pointer is on the summary, so nothing below it is in use.
+  await place.hover();
+  arrival.resolve();
+  await expect(place).toContainText("Rivers.");
+  await expect(place).toHaveAttribute("data-reserved", "false");
+});
+
 test("a file without a name still has words to click", async ({ page }) => {
   await fixture(page, (route) => {
     const result = valueResults("Water temperature");

@@ -2,7 +2,6 @@ import type { Card, TurnResult } from "../api/endpoints";
 import { catalogFields } from "../api/endpoints";
 import { getMessages } from "../locale";
 import { areaLabel, isAreaPreference, isMapArea } from "../map-area";
-import { wholeUnits } from "../result-conditions";
 import { hasNoticeCode } from "./notices";
 
 type Search = NonNullable<TurnResult["search"]>;
@@ -108,17 +107,6 @@ function canReword(search: Search, incomplete: boolean, result?: TurnResult) {
   );
 }
 
-function onlyUnconfirmedYears(search: Search) {
-  const time = search.applied_conditions?.time;
-  if (!time || search.condition_counts?.match !== 0) return false;
-  const [start, end] = wholeUnits(time.start, time.end);
-  return (
-    start?.length === 4 &&
-    start === end &&
-    search.cards.every((card) => card.condition_parts.time === "unknown")
-  );
-}
-
 export function resultSections(
   search: Search,
   comparisonVisibleCount = 0,
@@ -169,25 +157,13 @@ export function resultSections(
       unconfirmed,
       weaker.length,
       overlap,
+      Boolean(search.more_relevant),
     ),
-    moreLabel: moreLabel(search, unconfirmed, weaker.length, overlap),
     mapArea,
     locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,
     unknownLocationCount,
     relevant,
   };
-}
-
-function moreLabel(
-  search: Search,
-  unconfirmed: number,
-  weaker: number,
-  overlap: number,
-) {
-  const m = getMessages();
-  return onlyUnconfirmedYears(search)
-    ? m.showUnconfirmedYears(unconfirmed + weaker - overlap)
-    : m.showPossibleMatches(weaker, unconfirmed, overlap);
 }
 
 function resultCounts(
@@ -197,33 +173,61 @@ function resultCounts(
   unconfirmed: number,
   weaker: number,
   overlap: number,
+  hasMore: boolean,
 ) {
   const m = getMessages();
-  const suffix = resultLabel(shown, relevant, conditioned, unconfirmed);
+  // More datasets match the filters than the ones that came with the reply.
+  const suffix =
+    hasMore && relevant === null
+      ? m.resultCountGeneral(shown.length)
+      : resultLabel(shown, relevant, conditioned, unconfirmed);
   const moreCount = unconfirmed + weaker - overlap;
-  const label = moreCount
-    ? m.resultWithMore(suffix, weaker, shown.length > 0, unconfirmed, overlap)
-    : suffix;
+  const counts = {
+    // What the reply also has, behind a button at the end of the list.
+    folds: shown.length > 0 && moreCount > 0,
+    nothingClose: false,
+    farLabel: "",
+    suffix,
+    weakerTitle: m.possibleMatches,
+    countLabel: `${String(shown.length)} ${suffix}`,
+  };
+  return !shown.length && moreCount
+    ? { ...counts, ...farResults(moreCount, unconfirmed, conditioned) }
+    : counts;
+}
+
+/** The words for a list whose datasets are all far from the topic or unsure. */
+function farResults(count: number, unconfirmed: number, conditioned: boolean) {
+  const m = getMessages();
+  if (unconfirmed)
+    return {
+      nothingClose: true,
+      farLabel: m.noCloseMatch(count),
+      countLabel: m.closestCount(count),
+    };
   return {
-    moreCount,
-    label,
-    shortCount: `${String(shown.length)} ${suffix}`,
-    countLabel: `${String(shown.length)} ${label}`,
+    nothingClose: true,
+    weakerTitle: "",
+    farLabel: conditioned ? m.fartherMatch(count) : m.noCloseMatch(count),
+    countLabel: conditioned
+      ? `${String(count)} ${m.resultCountConfirmed(count)}`
+      : m.closestCount(count),
   };
 }
 
 export type ResultSections = ReturnType<typeof resultSections>;
 
 export function mapCounts(search: Search, sections: ResultSections) {
-  if (!sections.mapArea) return "";
+  const { mapArea, locationCount, unknownLocationCount } = sections;
+  if (!mapArea || !unknownLocationCount) return "";
   const m = getMessages();
   const place = search.applied_conditions?.place;
   const town =
     place && /^county:\d{8}$/.test(place) ? areaLabel(place, m) : undefined;
   return m.mapResultCounts(
     Boolean(place?.startsWith("bbox:")),
-    sections.locationCount,
-    sections.unknownLocationCount,
+    locationCount,
+    unknownLocationCount,
     town,
   );
 }

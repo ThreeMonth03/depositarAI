@@ -79,11 +79,10 @@ show(locale, catalog);
 function siteMessages(language: "en" | "zh") {
   const m = catalog(site.name[language], site.title);
   if (!literalSearch) return m;
-  const { resumedSearch, siteDescription, linkCopied } = m.literal;
+  const { resumedSearch, siteDescription } = m.literal;
   return Object.assign(m, {
     resumedSearch,
     siteDescription,
-    linkCopied,
   });
 }
 

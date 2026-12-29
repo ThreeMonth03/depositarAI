@@ -11,6 +11,7 @@ import {
   earlierSearch as action,
   keepQuestion,
   newSearch,
+  openDownloads,
 } from "./ask";
 import {
   advance,
@@ -118,9 +119,11 @@ test("a restored saved topic keeps its help and cannot be shared", async ({
   const answer = page.locator(".message.assistant").last();
   await expect(answer.locator(".help-note + .results")).toHaveCount(1);
   await expect(answer.locator('a[href^="tel:"]')).toHaveCount(4);
+  const menu = await openDownloads(page);
   await expect(
-    page.getByRole("button", { name: "Copy current search" }),
-  ).toHaveCount(0);
+    menu.getByRole("button", { name: /^Download list/ }),
+  ).toHaveCount(2);
+  await expect(menu.getByRole("button", { name: /^Copy link/ })).toHaveCount(0);
 });
 
 test("headings keep their own topic and filters after a late summary", async ({
@@ -129,12 +132,12 @@ test("headings keep their own topic and filters after a late summary", async ({
   const hold = Promise.withResolvers<void>();
   await earlier(page, undefined, hold.promise);
   const headings = page.locator(".turn-heading");
-  // The browser puts a space before the part that only screen readers get.
-  const first = "Search results : River water quality, 2020–2025, CSV";
-  const last = "Search results : Birds";
+  const first = "Search results: River water quality, 2020–2025, CSV";
+  const last = "Search results: Birds";
   await expect(headings.first()).toHaveAccessibleName(first);
   await expect(headings.last()).toHaveAccessibleName(last);
-  await expect(headings.first().locator(".sr-only")).toHaveCount(1);
+  // The question above it already says so to everybody else.
+  await expect(headings.first()).toHaveClass(/sr-only/);
   hold.resolve();
   await expect(page.locator(".overview-text:visible")).toHaveCount(1);
   await expect(headings.first()).toHaveAccessibleName(first);
@@ -151,7 +154,7 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   await expect(action(page, 2)).toHaveCount(0);
   await expect(
     page.getByRole("button", {
-      name: /^Search again · 1 question\b/,
+      name: /^Go back to this search\b/,
     }),
   ).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -173,7 +176,7 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   ]);
   await expect(page.locator(".turn-heading").last()).toBeFocused();
   await expect(page.locator(".turn-announcement")).not.toBeEmpty();
-  await expect(page.locator(".results").last()).toContainText(
+  await expect(page.locator(".message.user").last()).toContainText(
     "River water quality",
   );
   await expect(page.locator(".results").last()).not.toContainText(
@@ -181,19 +184,19 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   );
   await expect(action(page, 3)).toHaveCount(0);
   await action(page, 2).click();
-  await expect(page.locator(".results").last()).toContainText("Birds");
+  await expect(page.locator(".message.user").last()).toContainText("Birds");
   await expect(action(page, 4)).toHaveCount(0);
   await action(page, 1).click();
-  await expect(page.locator(".results").last()).toContainText(
+  await expect(page.locator(".message.user").last()).toContainText(
     "River water quality",
   );
   await action(page, 2).click();
-  await expect(page.locator(".results").last()).toContainText("Birds");
+  await expect(page.locator(".message.user").last()).toContainText("Birds");
   await expect(action(page, 1)).toHaveCount(0);
   await expect(action(page, 6)).toHaveCount(0);
   await expect(
     page.getByRole("button", {
-      name: /^Search again · 1 question\b/,
+      name: /^Go back to this search\b/,
     }),
   ).toHaveCount(4);
 });
@@ -260,7 +263,7 @@ test("a question about an earlier list offers its own restore button", async ({
   await expect(answer).toContainText("River water quality");
   await expect(answer.locator(".result-card")).toHaveCount(0);
   const restore = answer.getByRole("button", {
-    name: /^Search again · 1 question \(number 1\): River water quality/,
+    name: /^Go back to this search \(number 1\): River water quality/,
   });
   await expect(restore).toBeVisible();
   const request = page.waitForRequest("**/api/turn");
@@ -314,7 +317,10 @@ for (const reload of [false, true]) {
       ),
     );
     await action(page, 1).click();
-    const edit = page.getByRole("button", { name: "Edit search", exact: true });
+    const edit = page.getByRole("button", {
+      name: "Try other words",
+      exact: true,
+    });
     await edit.click();
     await expect(advance(page)).toHaveValue(
       reload ? "River water quality" : "Find river monitoring data",
@@ -341,26 +347,22 @@ test("a failed question after reload does not announce missing cards", async ({
   await expect(page.locator(".result-card")).toHaveCount(0);
 });
 
-test("a new result after reload offers just the current search", async ({
+test("a new result after reload has the only link to a search", async ({
   page,
+  context,
 }) => {
+  await context.grantPermissions(["clipboard-write"]);
   await earlier(page);
   await page.reload();
   await expect(action(page, 2)).toBeVisible();
   await page.route("**/api/turn", (route) => reply(route));
   await search(page, "Only CSV");
-  const current = page.getByRole("button", { name: "Copy current search" });
-  await expect(current).toHaveCount(1);
-  await expect(
-    page.locator(".message.assistant").last().getByRole("button", {
-      name: "Copy current search",
-    }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Copy link", exact: true }),
-  ).toHaveCount(0);
-  await current.click();
-  await expect(page.locator(".copy-preview")).toContainText("CSV");
+  const answer = page.locator(".message.assistant").last();
+  await expect(answer.locator(".result-export")).toHaveCount(1);
+  await expect(page.locator(".result-export")).toHaveCount(1);
+  const menu = await openDownloads(page);
+  await menu.getByRole("button", { name: /^Copy link/ }).click();
+  await expect(menu).toContainText(/Copied a link to “.*CSV”/);
 });
 
 test("reload uses the server’s searches and a reset clears them", async ({
@@ -375,7 +377,7 @@ test("reload uses the server’s searches and a reset clears them", async ({
   await expect(page.locator(".result-card")).toHaveCount(0);
   await expect(page.getByText("View previous results")).toHaveCount(0);
   await expect(page.locator(".previous-results > summary")).toHaveCount(0);
-  await expect(action(page, 1)).toHaveText("Search again · 1 question");
+  await expect(action(page, 1)).toHaveText("Go back to this search");
   // The results of the last search are gone from the page too.
   await expect(action(page, 2)).toBeVisible();
   await action(page, 1).click();

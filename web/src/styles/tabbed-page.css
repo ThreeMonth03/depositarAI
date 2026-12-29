@@ -37,7 +37,7 @@
   border-radius: var(--radius-pill);
   color: var(--ink);
   background: var(--surface);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 650;
   text-decoration: none;
   white-space: nowrap;
@@ -118,8 +118,8 @@
   margin-block-start: var(--space-3);
 }
 
-.page-card :is(.page-table, .page-details) + p,
-.page-card p + :is(.page-table, .page-details) {
+.page-card .page-table + p,
+.page-card p + .page-table {
   margin-block-start: var(--space-3);
 }
 
@@ -133,17 +133,6 @@
   display: inline-flex;
   align-items: center;
   text-decoration: none;
-}
-
-.page-details > summary {
-  width: fit-content;
-  padding-block: calc((var(--target) - 1lh) / 2);
-  color: var(--accent);
-  font-weight: 650;
-}
-
-.page-details > summary:hover {
-  text-decoration: underline;
 }
 
 .page-table {
@@ -163,6 +152,7 @@
 }
 
 .page-table th {
+  min-inline-size: 9em;
   font-weight: 650;
   /* Let the table reserve a word's width before breaking long text. */
   overflow-wrap: break-word;
@@ -220,10 +210,5 @@
 
   .page-card > * + * {
     margin-block-start: var(--space-8);
-  }
-
-  .page-details::details-content {
-    content-visibility: visible;
-    block-size: auto;
   }
 }

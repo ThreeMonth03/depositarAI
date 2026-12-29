@@ -4,27 +4,36 @@ import type { TurnResult } from "../src/api/endpoints";
 import { overviewSources } from "../src/api/turn";
 import { getLocale, getMessages, setLocale } from "../src/locale";
 import { missingDatasetLink } from "../src/search/missing-dataset-link";
+import { countAnswer } from "../src/search/notices";
 import { mapCounts, resultSections } from "../src/search/result-sections";
 import { results, sampleCards } from "./english-fixture";
 
-test("the count describes the folded groups in both languages", async () => {
+test("the count names only what surely fits", async () => {
   const previous = getLocale();
   const count = (relevant_count: number) =>
     resultSections(results({ relevant_count }).search!).countLabel;
   try {
     await setLocale("en");
-    expect(count(0)).toBe(
-      "0 close matches. Expand the list to see 5 possible matches",
-    );
-    expect(count(2)).toBe("2 close matches and 3 possible matches");
-    expect(count(4)).toBe("4 close matches and 1 possible match");
-    expect(count(5)).toBe("5 close matches");
+    expect(count(2)).toBe("2 good matches");
+    expect(count(5)).toBe("5 good matches");
     await setLocale("zh-TW");
-    expect(count(0)).toBe("0 筆較相關。展開清單可以查看 5 筆可能相關的資料");
-    expect(count(2)).toBe("2 筆較相關，另有 3 筆可能相關");
+    expect(count(2)).toBe("2 筆相關資料");
   } finally {
     await setLocale(previous);
   }
+});
+
+test("a number of a ranked list is no answer to a count", () => {
+  const answer = (relevant_count: number | null) =>
+    countAnswer(
+      {
+        ...results({ relevant_count }),
+        followup_notice: { text: "12 datasets match: format CSV." },
+      },
+      getMessages().notices,
+    );
+  expect(answer(null)).toBe("12 datasets match: format CSV");
+  expect(answer(2)).toBe("");
 });
 
 test("a district selection counts only confirmed intersections", async () => {
@@ -46,7 +55,7 @@ test("a district selection counts only confirmed intersections", async () => {
       const text = mapCounts(search, resultSections(search));
       expect(text).toContain("淡水區");
       expect(text).not.toContain("selected city or county");
-      expect(text).not.toContain("縣市範圍內");
+      expect(text).not.toContain("這個縣市");
     }
   } finally {
     await setLocale(previous);
@@ -65,40 +74,16 @@ test("reranking alone can leave an empty search incomplete", () => {
   );
 });
 
-test("a weaker dataset can also have unconfirmed conditions", async () => {
-  const cards = sampleCards(3);
-  cards[1].condition_status = "unknown";
-  cards[1].condition_parts.time = "unknown";
-  const search = results({ cards, relevant_count: 1 }).search!;
-  const previous = getLocale();
-  try {
-    await setLocale("en");
-    const sections = resultSections(search);
-    expect(sections.moreCount).toBe(2);
-    expect(sections.moreLabel).toBe(
-      "Show 2 less relevant datasets, 1 with unconfirmed conditions",
-    );
-    expect(sections.countLabel).toContain("1 with unconfirmed conditions");
-    await setLocale("zh-TW");
-    expect(resultSections(search).moreLabel).toBe(
-      "查看 2 筆與主題較不相關的資料集，其中 1 筆條件待確認",
-    );
-    expect(resultSections(search).countLabel).toContain("其中 1 筆條件待確認");
-  } finally {
-    await setLocale(previous);
-  }
-});
-
 test("an empty unscored list makes no claim about relevance", () => {
   const search = results({
     cards: [],
     relevant_count: null,
     applied_conditions: null,
   }).search!;
-  expect(resultSections(search).label).toBe(
+  expect(resultSections(search).suffix).toBe(
     getMessages().resultCountGeneral(0),
   );
-  expect(resultSections({ ...search, relevant_count: 0 }).label).toBe(
+  expect(resultSections({ ...search, relevant_count: 0 }).suffix).toBe(
     getMessages().resultCountRelevant(0),
   );
 });
@@ -291,13 +276,9 @@ test("the disclosure counts groups across hidden sections", async () => {
     expect(sections.primary).toEqual([0]);
     expect(sections.pending).toEqual([1]);
     expect(sections.weaker).toEqual([2, 4]);
-    expect(sections.moreCount).toBe(3);
-    expect(sections.countLabel).toBe(
-      "1 筆較相關，另有 1 筆條件待確認、2 筆與主題較不相關",
-    );
-    expect(sections.moreLabel).toBe(
-      "查看 1 筆條件待確認、2 筆與主題較不相關的資料集",
-    );
+    expect(sections.folds).toBe(true);
+    // The heading counts only what surely fits. The rest is behind a button.
+    expect(sections.countLabel).toBe("1 筆相關資料");
   } finally {
     await setLocale(previous);
   }
@@ -318,20 +299,46 @@ test("a folded list distinguishes uncertain filters from a weak topic", async ()
     const mixed = resultSections(search);
     expect(mixed.emptyMessage).toBe("");
     expect(mixed.uncertainEmpty).toBe(false);
-    expect(mixed.countLabel).toBe(
-      "0 confirmed matches, plus 2 datasets with unconfirmed conditions " +
-        "and 1 less relevant dataset",
-    );
-    expect(mixed.moreLabel).toBe(
-      "Show 2 datasets with unconfirmed conditions and 1 less relevant dataset",
-    );
-    const pending = resultSections({ ...search, cards: cards.slice(0, 2) });
-    expect(pending.countLabel).toBe(
-      "0 confirmed matches, plus 2 datasets with unconfirmed conditions",
-    );
-    expect(pending.moreLabel).toBe(
-      "Show 2 datasets with unconfirmed conditions",
-    );
+    expect(mixed).toMatchObject({ nothingClose: true, folds: false });
+    expect(mixed.farLabel).toBe(getMessages().noCloseMatch(3));
+    expect(mixed.pending).toEqual([0, 1]);
+    expect(mixed.weaker).toEqual([2]);
+    cards[1].condition_status = "match";
+    expect(resultSections(search)).toMatchObject({
+      nothingClose: false,
+      folds: true,
+      primary: [1],
+      pending: [0],
+      weaker: [2],
+    });
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("datasets that match every filter are only far from the topic", async () => {
+  const previous = getLocale();
+  const search = results({
+    cards: sampleCards(2),
+    relevant_count: 0,
+  }).search!;
+  try {
+    for (const [locale, label, count] of [
+      [
+        "en",
+        "These 2 match your filters, but are further from your topic.",
+        "2 datasets match",
+      ],
+      ["zh-TW", "這 2 筆符合篩選條件，但和主題的關係較遠。", "2 筆符合條件"],
+    ] as const) {
+      await setLocale(locale);
+      const sections = resultSections(search);
+      expect(sections.farLabel).toBe(label);
+      expect(sections.countLabel).toBe(count);
+      // Without a filter, there is nothing that they match.
+      const free = { ...search, applied_conditions: null };
+      expect(resultSections(free).farLabel).toBe(getMessages().noCloseMatch(2));
+    }
   } finally {
     await setLocale(previous);
   }

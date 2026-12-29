@@ -132,6 +132,7 @@ class FileReferenceTests(SealedSearch):
         planned = SimpleNamespace(
             state=SearchState(topic="tide", formats=formats(["CSV"])),
             exact_ids=self.owners[:1],
+            count_selection=None,
         )
         search = SimpleNamespace(
             cards=[SimpleNamespace(dataset_id=self.owners[0])]
@@ -204,7 +205,7 @@ class FileReferenceTests(SealedSearch):
                 "count",
             )
         )
-        # A visitor can count first, and has then searched for nothing.
+        self.assertTrue(count.count_selection.reference)
         opening = repeat.model_copy(
             update={
                 "count_selection": count.count_selection,
@@ -213,6 +214,7 @@ class FileReferenceTests(SealedSearch):
         )
         for result in (
             page,
+            count,
             self.runner.run(self.engine.turn(repeat, "repeat")),
             self.runner.run(self.engine.turn(opening, "open")),
         ):
@@ -360,8 +362,17 @@ class FileReferenceTests(SealedSearch):
             state=SearchState(topic=self.filename),
         )
         count = self.runner.run(self.engine.turn(question, "count"))
-        self.assertIn("1 dataset matches", count.message)
+        self.assertIn("1 dataset matches", count.followup_notice)
         selection = count.count_selection
+        self.assertTrue(selection.reference)
+        self.assertIn(self.filename, selection.basis)
+        self.assertEqual([self.owners[1]], ids(count))
+        self.assertIn("dataset reference", count.followup_notice)
+        follow_up = TurnRequest(
+            query="How many of these?",
+            state=count.state,
+            previous_count=selection,
+        )
         opening = ConditionEditRequest(
             state=question.state,
             edit={"op": "restore", "state": selection.scope},
@@ -377,9 +388,16 @@ class FileReferenceTests(SealedSearch):
         )
         page = self.runner.run(self.engine.turn(opening, "page"))
         self.assertEqual([self.owners[0]], ids(page))
-        self.assertEqual(count.message, page.followup_notice)
+        self.assertEqual(count.followup_notice, page.followup_notice)
+        self.backend.plan = {"kind": "count"}
+        later = self.runner.run(self.engine.turn(follow_up, "later"))
+        self.assertEqual([self.owners[0]], ids(later))
 
         self.publish({"station-0": {}, "station-1": {}})
+        self.backend.plan = {"kind": "count"}
+        lost = self.runner.run(self.engine.turn(follow_up, "lost"))
+        self.assertEqual("unavailable", lost.status)
+        self.assertIsNone(lost.search)
         missing = self.runner.run(self.engine.turn(opening, "missing"))
         self.assertIsNone(missing.search)
         self.assertEqual("clarification_required", missing.status)
@@ -572,7 +590,7 @@ class FileReferenceTests(SealedSearch):
             )
         )
         self.assertEqual([self.owners[1]], ids(page))
-        self.assertEqual(count.message, page.followup_notice)
+        self.assertEqual(count.followup_notice, page.followup_notice)
 
     def test_full_queue_still_searches_plainly(self):
         self.engine.slots = FairQueue(waiting=0)

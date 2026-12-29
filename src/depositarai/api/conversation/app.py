@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from depositarai.api.backend_operations import model_residency
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import bounded_facets
+from depositarai.api.retrieval.schemas import selected_labels
 from depositarai.api.shared.admission import (
     CHARGED_HEADER,
     CLIENT_HEADER,
@@ -85,6 +86,7 @@ from depositarai.serialization import canonical_json
 from depositarai.transport.version import (
     ALTERNATIVES_VERSION,
     CITATION_VERSION,
+    COUNT_PAGE_VERSION,
     COUNT_SELECTION_VERSION,
     FORMAT_MATCH_VERSION,
     OLDEST_VERSION,
@@ -124,6 +126,7 @@ from .wire.types import (
     EligibilityCheck,
     EligibilityReply,
     TurnRequest,
+    downgrade_count,
 )
 
 _Payload = TypeVar(
@@ -168,9 +171,17 @@ def _downgrade_offers(search: dict[str, Any], version: int):
             ]
 
 
-def _downgrade_turn(data: dict[str, Any], version: int):
-    if version < COUNT_SELECTION_VERSION:
+def _downgrade_selection(data: dict[str, Any], version: int):
+    if version < COUNT_SELECTION_VERSION or (
+        version < COUNT_PAGE_VERSION and data.get("search")
+    ):
         data.pop("count_selection", None)
+    elif version < COUNT_PAGE_VERSION:
+        downgrade_count(data)
+
+
+def _downgrade_turn(data: dict[str, Any], version: int):
+    _downgrade_selection(data, version)
     search = data.get("search") or {}
     _downgrade_offers(search, version)
     if version < RESULT_NOTE_VERSION:
@@ -298,8 +309,7 @@ def _compact_selected_facets(
     """Reuse full selected labels already present in applied conditions."""
     compact = {}
     for field, options in facets.items():
-        group = (applied or {}).get(field) or {}
-        labels = [*group.get("include", ()), *group.get("exclude", ())]
+        labels = selected_labels((applied or {}).get(field))
         compact[field] = [
             {
                 "selected": labels.index(option["value"]),
@@ -678,6 +688,10 @@ class Turn(PrivateView):
     ):
         engine = self.engine
         assert engine is not None
+        if isinstance(payload, TurnRequest):
+            payload._count_pages = (
+                _reader_version(self.request.headers) >= COUNT_PAGE_VERSION
+            )
         return await engine.turn(
             payload,
             request_id,

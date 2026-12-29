@@ -59,7 +59,7 @@ export function FeedbackProvider({
   );
 }
 
-export function AnswerFeedback() {
+export function AnswerFeedback({ asks = true }: { asks?: boolean }) {
   const messages = useMessages();
   const feedback = useContext(FeedbackContext);
   if (!feedback) return null;
@@ -77,13 +77,13 @@ export function AnswerFeedback() {
       role="group"
       aria-label={messages.feedbackQuestion}
     >
-      {/* The answer takes the place of the question, so the row stays. */}
-      <span role="status">{status}</span>
-      {!status && <span>{messages.feedbackQuestion}</span>}
+      {/* In the summary, its two answers say enough. */}
+      {asks && <span aria-hidden="true">{messages.feedbackQuestion}</span>}
       {(["helpful", "not_helpful"] as const).map((action) => (
         <button
           key={action}
           type="button"
+          className="text-action"
           aria-pressed={state?.action === action}
           aria-disabled={
             state?.action === action || state?.status === "pending"
@@ -96,6 +96,8 @@ export function AnswerFeedback() {
             : messages.feedbackNotHelpful}
         </button>
       ))}
+      {/* It comes last, so that the buttons stay under the pointer. */}
+      <span role="status">{status}</span>
     </div>
   );
 }
@@ -106,28 +108,25 @@ export function CardFeedback({ dataset_id, rank }: CardTarget) {
   if (!feedback) return null;
   const state = feedback.states[rank];
   const sent = state?.action === "not_relevant";
+  const failed = state?.status === "failed";
 
   return (
-    <div className="card-feedback">
+    <>
       <button
         type="button"
+        className="text-action"
         aria-disabled={sent || state?.status === "pending"}
         onClick={() =>
           void feedback.submit({ action: "not_relevant", dataset_id, rank })
         }
       >
+        {sent && <span aria-hidden="true">✓ </span>}
         {sent ? messages.feedbackReported : messages.feedbackIrrelevant}
       </button>
-      <div
-        role="status"
-        className={state?.status === "failed" ? undefined : "sr-only"}
-      >
-        {sent
-          ? messages.feedbackReported
-          : state?.status === "failed"
-            ? messages.feedbackRetry
-            : ""}
-      </div>
-    </div>
+      <span role="status" className={failed ? undefined : "sr-only"}>
+        {sent && messages.feedbackReported}
+        {failed && messages.feedbackRetry}
+      </span>
+    </>
   );
 }

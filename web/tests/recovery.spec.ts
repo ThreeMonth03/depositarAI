@@ -438,11 +438,11 @@ test("an open page reads the replies of a newer site", async ({ page }) => {
     "未套用的條件：CC BY-ND。",
   ]);
 
-  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await page.getByRole("button", { name: "看更多結果" }).click();
   await expect(cards).toHaveCount(20);
   const downloaded = page.waitForEvent("download");
   await page.locator(".result-export > summary").click();
-  await page.getByRole("button", { name: "下載清單 JSON" }).click();
+  await page.getByRole("button", { name: "下載清單（JSON）" }).click();
   await downloaded;
 
   await composerReady(page);

@@ -9,10 +9,10 @@ import {
 import type { HelpFacts } from "./facts";
 import { address, choiceTexts, largestUnit } from "./facts";
 
-export const labels = { find: "Find data", catalog: "Full catalog" };
+export const labels = { find: "Find data", catalog: "Download full catalog" };
 
 // Only a browser knows the address that the link needs.
-export const usage = (example?: string, literal?: boolean) => ({
+export const usage = ({ example, literal, hasSearch }: HelpFacts) => ({
   id: "usage",
   heading: "Find data",
   content: (
@@ -26,7 +26,7 @@ export const usage = (example?: string, literal?: boolean) => ({
           {example ? ", for example:" : "."}
         </p>
       )}
-      <ExampleLink question={example} />
+      <ExampleLink question={example} hasSearch={hasSearch} />
       {literal ? (
         <p>
           Above the results, you can choose a period or draw an area on the map.
@@ -38,8 +38,8 @@ export const usage = (example?: string, literal?: boolean) => ({
           The site recognizes the conditions in your sentence. It also
           translates the topic, so an English question finds datasets that are
           described in Chinese. When you see the results, you can add a
-          condition, such as “Only show 2022”, or use the filter bar above them.
-          To change the topic, select “New search”.
+          condition, such as “Only show 2022”, or use the filters above them. To
+          change the topic, select “New search”.
         </p>
       )}
       <p>
@@ -89,7 +89,7 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
         on the source page before you use the data.
       </p>
       <p>
-        In the filter bar, you can also filter by {choiceTexts.en.names}, or
+        Above the results, you can also filter by {choiceTexts.en.names}, or
         draw an area on the map. If the catalog has no data for a filter, its
         button is missing. The site can’t leave out a place, and it can’t
         measure a distance from one
@@ -109,9 +109,9 @@ export const noResults = (site: string, literal?: boolean) => ({
         nothing, try “water quality”.
       </p>
       <p>
-        A dataset marked “Unconfirmed: time” may still be what you need. Its
-        publisher gave no dates, or none that are exact enough to decide. Open
-        the source page to check. Other conditions can have the same mark.
+        Some datasets say “No dates given, so we can’t tell whether it has data
+        from 2022.” They may still be what you need, so open the source page to
+        check. A dataset can say the same about its place or its format.
       </p>
       <p data-promise="searches-only-this-catalog">
         The site searches only the public datasets on {site}. It reads their
@@ -173,21 +173,22 @@ export const results = (literal?: boolean) => ({
   content: (
     <>
       <p>
-        Select “Download results list” to save it as CSV or JSON. It includes
-        the collapsed results. “Cite” beside a dataset saves a file for programs
-        that manage references, such as Zotero.
+        Select “Download and share” to save the list as CSV or JSON, or its
+        citations as RIS. The collapsed results are included. “Download
+        citation”, under “Details” in a result, saves a file for programs that
+        manage references, such as Zotero.
       </p>
       {literal ? (
         <p>
-          “Copy link” shares the words that you searched for, without your
-          filters.
+          “Copy link to this search” in the same menu shares the words that you
+          searched for, without your filters.
         </p>
       ) : (
         <p>
-          “Copy link” shares your first question. “Copy current search” turns
-          your topic and filters into a new question. Check it before copying.
-          The page names any filters it leaves out. Whoever opens the link can
-          edit the question before sending it. Their results may differ.
+          “Copy link to this search” in the same menu turns your topic and
+          filters into one question. The page then names the question and any
+          filters it leaves out. Whoever opens the link can edit the question
+          before sending it. Their results may differ.
         </p>
       )}
     </>
@@ -211,7 +212,7 @@ export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
             Each visitor can ask up to {allowance.turns} questions every{" "}
             {period(allowance.seconds)}
           </Value>
-          . Changed filters and “Load more results” count as well.
+          . Changed filters and “Show more results” count as well.
         </p>
       )}
     </>
@@ -226,7 +227,7 @@ function period(seconds: number) {
 
 export const catalog = (site: string) => ({
   id: "catalog",
-  heading: "Full catalog",
+  heading: "Download full catalog",
   content: (
     <>
       <p>
@@ -250,9 +251,7 @@ export const catalog = (site: string) => ({
           </a>
         </li>
         <li>
-          <a href={address.skill} target="_blank" rel="noopener">
-            Instructions for AI tools
-          </a>
+          <a href={address.skill}>Instructions for AI tools</a>
         </li>
       </ul>
       <h3>What is in the catalog</h3>

@@ -9,7 +9,7 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.quality.contract import validate_cases
 from depositarai.serialization import mutable_json
 
-from .contract import TraceManifest, validate_event
+from .contract import COUNT_PAGE_REASON, TraceManifest, validate_event
 
 
 def _events(exported: Mapping[str, Any]):
@@ -93,6 +93,8 @@ def _reply(event: Mapping[str, Any], number: int, manifest: str):
     ):
         raise ValueError("trace_quality_identity_mismatch")
     version = output.pop("version")
+    if output["reason"] == COUNT_PAGE_REASON:
+        output["reason"] = "catalog_count"
     output["revision"] = event["identities"]["backend_revision"]
     return {"version": version, "result": output, **_ranking_evidence(event)}
 

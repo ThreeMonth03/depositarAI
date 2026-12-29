@@ -156,7 +156,7 @@ class SearchWorkTests(SealedSearch):
         )
         self.check_work("Count datasets in the catalog")
         self.assertEqual("catalog_count", count.reason)
-        self.assertIn("12", count.message)
+        self.assertIn("12", count.followup_notice)
 
         area = self.turn(
             TurnRequest(
@@ -169,7 +169,7 @@ class SearchWorkTests(SealedSearch):
         self.check_work("Count CSV datasets on the map")
         self.assertEqual("catalog_count", area.reason)
         self.assertIs(self.requests[0]["_source"], False)
-        self.assertIn("11", area.message)
+        self.assertIn("11", area.followup_notice)
 
         more = self.turn(
             ConditionEditRequest(

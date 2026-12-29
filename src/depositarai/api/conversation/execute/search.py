@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import time
-from collections import Counter
 from typing import ClassVar
 
 from depositarai.api.conversation import (
@@ -38,7 +37,11 @@ from depositarai.api.conversation.wire.turn_replies import (
     SearchWords,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import CountSelection, SearchState
+from depositarai.api.conversation.wire.types import (
+    CountSelection,
+    SearchState,
+    translation_note,
+)
 from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.conditions import (
     executable_conditions,
@@ -60,7 +63,7 @@ from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
 from depositarai.http_server.request_audit import log_diagnostic
 
-from .periods import CountTopic, _total, browse_search
+from .periods import CountTopic, browse_count, browse_search
 from .ranking_text import (
     missing_phrases,
     search_words,
@@ -81,8 +84,10 @@ class Search(MessagePiece[PlannedSearch]):
     possible_models = ("answer", *SEARCH_MODELS)
 
     async def run(self, turn: TurnContext, value: PlannedSearch):
-        if turn.request.state.place != value.state.place and (
-            value.state.has_map_area
+        if (
+            not value.count_selection
+            and turn.request.state.place != value.state.place
+            and value.state.has_map_area
             and not turn.retrieval.facets.supports_place
         ):
             return "reply", _refusal(turn, RetrievalFailure.CONDITIONS)
@@ -90,25 +95,18 @@ class Search(MessagePiece[PlannedSearch]):
         turn.latest_first = value.latest_first
         turn.stage = "retrieval_pipeline"
         reply = await self._search(turn, value)
-        if reply.status == "ok":
+        if reply.status == "ok" and reply.search is not None:
             omitted = value.omitted
-            if (
-                reply.search
-                and "condition_filter_unavailable" in reply.search.warnings
-            ):
+            if "condition_filter_unavailable" in reply.search.warnings:
                 omitted = [*omitted, "place"]
             turn.pending_commit = value.plan.action, omitted
+        elif value.count_answer and reply.status != "ok":
+            return "reply", turn.count_fallback or value.count_answer
         return "reply", reply
 
     async def _search(self, turn: TurnContext, planned: PlannedSearch):
-        request = turn.request
-        count = (
-            request.count_selection
-            if isinstance(request, ConditionEditRequest)
-            else None
-        )
-        if planned.state.browse or count:
-            return await _browse(turn, planned, count)
+        if planned.state.browse or planned.count_selection:
+            return await _browse(turn, planned)
         if turn.settings.literal_search or planned.reference:
             text = RetrievalText(query=planned.state.topic)
             return await _rank(turn, planned, text, None)
@@ -131,46 +129,77 @@ class LiteralSearch(Search):
     possible_models = ("embedding",)
 
 
-async def _browse(
-    turn: TurnContext, planned: PlannedSearch, count: CountSelection | None
-):
-    topic = None
-    if count:
-        ids = ()
-        if count.reference:
-            ids = await references.reference(turn.settings, count.scope.topic)
-            if ids is None:
-                return _refusal(turn, "browse_unavailable")
-            if not ids:
-                return turn.response(
-                    "clarification_required",
-                    (
-                        "目錄裡已經沒有這個資料集或檔案，請再問一次數量。",
-                        "This dataset or file is no longer in the catalog. "
-                        "Ask for the number again.",
-                    )[count.lang],
-                )
-        topic = CountTopic(count.forms, ids, count.quoted)
-    totals: Counter[bool] = Counter()
-    search = await asyncio.to_thread(
-        browse_search,
+async def _count_topic(turn: TurnContext, count: CountSelection):
+    ids = ()
+    if count.reference:
+        ids = await references.reference(turn.settings, count.scope.topic)
+        if ids is None:
+            return _refusal(turn, "browse_unavailable")
+        if not ids:
+            return turn.response(
+                "clarification_required",
+                (
+                    "目錄裡已經沒有這個資料集或檔案，請再問一次數量。",
+                    "This dataset or file is no longer in the catalog. "
+                    "Ask for the number again.",
+                )[count.lang],
+            )
+    return CountTopic(count.forms, ids, count.quoted)
+
+
+async def _browse(turn: TurnContext, planned: PlannedSearch):
+    count = planned.count_selection
+    context = normalize_context(turn.clock)
+    if not count:
+        search = await asyncio.to_thread(
+            browse_search,
+            turn.settings,
+            turn.request,
+            planned.state,
+            turn.request_id,
+            context,
+        )
+        if search is None:
+            return _refusal(turn, "browse_unavailable")
+        return await _found(turn, planned, search)
+    topic = await _count_topic(turn, count)
+    if isinstance(topic, TurnResponse):
+        return topic
+    result = await asyncio.to_thread(
+        browse_count,
         turn.settings,
         turn.request,
-        planned.state,
+        count,
         turn.request_id,
-        normalize_context(turn.clock),
+        context,
         topic,
-        totals if count else None,
+        planned.count_scan,
     )
-    if search is None:
+    if result is None:
         return _refusal(turn, "browse_unavailable")
-    reply = await _found(turn, planned, search)
-    if count and reply.search:
-        search.more_relevant = totals[True] > len(search.cards)
-        reply.followup_notice = _total(
-            totals[True], totals[False], count.basis, count.lang
+    search, answer = result
+    notice = answer + translation_note(count.translation_failed, count.lang)
+    if planned.count_answer:
+        turn.count_fallback = planned.count_answer.model_copy(
+            update={
+                "message": notice,
+                "count_selection": count if search.cards else None,
+            }
         )
-    return reply
+        if not search.cards:
+            return turn.count_fallback
+    return await _found(
+        turn, planned, search, _count_text(count), followup_notice=notice
+    )
+
+
+def _count_text(count: CountSelection):
+    if not count.scope.topic or not count.forms:
+        return None
+    primary, *alternates = count.forms
+    if needs_translation(primary):
+        return subject_text(count.scope, next(iter(alternates), None), [])
+    return subject_text(count.scope, None, alternates)
 
 
 async def _rank(
@@ -268,9 +297,15 @@ async def _found(
     text: RetrievalText | None = None,
     ranking_query: str | None = None,
     words: SearchWords | None = None,
+    *,
+    followup_notice: str | None = None,
 ):
     search = await link_resources(turn.settings, turn.request, search, planned)
-    if text is not None and not planned.exact_ids:
+    if (
+        text is not None
+        and not planned.exact_ids
+        and not planned.count_selection
+    ):
         await _suggest_removals(turn, search, planned.state.topic, text)
     if ranking_query == planned.state.topic:
         ranking_query = None
@@ -285,6 +320,9 @@ async def _found(
         state=planned.state,
         search=search,
         notices=pack_notices(notices),
+        reason="catalog_count" if planned.count_answer else "none",
+        count_selection=planned.count_selection,
+        followup_notice=followup_notice,
         retrieval_text=text,
         search_words=words,
         ranking_query=ranking_query,

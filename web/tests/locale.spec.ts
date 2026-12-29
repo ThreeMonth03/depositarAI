@@ -71,16 +71,6 @@ test("a filter name shared with Object still prints as text", () => {
   }
 });
 
-test("the possible-match disclosure uses the singular for one result", () => {
-  expect(en.showPossibleMatches(1)).toBe("Show 1 more possible match");
-  expect(en.showPossibleMatches(2)).toBe("Show 2 more possible matches");
-  expect(zhTW.showPossibleMatches(1)).toBe("查看其他 1 筆可能相關的結果");
-  expect(en.showUnconfirmedYears(1)).toBe(
-    "Show 1 dataset with no confirmed year",
-  );
-  expect(zhTW.showUnconfirmedYears(1)).toBe("查看 1 筆年份待確認的資料集");
-});
-
 test("a failed switch shows the alert beside the language button", async ({
   page,
 }) => {
@@ -240,13 +230,13 @@ test("derived summary prefixes separate each source from its text in both langua
   page,
 }) => {
   const sources = [
-    ["remarks", "摘自資料集備註：", "From dataset notes:"],
+    ["remarks", "摘自資料集備註：", "From dataset notes: "],
     [
       "resource_description",
       "摘自資源說明：",
-      "From the resource description:",
+      "From the resource description: ",
     ],
-    ["archived_extract", "摘自檔案內容：", "From file contents:"],
+    ["archived_extract", "摘自檔案內容：", "From file contents: "],
   ] as const;
   const text = "Includes station coordinates and dates.";
   const cards = sampleCards(sources.length).map((card, index) => ({
@@ -263,7 +253,7 @@ test("derived summary prefixes separate each source from its text in both langua
     await expect(label).toBeVisible();
     expect(
       await label.evaluate((node) => node.parentElement!.textContent),
-    ).toBe(`${chinese} ${text}`);
+    ).toBe(chinese + text);
   }
   await page.getByRole("button", { name: "English", exact: true }).click();
   for (const [, , english] of sources) {
@@ -271,7 +261,7 @@ test("derived summary prefixes separate each source from its text in both langua
     await expect(label).toBeVisible();
     expect(
       await label.evaluate((node) => node.parentElement!.textContent),
-    ).toBe(`${english} ${text}`);
+    ).toBe(english + text);
   }
 });
 

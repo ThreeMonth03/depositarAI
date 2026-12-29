@@ -1,27 +1,25 @@
-.coverage-timeline[open] {
-  flex-basis: 100%;
-}
-
-.coverage-timeline button,
-.coverage-years {
+.coverage-years,
+.coverage-row {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  column-gap: var(--space-3);
-  padding: var(--space-2);
+  gap: 0 var(--space-4);
 }
 
-.coverage-timeline button {
-  width: 100%;
-  border: 0;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-  color: inherit;
-  text-align: start;
+.coverage-years {
+  color: var(--muted);
 }
 
-.coverage-timeline button:hover {
-  background: var(--tint);
+.coverage-row {
+  padding-block: var(--space-2);
+}
+
+.coverage-row + .coverage-row {
+  border-block-start: 1px solid var(--line);
+}
+
+.coverage-timeline > p {
+  margin: var(--space-3) 0 0;
 }
 
 .coverage-track {

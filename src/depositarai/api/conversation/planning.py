@@ -24,6 +24,7 @@ from .catalog_counts import (
     can_search,
     catalog_kinds,
     misread_count,
+    searched_if_uncountable,
 )
 from .catalog_counts import count_scope as count_scope
 from .context import PLAIN_RESERVE_S, TurnContext
@@ -33,11 +34,13 @@ from .execute.shown_record import (
     earlier_search_notice,
 )
 from .flow import MessagePiece
-from .message import Judged, rejected
+from .message import Judged, ReadMessage, rejected
 from .turn.ask import (
+    Before,
     PlannerRequest,
     Reading,
     Reply,
+    fitted_roles,
     list_request,
     planner_request,
     read_list,
@@ -142,6 +145,7 @@ def _doubt(
     if asked.note == "unchanged" and reply.kind not in SEARCH_KINDS:
         return PlannerRetry.NO_CHANGE
     changes = reply.kind != "refine" or reply.topic or mentions
+    changes = changes or reply.base or reply.left_out
     if not changes and says_more(query, state.topic, ()):
         return PlannerRetry.NO_CHANGE
     return ""
@@ -264,6 +268,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             return "about_a_dataset", Question(records, rank)
         if reply.kind == "record_question" or about_files:
             return "about_a_dataset", Question(records, rank or reply.record)
+        value, reply = _for_its_search(turn, value, reply)
         outcome = "count" if reply.kind in COUNT_KINDS else "planned"
         return outcome, PlannerDecision(value, reply)
 
@@ -330,7 +335,8 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
     ):
         """Return a reply and why it is in doubt, if it is."""
         state, mentions = judged.read.state, judged.read.condition_mentions
-        query = turn.request.query
+        request = turn.request
+        query, earlier = request.query, request.earlier_searches
         if asked.search_only:
             judged = judged._replace(allowed_kinds=KINDS)
         question = planner_request(
@@ -338,7 +344,9 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             state,
             mentions,
             asked.shown,
-            open_question=turn.request.record_question if titles else None,
+            before=Before(
+                request.record_question if titles else None, earlier
+            ),
             allowed=judged.allowed_kinds,
         )
         with before_deadline(turn.deadline - PLAIN_RESERVE_S):
@@ -358,6 +366,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
                     judged.allowed_kinds,
                     asked.own_topic,
                     question.open_question,
+                    earlier,
                 ),
             )
         except (ValueError, TypeError, KeyError):
@@ -418,6 +427,23 @@ async def _ask(turn: TurnContext, question: PlannerRequest, timeout: float):
     except (BackendFailure, Busy, TimeoutError) as error:
         stage_status("Propose", "failed")
         raise PlanUnavailableError(type(error).__name__) from error
+
+
+def _for_its_search(
+    turn: TurnContext[TurnRequest], value: Judged, reply: Reply
+):
+    """Read the message for the search that it changes, and fit the roles.
+
+    It can be the search in force or an earlier one that comes back.
+    """
+    read, roles = value.read, reply.roles
+    if reply.base:
+        read, roles = ReadMessage.read_again(turn, read, roles, reply.base)
+    roles = fitted_roles(roles, read.condition_mentions, read.state)
+    reply = searched_if_uncountable(
+        turn.request, read, replace(reply, roles=roles)
+    )
+    return value._replace(read=read), reply
 
 
 def _as_edit(reply: Reply, state: SearchState, edits_only: bool):

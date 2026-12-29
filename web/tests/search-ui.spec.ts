@@ -153,7 +153,7 @@ test("a citation can wrap on a narrow screen without Intl.Segmenter", async ({
   await page.goto("/");
   await submit(page, "颱風路徑");
   const summary = overview(page).locator(".overview-text");
-  await expect(summary.locator(".overview-citation-tail")).toHaveText("𠮷1");
+  await expect(summary.locator(".overview-citation-tail")).toHaveText("𠮷[1]");
   expect(await summary.evaluate((p) => p.scrollWidth <= p.clientWidth)).toBe(
     true,
   );
@@ -168,7 +168,7 @@ test("the citation stays with the whole last character and punctuation", async (
   await page.goto("/");
   await submit(page, "颱風路徑");
   const tail = overview(page).locator(".overview-citation-tail");
-  await expect(tail).toHaveText(ending + "1");
+  await expect(tail).toHaveText(ending + "[1]");
 });
 
 async function capture(page: Page, prefix: string, state: string) {
@@ -207,15 +207,16 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await previewFixture(page);
     await page.goto("/");
     await submit(page, descriptionQuery);
-    await expect(page.locator(".result-total")).toContainText("2 筆較相關");
-    await page
-      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
-      .click();
-    const toggles = page.getByRole("button", { name: /^展開描述：/ });
+    await expect(page.locator(".result-total")).toContainText("2 筆相關資料");
+    await page.getByRole("button", { name: "看更多", exact: true }).click();
+    const toggles = page.getByRole("button", { name: /^詳細資料：/ });
     await expect(toggles).toHaveCount(5);
     await toggles.first().press("Enter");
     await expect(
-      page.getByRole("button", { name: `收合描述：${descriptionTitle}` }),
+      page.getByRole("button", {
+        name: `詳細資料：${descriptionTitle}`,
+        expanded: true,
+      }),
     ).toBeFocused();
     const axe = await new AxeBuilder({ page })
       .include(".results")
@@ -237,9 +238,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await page.clock.install();
     await page.goto("/");
     await submit(page, "颱風路徑");
-    await page
-      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
-      .click();
+    await page.getByRole("button", { name: "看更多", exact: true }).click();
     const followUp = "改找水庫水位 CSV 資料";
     let release = () => {};
     const hold = new Promise<void>((resolve) => {
@@ -385,7 +384,7 @@ async function verifyDescriptionContrast(button: Locator, background: string) {
 
 async function verifyCitationLines(page: Page) {
   const panel = overview(page);
-  await expect(panel.getByRole("link")).toHaveText(["1", "2", "2"]);
+  await expect(panel.getByRole("link")).toHaveText(["[1]", "[2]", "[2]"]);
   for (const { text } of citationSentences)
     await expect(panel).toContainText(text);
   const orphaned = await panel
@@ -456,9 +455,10 @@ async function verifyGlowContrast(page: Page) {
 async function verifyHomeBrand(page: Page, height: number) {
   const heading = page.getByRole("heading", { name: "depositar AI" });
   await verifyBrand(heading);
-  const subtitle = page.getByText("用一句話搜尋 depositar 的研究資料");
+  const subtitle = page.getByText("用一句話，在 depositar 找公開的研究資料");
   await expect(subtitle).toBeVisible();
-  await expect(brandLink(page.getByRole("banner"))).toBeVisible();
+  // The page shows its name once.
+  await expect(brandLink(page)).toHaveCount(0);
   const logo = heading.locator("img");
   await expect(logo).toBeVisible();
   await expect
@@ -506,6 +506,16 @@ async function verifyHomeBrand(page: Page, height: number) {
   return logoPath;
 }
 
+const accentColor = (page: Page) =>
+  page.locator("body").evaluate((body) => {
+    const swatch = document.createElement("span");
+    swatch.style.color = "var(--accent)";
+    body.append(swatch);
+    const { color } = getComputedStyle(swatch);
+    swatch.remove();
+    return color;
+  });
+
 async function verifyResultBrand(
   page: Page,
   logoPath: string,
@@ -520,11 +530,9 @@ async function verifyResultBrand(
     .getByRole("heading", { name: title })
     .getByRole("link");
   await expect(titleLink).toHaveCSS("text-decoration-line", "none");
-  await expect(titleLink).toHaveCSS("font-weight", "700");
-  const accent = await overview(page)
-    .getByRole("heading")
-    .evaluate((element) => getComputedStyle(element).color);
-  await expect(titleLink).toHaveCSS("color", accent);
+  // Lighter than a word of the search, which is bold.
+  await expect(titleLink).toHaveCSS("font-weight", "600");
+  await expect(titleLink).toHaveCSS("color", await accentColor(page));
   await titleLink.hover();
   await expect(titleLink).toHaveCSS("text-decoration-line", "underline");
   await page.mouse.move(0, 0);
@@ -543,7 +551,7 @@ async function verifyHeader(page: Page, hasConversation = false) {
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   await expect(reset).toHaveCount(hasConversation ? 1 : 0);
   const language = banner.getByRole("button", { name: "English", exact: true });
-  const controls = hasConversation ? [help, reset, language] : [help, language];
+  const controls = hasConversation ? [help, language, reset] : [help, language];
   await banner.evaluate((header) => header.scrollIntoView({ block: "start" }));
   const boxes = await Promise.all(
     controls.map(async (control) => {
@@ -571,6 +579,7 @@ async function verifyHeader(page: Page, hasConversation = false) {
   await expect(link).toHaveCSS("text-decoration-line", "underline");
   await verifyColorContrast(page);
   await page.mouse.move(0, 0);
+  if (!hasConversation) return;
   await help.press("Shift+Tab");
   const brand = brandLink(banner);
   await expect(brand).toBeFocused();
@@ -596,16 +605,8 @@ async function captureHeaderPanel(page: Page, prefix: string, width: number) {
   const ink = await page
     .locator("body")
     .evaluate((element) => getComputedStyle(element).color);
-  await expect(toggle).toHaveCSS("color", ink);
-  const accent = await toggle.evaluate((element) => {
-    const swatch = document.createElement("span");
-    swatch.style.color = "var(--accent)";
-    element.append(swatch);
-    const color = getComputedStyle(swatch).color;
-    swatch.remove();
-    return color;
-  });
-  await expect(toggle).toHaveCSS("border-top-color", accent);
+  await expect(toggle).toHaveCSS("color", await accentColor(page));
+  await expect(toggle).toHaveCSS("text-decoration-line", "underline");
   const language = page
     .getByRole("banner")
     .getByRole("button", { name: "English" });
@@ -680,7 +681,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(box).toBeFocused();
 
       await trigger.click();
-      await page.locator("section.examples button").first().click();
+      // On a phone, the open panel leaves only the upper edge free.
+      await page
+        .locator("section.examples button")
+        .first()
+        .click({ position: { x: 40, y: 6 } });
       await expect(consent).toBeHidden();
       await expect(box).toBeFocused();
       // An example of two lines makes the box higher.
@@ -698,6 +703,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(results).toBeVisible();
       await expect(page.locator(".overview-text")).toBeVisible();
       await page.evaluate(() => window.scrollTo(0, 0));
+      // A short summary keeps its place while the pointer is over the list.
+      await page.mouse.move(0, 0);
+      // On a phone, one line is left, and that isn't worth a move.
+      await expect(results.locator(".overview")).toHaveAttribute(
+        "data-reserved",
+        String(device === "mobile"),
+      );
       const resultPosition = await results.boundingBox();
       const followUpPosition = await composer.boundingBox();
       await trigger.click();
@@ -886,7 +898,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       try {
         expect((await request).postDataJSON().top_k).toBe(10);
         await expect(page.locator(".search-progress")).toContainText(
-          "等待時可以先寫下一個問題。",
+          "正在處理你的搜尋",
         );
         await expect(page.locator(".turn-announcement")).toContainText(
           "正在處理你的搜尋",
@@ -894,7 +906,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       } finally {
         release();
       }
-      await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
+      await expect(overview(page).getByRole("link")).toHaveText(["[1]", "[2]"]);
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       await verifyResultBrand(page, logoPath, device === "mobile");
@@ -903,12 +915,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(
         results.getByRole("group", { name: "這次的搜尋條件" }),
       ).toHaveCount(0);
-      await expect(
-        results.getByText("關於這次結果", { exact: true }),
-      ).toHaveCount(0);
-      const download = results
-        .locator(".result-note")
-        .getByText("下載清單", { exact: false });
+      await expect(results.getByText("關於這次結果")).toHaveCount(0);
+      const download = results.locator(".result-note").getByText("下載與分享");
       await expect(download).toHaveCount(1);
       const countBox = (await results.locator(".result-count").boundingBox())!;
       const downloadBox = (await download.boundingBox())!;
@@ -922,7 +930,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ),
       ).toBeLessThan(6);
       const weak = results.getByRole("button", {
-        name: "查看其他 3 筆可能相關的結果",
+        name: "看更多",
       });
       const weakBox = (await weak.boundingBox())!;
       const resultsBox = (await results.boundingBox())!;
@@ -932,16 +940,16 @@ for (const [device, viewport] of Object.entries(viewports)) {
       );
       await download.press("Enter");
       await expect(
-        results.getByRole("button", { name: "下載清單 CSV" }),
+        results.getByRole("button", { name: "下載清單（CSV）" }),
       ).toBeVisible();
       await expect(
-        results.getByRole("button", { name: "下載清單 JSON" }),
+        results.getByRole("button", { name: "下載清單（JSON）" }),
       ).toBeVisible();
       await verifyColorContrast(page);
       await download.press("Escape");
       await expect(download).toBeFocused();
       await expect(
-        results.getByRole("button", { name: "下載清單 CSV" }),
+        results.getByRole("button", { name: "下載清單（CSV）" }),
       ).toBeHidden();
       await download.blur();
       await verifyLayout(page, viewport.width);
@@ -1063,7 +1071,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await page.goto("/");
       await submit(page, "氣候觀測樣本");
-      const more = page.getByRole("button", { name: "載入更多結果" });
+      const more = page.getByRole("button", { name: "看更多結果" });
       await expect(more).toBeVisible();
       await verifyLayout(page, viewport.width);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -1075,13 +1083,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       await more.click();
       await expect(page.locator(".result-total").last()).toContainText(
-        "10 筆較相關",
+        "10 筆相關資料",
       );
       await expect(
         page.getByText("已載入更多結果", { exact: true }),
       ).toBeVisible();
       await expect(page.locator(".message.user")).toHaveText([
-        "你的搜尋氣候觀測樣本複製連結修改這個問題",
+        "你的搜尋氣候觀測樣本修改",
       ]);
       await expect(page.locator(".previous-results")).toHaveCount(0);
       await expect(page.locator(".result-card")).toHaveCount(20);
@@ -1101,32 +1109,24 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       const heading = page.getByRole("heading", { name: descriptionTitle });
       const card = page.getByRole("article").filter({ has: heading });
-      const button = card.getByRole("button", { name: /^(展開|收合)描述：/ });
-      const excerpt = card.getByText(longDescription, { exact: true });
-      const weak = page.getByRole("button", {
-        name: "查看其他 3 筆可能相關的結果",
+      const button = card.getByRole("button", {
+        name: `詳細資料：${descriptionTitle}`,
       });
+      const text = card.locator(".card-text", { hasText: longDescription });
       const clipped = () =>
-        excerpt.evaluate(
-          (element) => element.scrollHeight > element.clientHeight,
-        );
+        text.evaluate((element) => element.scrollHeight > element.clientHeight);
       await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expect(button).toHaveCSS("border-top-width", "0px");
-      for (const property of ["color", "font-size", "min-height"]) {
-        const value = await weak.evaluate(
-          (element, name) => getComputedStyle(element).getPropertyValue(name),
-          property,
-        );
-        await expect(button).toHaveCSS(property, value);
-      }
+      await expect(button).toHaveCSS("text-decoration-line", "underline");
+      await expect(button).toHaveCSS("font-size", "16px");
+      if (device === "mobile")
+        await expect(button).toHaveCSS("min-height", "44px");
       await expect(button).toHaveAttribute("aria-expanded", "false");
-      await expect(button).toHaveText("展開描述");
-      await expect(button).toHaveAccessibleName(
-        `展開描述：${descriptionTitle}`,
+      await expect(button).toHaveText("詳細資料▾");
+      const details = card.locator(
+        `[id="${await button.getAttribute("aria-controls")}"]`,
       );
-      const descriptionId = await button.getAttribute("aria-controls");
-      expect(descriptionId).toBeTruthy();
-      await expect(excerpt).toHaveAttribute("id", descriptionId!);
+      await expect(details).toBeHidden();
       expect(await clipped()).toBe(true);
       await verifyCitationLines(page);
       await page.mouse.move(0, 0);
@@ -1135,14 +1135,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       // The keyboard follows the card from top to bottom.
       await heading.getByRole("link").focus();
-      await page.keyboard.press("Tab");
-      const check = card.getByRole("link", { name: /^完整度說明：/ });
-      await expect(check).toBeFocused();
-      await page.keyboard.press("Tab");
-      const back = card.getByRole("link", { name: "回到 AI 摘要" });
-      await expect(back).toBeFocused();
-      await page.keyboard.press("Tab");
-      await expect(card.locator(".cite")).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(button).toBeFocused();
       await expect(button).toHaveCSS("outline-style", "solid");
@@ -1154,10 +1146,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       await page.keyboard.press("Enter");
       await expect(button).toHaveAttribute("aria-expanded", "true");
-      await expect(button).toHaveText("收合描述");
-      await expect(button).toHaveAccessibleName(
-        `收合描述：${descriptionTitle}`,
-      );
+      await expect(details).toBeVisible();
       await expect(button).toBeFocused();
       expect(await clipped()).toBe(false);
       await verifyDescriptionContrast(button, background);
@@ -1168,7 +1157,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(button).toBeFocused();
       expect(await clipped()).toBe(true);
       await button.hover();
-      await expect(button).toHaveCSS("text-decoration-line", "underline");
+      await expect(button).toHaveCSS("text-decoration-thickness", "2px");
       await verifyDescriptionContrast(button, background);
       await button.click();
       await expect(button).toHaveAttribute("aria-expanded", "true");
@@ -1181,13 +1170,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.goto("/");
       await submit(page, detailsQuery);
       const results = page.locator(".results").last();
-      await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
+      await expect(overview(page).getByRole("link")).toHaveText(["[1]", "[2]"]);
       await expect(results.locator(".result-total")).toContainText(
-        "2 筆較相關",
+        "2 筆相關資料",
       );
       await expect(results.locator(".result-card:visible")).toHaveCount(2);
       await expect(
-        results.getByRole("button", { name: "查看其他 3 筆可能相關的結果" }),
+        results.getByRole("button", { name: "看更多", exact: true }),
       ).toBeVisible();
       await expect(results.locator(".conditions")).toHaveCount(1);
       const applied = results.getByRole("group", { name: "這次的搜尋條件" });
@@ -1206,7 +1195,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       );
       const note = results.getByText(/偏好沒有當成篩選條件/);
       await expect(note).toBeHidden();
-      const about = results.getByText("關於這次結果", { exact: true });
+      const about = results.getByText("關於這次結果");
       await about.press("Enter");
       await expect(note).toBeVisible();
       await verifyLayout(page, viewport.width);
@@ -1222,7 +1211,7 @@ async function savedExport(page: Page) {
   await expect(summary).toBeVisible();
   await summary.click();
   const pending = page.waitForEvent("download");
-  await page.getByRole("button", { name: "下載清單 JSON" }).click();
+  await page.getByRole("button", { name: "下載清單（JSON）" }).click();
   const file = await pending;
   return JSON.parse(await readFile((await file.path())!, "utf8"));
 }

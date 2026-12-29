@@ -51,7 +51,9 @@ export function SearchAccess({
           {status === "maintenance" ? maintenance : messages.accessUnavailable}
           {sendWhenReady && " " + messages.accessNotSent}
         </span>
-        <button onClick={recheck}>{messages.accessRecheck}</button>
+        <button className="pill" onClick={recheck}>
+          {messages.accessRecheck}
+        </button>
       </div>
     );
   if (phase === "automatic" || phase === "leaving")
@@ -64,10 +66,12 @@ export function SearchAccess({
     return (
       <div className="state-notice error access-unavailable" role="alert">
         <span>{messages.verificationDraftUnavailable}</span>
-        <button onClick={confirmVerification}>
+        <button className="pill" onClick={confirmVerification}>
           {messages.verificationContinue}
         </button>
-        <button onClick={cancelVerification}>{messages.cancel}</button>
+        <button className="text-action" onClick={cancelVerification}>
+          {messages.cancel}
+        </button>
       </div>
     );
   if (status === "verify" || phase === "required")
@@ -79,7 +83,7 @@ export function SearchAccess({
             ? messages.verificationInterrupted
             : messages.verificationFailed}
         </span>
-        <button onClick={retryVerification}>
+        <button className="pill" onClick={retryVerification}>
           {messages.verificationRetry}
         </button>
       </div>
@@ -160,15 +164,20 @@ export function SiteNoticeBanner({
         {clipped && (
           <button
             type="button"
+            className="text-action"
             aria-expanded={expanded}
             aria-controls={textId}
             onClick={() => setExpanded(!expanded)}
           >
             {expanded ? messages.noticeLess : messages.noticeMore}
+            <span className="disclosure-caret" aria-hidden="true">
+              ▾
+            </span>
           </button>
         )}
         <button
           type="button"
+          className="text-action"
           aria-label={messages.noticeDismiss}
           onClick={() => {
             try {
@@ -180,7 +189,7 @@ export function SiteNoticeBanner({
             onDismiss();
           }}
         >
-          ×
+          {messages.close}
         </button>
       </div>
     </aside>

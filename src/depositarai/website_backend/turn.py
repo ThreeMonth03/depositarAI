@@ -82,9 +82,12 @@ def _commit(
     turn: TurnRequest | ConditionEditRequest,
 ):
     query = turn.query
-    # A withdrawn shared search saves nothing that could be opened again.
+    # Remove after 2027-03-31: older pages can still open a text count
+    # from contract 39 or a site's own flow.
     session.pending_count = (
-        result.count_selection if session.deletion_status == "none" else None
+        result.count_selection
+        if session.deletion_status == "none" and result.search is None
+        else None
     )
     session.previous_answer = result.answer and PreviousAnswer(
         message=query, agent=result.answer.agent
@@ -99,13 +102,17 @@ def _commit(
     if committed:
         session.state = result.state
         session.retrieval_text = result.retrieval_text
-        session.message = turn.message
+        # A replay of a count uses its saved scope, just like a restore.
+        session.message = None if result.is_catalog_count else turn.message
     session.advance_turn()
     if committed and result.search is not None:
         session.remember_search(
-            turn.count_selection
-            if isinstance(turn, ConditionEditRequest)
-            else None
+            result.count_selection
+            or (
+                turn.count_selection
+                if isinstance(turn, ConditionEditRequest)
+                else None
+            )
         )
     _commit_results(session, result, query)
 
@@ -281,7 +288,7 @@ async def send_turn_and_update_session(
 def _project_result(session: Session, result: TurnResponse):
     """Keep private plans in the trace and expose the kind of text reply."""
     projected = result.model_dump(exclude=TRACE_ONLY)
-    if result.is_catalog_count:
+    if result.is_catalog_count and result.search is None:
         projected["catalog_count"] = True
         if session.pending_count:
             projected["count_version"] = session.version

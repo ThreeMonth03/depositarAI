@@ -179,7 +179,7 @@ results worse, but it never changes the topic or the conditions that the visitor
 
 A dataset is relevant if its score passes two limits: a fixed one, and one relative to
 the best score of this search. The constants `CALIBRATED_RELEVANCE_FLOOR` and
-`RELEVANCE_MARGIN` in [schemas.py] set them. We measured them only with the datasets of
+`RELEVANCE_MARGIN` in [relevance.py] set them. We measured them only with the datasets of
 depositar, so [judge the results](quality.md#judge-results) if you search another catalog.
 
 One dataset can be relevant with a lower score, and then it stands first. There are two cases:
@@ -211,9 +211,9 @@ were no scores.
 Two programs do this. The search API sorts by the scores and counts scores that are almost
 equal as the same. The website server then makes the groups above.
 
-## Load more
+## Show more results
 
-"Load more results" repeats the search with the same words and conditions and asks for
+"Show more results" repeats the search with the same words and conditions and asks for
 more cards. The cards on the page keep their order, and the new ones follow. There are two
 exceptions:
 
@@ -280,11 +280,11 @@ There is no summary at all if no dataset is relevant, if the model takes longer 
 | How years are read from titles and file names | [coverage.py] | Build a new catalog. |
 | When a period or a format fits | [predicates.py] | Build a new catalog. |
 | How the lists are joined | [pipeline.py] | [Measure the results](quality.md). |
-| What counts as relevant | [schemas.py] | Measure the results. A new version of the reranker needs new limits. |
+| What counts as relevant | [relevance.py] | Measure the results. A new version of the reranker needs new limits. |
 | In which order the cards stand | `ordered_rows` in [ranking.py], then `as_shown` in [website turn.py] | `make test TESTS="tests/api/retrieval tests/website_backend/test_website.py"` |
 | What the summary says | [ask.py], [sentences.py] | `make test TESTS=tests/api/conversation/test_overview.py`, then read real summaries. |
 
-[schemas.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/schemas.py
+[relevance.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/relevance.py
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py
 [website turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py
 [pipeline.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py

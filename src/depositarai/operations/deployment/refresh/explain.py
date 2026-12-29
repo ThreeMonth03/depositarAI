@@ -40,7 +40,7 @@ _ADVICE = {
     "candidate": "The joined list was full.",
     "ranking": "Other datasets ranked higher.",
     "newest": "Outside the newest results. Narrow the search.",
-    "page": "Beyond the page. Try Load more results.",
+    "page": "Beyond the page. Try Show more results.",
     "shown": "Shown. No change needed.",
     "unconfirmed": "Unconfirmed. Check the publisher's metadata.",
     "weaker": "Weaker match. Show weaker matches.",
@@ -109,7 +109,9 @@ def _message(report: dict[str, Any]):
             why = "The site couldn't count this and asked for other words."
         return f"No search ran ({outcome}). {why}"
     prefix = ""
-    if report.get("plain") is True:
+    if outcome == "catalog_count":
+        prefix = _WITHOUT_SEARCH[outcome] + " "
+    elif report.get("plain") is True:
         prefix = "Plain search. "
     elif report.get("fallback") is True:
         prefix = "Reranking failed. "

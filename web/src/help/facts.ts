@@ -9,6 +9,8 @@ export type HelpFacts = {
   literal?: boolean;
   example?: string;
   usesTaiwan: boolean;
+  /** Whether a search is open in this tab. */
+  hasSearch?: boolean;
   /** The day that a search takes as today, already written as a date. */
   clock?: string;
   /** How many questions a visitor has. The private entry counts none. */
@@ -16,24 +18,24 @@ export type HelpFacts = {
 };
 
 /** The sections of Help in their order. The texts come from one language. */
-export const helpPage = (
-  texts: typeof zhTW,
-  { site, literal, example, usesTaiwan, clock, allowance }: HelpFacts,
-): PageGroup[] => [
-  {
-    label: texts.labels.find,
-    sections: [
-      texts.usage(example, literal),
-      ...(literal ? [] : [texts.conditions(usesTaiwan, clock)]),
-      texts.noResults(site, literal),
-      ...(literal ? [] : [texts.contents]),
-      texts.summary,
-      texts.results(literal),
-      texts.searchLimits(allowance),
-    ],
-  },
-  { label: texts.labels.catalog, sections: [texts.catalog(site)] },
-];
+export const helpPage = (texts: typeof zhTW, facts: HelpFacts): PageGroup[] => {
+  const { site, literal, usesTaiwan, clock, allowance } = facts;
+  return [
+    {
+      label: texts.labels.find,
+      sections: [
+        texts.usage(facts),
+        ...(literal ? [] : [texts.conditions(usesTaiwan, clock)]),
+        texts.noResults(site, literal),
+        ...(literal ? [] : [texts.contents]),
+        texts.summary,
+        texts.results(literal),
+        texts.searchLimits(allowance),
+      ],
+    },
+    { label: texts.labels.catalog, sections: [texts.catalog(site)] },
+  ];
+};
 
 /** Leave out what Help says about the parts that this site lacks. */
 export const helpFor = (

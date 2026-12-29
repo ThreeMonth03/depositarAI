@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { expectEnglish, switchToChinese } from "./english-fixture";
 
@@ -64,6 +64,41 @@ const languages = {
   },
 };
 
+/** The home page shows its name below, not in the header. */
+async function linkBeforeActions(page: Page, path: string, locale: string) {
+  const home = page.getByRole("banner").locator(".brand-mark");
+  if (path === "/") {
+    await expect(home).toHaveCount(0);
+    return page.locator(".skip-search");
+  }
+  await expect(home).toHaveAttribute("href", `/?lang=${locale}`);
+  return home;
+}
+
+/** They stand on one line, look the same and follow each other by Tab. */
+async function checkHeaderLinks(
+  page: Page,
+  links: Locator,
+  position: { y: number; height: number },
+) {
+  for (const link of await links.all()) {
+    const box = (await link.boundingBox())!;
+    expect(
+      Math.abs(box.y + box.height / 2 - position.y - position.height / 2),
+    ).toBeLessThanOrEqual(1);
+    expect(box.height).toBe(44);
+    await expect(link).toHaveCSS("border-width", "0px");
+    await expect(link).toHaveCSS("text-decoration-line", "underline");
+    await expect(link).toHaveCSS("text-decoration-thickness", "1px");
+    await expect(link).toBeFocused();
+    await expect(link).toHaveCSS("outline-style", "solid");
+    await expect(link).toHaveCSS("outline-width", "2px");
+    await link.hover();
+    await expect(link).toHaveCSS("text-decoration-thickness", "2px");
+    await page.keyboard.press("Tab");
+  }
+}
+
 for (const [device, viewport] of Object.entries(sizes)) {
   for (const [locale, copy] of Object.entries(languages)) {
     test(`header, footer and privacy name on ${device} in ${locale}`, async ({
@@ -117,10 +152,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
         );
         await expect(external).toHaveAttribute("target", "_blank");
         await expect(external).toHaveAttribute("rel", "noopener noreferrer");
-        await expect(header.getByRole("link").first()).toHaveAttribute(
-          "href",
-          `/?lang=${locale}`,
-        );
+        const before = await linkBeforeActions(page, path, locale);
         await expect(
           page.getByRole("button", { name: copy.language, exact: true }),
         ).toHaveCount(1);
@@ -131,47 +163,16 @@ for (const [device, viewport] of Object.entries(sizes)) {
             header.getByRole("link", { name: copy.back }),
           ).toHaveAttribute("href", `/?lang=${locale}`);
         }
-        const pills = header.locator(
+        const links = header.locator(
           ".header-actions > :is(a, button), .header-actions > details > summary",
         );
-        await expect(pills).toHaveCount(path === "/" ? 3 : 2);
-        const border = await language.evaluate((pill) => {
-          const style = getComputedStyle(pill);
-          return [
-            style.borderColor,
-            style.paddingInline,
-            style.backgroundColor,
-          ];
-        });
-        expect(border[0]).not.toBe("rgba(0, 0, 0, 0)");
-        await language.hover();
-        const hoverColor = await language.evaluate(
-          (pill) => getComputedStyle(pill).backgroundColor,
-        );
-        expect(hoverColor).not.toBe(border[2]);
-        await header.getByRole("link").first().press("Tab");
+        await expect(links).toHaveCount(path === "/" ? 3 : 2);
+        await before.press("Tab");
         const position = (await language.boundingBox())!;
         searchPosition ??= position;
         expect(Math.abs(position.x - searchPosition.x)).toBeLessThanOrEqual(2);
         expect(Math.abs(position.y - searchPosition.y)).toBeLessThanOrEqual(2);
-        for (const pill of await pills.all()) {
-          const box = (await pill.boundingBox())!;
-          expect(
-            Math.abs(box.y + box.height / 2 - position.y - position.height / 2),
-          ).toBeLessThanOrEqual(1);
-          expect(box.height).toBe(44);
-          await expect(pill).toHaveCSS("border-width", "1px");
-          await expect(pill).toHaveCSS("border-style", "solid");
-          await expect(pill).toHaveCSS("border-color", border[0]);
-          await expect(pill).toHaveCSS("border-radius", "999px");
-          await expect(pill).toHaveCSS("padding-inline", border[1]);
-          await expect(pill).toBeFocused();
-          await expect(pill).toHaveCSS("outline-style", "solid");
-          await expect(pill).toHaveCSS("outline-width", "2px");
-          await pill.hover();
-          await expect(pill).toHaveCSS("background-color", hoverColor);
-          await page.keyboard.press("Tab");
-        }
+        await checkHeaderLinks(page, links, position);
 
         if (path === "/") {
           await trigger.press("Enter");
@@ -235,30 +236,18 @@ for (const [device, viewport] of Object.entries(sizes)) {
       for (const tab of await page.locator(".page-tabs a").all()) {
         await tab.click();
         const group = new URL(page.url()).hash.slice(1);
-        const inspect = async (state: string, unchanged?: string[]) => {
-          expect(
-            await page.evaluate(() => document.documentElement.scrollWidth),
-          ).toBe(viewport.width);
-          const ids =
-            unchanged ??
-            (await new AxeBuilder({ page }).analyze()).violations.map(
-              ({ id }) => id,
-            );
-          expect(ids).toEqual([]);
-          if (locale === "en") await expectEnglish(page, "Data and privacy");
-          await page.screenshot({
-            path: `test-results/ui-preview/privacy-${group}-${state}-${device}-${locale}.png`,
-            fullPage: true,
-          });
-          return ids;
-        };
-        const closed = await inspect("closed");
-        const details = await page
-          .locator(".page-details > summary:visible")
-          .all();
-        for (const summary of details) await summary.click();
-        // Keep both previews, even for a group with nothing to open.
-        await inspect("open", details.length ? undefined : closed);
+        // Nothing on the page has to be opened first.
+        await expect(page.locator(".page-card details")).toHaveCount(0);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(viewport.width);
+        const { violations } = await new AxeBuilder({ page }).analyze();
+        expect(violations.map(({ id }) => id)).toEqual([]);
+        if (locale === "en") await expectEnglish(page, "Data and privacy");
+        await page.screenshot({
+          path: `test-results/ui-preview/privacy-${group}-${device}-${locale}.png`,
+          fullPage: true,
+        });
       }
       expect(offOrigin).toEqual([]);
       expect(apiRequests).toEqual([]);

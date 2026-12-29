@@ -4,7 +4,6 @@ import type { Messages } from "./locale-zh-tw";
 export function rowMeaning(
   file: CsvResourceContext,
   descriptions: { name: string; text: string }[] | undefined,
-  m: Messages,
 ) {
   const sentence = file.one_row;
   if (!sentence) return "";
@@ -14,15 +13,15 @@ export function rowMeaning(
     )
   )
     return "";
-  return m.oneRow(sentence);
+  return sentence;
 }
 
 export function firstNames(file: CsvResourceContext, m: Messages) {
-  const { columns, csv_layout } = file;
+  const { columns, csv_layout: layout } = file;
   const first = columns.slice(0, 3);
-  const preview = m.columnNames + first.join(m.listSeparator);
-  const rest = (csv_layout?.column_count ?? columns.length) - first.length;
-  return rest ? m.moreColumns(preview, String(rest)) : preview;
+  const total = layout?.column_count ?? columns.length;
+  const end = total > first.length ? "…" : "";
+  return m.columnNames + first.join(m.listSeparator) + end;
 }
 
 export function matchingHeadings(file: CsvResourceContext, m: Messages) {

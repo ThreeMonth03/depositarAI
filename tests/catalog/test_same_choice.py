@@ -42,6 +42,28 @@ DATASETS: dict[str, dict[str, Any]] = {
     "a wrong order in a year": period("2024-10", "2024-02"),
     "an unreadable end": period("2024", "bad"),
     "nothing": {},
+    "named": {
+        "organization": {"title": "Water Office"},
+        "license_id": "cc-by",
+        "license_title": "Attribution",
+        "language": ["eng", "zho"],
+        "data_type": ["table"],
+    },
+    "another": {
+        "organization": {"title": "River Office"},
+        "license_id": "cc-zero",
+        "language": ["eng"],
+        "data_type": ["map"],
+    },
+    "unspecified": {
+        "license_id": "notspecified",
+        "license_title": "Not specified",
+    },
+    "blank": {
+        "organization": {"title": " "},
+        "license_id": " ",
+        "license_title": "Not specified",
+    },
     "a year in the title": {"title": "113年度雨量"},
     "two years in the title": {"title": "108–109年度雨量"},
     "a distant file": {
@@ -165,8 +187,47 @@ def test_both_choose_the_same_formats(choices: Any, name: str):
 
 
 @pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("licence", "cc-by"),
+        ("publisher", "Water Office"),
+        ("language", "zho"),
+        ("data_type", "table"),
+    ],
+)
+def test_both_choose_the_same_labels(choices: Any, field: str, value: str):
+    wanted = {"mode": "any", "include": [value], "exclude": []}
+    assert offline(choices, **{field: value}) == page(
+        choices, **{field: wanted}
+    )
+
+
+def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
+    *_, program = choices
+    by_licence = program["search_datasets"](
+        licence="cc-by", include_uncertain=True
+    )
+    assert by_licence["uncertain_by_reason"] == {
+        "licence_missing": len(DATASETS) - 2
+    }
+    result = program["search_datasets"](
+        publisher="Water Office", licence="cc-by", include_uncertain=True
+    )
+    assert result["matched"] == 1
+    assert result["uncertain"] == 0
+    assert result["uncertain_by_reason"] == {}
+
+
+@pytest.mark.parametrize(
     ("filters", "name", "state"),
     [
+        ({"licence": "cc-by"}, "unspecified", "unknown"),
+        ({"licence": "cc-by"}, "blank", "unknown"),
+        ({"licence": "cc-by"}, "nothing", "unknown"),
+        ({"publisher": "Water Office"}, "nothing", "outside"),
+        ({"publisher": "Water Office"}, "blank", "outside"),
+        ({"language": "zho"}, "nothing", "unknown"),
+        ({"data_type": "table"}, "nothing", "outside"),
         ({"year": 2023}, "a year in the title", "unknown"),
         ({"year": 2023}, "two years in the title", "unknown"),
         ({"year": 2024}, "two years in the title", "outside"),
@@ -196,6 +257,14 @@ def test_the_offline_program_gives_the_answer_of_the_page(
 ):
     """Hold on to the answers, so that both can't be wrong together."""
     assert offline(choices, **filters)[name] == state
+
+
+def test_only_a_complete_period_can_come_from_the_title(choices: Any):
+    _, names, program = choices
+    _, _, items = program["read_catalog"]()
+    assert {
+        names[item["id"]] for item in items if program["from_title"](item)
+    } == {"a year in the title", "two years in the title", "a distant file"}
 
 
 def test_each_file_has_its_own_formats(choices: Any):

@@ -24,7 +24,7 @@ import type { Texts } from "./outline";
 import type { Work } from "./parts";
 import {
   DeletionOnRequest,
-  Details,
+  EntryCookies,
   List,
   Mail,
   monitoringPeriods,
@@ -73,16 +73,20 @@ const records = (facts: Facts) => ({
 
 function account(facts: Facts) {
   const { features } = facts;
+  // The records of a literal search don't have the words that were typed.
+  const typed = features.literal_search
+    ? ""
+    : "如果你在提問中輸入 IP 位址，紀錄會保留原文。";
   const recorded = `我們會記錄你的${features.literal_search ? "搜尋" : "提問"}、調整的條件、${features.ai_summary ? "AI 摘要的處理情形、" : ""}點選的資料集和回饋，用來改善搜尋品質。`;
   return (
     <RecordsAndAddresses
       facts={facts}
       recorded={recorded}
-      withoutAddresses="紀錄不包含帳號或 IP 位址。"
+      withoutAddresses={`紀錄不包含帳號，也不包含你連線時的 IP 位址。${typed}`}
       withAddresses={
         <>
           紀錄不包含帳號，但可以透過連線紀錄查到 IP 位址，請參閱
-          <a href="#connection">IP 位址與 Cookie</a>。
+          <a href="#connection">{addressTitle(facts)}</a>。
         </>
       }
     />
@@ -178,17 +182,20 @@ const unknownPeriod = (contact: Facts["operator"]) =>
 const unknownService = ({ operator: contact }: Pick<Facts, "operator">) =>
   unknown("提問是否會傳送給外部的 AI 服務", contact);
 
+const addressTitle = ({ features }: Facts) =>
+  features.public_entry ? "IP 位址與 Cookie" : "IP 位址";
+
 const connection = (facts: Facts) => ({
   id: "connection",
-  heading: "IP 位址與 Cookie",
+  heading: addressTitle(facts),
   content: (
     <>
       {addressUse(facts)}
-      <p data-promise="cookies-for-access">
+      <EntryCookies features={facts.features}>
         Cookie
         用於排除自動程式、計算提問次數、防止他人開啟你的搜尋，以及記住你從哪一頁連到本網站，最長保留{" "}
         <Limit name="passHours" />。
-      </p>
+      </EntryCookies>
     </>
   ),
 });
@@ -482,37 +489,66 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
         時，網站會各新增一筆紀錄，用來分析搜尋品質。
       </p>
       {!features.literal_search && masked(keepsOriginals)}
-      <Details label="記錄的欄位和存放方式">
-        <Table
-          head={["時機", "記錄的欄位"]}
-          rows={[
-            [
-              features.literal_search ? "搜尋或調整條件" : "提問或調整條件",
-              features.literal_search
-                ? "時間、條件、結果、處理時間、狀態和編號"
-                : "時間；輸入的是文字還是條件；遮蔽後的提問和套用的條件；提問是否在服務範圍內，以及你是否選擇仍要搜尋；網站的處理方式和原因；列出的資料集、順序和相關結果的筆數；各步驟和整次處理的時間；呼叫各模型的次數、等待時間，以及再次請模型規劃搜尋的原因；結果狀態、原因和 HTTP 狀態碼；請求、搜尋和回合的編號",
-            ],
-            ...ifSummarized({ features }, [
-              "頁面要求產生 AI 摘要",
-              "時間；請求、搜尋和回合的編號；是否顯示了摘要，以及沒有顯示的原因；摘要中保留、改用目錄資訊和刪去的句數，以及各自的原因",
-            ]),
-            [
-              "點選結果或給予回饋",
-              `時間；點選結果、評價${features.literal_search ? "結果" : "回答"}是否有幫助，或標示結果不相關；請求、搜尋和回合的編號；資料集和排名；變更回饋時，原本的選項`,
-            ],
-          ]}
-        />
-        <p>
-          紀錄{days !== null && "先"}寫入{logFileLink}
-          {days !== null && "，再集中保存在私有的日誌系統 Loki"}
-          {days && (
-            <>
-              ，期限為 <Period of="questions" days={days.questions} exact />
-            </>
-          )}
-          。未能寫入的紀錄只計算筆數。
-        </p>
-      </Details>
+      <h3>記錄的欄位和存放方式</h3>
+      <Table
+        head={["時機", "記錄的欄位"]}
+        rows={[
+          [
+            features.literal_search ? "搜尋或調整條件" : "提問或調整條件",
+            features.literal_search ? (
+              "時間、條件、結果、處理時間、狀態和編號"
+            ) : (
+              <List
+                items={[
+                  "時間",
+                  "輸入的是文字還是條件",
+                  "遮蔽後的提問和套用的條件",
+                  "提問是否在服務範圍內，以及你是否選擇仍要搜尋",
+                  "網站的處理方式和原因",
+                  "列出的資料集、順序和相關結果的筆數",
+                  "各步驟和整次處理的時間",
+                  "呼叫各模型的次數、等待時間，以及再次請模型規劃搜尋的原因",
+                  "結果狀態、原因和 HTTP 狀態碼",
+                  "請求、搜尋和回合的編號",
+                ]}
+              />
+            ),
+          ],
+          ...ifSummarized({ features }, [
+            "頁面要求產生 AI 摘要",
+            <List
+              items={[
+                "時間",
+                "請求、搜尋和回合的編號",
+                "是否顯示了摘要，以及沒有顯示的原因",
+                "摘要中保留、改用目錄資訊和刪去的句數，以及各自的原因",
+              ]}
+            />,
+          ]),
+          [
+            "點選結果或給予回饋",
+            <List
+              items={[
+                "時間",
+                `點選結果、評價${features.literal_search ? "結果" : "回答"}是否有幫助，或標示結果不相關`,
+                "請求、搜尋和回合的編號",
+                "資料集和排名",
+                "變更回饋時，原本的選項",
+              ]}
+            />,
+          ],
+        ]}
+      />
+      <p>
+        紀錄{days !== null && "先"}寫入{logFileLink}
+        {days !== null && "，再集中保存在私有的日誌系統 Loki"}
+        {days && (
+          <>
+            ，期限為 <Period of="questions" days={days.questions} exact />
+          </>
+        )}
+        。未能寫入的紀錄只計算筆數。
+      </p>
     </>
   ),
 });
@@ -561,26 +597,24 @@ const activeSearch = ({ features }: Facts) => ({
         已完成的回覆最多保留 <Limit name="replyMinutes" />
         ，並且不會超過搜尋的保存期間。
       </p>
-      <Details label="伺服器的存放方式">
-        <p>
-          伺服器也會暫存搜尋的編號
-          {features.sharing && "，以及你是否同意提供紀錄"}。
-          {features.public_entry &&
-            "另有訪客代碼和網路代碼，用來限制同時進行的搜尋數量。"}
-          只有你自己的瀏覽器可以取用你的搜尋。
-        </p>
-        <p>
-          {features.sharing
-            ? "如果你自願提供搜尋紀錄，網站會將這次搜尋暫存在記憶體中，直到搜尋到期或網站重新啟動。其他搜尋則暫存在不對外開放的 Redis 資料庫中。"
-            : "你的搜尋暫存在不對外開放的 Redis 資料庫中。"}
-          {!features.literal_search &&
-            "搜尋 API 也會在記憶體中暫存譯文和評分。"}
-        </p>
-        <p>
-          Redis
-          在磁碟上另有一份檔案，正常運作時每小時重寫一次，並清除已到期的資料。
-        </p>
-      </Details>
+      <h3>伺服器的存放方式</h3>
+      <p>
+        伺服器也會暫存搜尋的編號
+        {features.sharing && "，以及你是否同意提供紀錄"}。
+        {features.public_entry &&
+          "另有訪客代碼和網路代碼，用來限制同時進行的搜尋數量。"}
+        只有你自己的瀏覽器可以取用你的搜尋。
+      </p>
+      <p>
+        {features.sharing
+          ? "如果你自願提供搜尋紀錄，網站會將這次搜尋暫存在記憶體中，直到搜尋到期或網站重新啟動。其他搜尋則暫存在不對外開放的 Redis 資料庫中。"
+          : "你的搜尋暫存在不對外開放的 Redis 資料庫中。"}
+        {!features.literal_search && "搜尋 API 也會在記憶體中暫存譯文和評分。"}
+      </p>
+      <p>
+        Redis
+        在磁碟上另有一份檔案，正常運作時每小時重寫一次，並清除已到期的資料。
+      </p>
     </>
   ),
 });
@@ -625,18 +659,17 @@ const quotas = () => ({
         為了讓所有訪客都能使用，網站會分別計算每位訪客、每個網路和整個網站的提問次數，以及開始新搜尋的次數。每種次數有固定的計算期間，期間結束後隨即失效。你的上限列於
         <a href={siteHref("/help#limits")}>使用說明</a>。
       </p>
-      <Details label="計算方式">
-        <p data-promise="counters-without-address">
-          網站以訪客 Cookie
-          辨認同一位訪客。計數只使用訪客代碼、網路代碼和計算期間，不包含 IP
-          位址。網路代碼由 IP 位址的前段和金鑰算出：IPv4 取前 24 位元，IPv6 取前
-          48 位元。
-        </p>
-        <p>
-          計數存放在入口專用的 Redis
-          資料庫。它在磁碟上的檔案約每小時重寫一次，並清除已到期的計數。
-        </p>
-      </Details>
+      <h3>計算方式</h3>
+      <p data-promise="counters-without-address">
+        網站以訪客 Cookie
+        辨認同一位訪客。計數只使用訪客代碼、網路代碼和計算期間，不包含 IP
+        位址。網路代碼由 IP 位址的前段和金鑰算出：IPv4 取前 24 位元，IPv6 取前
+        48 位元。
+      </p>
+      <p>
+        計數存放在入口專用的 Redis
+        資料庫。它在磁碟上的檔案約每小時重寫一次，並清除已到期的計數。
+      </p>
     </>
   ),
 });
@@ -660,33 +693,32 @@ const accessLogs = ({ keepsAddresses, accessKept, days, features }: Facts) => ({
           紀錄不包含完整網址、提問和 Cookie。
         </p>
       )}
-      <Details label="記錄的欄位和保存範圍">
+      <h3>記錄的欄位和保存範圍</h3>
+      <p>
+        所有紀錄都有請求編號、HTTP
+        狀態碼和處理時間。依服務不同，還有事件類型和網站功能的類別，或 HTTP
+        方法。
+        {features.public_entry && (
+          <>
+            部分紀錄另有網路代碼、抽樣計數、封鎖標記，或請求轉送到其他服務時的編號。網路代碼的算法與提問次數相同，但金鑰每{" "}
+            <Limit name="sourceKeyHours" />
+            更換。
+          </>
+        )}
+      </p>
+      {accessKept && (
         <p>
-          所有紀錄都有請求編號、HTTP
-          狀態碼和處理時間。依服務不同，還有事件類型和網站功能的類別，或 HTTP
-          方法。
-          {features.public_entry && (
+          集中保存在 Loki
+          的，只有請求速度過快、超過次數上限、驗證失敗、其他服務發生錯誤和異常流量的紀錄
+          {keepsAddresses && "，以及上述包含 IP 位址的紀錄"}
+          {days && (
             <>
-              部分紀錄另有網路代碼、抽樣計數、封鎖標記，或請求轉送到其他服務時的編號。網路代碼的算法與提問次數相同，但金鑰每{" "}
-              <Limit name="sourceKeyHours" />
-              更換。
+              ，期限為 <Period of="access" days={days.access} exact />
             </>
           )}
+          。
         </p>
-        {accessKept && (
-          <p>
-            集中保存在 Loki
-            的，只有請求速度過快、超過次數上限、驗證失敗、其他服務發生錯誤和異常流量的紀錄
-            {keepsAddresses && "，以及上述包含 IP 位址的紀錄"}
-            {days && (
-              <>
-                ，期限為 <Period of="access" days={days.access} exact />
-              </>
-            )}
-            。
-          </p>
-        )}
-      </Details>
+      )}
     </>
   ),
 });
@@ -701,23 +733,22 @@ const abuse = {
         <Limit name="abuseBlockMinutes" />
         。重複送出相同的提問只會留下紀錄，不會封鎖。
       </p>
-      <Details label="辨識、計數和記錄方式">
-        <p>
-          網站的入口在記憶體中使用完整的 IP
-          位址，限制同時連線數和請求速度。封鎖則以 IP 位址加上驗證編號或通行
-          Cookie
-          的雜湊值辨認，因此不影響同一個網路的其他訪客。比對重複的提問時，網站會先將提問整理成統一的寫法，再換算成有金鑰的短期代碼。
-        </p>
-        <p data-promise="blocks-only-in-memory">
-          計數和封鎖狀態只存放在記憶體。異常計數最長{" "}
-          <Limit name="abuseCountMinutes" />
-          ，抽樣計數 <Limit name="abuseSampleMinutes" />。
-        </p>
-        <p>
-          封鎖和重複的提問會留下紀錄，包含觸發的規則、請求編號、由完整 IP
-          位址和金鑰算出的短期代碼，以及封鎖秒數。速度過快、超過上限或遭封鎖的請求只抽樣記錄。這些紀錄的期限與連線紀錄相同。
-        </p>
-      </Details>
+      <h3>辨識、計數和記錄方式</h3>
+      <p>
+        網站的入口在記憶體中使用完整的 IP
+        位址，限制同時連線數和請求速度。封鎖則以 IP 位址加上驗證編號或通行
+        Cookie
+        的雜湊值辨認，因此不影響同一個網路的其他訪客。比對重複的提問時，網站會先將提問整理成統一的寫法，再換算成有金鑰的短期代碼。
+      </p>
+      <p data-promise="blocks-only-in-memory">
+        計數和封鎖狀態只存放在記憶體。異常計數最長{" "}
+        <Limit name="abuseCountMinutes" />
+        ，抽樣計數 <Limit name="abuseSampleMinutes" />。
+      </p>
+      <p>
+        封鎖和重複的提問會留下紀錄，包含觸發的規則、請求編號、由完整 IP
+        位址和金鑰算出的短期代碼，以及封鎖秒數。速度過快、超過上限或遭封鎖的請求只抽樣記錄。這些紀錄的期限與連線紀錄相同。
+      </p>
     </>
   ),
 };
@@ -753,28 +784,26 @@ const metrics = ({ days, features }: Facts) => ({
         網站會統計提問次數、處理時間、點選和回饋等數字，用來掌握運作情形。統計不包含提問、IP
         位址和訪客代碼。
       </p>
-      <Details label="統計項目和保存期限">
-        <p>
-          統計項目還有結果狀態、
-          {!features.literal_search &&
-            "各類拒絕、請你補充說明的次數、後續提問、"}
-          沒有結果或只有較不相關結果的比例、套用的地理條件，以及未能寫入的紀錄。
-          {features.ai_summary && "AI 摘要的次數會依結果統計。"}
-          {!features.literal_search && "再次詢問語言模型的次數會依原因統計。"}
-          {features.public_entry &&
-            "人機驗證、入口拒絕、暫時封鎖、錯誤和異常流量，也各有請求和事件的總數。"}
-        </p>
-        <p>
-          統計保存在私有的監控系統 Prometheus
-          {days && (
-            <>
-              ，期限為 <Period of="metrics" days={days.metrics} exact />
-            </>
-          )}
-          。監控儀表板上的事件註記最多保留 <Limit name="dashboardNoteDays" />
-          ，警示通知紀錄保留 <Limit name="alarmRecordDays" />。
-        </p>
-      </Details>
+      <h3>統計項目和保存期限</h3>
+      <p>
+        統計項目還有結果狀態、
+        {!features.literal_search && "各類拒絕、請你補充說明的次數、後續提問、"}
+        沒有結果或只有較不相關結果的比例、套用的地理條件，以及未能寫入的紀錄。
+        {features.ai_summary && "AI 摘要的次數會依結果統計。"}
+        {!features.literal_search && "再次詢問語言模型的次數會依原因統計。"}
+        {features.public_entry &&
+          "人機驗證、入口拒絕、暫時封鎖、錯誤和異常流量，也各有請求和事件的總數。"}
+      </p>
+      <p>
+        統計保存在私有的監控系統 Prometheus
+        {days && (
+          <>
+            ，期限為 <Period of="metrics" days={days.metrics} exact />
+          </>
+        )}
+        。監控儀表板上的事件註記最多保留 <Limit name="dashboardNoteDays" />
+        ，警示通知紀錄保留 <Limit name="alarmRecordDays" />。
+      </p>
     </>
   ),
 });

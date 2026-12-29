@@ -29,6 +29,7 @@ export function AgentChoice({
         <button
           key={name}
           type="button"
+          className="pill"
           aria-pressed={name === chosen}
           disabled={disabled}
           onClick={() => {
@@ -68,8 +69,13 @@ function ToolResult({ display }: { display: Answer["displays"][number] }) {
         {display.items.map(({ text, note, url }, index) => (
           <li key={index}>
             {url ? (
-              <a href={url} target="_blank" rel="noopener noreferrer">
-                {text}
+              <a
+                className="text-action"
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {text} <span aria-hidden="true">↗</span>
               </a>
             ) : (
               text

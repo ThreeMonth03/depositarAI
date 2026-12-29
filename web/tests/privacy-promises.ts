@@ -21,7 +21,7 @@ export const promisedWords = {
     "delete-by-mail":
       "搜尋已過期，或頁面上已經沒有那次搜尋時，請將紀錄編號寄到 privacy@example.test，由我們刪除。編號顯示在同一個位置，請在第一次提問後記下。",
     "records-without-account":
-      "我們會記錄你的提問、調整的條件、AI 摘要的處理情形、點選的資料集和回饋，用來改善搜尋品質。紀錄不包含帳號或 IP 位址。",
+      "我們會記錄你的提問、調整的條件、AI 摘要的處理情形、點選的資料集和回饋，用來改善搜尋品質。紀錄不包含帳號，也不包含你連線時的 IP 位址。如果你在提問中輸入 IP 位址，紀錄會保留原文。",
     "masked-before-saving":
       "符合常見格式的電子郵件、臺灣身分證字號和居留證號，以及以「0」開頭的臺灣電話號碼和以「+」開頭的電話號碼，會在儲存前遮蔽。其他電話號碼可能不會遮蔽，例如省略區碼的號碼。姓名和地址一律不會遮蔽，請避免輸入。",
     "cookies-for-access":
@@ -57,7 +57,7 @@ export const promisedWords = {
     "delete-by-mail":
       "If the search has expired or is no longer on the page, email the record ID to privacy@example.test, and we will delete the record. The ID is shown in the same place, so please note it down after your first question.",
     "records-without-account":
-      "We record your questions, the filters that you change, what happened to the AI summary, the datasets that you open and your feedback, in order to improve the search. These records contain no account and no IP address.",
+      "We record your questions, the filters that you change, what happened to the AI summary, the datasets that you open and your feedback, in order to improve the search. These records contain no account, and not the IP address of your connection. If you type an IP address into a question, the record keeps it.",
     "masked-before-saving":
       "Before we save them, we mask the usual forms of email addresses, the numbers of Taiwanese IDs and residence permits, Taiwanese phone numbers that begin with “0”, and phone numbers that begin with “+”. Other phone numbers can stay readable, for example those without an area code. Names and street addresses are never masked, so please don’t enter them.",
     "cookies-for-access":
@@ -78,9 +78,9 @@ export const promisedWords = {
 };
 
 const sentInChinese =
-  "提問的原文；搜尋的主題；篩選條件；資料集的公開資訊，包括標題、檔案說明和部分檔案內容；之前幾次搜尋的主題";
+  "提問的原文；搜尋的主題；篩選條件；資料集的公開資訊，包括標題、檔案說明和部分檔案內容；之前幾次搜尋的主題和篩選條件";
 const sentInEnglish =
-  "The original words of your question; the subject of your search; its filters; public information about datasets, including titles, file descriptions and parts of their files; the subjects of your earlier searches";
+  "The original words of your question; the subject of your search; its filters; public information about datasets, including titles, file descriptions and parts of their files; the subjects and filters of your earlier searches";
 
 /** For each work of a service, the first and the last cell of its row. */
 export const wordsOfWork = {

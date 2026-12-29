@@ -39,6 +39,7 @@ from depositarai.reranker.contract import (
 
 from .languages import ranking_queries
 from .ranking import merged_ranking, ranking_calls, score_order
+from .relevance import relevance_cutoff
 from .replay import record_group
 from .results import ValidatedSearch
 from .search_run import SearchRun
@@ -312,9 +313,6 @@ class Reranker:
                 (time.monotonic() - clock) * 1000, 3
             )
             if scores is not None:
-                # Host tools also import retrieval helpers without Pydantic.
-                from .schemas import relevance_cutoff
-
                 cutoff = relevance_cutoff(max(scores))
                 result["_scores"] = {
                     found.rows[i]["dataset_id"]: score

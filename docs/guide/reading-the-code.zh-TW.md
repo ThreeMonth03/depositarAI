@@ -126,7 +126,8 @@ flowchart TB
     step_plan -->|詢問數量| step_count
     step_plan -->|無法規劃| step_plain
     step_answer --> reply
-    step_count --> step_plain
+    step_count -->|列出資料集| step_search
+    step_count -->|無法計算| step_plain
     step_apply ==> step_search
     step_edit --> step_search
     step_search ==> reply
@@ -399,7 +400,7 @@ def test_both_read_the_long_name(monkeypatch):
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 [website app.py] 所記錄的 `overview` 中查看原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
 
-**是取代，還是沒有套用？** 每次追問之後，網頁會列出這次的變動，例如「新增：CSV。移除：PDF。」搜尋 API 的回覆也在 `changes` 中以 `added`、`removed` 和 `kept` 列出相同的內容。如果條件被取代，原來的條件會列在 `removed`，新的條件會列在 `added`。沒有套用的條件不在這三項之中，而是由網頁上的提示說明，例如「未套用的條件：…」。
+**是取代，還是沒有套用？** 每次追問之後，網頁會列出這次的變動，例如「已加上 CSV。已移除 PDF。」搜尋 API 的回覆也在 `changes` 中以 `added`、`removed` 和 `kept` 列出相同的內容。如果條件被取代，原來的條件會列在 `removed`，新的條件會列在 `added`。沒有套用的條件不在這三項之中，而是由網頁上的提示說明，例如「未套用的條件：…」。
 
 如果訪客同意提供那次搜尋的紀錄，裡面會有主要步驟的依據：之前和之後的條件、兩種搜尋找到的資料集，以及重排後的順序。閱讀方式請見[訪客提供的搜尋](reference/logs.md#shared-searches)。
 
@@ -560,4 +561,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: b1843fea7a0b -->
+<!-- English: c48ed96bac1f -->

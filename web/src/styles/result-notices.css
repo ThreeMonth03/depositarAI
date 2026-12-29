@@ -1,13 +1,10 @@
 .result-context {
-  margin-block-end: var(--space-3);
-  color: var(--ink);
-  font-size: var(--text-sm);
+  margin-block: 0 var(--space-2);
   overflow-wrap: anywhere;
 }
 
 .undo-change {
-  margin-inline-start: var(--space-2);
-  max-inline-size: 100%;
+  margin-inline-start: var(--space-3);
 }
 
 .result-notices:not(:empty) {
@@ -20,35 +17,19 @@
   margin: 0;
 }
 
-.condition-notice:not(:has(.diagnostics[open])) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
+.condition-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+
+/* What it says needs the whole row. */
+.condition-notice > .diagnostics[open] {
+  flex-basis: 100%;
 }
 
 .condition-caption {
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-@supports selector(details::details-content) {
-  .condition-notice:has(.diagnostics[open]) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: var(--space-3);
-  }
-
-  .condition-notice .diagnostics {
-    display: contents;
-  }
-
-  .condition-notice .diagnostics:not([open])::details-content {
-    display: none;
-  }
-
-  .condition-notice .diagnostics[open]::details-content {
-    grid-column: 1 / -1;
-  }
 }

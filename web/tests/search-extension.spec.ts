@@ -126,7 +126,7 @@ async function noExtension(
     await expect(warning).toContainText("暫時無法延長");
     await expect(keep).toBeFocused();
     await expect(keep).toBeEnabled();
-    await expect(warning).toContainText("下載清單");
+    await expect(warning).toContainText("下載與分享");
     await keep.press("Enter");
     await expect.poll(() => counts).toEqual([0, 0]);
     return true;
@@ -156,7 +156,7 @@ async function reachLimit(page: Page, counts: number[]) {
   await expect(warning).toContainText("你仍可下載清單");
   await keep.press("Enter");
   expect(counts).toEqual([0, 1, 2, 3, 4]);
-  await warning.getByRole("link", { name: "下載清單" }).click();
+  await warning.getByRole("button", { name: "下載與分享" }).click();
   await expect(page.locator(".result-export summary")).toBeFocused();
   await page.clock.fastForward(1000);
   await expect(page.locator(".result-card")).toHaveCount(0);

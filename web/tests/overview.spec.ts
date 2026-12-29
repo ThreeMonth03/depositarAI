@@ -9,7 +9,7 @@ import {
   pauseClock,
   privateAccess,
 } from "./access-fixture";
-import { ask, newSearch, submit, submitWithEnter } from "./ask";
+import { ask, newSearch, submit, summaryNews } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
 import { sendOverview, serveAccess } from "./fixture-replies";
 import { observeRequests } from "./late-reply";
@@ -48,9 +48,7 @@ test("a manual summary waits for a click and expires with the turn", async ({
   expect(requests).toEqual([]);
   await button.press("Enter");
   await expect(overview(page).locator(".overview-title")).toBeFocused();
-  await expect(overview(page).locator(":scope > [aria-live]")).toHaveText(
-    "AI 摘要已就緒。",
-  );
+  await expect(summaryNews(page)).toHaveText("AI 摘要已就緒。");
   await expect(overview(page).locator(".overview-title")).toBeFocused();
   await expect(overview(page).locator(".overview-cite")).toHaveCount(2);
   expect(requests).toEqual([
@@ -58,7 +56,7 @@ test("a manual summary waits for a click and expires with the turn", async ({
   ]);
 });
 
-test("the offer keeps a button border in forced colours", async ({ page }) => {
+test("the offer stays a control in forced colours", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
   await fixture(page, (route) =>
     reply(route, results(), {}, { "X-Search-Summary": "manual" }),
@@ -66,12 +64,7 @@ test("the offer keeps a button border in forced colours", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
   await ask(page, "颱風路徑");
   const button = overview(page).getByRole("button", { name: "產生 AI 摘要" });
-  await expect(button).toHaveCSS("border-top-width", "1px");
-  expect(
-    await button.evaluate((node) =>
-      parseFloat(getComputedStyle(node).paddingLeft),
-    ),
-  ).toBeGreaterThan(0);
+  await expect(button).toHaveCSS("text-decoration-line", "underline");
 });
 
 test("the first requested summary announces its start", async ({ page }) => {
@@ -86,13 +79,9 @@ test("the first requested summary announces its start", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
   await ask(page, "颱風路徑");
   await overview(page).getByRole("button", { name: "產生 AI 摘要" }).click();
-  await expect(overview(page).locator(":scope > [aria-live]")).toHaveText(
-    "正在整理相關資料的重點…",
-  );
+  await expect(summaryNews(page)).toHaveText("正在整理相關資料的重點…");
   hold.resolve();
-  await expect(overview(page).locator(":scope > [aria-live]")).toHaveText(
-    "AI 摘要已就緒。",
-  );
+  await expect(summaryNews(page)).toHaveText("AI 摘要已就緒。");
 });
 
 test("summarizes relevant results with citations to their cards", async ({
@@ -106,7 +95,7 @@ test("summarizes relevant results with citations to their cards", async ({
   const cards = page.locator(".results").last().locator(".result-card");
   const titles = await cards.locator("h3").allInnerTexts();
   const citations = panel.locator("a.overview-cite");
-  await expect(citations).toHaveText(["1", "2"]);
+  await expect(citations).toHaveText(["[1]", "[2]"]);
   for (const rank of [1, 2]) {
     const citation = citations.nth(rank - 1);
     await expect(citation).toHaveAccessibleName(
@@ -178,7 +167,7 @@ test("sends the interface locale and renders the English overview", async ({
   await expect(panel).toContainText(
     "Both datasets contain observations of typhoon tracks.",
   );
-  await expect(panel.locator("a.overview-cite")).toHaveText(["1", "2"]);
+  await expect(panel.locator("a.overview-cite")).toHaveText(["[1]", "[2]"]);
   await expect(panel.locator(".overview-text > span")).toHaveAttribute(
     "lang",
     "en",
@@ -305,17 +294,16 @@ test("a source opens its field and focuses only its card at 320px", async ({
   const cards = page.locator(".result-card");
   const links = page.locator(".overview-cite");
   await expect(page.locator(".overview-note")).toHaveText(
-    "Written by AI. It may be wrong. Check the sources.",
+    "Can be wrong. Check the original data.",
   );
-  await expect(page.locator(".overview-note + .overview-text")).toBeVisible();
   const marks = page.locator("[data-source-field]");
-  await expect(cards.first().locator(".description-toggle")).toHaveAttribute(
+  await expect(cards.first().locator(".card-toggle")).toHaveAttribute(
     "aria-expanded",
     "false",
   );
   await links.first().press("Enter");
   await expect(cards.first()).toBeFocused();
-  await expect(cards.first().locator(".description-toggle")).toHaveAttribute(
+  await expect(cards.first().locator(".card-toggle")).toHaveAttribute(
     "aria-expanded",
     "true",
   );
@@ -329,6 +317,18 @@ test("a source opens its field and focuses only its card at 320px", async ({
   await expect(marks).toHaveCount(1);
   await expect(marks).toHaveAccessibleDescription("Source: Publisher");
   await expect(marks).toHaveText("River Monitoring Center");
+  // The closed card shows the publisher, so nothing has to open.
+  await expect(cards.nth(1).locator(".card-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  // Only the card that the citation opened leads back.
+  const back = page.getByRole("link", { name: "Back to AI summary" });
+  await expect(back).toHaveCount(1);
+  expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(cards.nth(1).getByRole("link").first()).toHaveText(
+    "Back to AI summary",
+  );
   await links.nth(3).press("Enter");
   await expect(cards.nth(1)).toBeFocused();
   await expect(marks).toHaveCount(0);
@@ -359,31 +359,23 @@ test("browser Back restores the native scroll position after an overview citatio
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(original);
 });
 
-test("the newest visible ready overview carries the single source note", async ({
-  page,
-}) => {
+test("each open summary says that it can be wrong", async ({ page }) => {
   await page.goto("/");
   await ask(page, "颱風路徑");
   await expect(overview(page).locator(".overview-note")).toHaveText(
-    "由 AI 撰寫，可能有誤，請核對原始資料。",
+    "可能有誤，請核對原始資料",
   );
   await ask(page, "颱風路徑");
   await expect(overview(page).locator(".overview-note")).toBeVisible();
   const earlier = page.locator(".previous-results > summary");
   await earlier.first().click();
   await expect(overview(page)).toHaveCount(2);
-  await expect(overview(page).locator(".overview-note")).toHaveCount(1);
-  await expect(overview(page).last().locator(".overview-note")).toBeVisible();
+  await expect(page.locator(".overview-note:visible")).toHaveCount(2);
   await earlier.first().click();
 
   await ask(page, "颱風路徑 摘要失敗");
   await expect(overview(page).last()).toContainText("無法產生 AI 摘要。");
   await earlier.first().click();
-  await expect(overview(page).first().locator(".overview-note")).toBeVisible();
-  await earlier.nth(1).click();
-  await expect(overview(page).locator(".overview-note")).toHaveCount(1);
-  await expect(overview(page).nth(1).locator(".overview-note")).toBeVisible();
-  await earlier.nth(1).click();
   await expect(overview(page).first().locator(".overview-note")).toBeVisible();
 });
 
@@ -456,9 +448,7 @@ test("an unavailable requested summary keeps the focused heading", async ({
   await ask(page, "颱風路徑");
   const panel = overview(page);
   await panel.getByRole("button", { name: "產生 AI 摘要" }).press("Enter");
-  await expect(panel.locator(":scope > [aria-live]")).toHaveText(
-    "這次沒有 AI 摘要。",
-  );
+  await expect(summaryNews(page)).toHaveText("這次沒有 AI 摘要。");
   await expect(panel.locator(".overview-status")).toHaveText(
     "這次沒有 AI 摘要。",
   );
@@ -591,14 +581,14 @@ test("the page, the summary and a follow-up count the cards alike", async ({
   await ask(page, unconfirmedFirst);
   const cards = page.locator(".result-card");
   const citations = overview(page).locator("a.overview-cite");
-  await expect(citations).toHaveText(["1", "2"]);
+  await expect(citations).toHaveText(["[1]", "[2]"]);
   await page.locator(".more-results-toggle").click();
   await expect(cards.locator(".card-rank")).toHaveText([
-    "01",
-    "02",
-    "03",
-    "04",
-    "05",
+    "1.",
+    "2.",
+    "3.",
+    "4.",
+    "5.",
   ]);
   await expect(cards.nth(0)).toContainText("第 2 個氣候資料集");
   await expect(cards.nth(1)).toContainText("第 1 個氣候資料集");
@@ -676,7 +666,7 @@ for (const method of ["keyboard", "mouse"]) {
     await page.goto("/");
     await ask(page, "颱風路徑");
     const panel = overview(page);
-    const live = panel.locator(':scope > [aria-live="polite"]');
+    const live = summaryNews(page);
     const retry = panel.getByRole("button", { name: "再試一次" });
     await expect(retry).toBeEnabled();
     const request = page.waitForRequest("**/api/overview");
@@ -755,19 +745,14 @@ test("a public overview that stays busy can be retried by hand", async ({
   await requests.expectStarted(4);
   expect(calls).toBe(4);
   await page.clock.resume();
-  // A summary can still arrive, so its place stays.
-  expect((await panel.boundingBox())!.height).toBeGreaterThan(200);
   const retry = panel.getByRole("button", { name: "Try again" });
-  await expect(retry).toHaveCSS("border-radius", "999px");
   for (const [device, viewport] of Object.entries({
     desktop: { width: 1280, height: 900 },
     mobile: { width: 390, height: 844 },
   })) {
     await page.setViewportSize(viewport);
-    if (device === "mobile") {
-      await expect(retry).toHaveCSS("min-width", "44px");
+    if (device === "mobile")
       await expect(retry).toHaveCSS("min-height", "44px");
-    }
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       await panel.screenshot({
@@ -781,180 +766,4 @@ test("a public overview that stays busy can be retried by hand", async ({
   await expect(panel).toContainText(
     "Both datasets contain observations of typhoon tracks.",
   );
-});
-
-const longSummaries = {
-  "zh-TW": {
-    path: "/",
-    panel: "AI 摘要",
-    expand: "展開完整摘要",
-    texts: [
-      "以下資料可能只符合部分需求：〈颱風路徑觀測〉收錄歷年颱風中心的位置與強度變化，可以依颱風名稱和日期比對不同年份的路徑，也能查看登陸前後的移動方向與速度（2020–2025 年，CSV）。",
-      "〈颱風路徑逐時紀錄〉記錄每小時的颱風位置、觀測方式與缺值註記，並說明各年度資料採用的時間基準，方便比較不同年份的觀測結果，也附有欄位說明和讀取範例（2018–2024 年，CSV、PDF）。",
-    ],
-  },
-  en: {
-    path: "/?lang=en",
-    panel: "AI summary",
-    expand: "Show full summary",
-    texts: [
-      "These may only partly match your request: “臺灣颱風路徑觀測資料” contains the hourly position and strength of each typhoon centre, with the observation method and notes about missing values (2020–2025, CSV).",
-      "“Typhoon track records” covers the direction and speed of each storm before and after landfall, and explains the time standard and the columns of every year (2018–2024, CSV, PDF).",
-    ],
-  },
-};
-
-for (const [locale, { path, panel, expand, texts }] of Object.entries(
-  longSummaries,
-)) {
-  for (const width of [390, 1440]) {
-    test(`a closed summary ends after a whole line in ${locale} at ${width} px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      const arrival = Promise.withResolvers<void>();
-      await page.route("**/api/overview", async (route) => {
-        await arrival.promise;
-        const { version } = route.request().postDataJSON();
-        const sentences = texts.map((text, index) => ({
-          text,
-          sources: [index + 1],
-        }));
-        await route.fulfill({
-          json: { version, overview: { status: "ok", sentences } },
-        });
-      });
-      await page.goto(path);
-      await submitWithEnter(page, "颱風路徑");
-      const region = page.getByRole("region", { name: panel });
-      await expect(region.locator(".overview-status")).toBeVisible();
-      const waiting = await region.boundingBox();
-      arrival.resolve();
-
-      const summary = region.locator(".overview-text");
-      await expect(region.getByRole("button", { name: expand })).toBeVisible();
-      // The results below stay where they were.
-      expect(await region.boundingBox()).toEqual(waiting);
-      const lines = await summary.evaluate((text) => {
-        const end = text.getBoundingClientRect().bottom + 1;
-        const range = document.createRange();
-        range.selectNodeContents(text);
-        const words = [...range.getClientRects()].filter((r) => r.width > 1);
-        const height = parseFloat(getComputedStyle(text).lineHeight);
-        return {
-          shown: Math.round(text.clientHeight / height),
-          cut: words.filter((r) => r.top < end - 2 && r.bottom > end).length,
-        };
-      });
-      expect(lines.cut).toBe(0);
-      expect(lines.shown).toBe(width === 390 ? 5 : 4);
-
-      // A screen reader gets the whole text, with the lead first.
-      const read = await region.ariaSnapshot();
-      const places = [...texts, "link"].map((part) => read.indexOf(part));
-      expect(places[0]).toBeGreaterThan(-1);
-      expect(places[1]).toBeGreaterThan(places[0]);
-      expect(places[2]).toBeGreaterThan(places[0]);
-
-      // The keyboard can reach a source after the last shown line.
-      await region.getByRole("link").first().focus();
-      await page.keyboard.press("Tab");
-      const source = region.getByRole("link").nth(1);
-      await expect(source).toBeFocused();
-      await expect(source).toBeInViewport();
-      expect(
-        await summary.evaluate((text) => text.scrollHeight - text.clientHeight),
-      ).toBe(0);
-    });
-  }
-}
-
-for (const [path, panel, text] of [
-  ["/", "AI 摘要", "這次沒有 AI 摘要。"],
-  ["/?lang=en", "AI summary", "No AI summary for this search."],
-]) {
-  for (const width of [390, 1440]) {
-    test(`a search without a summary gives its place back on ${path} at ${width} px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      const arrival = Promise.withResolvers<void>();
-      await page.route("**/api/overview", async (route) => {
-        await arrival.promise;
-        const { version } = route.request().postDataJSON();
-        await route.fulfill({
-          json: { version, overview: { status: "none", sentences: [] } },
-        });
-      });
-      await page.goto(path);
-      await submitWithEnter(page, "颱風路徑");
-      const region = page.getByRole("region", { name: panel });
-      const status = region.locator(".overview-status");
-      await expect(status).toBeVisible();
-      await expect(region).toBeInViewport();
-      const waiting = (await region.boundingBox())!;
-      arrival.resolve();
-      await expect(status).toHaveText(text);
-      const box = (await region.boundingBox())!;
-      const line = (await status.boundingBox())!;
-      expect(waiting.height).toBeGreaterThan(200);
-      expect(box.y).toBe(waiting.y);
-      expect(line.height).toBeLessThan(30);
-      expect(box.y + box.height - line.y - line.height).toBeLessThan(24);
-      await region.screenshot({
-        path: `test-results/ui-preview/overview-none-${panel}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-}
-
-test("a long summary expands and collapses with the keyboard", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/api/overview", (route) =>
-    route.fulfill({
-      json: {
-        version: route.request().postDataJSON().version,
-        overview: {
-          status: "ok",
-          sentences: [
-            {
-              text: "The public observations include typhoon tracks across several seasons, with dates and positions recorded for each storm as it passed through the region.",
-              sources: [1],
-            },
-            {
-              text: "The first dataset links the positions to weather station records and describes how researchers selected and checked samples before releasing the archived reports.",
-              sources: [1],
-            },
-            {
-              text: "The second dataset provides a separate set of tracks and describes which observation periods have enough records for a comparison between the two datasets.",
-              sources: [2],
-            },
-          ],
-        },
-      },
-    }),
-  );
-  await page.goto("/");
-  await ask(page, "颱風路徑");
-  const panel = overview(page);
-  const expand = panel.getByRole("button", { name: "展開完整摘要" });
-  const preview = panel.locator(".overview-preview");
-  await expect(expand).toBeVisible();
-  const collapsed = (await preview.boundingBox())!.height;
-  await expand.focus();
-  await page.keyboard.press("Enter");
-  const collapse = panel.getByRole("button", { name: "收合摘要" });
-  await expect(collapse).toBeFocused();
-  await expect(collapse).toHaveAttribute("aria-expanded", "true");
-  expect((await preview.boundingBox())!.height).toBeGreaterThan(collapsed);
-  await expect(
-    panel.getByRole("link", { name: /^來源：第 2 筆/ }),
-  ).toBeVisible();
-  await page.keyboard.press("Space");
-  await expect(expand).toBeFocused();
-  await expect(expand).toHaveAttribute("aria-expanded", "false");
-  expect((await preview.boundingBox())!.height).toBe(collapsed);
 });

@@ -1,5 +1,4 @@
 import type { Facts } from "./facts";
-import { Details } from "./parts";
 
 /** What the counts of countries hold, in both languages. */
 export const chinese = ({ countsCountries, keepsAddresses }: Facts) => ({
@@ -25,12 +24,11 @@ export const chinese = ({ countsCountries, keepsAddresses }: Facts) => ({
           <a href="#access-logs">連線紀錄</a>中。
         </p>
       )}
-      <Details label="計入和不計入的請求">
-        <p>
-          {keepsAddresses === false && "來自內部網路的請求只傳送固定標記，"}
-          健康檢查不計入。查不出國家或地區的請求，歸入「私有或未知」。速度過快、超過上限或遭封鎖的請求只抽樣計入，因此數字無法用來推算訪客人數。
-        </p>
-      </Details>
+      <h3>計入和不計入的請求</h3>
+      <p>
+        {keepsAddresses === false && "來自內部網路的請求只傳送固定標記，"}
+        健康檢查不計入。查不出國家或地區的請求，歸入「私有或未知」。速度過快、超過上限或遭封鎖的請求只抽樣計入，因此數字無法用來推算訪客人數。
+      </p>
     </>
   ),
 });
@@ -62,17 +60,16 @@ export const english = ({ countsCountries, keepsAddresses }: Facts) => ({
           itself stays in the <a href="#access-logs">connection logs</a>.
         </p>
       )}
-      <Details label="Which requests count">
-        <p>
-          {keepsAddresses === false
-            ? "For requests from private networks, only a fixed mark is sent, and automatic"
-            : "Automatic"}{" "}
-          health checks aren’t counted. Requests without a known place are
-          counted as “private or unknown”. Of the requests that were too fast,
-          beyond a limit or blocked, only a sample is counted, so the numbers
-          can’t tell how many visitors there were.
-        </p>
-      </Details>
+      <h3>Which requests count</h3>
+      <p>
+        {keepsAddresses === false
+          ? "For requests from private networks, only a fixed mark is sent, and automatic"
+          : "Automatic"}{" "}
+        health checks aren’t counted. Requests without a known place are counted
+        as “private or unknown”. Of the requests that were too fast, beyond a
+        limit or blocked, only a sample is counted, so the numbers can’t tell
+        how many visitors there were.
+      </p>
     </>
   ),
 });

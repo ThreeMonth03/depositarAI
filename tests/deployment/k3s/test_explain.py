@@ -126,6 +126,12 @@ def test_a_question_without_a_search_names_the_reason(site, capsys):
     assert answer(capsys) == "No search ran.\n"
 
 
+def test_the_count_prefix_also_identifies_a_page(site, capsys):
+    site.reply = {"reason": "newest", "outcome": "catalog_count"}
+    assert run(site) == 0
+    assert answer(capsys).startswith("The site counted datasets. Outside")
+
+
 @pytest.mark.parametrize(
     ("status", "sentence"),
     [

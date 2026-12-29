@@ -22,7 +22,7 @@ import type { Texts } from "./outline";
 import type { Work } from "./parts";
 import {
   DeletionOnRequest,
-  Details,
+  EntryCookies,
   List,
   Mail,
   monitoringPeriods,
@@ -78,18 +78,22 @@ const records = (facts: Facts) => ({
 
 function account(facts: Facts) {
   const { features } = facts;
+  // The records of a literal search don't have the words that were typed.
+  const typed = features.literal_search
+    ? ""
+    : " If you type an IP address into a question, the record keeps it.";
   const recorded = `We record your ${features.literal_search ? "searches" : "questions"}, the filters that you change, ${features.ai_summary ? "what happened to the AI summary, " : ""}the datasets that you open and your feedback, in order to improve the search.`;
   return (
     <RecordsAndAddresses
       facts={facts}
       recorded={recorded}
-      withoutAddresses=" These records contain no account and no IP address."
+      withoutAddresses={` These records contain no account, and not the IP address of your connection.${typed}`}
       withAddresses={
         <>
           {" "}
           These records contain no account, but the connection logs can lead
           from them to an IP address. See{" "}
-          <a href="#connection">IP address and cookies</a>.
+          <a href="#connection">{addressTitle(facts)}</a>.
         </>
       }
     />
@@ -208,17 +212,20 @@ const unknownPeriod = (contact: Facts["operator"]) =>
 const unknownService = ({ operator: contact }: Pick<Facts, "operator">) =>
   unknown("whether questions are sent to an outside AI service", contact);
 
+const addressTitle = ({ features }: Facts) =>
+  features.public_entry ? "IP address and cookies" : "IP address";
+
 const connection = (facts: Facts) => ({
   id: "connection",
-  heading: "IP address and cookies",
+  heading: addressTitle(facts),
   content: (
     <>
       {addressUse(facts)}
-      <p data-promise="cookies-for-access">
+      <EntryCookies features={facts.features}>
         Cookies keep out automated programs, count your questions, make sure
         that nobody else can open your search, and remember which page led you
         here. They last for <Limit name="passHours" /> at most.
-      </p>
+      </EntryCookies>
     </>
   ),
 });
@@ -553,40 +560,68 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
         . We use the records to study how good the search is.
       </p>
       {!features.literal_search && masked(keepsOriginals)}
-      <Details label="What is recorded, and where">
-        <Table
-          head={["When", "What is recorded"]}
-          rows={[
-            [
-              features.literal_search
-                ? "You search or change a filter"
-                : "You ask a question or change a filter",
-              features.literal_search
-                ? "Time, filters, results, processing time, status and identifiers"
-                : "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; how often the site asked each model, how long it waited and why it asked again for a search plan; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
-            ],
-            ...ifSummarized({ features }, [
-              "The page asks for an AI summary",
-              "The time; the IDs of the request, the search and the turn; whether a summary was shown, and if not, why; how many of its sentences were kept, replaced with facts from the catalog or left out, and for which reasons",
-            ]),
-            [
-              "You open a result or give feedback",
-              `The time; whether you opened a result, rated ${features.literal_search ? "the results" : "the answer"} as helpful or not, or marked a result as irrelevant; the IDs of the request, the search and the turn; the dataset and its rank; your earlier choice, if you changed your feedback`,
-            ],
-          ]}
-        />
-        <p>
-          A record is written to the {logFileLink("log files of the services")}
-          {days !== null &&
-            " first, and then kept in Loki, a private log system"}
-          {days && (
-            <>
-              , for <Period of="questions" days={days.questions} exact />
-            </>
-          )}
-          . Records that could not be written are only counted.
-        </p>
-      </Details>
+      <h3>What is recorded, and where</h3>
+      <Table
+        head={["When", "What is recorded"]}
+        rows={[
+          [
+            features.literal_search
+              ? "You search or change a filter"
+              : "You ask a question or change a filter",
+            features.literal_search ? (
+              "Time, filters, results, processing time, status and identifiers"
+            ) : (
+              <List
+                items={[
+                  "The time",
+                  "Whether you typed or changed a filter",
+                  "The masked question and the filters that were applied",
+                  "Whether the question was in scope, and whether you chose to search anyway",
+                  "How the site handled it, and why",
+                  "The datasets that were listed, their order and the number of relevant results",
+                  "The time for each step and for all of them",
+                  "How often the site asked each model, how long it waited and why it asked again for a search plan",
+                  "The outcome, its reason and the HTTP status code",
+                  "The IDs of the request, the search and the turn",
+                ]}
+              />
+            ),
+          ],
+          ...ifSummarized({ features }, [
+            "The page asks for an AI summary",
+            <List
+              items={[
+                "The time",
+                "The IDs of the request, the search and the turn",
+                "Whether a summary was shown, and if not, why",
+                "How many of its sentences were kept, replaced with facts from the catalog or left out, and for which reasons",
+              ]}
+            />,
+          ]),
+          [
+            "You open a result or give feedback",
+            <List
+              items={[
+                "The time",
+                `Whether you opened a result, rated ${features.literal_search ? "the results" : "the answer"} as helpful or not, or marked a result as irrelevant`,
+                "The IDs of the request, the search and the turn",
+                "The dataset and its rank",
+                "Your earlier choice, if you changed your feedback",
+              ]}
+            />,
+          ],
+        ]}
+      />
+      <p>
+        A record is written to the {logFileLink("log files of the services")}
+        {days !== null && " first, and then kept in Loki, a private log system"}
+        {days && (
+          <>
+            , for <Period of="questions" days={days.questions} exact />
+          </>
+        )}
+        . Records that could not be written are only counted.
+      </p>
     </>
   ),
 });
@@ -646,26 +681,25 @@ const activeSearch = ({ features }: Facts) => ({
         <SearchDuration /> A finished reply is held for up to{" "}
         <Limit name="replyMinutes" />, and never longer than the search.
       </p>
-      <Details label="How the server stores it">
-        <p>
-          The server also holds the IDs of the search
-          {features.sharing && ", and whether you agreed to share a record"}.
-          {features.public_entry &&
-            " It adds a visitor code and a network code, to limit how many searches can be open at once."}{" "}
-          Only your own browser can use your search.
-        </p>
-        <p>
-          {features.sharing
-            ? "If you share a search, the website keeps it in memory until it expires or the website restarts. Other searches are in a private database, called Redis."
-            : "Your search is in a private database, called Redis."}{" "}
-          {!features.literal_search &&
-            "The search API also keeps translations and scores in memory for a while."}
-        </p>
-        <p>
-          Redis has a second copy in a file on disk. When it works normally, it
-          rewrites this file every hour and leaves out what has expired.
-        </p>
-      </Details>
+      <h3>How the server stores it</h3>
+      <p>
+        The server also holds the IDs of the search
+        {features.sharing && ", and whether you agreed to share a record"}.
+        {features.public_entry &&
+          " It adds a visitor code and a network code, to limit how many searches can be open at once."}{" "}
+        Only your own browser can use your search.
+      </p>
+      <p>
+        {features.sharing
+          ? "If you share a search, the website keeps it in memory until it expires or the website restarts. Other searches are in a private database, called Redis."
+          : "Your search is in a private database, called Redis."}{" "}
+        {!features.literal_search &&
+          "The search API also keeps translations and scores in memory for a while."}
+      </p>
+      <p>
+        Redis has a second copy in a file on disk. When it works normally, it
+        rewrites this file every hour and leaves out what has expired.
+      </p>
     </>
   ),
 });
@@ -716,20 +750,19 @@ const quotas = () => ({
         <a href={siteHref("/help#limits")}>Help</a> says how many questions you
         can ask.
       </p>
-      <Details label="How the counting works">
-        <p data-promise="counters-without-address">
-          The visitor cookie tells the site that you are the same visitor. The
-          counters use only a visitor code, a network code and the period, but
-          no IP address. The network code is calculated with a key from the
-          first part of the address: the first 24 bits for IPv4, and the first
-          48 bits for IPv6.
-        </p>
-        <p>
-          The counters are in a Redis database that only the entrance of the
-          site uses. Its file on disk is rewritten about once an hour, without
-          the expired counters.
-        </p>
-      </Details>
+      <h3>How the counting works</h3>
+      <p data-promise="counters-without-address">
+        The visitor cookie tells the site that you are the same visitor. The
+        counters use only a visitor code, a network code and the period, but no
+        IP address. The network code is calculated with a key from the first
+        part of the address: the first 24 bits for IPv4, and the first 48 bits
+        for IPv6.
+      </p>
+      <p>
+        The counters are in a Redis database that only the entrance of the site
+        uses. Its file on disk is rewritten about once an hour, without the
+        expired counters.
+      </p>
     </>
   ),
 });
@@ -755,36 +788,34 @@ const accessLogs = ({ keepsAddresses, accessKept, days, features }: Facts) => ({
           The logs contain no full address of a page, question or cookie.
         </p>
       )}
-      <Details label="What is recorded, and what is kept">
+      <h3>What is recorded, and what is kept</h3>
+      <p>
+        Each entry has a request ID, an HTTP status code and the processing
+        time. Depending on the service, there is also the type of event and the
+        part of the site, or the HTTP method.
+        {features.public_entry && (
+          <>
+            {" "}
+            Some entries have a network code, a sample count, a mark for blocked
+            requests, or the ID that the request had in another service. The
+            network code is calculated as for the number of questions, but with
+            a key that changes every <Limit name="sourceKeyHours" />.
+          </>
+        )}
+      </p>
+      {accessKept && (
         <p>
-          Each entry has a request ID, an HTTP status code and the processing
-          time. Depending on the service, there is also the type of event and
-          the part of the site, or the HTTP method.
-          {features.public_entry && (
+          Loki keeps only the entries about too many requests, used-up limits,
+          failed checks, errors of other services and abuse
+          {keepsAddresses && ", and those with an IP address"}
+          {days && (
             <>
-              {" "}
-              Some entries have a network code, a sample count, a mark for
-              blocked requests, or the ID that the request had in another
-              service. The network code is calculated as for the number of
-              questions, but with a key that changes every{" "}
-              <Limit name="sourceKeyHours" />.
+              , for <Period of="access" days={days.access} exact />
             </>
           )}
+          .
         </p>
-        {accessKept && (
-          <p>
-            Loki keeps only the entries about too many requests, used-up limits,
-            failed checks, errors of other services and abuse
-            {keepsAddresses && ", and those with an IP address"}
-            {days && (
-              <>
-                , for <Period of="access" days={days.access} exact />
-              </>
-            )}
-            .
-          </p>
-        )}
-      </Details>
+      )}
     </>
   ),
 });
@@ -801,28 +832,27 @@ const abuse = {
         the same question is sent many times, the site only makes a note of it,
         and nobody is blocked.
       </p>
-      <Details label="How traffic is recognized, counted and recorded">
-        <p>
-          The entrance of the site uses your full IP address in memory to limit
-          connections and the speed of requests. A block applies to the IP
-          address together with a hash of your check ID or pass cookie, so it
-          doesn’t affect others on the same network. To find repeated questions,
-          the site brings each question into one standard form and turns it into
-          a short-lived code with a key.
-        </p>
-        <p data-promise="blocks-only-in-memory">
-          Counters and blocks are held only in memory. The counters for abuse
-          last for <Limit name="abuseCountMinutes" /> at most, and those for the
-          samples for <Limit name="abuseSampleMinutes" />.
-        </p>
-        <p>
-          A block or a repeated question is logged with the rule, the request
-          ID, a short-lived code that is calculated with a key from the full IP
-          address, and the length of the block. Of the requests that were too
-          fast, beyond a limit or blocked, only a sample is logged. These
-          entries are kept as long as the connection logs.
-        </p>
-      </Details>
+      <h3>How traffic is recognized, counted and recorded</h3>
+      <p>
+        The entrance of the site uses your full IP address in memory to limit
+        connections and the speed of requests. A block applies to the IP address
+        together with a hash of your check ID or pass cookie, so it doesn’t
+        affect others on the same network. To find repeated questions, the site
+        brings each question into one standard form and turns it into a
+        short-lived code with a key.
+      </p>
+      <p data-promise="blocks-only-in-memory">
+        Counters and blocks are held only in memory. The counters for abuse last
+        for <Limit name="abuseCountMinutes" /> at most, and those for the
+        samples for <Limit name="abuseSampleMinutes" />.
+      </p>
+      <p>
+        A block or a repeated question is logged with the rule, the request ID,
+        a short-lived code that is calculated with a key from the full IP
+        address, and the length of the block. Of the requests that were too
+        fast, beyond a limit or blocked, only a sample is logged. These entries
+        are kept as long as the connection logs.
+      </p>
     </>
   ),
 };
@@ -865,33 +895,32 @@ const metrics = ({ days, features }: Facts) => ({
         that we know how well it works. The statistics contain no questions, IP
         addresses or visitor codes.
       </p>
-      <Details label="What is counted, and for how long it is kept">
-        <p>
-          There are also counts of outcomes,{" "}
-          {features.literal_search
-            ? ""
-            : "refusals, requests for clarification, later questions, "}
-          filters by place and records that could not be written, and the share
-          of searches with no results or only weak ones
-          {features.ai_summary && ", of AI summaries by outcome"}
-          {!features.literal_search &&
-            ", and of second requests to the language model by reason"}
-          .
-          {features.public_entry &&
-            " For human checks, refusals at the entrance, blocks, errors and signs of abuse, there are totals of requests and events."}
-        </p>
-        <p>
-          The statistics are kept in Prometheus, a private monitoring system
-          {days && (
-            <>
-              , for <Period of="metrics" days={days.metrics} exact />
-            </>
-          )}
-          . The dashboard keeps notes about events for up to{" "}
-          <Limit name="dashboardNoteDays" /> and the history of alerts for{" "}
-          <Limit name="alarmRecordDays" />.
-        </p>
-      </Details>
+      <h3>What is counted, and for how long it is kept</h3>
+      <p>
+        There are also counts of outcomes,{" "}
+        {features.literal_search
+          ? ""
+          : "refusals, requests for clarification, later questions, "}
+        filters by place and records that could not be written, and the share of
+        searches with no results or only weak ones
+        {features.ai_summary && ", of AI summaries by outcome"}
+        {!features.literal_search &&
+          ", and of second requests to the language model by reason"}
+        .
+        {features.public_entry &&
+          " For human checks, refusals at the entrance, blocks, errors and signs of abuse, there are totals of requests and events."}
+      </p>
+      <p>
+        The statistics are kept in Prometheus, a private monitoring system
+        {days && (
+          <>
+            , for <Period of="metrics" days={days.metrics} exact />
+          </>
+        )}
+        . The dashboard keeps notes about events for up to{" "}
+        <Limit name="dashboardNoteDays" /> and the history of alerts for{" "}
+        <Limit name="alarmRecordDays" />.
+      </p>
     </>
   ),
 });

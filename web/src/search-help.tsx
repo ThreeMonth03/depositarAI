@@ -160,6 +160,7 @@ export function SearchHelp({
             ? examples[0]
             : (examples[1] ?? examples[0]),
           usesTaiwan: usesTaiwan(),
+          hasSearch,
         }),
       )}
     />

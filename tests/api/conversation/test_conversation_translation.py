@@ -18,6 +18,7 @@ from depositarai.api.conversation.execute.search import (
     TRANSLATION_DEADLINE_S,
     topic_forms,
 )
+from depositarai.api.conversation.turn.ask import reply_schema
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
@@ -643,6 +644,19 @@ class TranslationWorkerTests(unittest.TestCase):
         self.assertEqual({"topic": "coral reef survey"}, json.loads(message))
         self.assertEqual(translation.SCHEMA, schema)
         self.assertEqual({"think": "low"}, call.kwargs)
+
+    def test_planning_and_translation_accept_the_same_topic_length(self):
+        plan = reply_schema(SearchState(), (), {})
+        search = plan["anyOf"][1]["properties"]["topic"]
+        chinese = translation.SCHEMA["properties"]["topic_zh"]
+        self.assertEqual(search["maxLength"], chinese["maxLength"])
+        topic = "水" * search["maxLength"]
+        self.assertEqual(
+            topic, translation.checked_translation({"topic_zh": topic})
+        )
+        self.assertIsNone(
+            translation.checked_translation({"topic_zh": topic + "水"})
+        )
 
     def test_output_that_is_not_chinese_is_none(self):
         for text in ("coral reef survey", "/null", "PM2.5", "珊瑚\u200b礁"):

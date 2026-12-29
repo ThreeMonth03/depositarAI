@@ -9,7 +9,7 @@ const copy = {
   "zh-TW": {
     first: "找日本的潮位資料，只要 CSV",
     searched:
-      "「日本」只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用條件列。",
+      "「日本」只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用結果上方的篩選條件。",
     place: "地區",
     overlooked: "改找沙丘，格式照舊",
     unchanged:
@@ -27,8 +27,8 @@ const copy = {
   en: {
     first: "Find Japan tide levels, CSV only",
     searched:
-      "“Japan” was only searched as text, not used as a filter. To filter by it, use the filter bar.",
-    place: "Area",
+      "“Japan” was only searched as text, not used as a filter. To filter by it, use the filters above the results.",
+    place: "Place",
     overlooked: "Look for sand dunes instead, keep the format",
     unchanged:
       "This message didn’t change the search: the topic and the filters are the same as before. To look for something else, start a new search.",

@@ -3,7 +3,12 @@ import { expect, test } from "@playwright/test";
 
 import type { CatalogField, SearchConditions } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
-import { composerReady, searchEnded } from "./ask";
+import {
+  composerReady,
+  openDetails,
+  searchEnded,
+  stopScrollAnchoring,
+} from "./ask";
 import {
   advance,
   conditions,
@@ -47,7 +52,7 @@ test("the result count clears Download with spaced text at 320px", async ({
   await page.goto("/?lang=en");
   await search(page);
   const count = latest(page).locator(".result-total");
-  await expect(count).toContainText("2 close matches");
+  await expect(count).toContainText("2 good matches");
   await page.addStyleTag({
     content: `
       * {
@@ -62,7 +67,10 @@ test("the result count clears Download with spaced text at 320px", async ({
   await expect(download).toBeVisible();
   const label = (await count.boundingBox())!;
   const menu = (await download.boundingBox())!;
-  expect(label.x + label.width).toBeLessThanOrEqual(menu.x);
+  // The menu goes to its own line when the count needs the room.
+  expect(
+    label.x + label.width <= menu.x || label.y + label.height <= menu.y,
+  ).toBe(true);
   expect(
     await count.evaluate((node) => node.scrollWidth <= node.clientWidth),
   ).toBe(true);
@@ -199,30 +207,23 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const first = latest(page).locator(".result-card").first();
         await expect(first).toBeVisible();
         await expect(
-          first.getByRole("button", { name: "Report as not relevant" }),
-        ).toHaveText("Report as not relevant");
-        await expect(
           latest(page).getByRole("region", { name: "AI summary" }),
         ).toContainText("The datasets track");
         await expect(latest(page).locator(".result-total")).toContainText(
-          "2 close matches",
+          "2 good matches",
         );
         await expect(latest(page).locator(".result-card:visible")).toHaveCount(
           2,
         );
         await capture("results");
         await capture("results-header", banner(page));
-        await first
-          .getByRole("button", { name: /Show full description/ })
-          .click();
+        await openDetails(first);
         await expect(
-          first.getByRole("button", { name: /Show less/ }),
-        ).toBeVisible();
-        await capture("description-expanded");
-        await first
-          .getByText("The catalog has no links for these files")
-          .click();
+          first.getByRole("button", { name: "Not relevant" }),
+        ).toHaveText("Not relevant");
+        await expect(first.getByText("Files without a link")).toBeVisible();
         await expect(first.getByText("Unnamed file")).toBeVisible();
+        await capture("details");
         await latest(page).getByText("About these results").click();
         await expect(
           latest(page).getByText(
@@ -231,18 +232,18 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toBeVisible();
         await capture("result-details");
         await latest(page)
-          .getByRole("button", { name: "Show 3 more possible matches" })
+          .getByRole("button", { name: "Show more", exact: true })
           .click();
         await expect(latest(page).locator(".result-card:visible")).toHaveCount(
           5,
         );
         await capture("weaker-matches");
         const feedback = latest(page).getByRole("group", {
-          name: "Were these results helpful?",
+          name: "Was this helpful?",
         });
         await capture("feedback");
         await feedback
-          .getByRole("button", { name: "Yes", exact: true })
+          .getByRole("button", { name: "Helpful", exact: true })
           .press("Enter");
         await expect(feedback.getByRole("status")).toHaveText(
           "Thank you for your feedback",
@@ -252,7 +253,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await search(page, "More river stations");
         await expect(latest(page).locator(".result-card")).toHaveCount(10);
         const more = page.getByRole("button", {
-          name: "Load more results",
+          name: "Show more results",
           exact: true,
         });
         await expect(more).toBeVisible();
@@ -457,7 +458,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await page.goto("/?lang=en");
         await composerReady(page);
         await expect(
-          page.getByRole("button", { name: "Area", exact: true }),
+          page.getByRole("button", { name: "Place", exact: true }),
         ).toHaveCount(0);
         await search(page);
         await expect(
@@ -468,13 +469,15 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(latest(page).getByText(overviewText)).toBeVisible();
         await capture("collapsed-map");
         const card = latest(page).getByRole("article").first();
+        await expect(card.locator(".card-facts")).toContainText(
+          " · Taipei City, New Taipei City and 1 more",
+        );
+        await openDetails(card);
         await expect(
-          card.getByLabel(
-            "Area coverage: Taipei City, New Taipei City, Taoyuan City",
-          ),
-        ).toHaveText("Taipei City, New Taipei City +1 more");
+          card.getByText("Taipei City, New Taipei City, Taoyuan City"),
+        ).toBeVisible();
         await capture("area-coverage", card);
-        const editor = await openFilter(page, "Area");
+        const editor = await openFilter(page, "Place");
         const map = page.getByRole("region", { name: "Search area map" });
         await expect(
           map.getByRole("button", { name: "Zoom in" }),
@@ -514,12 +517,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
         try {
           await page.goto("/?lang=en");
           // Prevent scroll anchoring from masking movement at the pointer.
-          await page.addStyleTag({
-            content: "html { overflow-anchor: none; }",
-          });
+          await stopScrollAnchoring(page);
           await search(page);
           await expect(toolbar(page)).toBeVisible();
-          await openFilter(page, "Area");
+          await openFilter(page, "Place");
           await expect(
             coordinateGroup(page).getByLabel("West longitude"),
           ).not.toHaveValue("");
@@ -575,7 +576,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           await page.goto("/?lang=en");
           await search(page);
           await expect(toolbar(page)).toBeVisible();
-          const editor = await openFilter(page, "Area");
+          const editor = await openFilter(page, "Place");
           const coordinates = coordinateGroup(page);
           const west = coordinates.getByLabel("West longitude");
           const east = coordinates.getByLabel("East longitude");
@@ -636,15 +637,12 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await search(page, "Climate station data with a longer topic name");
         await expect(toolbar(page)).toBeVisible();
         await capture("conditions-results");
-        const time = await openFilter(page, "Time");
+        const time = await openFilter(page, "Period");
         await time.getByLabel("End year").selectOption("2090");
         await time.getByLabel("Start year").selectOption("2090");
         const apply = time.getByRole("button", { name: "Apply and search" });
         await expect(apply).toBeEnabled();
         await apply.press("Enter");
-        await expect(latest(page).locator(".result-total")).toContainText(
-          "0 confirmed matches",
-        );
         await expect(page.locator(".message.assistant").last()).toContainText(
           "No results match these filters.",
         );
@@ -707,8 +705,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await composerReady(page);
         await search(page, "Exclude Taipei");
         await expect(
-          latest(page).getByRole("button", {
-            name: "Dismiss notice: exclude Taipei",
+          latest(page).getByText("Not applied: exclude Taipei", {
+            exact: true,
           }),
         ).toBeVisible();
         await capture("conditions-place-notice");
@@ -747,14 +745,16 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toBeVisible();
         await latest(page)
           .getByRole("button", {
-            name: "Show 3 less relevant datasets, 1 with unconfirmed conditions",
+            name: "Show more",
             exact: true,
           })
           .click();
         await capture("applied-language");
-        await expect(
-          latest(page).getByText("Inferred language: Chinese", { exact: true }),
-        ).toBeVisible();
+        const inferred = page.getByText("Chinese (inferred)");
+        await openDetails(
+          latest(page).locator(".result-card", { has: inferred }).first(),
+        );
+        await expect(inferred.first()).toBeVisible();
         await capture("card-language");
         const entries: [CatalogField, string, string][] = [
           ["publisher", "Publisher", "long-publisher"],

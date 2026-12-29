@@ -166,7 +166,9 @@ export function useOverviews(
               sentences: overview.sentences,
               locale: overview.locale,
             }
-          : empty,
+          : manual
+            ? empty
+            : { state: "none" },
       );
     } catch (err) {
       reportFailure(err);

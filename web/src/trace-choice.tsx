@@ -110,7 +110,7 @@ export function TraceChoice({
       key={trace?.shared_search_id}
       label={label}
       heading={m.helpImprove}
-      closeLabel={m.traceClose}
+      closeLabel={m.close}
     >
       {unavailable && (
         <p>
@@ -157,7 +157,7 @@ export function TraceChoice({
       )}
       {canWithdraw && (
         <button
-          className="trace-withdraw"
+          className="pill trace-withdraw"
           onFocus={() => {
             withdrawingFocus.current = true;
           }}
@@ -179,11 +179,12 @@ export function TraceChoice({
         </button>
       )}
       <a
-        className="trace-details-link"
+        className="text-action trace-details-link"
         href={siteHref("/privacy#test-records")}
         {...besideSearch(hasSession || hasTrace)}
       >
         {m.traceFullDetails}
+        {(hasSession || hasTrace) && <span aria-hidden="true"> ↗</span>}
       </a>
     </TraceDisclosure>
   );
@@ -217,29 +218,22 @@ function TraceDisclosure({
 
   return (
     <PopupPanel
-      className="trace-choice header-disclosure"
+      className="trace-choice"
       panel={panel}
-      label={
-        <>
-          <span>{label}</span>
-          <span className="disclosure-caret" aria-hidden="true">
-            ▾
-          </span>
-        </>
-      }
+      look="text-action"
+      label={label}
     >
       <div className="header-panel" role="group" aria-labelledby={headingId}>
         <div className="trace-sheet-header">
           <h2 id={headingId}>{heading}</h2>
           <button
-            className="trace-close"
+            className="text-action trace-close"
             type="button"
-            aria-label={closeLabel}
             onClick={() => {
               closePanel(panel.current);
             }}
           >
-            ×
+            {closeLabel}
           </button>
         </div>
         {children}

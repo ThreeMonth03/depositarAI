@@ -40,6 +40,7 @@ from depositarai.api.conversation.wire.turn_replies import (
 from depositarai.api.conversation.wire.types import (
     DatasetReply,
     EligibilityReply,
+    downgrade_count,
 )
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import (
@@ -77,7 +78,9 @@ from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
+    COUNT_PAGE_VERSION,
     COUNT_SELECTION_VERSION,
+    EARLIER_SEARCHES_VERSION,
     OLDEST_VERSION,
     PLACE_CHOICES_VERSION,
     PLACE_RELATION_VERSION,
@@ -95,6 +98,12 @@ TURN_TIMEOUT = TURN_DEADLINE_S + _REPLY_MARGIN_S
 OVERVIEW_TIMEOUT = OVERVIEW_DEADLINE_S + _REPLY_MARGIN_S
 OVERVIEW_BUDGET = 55
 READ_MARGIN_SECONDS = 3
+# The first contract with each of these fields.
+_FIRST_VERSIONS = {
+    "locale": TURN_LOCALE_VERSION,
+    "earlier_searches": EARLIER_SEARCHES_VERSION,
+    "previous_count": COUNT_PAGE_VERSION,
+}
 
 
 @dataclass
@@ -270,6 +279,10 @@ def retry_hint(value: str | None):
     return 2
 
 
+def _has_search_words(payload: Mapping[str, Any], texts: Sequence[str]):
+    return any("search_words" in (payload.get(name) or {}) for name in texts)
+
+
 def _downgrade_edit(payload: dict[str, Any], version: int, group: str):
     edit = payload.get("edit") or {}
     if version <= OLDEST_VERSION:
@@ -443,25 +456,30 @@ class Upstream:
         newest = any((payload.get("count_selection"), value.get("period")))
         if not (
             newest
+            or payload.get("previous_count")
             or payload.get("locale")
             or payload.get("earlier_topics")
+            or payload.get("earlier_searches")
             or state.get("place_choices")
             or state.get("file_access")
             or edit.get("op") == "restore"
             or group == "place_choice"
             or group.startswith("file_access_")
-            or any(
-                "search_words" in (payload.get(name) or {}) for name in texts
-            )
+            or _has_search_words(payload, texts)
         ):
             return payload
         version = await self._contract()
         if version < COUNT_SELECTION_VERSION and newest:
             raise UpstreamError(422)
+        old = {
+            name: value
+            for name, value in payload.items()
+            if version >= _FIRST_VERSIONS.get(name, 0)
+        }
+        if version < COUNT_PAGE_VERSION:
+            downgrade_count(old)
         if version >= TURN_LOCALE_VERSION:
-            return payload
-        old = dict(payload)
-        old.pop("locale", None)
+            return old
         for name in texts:
             if name in old and old[name] is not None:
                 old[name] = dict(old[name])

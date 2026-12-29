@@ -1,15 +1,14 @@
+import type { RefObject } from "react";
 import { useId, useRef, useState } from "react";
 
 import type { Card, OverviewSentence } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
 import { useClipped } from "./clipped";
-import { CopyText } from "./copy-link";
 import { matchingHeadings } from "./csv-preview-text";
 import type { CsvResourceContext } from "./generated/public-types";
 import { citationStart } from "./graphemes";
 import { localize, useLocale, useMessages } from "./locale";
 import { cardAnchor, ResourceLanding } from "./result-cards";
-import { summaryText } from "./search/export";
 import type { OverviewView } from "./search/messages";
 import type { ResultSections } from "./search/result-sections";
 import { overviewAnchor } from "./search/turn-views";
@@ -74,6 +73,7 @@ function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
     return overview.manual === "retry" ? m.overviewRetrying : m.overviewLoading;
   if (overview.state === "ready") return m.overviewReady;
   if (overview.state === "failed") return localize(overview.message, m);
+  if (overview.state === "none") return m.overviewUnavailable;
   return "";
 }
 
@@ -89,63 +89,35 @@ function useOverviewPreview(ready: boolean) {
   };
 }
 
-function OverviewFooter({
+/** What stands in place of the summary: an offer, or why there is none. */
+function SummaryOffer({
   overview,
-  cards,
   onRetry,
   announce,
 }: {
-  overview: OverviewView;
-  cards: Card[];
+  overview: Extract<OverviewView, { state: "offered" | "failed" }>;
   onRetry?: () => void;
   announce: boolean;
 }) {
   const m = useMessages();
-  const left = useRetryCountdown(
-    overview.state === "failed" ? overview.until : null,
-  );
-  if (overview.state === "offered")
-    return (
-      <div className="overview-footer">
-        {onRetry && (
-          <button className="overview-retry" type="button" onClick={onRetry}>
-            {m.overviewRequest}
-          </button>
-        )}
-        <AnswerFeedback />
-      </div>
-    );
-  if (overview.state !== "failed")
-    return (
-      <div className="overview-footer">
-        <AnswerFeedback />
-        {overview.state === "ready" && (
-          <CopyText
-            text={summaryText(overview.sentences, cards)}
-            label={m.copySummary}
-            labelByHand={m.copySummaryByHand}
-          />
-        )}
-      </div>
-    );
+  const failed = overview.state === "failed";
+  const until = failed ? overview.until : null;
+  const left = useRetryCountdown(until);
   return (
     <p className="overview-status">
-      {localize(overview.message, m)}
+      {failed && localize(overview.message, m)}{" "}
       {onRetry && (
-        <>
-          {" "}
-          <button
-            className="overview-retry"
-            type="button"
-            disabled={left > 0}
-            onClick={onRetry}
-          >
-            {m.overviewRetry}
-          </button>
-          {announce && overview.until != null && (
-            <RetryAnnouncement left={left} message={m.overviewRetryNow} />
-          )}
-        </>
+        <button
+          className="text-action overview-retry"
+          type="button"
+          disabled={left > 0}
+          onClick={onRetry}
+        >
+          {failed ? m.overviewRetry : m.overviewRequest}
+        </button>
+      )}
+      {onRetry && announce && until != null && (
+        <RetryAnnouncement left={left} message={m.overviewRetryNow} />
       )}
     </p>
   );
@@ -157,147 +129,228 @@ export type RevealCard = (
   citation: string,
 ) => void;
 
-// Model text is rendered as text; citations come only from checked sources.
-export function OverviewPanel({
-  overview,
-  cards,
-  anchor,
-  onRetry,
-  onRevealCard,
-  announce,
-  showNote,
-}: {
-  overview: OverviewView;
+type SummaryProps = {
   cards: Card[];
   anchor: string;
-  onRetry?: () => void;
   onRevealCard: RevealCard;
-  announce: boolean;
-  showNote: boolean;
+};
+
+function Citation({
+  sentence,
+  index,
+  rank,
+  cards,
+  anchor,
+  onRevealCard,
+}: SummaryProps & {
+  sentence: OverviewSentence;
+  index: number;
+  rank: number;
 }) {
   const m = useMessages();
+  const detail = sentence.resource_id && m.checkedDetail;
+  return (
+    <a
+      className="text-action overview-cite"
+      id={["cite", anchor, index, rank].join("-")}
+      href={`#${cardAnchor(anchor, rank)}`}
+      title={detail}
+      aria-label={
+        m.overviewSource(rank, cards[rank - 1]?.title ?? "") +
+        (detail ? `. ${detail}` : "")
+      }
+      onClick={({ currentTarget, ctrlKey, metaKey, shiftKey, altKey }) => {
+        if (ctrlKey || metaKey || shiftKey || altKey) return;
+        onRevealCard(currentTarget.hash.slice(1), sentence, currentTarget.id);
+      }}
+    >
+      [{rank}]
+    </a>
+  );
+}
+
+// Model text is rendered as text; citations come only from checked sources.
+function SummaryText({
+  overview,
+  text,
+  onHiddenSource,
+  ...sources
+}: SummaryProps & {
+  overview: Extract<OverviewView, { state: "ready" }>;
+  text: RefObject<HTMLParagraphElement | null>;
+  onHiddenSource: () => void;
+}) {
   const pageLocale = useLocale();
+  return (
+    <p
+      className="overview-text"
+      ref={text}
+      onFocus={({ target, currentTarget }) => {
+        // A source link after the last shown line opens the summary.
+        const end = currentTarget.getBoundingClientRect().bottom;
+        if (target.getBoundingClientRect().top >= end) onHiddenSource();
+      }}
+    >
+      {overview.sentences.map((sentence, index) => {
+        const words = sentence.text.trimEnd();
+        const start = citationStart(words);
+        return (
+          <span key={index} lang={overview.locale}>
+            {words.slice(0, start)}
+            <span className="overview-citation-tail">
+              {words.slice(start)}
+              <span className="overview-citations" lang={pageLocale}>
+                {sentence.sources.map((rank) => (
+                  <Citation
+                    key={rank}
+                    {...{ sentence, index, rank }}
+                    {...sources}
+                  />
+                ))}
+              </span>
+            </span>{" "}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
+
+function SummaryFooter({
+  bodyId,
+  canExpand,
+  expanded,
+  setExpanded,
+}: {
+  bodyId: string;
+  canExpand: boolean;
+  expanded: boolean;
+  setExpanded: (expanded: boolean) => void;
+}) {
+  const m = useMessages();
+  return (
+    <div className="overview-footer">
+      {canExpand && (
+        <button
+          type="button"
+          className="text-action overview-toggle"
+          aria-controls={bodyId}
+          aria-expanded={expanded}
+          onClick={() => {
+            setExpanded(!expanded);
+          }}
+        >
+          {expanded ? m.overviewCollapse : m.overviewExpand}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
+        </button>
+      )}
+      <AnswerFeedback asks={false} />
+    </div>
+  );
+}
+
+const hasBox = (state: OverviewView["state"], reserved: boolean) =>
+  reserved || state === "ready" || state === "loading";
+
+/** Everything but a finished summary. */
+function SummaryLine({
+  overview,
+  announce,
+  onRetry,
+}: {
+  overview: Exclude<OverviewView, { state: "ready" }>;
+  announce: boolean;
+  onRetry?: () => void;
+}) {
+  const m = useMessages();
+  if (overview.state === "loading") return <Loading stop={overview.stop} />;
+  if (overview.state === "none")
+    return <p className="overview-status">{m.overviewUnavailable}</p>;
+  return (
+    <SummaryOffer
+      key={overview.state === "failed" ? overview.until : undefined}
+      {...{ overview, announce, onRetry }}
+    />
+  );
+}
+
+export function OverviewPanel({
+  overview,
+  onRetry,
+  announce,
+  reserved,
+  ...sources
+}: SummaryProps & {
+  overview: OverviewView;
+  onRetry?: () => void;
+  announce: boolean;
+  reserved: boolean;
+}) {
+  const m = useMessages();
   const bodyId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const ready = overview.state === "ready";
-
   const { summary, expanded, setExpanded, canExpand } =
     useOverviewPreview(ready);
+  const boxed = hasBox(overview.state, reserved);
 
   return (
-    <section className="overview" aria-label={m.overview}>
-      <div className="overview-header">
-        <h3
-          id={overviewAnchor(anchor)}
-          className="overview-title"
-          tabIndex={-1}
-          ref={heading}
-        >
-          <span aria-hidden="true">✦</span> {m.overview}
-        </h3>
-        {canExpand && (
-          <button
-            type="button"
-            className="text-button overview-toggle"
-            aria-controls={bodyId}
-            aria-expanded={expanded}
-            onClick={() => {
-              setExpanded(!expanded);
-            }}
-          >
-            {expanded ? m.overviewCollapse : m.overviewExpand}
-          </button>
-        )}
-      </div>
+    <>
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {announce && statusText(overview, m)}
       </p>
-      <div
-        id={bodyId}
-        className="overview-preview"
-        data-expanded={expanded}
-        data-absent={overview.state === "failed" && !overview.retry}
+      <section
+        className={boxed ? "overview" : "overview-line"}
+        data-reserved={reserved}
+        hidden={!boxed && overview.state === "none"}
+        aria-label={m.overview}
       >
-        {showNote && <p className="overview-note">{m.overviewNote}</p>}
-        {overview.state === "loading" && <Loading stop={overview.stop} />}
-        {overview.state === "ready" && (
-          <>
-            <p
-              className="overview-text"
-              ref={summary}
-              onFocus={({ target, currentTarget }) => {
-                // A source link after the last shown line opens the summary.
-                const end = currentTarget.getBoundingClientRect().bottom;
-                if (target.getBoundingClientRect().top >= end)
-                  setExpanded(true);
+        <div className="overview-header">
+          <h3
+            id={overviewAnchor(sources.anchor)}
+            className="overview-title"
+            tabIndex={-1}
+            ref={heading}
+          >
+            {m.overview}
+          </h3>
+          <span className="overview-note">{m.overviewWarning}</span>
+        </div>
+        <div
+          id={bodyId}
+          className="overview-preview"
+          data-expanded={expanded}
+          data-loading={overview.state === "loading"}
+        >
+          {overview.state === "ready" ? (
+            <SummaryText
+              {...sources}
+              overview={overview}
+              text={summary}
+              onHiddenSource={() => {
+                setExpanded(true);
               }}
-            >
-              {overview.sentences.map((sentence, index) => {
-                const text = sentence.text.trimEnd();
-                const start = citationStart(text);
-                return (
-                  <span key={index} lang={overview.locale}>
-                    {text.slice(0, start)}
-                    <span className="overview-citation-tail">
-                      {text.slice(start)}
-                      <span className="overview-citations" lang={pageLocale}>
-                        {sentence.sources.map((rank) => (
-                          <a
-                            className="overview-cite"
-                            key={rank}
-                            id={["cite", anchor, index, rank].join("-")}
-                            href={`#${cardAnchor(anchor, rank)}`}
-                            title={sentence.resource_id && m.checkedDetail}
-                            aria-label={
-                              m.overviewSource(
-                                rank,
-                                cards[rank - 1]?.title ?? "",
-                              ) +
-                              (sentence.resource_id
-                                ? `. ${m.checkedDetail}`
-                                : "")
-                            }
-                            onClick={({
-                              currentTarget,
-                              ctrlKey,
-                              metaKey,
-                              shiftKey,
-                              altKey,
-                            }) => {
-                              if (ctrlKey || metaKey || shiftKey || altKey)
-                                return;
-                              onRevealCard(
-                                currentTarget.hash.slice(1),
-                                sentence,
-                                currentTarget.id,
-                              );
-                            }}
-                          >
-                            {rank}
-                          </a>
-                        ))}
-                      </span>
-                    </span>{" "}
-                  </span>
-                );
-              })}
-            </p>
-          </>
+            />
+          ) : (
+            <SummaryLine
+              overview={overview}
+              announce={announce}
+              onRetry={
+                onRetry &&
+                (() => {
+                  heading.current?.focus();
+                  onRetry();
+                })
+              }
+            />
+          )}
+        </div>
+        {ready && (
+          <SummaryFooter {...{ bodyId, canExpand, expanded, setExpanded }} />
         )}
-        <OverviewFooter
-          announce={announce}
-          cards={cards}
-          key={overview.state === "failed" ? overview.until : undefined}
-          overview={overview}
-          onRetry={
-            onRetry &&
-            (() => {
-              heading.current?.focus();
-              onRetry();
-            })
-          }
-        />
-      </div>
-    </section>
+      </section>
+    </>
   );
 }

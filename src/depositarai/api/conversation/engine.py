@@ -186,4 +186,6 @@ class ConversationEngine:
                 step=turn.step,
                 failure=turn.failure or None,
             )
-            return turn.response("unavailable", UNAVAILABLE)
+            return turn.count_fallback or turn.response(
+                "unavailable", UNAVAILABLE
+            )

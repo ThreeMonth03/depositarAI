@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-import { ask } from "./ask";
+import { ask, openDetails } from "./ask";
 
 const datasets = { complete: 1, gaps: 2, long: 3 } as const;
 const address = (number: number, locale: string) =>
@@ -51,6 +51,7 @@ for (const colorScheme of ["light", "dark"] as const)
 test("a result leads to the page of its dataset", async ({ page }) => {
   await page.goto("/?lang=en");
   await ask(page, "氣候");
+  await openDetails(page.locator(".result-card").first());
   const link = page.getByRole("link", { name: /^Description check: / }).first();
   const [opened] = await Promise.all([
     page.context().waitForEvent("page"),

@@ -31,7 +31,9 @@ for (const failed of [true, false]) {
     await page.goto("/?lang=en");
     await askForData(page, "NASA");
     await searchEnded(page, 1);
-    await expect(page.locator(".result-count")).toHaveText("0");
+    await expect(page.locator(".message").last()).toContainText(
+      failed ? "Part of the search didn’t work" : "No results",
+    );
     await expect(page.getByText(/couldn’t be translated/)).toHaveCount(
       failed ? 1 : 0,
     );
@@ -73,10 +75,9 @@ test("removing one pair edits the question and keeps the draft and filters", asy
   await box.fill("Lake data");
   gate.resolve();
   const current = page.locator(".results").last();
-  await expect(current.locator(".result-overview")).toContainText(
+  await expect(current.locator(".result-note")).toContainText(
     "Searched for “river study” and “河川調查”",
   );
-  await expect(current.locator(".search-words dd").first()).toBeHidden();
   const button = current.getByRole("button", {
     name: "Remove quotation marks",
   });
@@ -97,7 +98,7 @@ test("removing one pair edits the question and keeps the draft and filters", asy
   await expect(box).toHaveValue("Lake data");
 });
 
-test("search words open over the results without moving them", async ({
+test("search words open under the filters and give the focus back", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -117,7 +118,8 @@ test("search words open over the results without moving them", async ({
   await page.goto("/?lang=en");
   await askForData(page, '"river study"');
   await searchEnded(page, 1);
-  const toggle = page.getByText("Search words", { exact: true });
+  await page.getByRole("button", { name: "Filters" }).press("Enter");
+  const toggle = page.getByRole("button", { name: "Search words" });
   const card = page.locator(".result-card").first();
   const words = page.getByText("stream survey", { exact: true });
   await expect(page.getByText(/No title or description/)).toBeVisible();
@@ -127,9 +129,11 @@ test("search words open over the results without moving them", async ({
   await toggle.press("Enter");
   await expect(words).toBeVisible();
   await expect(page.getByText("河川調查", { exact: true })).toBeVisible();
-  expect(await card.boundingBox()).toEqual(before);
-  await toggle.press("Escape");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
   await expect(words).toBeHidden();
+  await expect(toggle).toBeFocused();
+  expect(await card.boundingBox()).toEqual(before);
 });
 
 for (const width of [360, 1280]) {
@@ -303,12 +307,12 @@ for (const [viewport, size] of Object.entries({
       ).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
 
+      // On the screen, because the page can also scroll to keep them there.
       const positions = () =>
         panel.evaluate((element) =>
           [".condition-tools", ".result-card"].map(
             (selector) =>
-              element.querySelector(selector)!.getBoundingClientRect().top +
-              scrollY,
+              element.querySelector(selector)!.getBoundingClientRect().top,
           ),
         );
 
@@ -333,6 +337,8 @@ for (const [viewport, size] of Object.entries({
           await expect(panel.locator(".result-card").first()).toBeVisible();
           // Deliver the real fixture overview after the recent-input window.
           await pause(650);
+          // A short summary gives its rest back when no pointer is on the list.
+          if (!mobile) await panel.locator(".result-note").hover();
           before = await positions();
         } finally {
           nextOverview.resolve();
@@ -364,7 +370,7 @@ for (const [viewport, size] of Object.entries({
       await measure("first_search", () => activate(submit));
       const filters = toolbar.getByRole("button", { name: /^Filters/ });
       if (await filters.isVisible()) await activate(filters);
-      const time = toolbar.getByRole("button", { name: /Time/ });
+      const time = toolbar.getByRole("button", { name: "Period" });
       await activate(time);
       await toolbar.getByLabel("Start year").selectOption("2023");
       await measure("condition_edit", () =>
@@ -524,7 +530,7 @@ for (const [viewport, size] of Object.entries({
         await route.continue();
       });
       await page.evaluate(() => window.resultsLayoutShifts.reset());
-      await activate(toolbar.getByRole("button", { name: "Area" }));
+      await activate(toolbar.getByRole("button", { name: "Place" }));
       await expect(
         toolbar.getByRole("button", { name: "Draw area" }),
       ).toBeEnabled();
@@ -572,4 +578,38 @@ for (const locale of ["zh-TW", "en"] as const)
     await expect(newSearch(page, locale)).toBeVisible();
     await composerReady(page);
     expect(await page.evaluate(() => window.headerHeights)).toHaveLength(1);
+  });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1440, height: 900 },
+])
+  test(`the list ends at the question box at ${viewport.width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await fixture(page, (route) => reply(route));
+    await page.goto("/?lang=en");
+    await askForData(page);
+    await searchEnded(page, 1);
+    await expect(page.locator(".overview-text")).toBeVisible();
+    const box = (await page.locator(".composer").boundingBox())!;
+    const bottom = box.y + box.height;
+    // Put a title behind the lower edge of the box.
+    const title = page.locator(".result-card h3").nth(1);
+    await title.evaluate((element, y) => {
+      const { top, height } = element.getBoundingClientRect();
+      window.scrollBy(0, top + height / 2 - y);
+    }, bottom);
+    const below = {
+      x: 0,
+      y: bottom + 1,
+      width: viewport.width,
+      height: viewport.height - bottom - 1,
+    };
+    const hidden = await page.screenshot({ clip: below });
+    await page.locator(".transcript").evaluate((list) => {
+      list.style.visibility = "hidden";
+    });
+    expect(hidden.equals(await page.screenshot({ clip: below }))).toBe(true);
   });

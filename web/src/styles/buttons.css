@@ -1,68 +1,72 @@
-.reset,
-.help-link,
-.locale-toggle,
-.header-disclosure > summary,
-.trace-close,
-.examples button,
-.page-example a,
-.show-more-results,
-.primary-action,
-.search-anyway,
-:where(.state-notice:is(.error, .info)) button:not(.reset) {
-  min-height: var(--target);
-  padding-inline: var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  color: var(--ink);
-  background: transparent;
-  font-size: var(--text-sm);
-}
-
-.trace-close,
-.examples button,
-.page-example a,
-.show-more-results,
-.search-anyway,
-:where(.state-notice:is(.error, .info)) button:not(.reset) {
-  background: var(--surface);
-}
-
-.reset,
+/*
+ * The result page has four kinds of controls:
+ * - .primary-action, solid: the main action of a view, one at a time
+ * - .pill, outlined: acts on the whole list, or opens a panel over it
+ * - .text-action, underlined: acts on what it stands in
+ * - .condition-control, tinted, with a cross: a filter in force
+ */
 .primary-action {
-  border-color: transparent;
+  min-height: var(--target);
+  padding-inline: var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
   color: var(--on-action);
   background: var(--action);
+  font-size: var(--text-base);
   font-weight: 650;
   white-space: nowrap;
 }
 
-.reset:hover:not(:disabled),
-.primary-action:hover:not(:disabled) {
+.primary-action:is(:hover, :active):not(:disabled) {
   background: var(--action-hover);
 }
 
-.help-link,
-.locale-toggle {
+.pill {
   display: inline-flex;
-  align-items: center;
   gap: var(--space-1);
-  font-weight: 500;
+  align-items: center;
+  max-width: 100%;
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--line-strong);
+  /* Round ends on one line, and still a shape with corners on two. */
+  border-radius: calc(var(--target) / 2);
+  color: var(--ink);
+  background: var(--surface);
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+  text-align: start;
   text-decoration: none;
-  white-space: nowrap;
 }
 
-.locale-toggle {
-  justify-content: center;
-}
-
-.header-disclosure > summary:hover,
-.help-link:hover,
-.locale-toggle:hover,
-.trace-close:hover,
-.examples button:hover:not(:disabled),
-.page-example a:hover,
-.show-more-results:hover:not(:disabled, [aria-disabled="true"]),
-.search-anyway:hover:not(:disabled),
-.state-notice:is(.error, .info) button:not(.reset):hover:not(:disabled) {
+.pill:is(:hover, :active):not(:disabled, [aria-disabled="true"]) {
   background: var(--tint);
+}
+
+/* Open, or chosen. */
+.pill:is([aria-expanded="true"], [aria-pressed="true"]),
+[open] > .pill {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+
+.text-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-base);
+  text-align: start;
+}
+
+summary:is(.pill, .text-action) {
+  width: fit-content;
+}
+
+:is(.primary-action, .pill, .text-action):is(
+  :disabled,
+  [aria-disabled="true"]
+) {
+  color: var(--muted);
+  cursor: default;
+  text-decoration: none;
 }

@@ -215,11 +215,9 @@ class TraceStore:
                 turns=sorted(manifest["turns"] + [event["turn"]]),
             )
             encoded = _manifest_bytes(updated)
-            delta = len(raw) + len(encoded)
-            delta -= owned["manifest.json"].st_size
-            if ".unsealed.json" not in owned:
-                delta += len(private_io.canonical(self._marker(manifest)))
-            capacity = self._capacity(root, owned, delta)
+            capacity = self._capacity(
+                root, owned, manifest, size=len(raw) + len(encoded)
+            )
             if capacity:
                 return capacity
             if not allowed():
@@ -241,12 +239,24 @@ class TraceStore:
         return "captured"
 
     def _capacity(
-        self, root: int, owned: Mapping[str, os.stat_result], delta: int
+        self,
+        root: int,
+        owned: Mapping[str, os.stat_result],
+        manifest: Mapping[str, Any],
+        *,
+        size: int,
+        replaced: str = "manifest.json",
+        total: int | None = None,
     ):
+        """Count net growth, including the marker for a reopened record."""
+        delta = size - owned[replaced].st_size
+        if ".unsealed.json" not in owned:
+            delta += len(private_io.canonical(self._marker(manifest)))
         session_bytes = sum(info.st_size for info in owned.values())
         if session_bytes + delta > self.limits.max_session_bytes:
             return "session_limit"
-        total, _ = self._usage(root)
+        if total is None:
+            total, _ = self._usage(root)
         if total + delta > self.limits.max_total_bytes:
             return "total_limit"
         return None
@@ -292,10 +302,9 @@ class TraceStore:
         raw = private_io.canonical(event)
         if len(raw) > self.limits.max_event_bytes:
             return "oversize"
-        delta = len(raw) - owned[name].st_size
-        if ".unsealed.json" not in owned:
-            delta += len(private_io.canonical(self._marker(manifest)))
-        capacity = self._capacity(root, owned, delta)
+        capacity = self._capacity(
+            root, owned, manifest, size=len(raw), replaced=name
+        )
         if capacity:
             return capacity
         if not allowed():
@@ -337,15 +346,10 @@ class TraceStore:
                 )
                 files._gaps(updated["gaps"])
                 encoded = _manifest_bytes(updated)
-                delta = len(encoded)
-                delta -= owned["manifest.json"].st_size
-                if ".unsealed.json" not in owned:
-                    delta += len(private_io.canonical(self._marker(manifest)))
+                # Gaps inventory the root even when the session is full.
                 total, _ = self._usage(root)
-                current = sum(info.st_size for info in owned.values())
-                if (
-                    current + delta > self.limits.max_session_bytes
-                    or total + delta > self.limits.max_total_bytes
+                if self._capacity(
+                    root, owned, manifest, size=len(encoded), total=total
                 ):
                     raise ValueError("trace_gap_capacity")
                 self._unseal(fd, manifest, owned)

@@ -23,7 +23,7 @@ models: {answer: null}
 ```
 
 The site then searches for what a visitor types, by the words and by their meaning. The visitor
-chooses a year, a format and other conditions in the filter bar. A new search clears them.
+chooses a year, a format and other conditions above the results. A new search clears them.
 
 A site like this doesn't have:
 
@@ -34,7 +34,7 @@ A site like this doesn't have:
 - the check for messages of people who want to hurt themselves. They get a search like any other.
 
 The log of searches doesn't have the words, because no model checks which messages must not be kept.
-It has the filters only in the lines of a change in the filter bar, with `input_kind` as
+It has the filters only in the lines of a change above the results, with `input_kind` as
 `condition_edit`.
 
 ## Use two cards in one machine
@@ -119,11 +119,11 @@ models:
     provider: Example Models Ltd.
 ```
 
-The service then gets the questions of your visitors, the subject of their search so far, and public
-information about the datasets that they find, including passages from the files. Visitors have to
-know that before they ask, so the page **Data and privacy** then names the service and says what it
-gets. If it only does the subject check (`models.scope`, with the same settings), it gets the
-question, the subject of the search and public information about datasets, but no files.
+The service then gets the questions of your visitors, the subjects and filters of their searches so
+far, and public information about the datasets that they find, including passages from the files.
+Visitors have to know that before they ask, so the page **Data and privacy** then names the service
+and says what it gets. If it only does the subject check (`models.scope`, with the same settings),
+it gets the question, the subject of the search and public information about datasets, but no files.
 
 1. Put the key into a file with one line, and the file into a Secret. If you follow [Install the
    site](install.md#store-the-key), you have done this already:

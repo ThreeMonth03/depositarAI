@@ -39,7 +39,9 @@ agents: 網站有代理
 answered: 已回答
 count: 詢問數量
 incomplete: 無法完成
+list matches: 列出資料集
 needs topic: 缺少主題
+no count: 無法計算
 no plan: 無法規劃
 queue full: 排隊名額已滿
 refused: 拒絕回答

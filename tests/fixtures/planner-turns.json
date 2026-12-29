@@ -187,6 +187,51 @@
         }
       }
     },
+    "earlier_period": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "kind", "back_to", "roles"],
+      "properties": {
+        "topic": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "clarify",
+            "new_search",
+            "refine",
+            "replace",
+            "unsafe",
+            "count"
+          ]
+        },
+        "back_to": {
+          "anyOf": [
+            {"type": "null"},
+            {"type": "integer", "enum": [1, 2]}
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["1"],
+          "properties": {
+            "1": {
+              "type": "string",
+              "enum": ["unsure", "include", "topic", "exclude"]
+            }
+          }
+        }
+      }
+    },
     "shown_period_format": {
       "type": "object",
       "additionalProperties": false,
@@ -589,6 +634,63 @@
           "Take every word of the topic from the\n",
           "message, not from a shown dataset.\n"
         ]
+      }
+    ]
+  },
+  {
+    "query": "回到最早那次水鳥的搜尋,但只要 2023 年",
+    "before": {
+      "topic": "水獺",
+      "formats": {"include": ["PDF"]}
+    },
+    "earlier": [
+      {"topic": "石虎"},
+      {
+        "topic": "水鳥",
+        "time": {"start": "2021", "end": "2021"},
+        "formats": {"include": ["CSV"]}
+      }
+    ],
+    "expected": {
+      "topic": "水鳥",
+      "time": {"start": "2023", "end": "2023"},
+      "formats": {"include": ["CSV"]}
+    },
+    "steps": [
+      {
+        "message": {
+          "search": {
+            "subject": "水獺",
+            "file format": "PDF"
+          },
+          "earlier": {
+            "1": {"subject": "石虎"},
+            "2": {
+              "subject": "水鳥",
+              "period": "2021 年",
+              "file format": "CSV"
+            }
+          },
+          "shown": {},
+          "conditions": {
+            "1": {
+              "field": "period",
+              "phrase": "2023 年",
+              "roles": ["unsure", "include", "topic", "exclude"]
+            }
+          },
+          "message": "回到最早那次水鳥的搜尋,但只要 2023 年"
+        },
+        "schema": "earlier_period",
+        "change": ["topic", "time", "formats"],
+        "body_sha256":
+          "2797487e5188c69c51b2dd21874ea0af7494b9b9c6aeace55dbe4ca134961a40",
+        "reply": {
+          "topic": null,
+          "kind": "refine",
+          "back_to": 2,
+          "roles": {"1": "include"}
+        }
       }
     ]
   }

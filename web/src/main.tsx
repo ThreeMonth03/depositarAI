@@ -39,7 +39,13 @@ import {
   SearchProgress,
   useRetryCountdown,
 } from "./search-progress";
-import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
+import {
+  besideSearch,
+  BrandMark,
+  SiteFooter,
+  SiteHeader,
+  siteHref,
+} from "./site-chrome";
 import { siteFeaturesOf } from "./site-features";
 import { TraceChoice } from "./trace-choice";
 import { Transcript } from "./transcript";
@@ -192,10 +198,13 @@ function SearchComposer({
         />
         <button
           type="submit"
+          className="primary-action"
           disabled={!canSubmit}
           aria-label={m.composerSubmit}
         >
-          <span aria-hidden="true">↑</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 19V5m-6 6 6-6 6 6" />
+          </svg>
         </button>
       </form>
     </>
@@ -372,7 +381,7 @@ function SearchBox({
         {alternate && !drafting && (
           <button
             type="button"
-            className="switch-question"
+            className="pill switch-question"
             disabled={disabled}
             onClick={switchText}
           >
@@ -408,6 +417,7 @@ function SearchBox({
             <button
               key={example}
               type="button"
+              className="pill"
               disabled={disabled && drafting !== "access"}
               aria-label={m.fillExample(example)}
               onClick={() => {
@@ -444,7 +454,9 @@ function busyCatalogLink(props: NoticeProps, label: string) {
     return null;
   return (
     <p>
-      <a href="/catalog">{label}</a>
+      <a className="text-action" href="/catalog" {...besideSearch(true)}>
+        {label}
+      </a>
     </p>
   );
 }
@@ -484,12 +496,16 @@ function ResetActions({
     <>
       {resetButton}
       {canKeepText && (
-        <button ref={restart} onClick={onRestart}>
+        <button className="pill" ref={restart} onClick={onRestart}>
           {m.restartKeepQuestion}
         </button>
       )}
       {notice?.reset?.lookup && (
-        <button onClick={() => void checkReply()} disabled={checkingReply}>
+        <button
+          className="pill"
+          onClick={() => void checkReply()}
+          disabled={checkingReply}
+        >
           {m.checkReply}
         </button>
       )}
@@ -512,12 +528,17 @@ function NoticeActions(
       <div className="notice-actions">
         {notice.reset && <ResetActions {...props} />}
         {notice.resume && (
-          <button ref={retry} onClick={onRetry}>
+          <button className="pill" ref={retry} onClick={onRetry}>
             {m.retryReload}
           </button>
         )}
         {notice.retry && (
-          <button ref={retry} onClick={onRetry} disabled={disabled || waiting}>
+          <button
+            className="pill"
+            ref={retry}
+            onClick={onRetry}
+            disabled={disabled || waiting}
+          >
             {m.retrySearch}
           </button>
         )}
@@ -531,11 +552,12 @@ function NoticeActions(
               />
             )}
             <a
+              className="text-action"
               href={getSiteAddress()}
               target="_blank"
               rel="noopener noreferrer"
             >
-              {m.openSourceCatalog}
+              {m.openSourceCatalog} <span aria-hidden="true">↗</span>
             </a>
           </>
         )}
@@ -611,7 +633,7 @@ function SearchApp() {
   );
   const resetButton = () => (
     <button
-      className="reset"
+      className="primary-action reset"
       onClick={() => {
         focus.expectReset();
         reset();
@@ -688,7 +710,10 @@ function SearchApp() {
         >
           {m.skipSearch}
         </a>
-        <SiteHeader>
+        <SiteHeader
+          hasBrand={hasConversation}
+          mainAction={showReset && resetButton()}
+        >
           {access.status === "ready" && (
             <TraceChoice
               key={epoch}
@@ -705,14 +730,13 @@ function SearchApp() {
             />
           )}
           <a
-            className="help-link"
+            className="text-action help-link"
             href={siteHref(helpPath)}
             ref={helpLink}
             onClick={openHelp}
           >
             {m.help}
           </a>
-          {showReset && resetButton()}
         </SiteHeader>
         <div className="site-notice-slot">
           {siteNotice && (

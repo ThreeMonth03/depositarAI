@@ -6,18 +6,23 @@ compared with the slowest and simplest way to count the same records.
 
 import asyncio
 import re
+import time
 import unicodedata
 from collections import Counter
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from depositarai.api.conversation import catalog_counts, catalog_records
+from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute import periods
+from depositarai.api.conversation.message import Judged, MessageReading
+from depositarai.api.conversation.turn.ask import Reply
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
     removable_conditions,
@@ -28,6 +33,7 @@ from depositarai.api.retrieval.conditions import (
     executable_conditions,
     public_conditions,
 )
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.schemas import MAX_SUGGESTIONS
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.query import MAX_TOP_K
@@ -244,13 +250,19 @@ def test_saved_count_opens_only_the_confirmed_rows(rows, sizes):
             )
             assert reply.reason == "catalog_count"
             matched, unknown = _expected(bundle, rows, ["formats"])
-            assert _numbers(reply.message, lang) == (
+            assert _numbers(reply.followup_notice or reply.message, lang) == (
                 len(matched),
                 len(unknown),
             )
             if not matched:
                 assert reply.count_selection is None
                 continue
+            assert reply.state == reply.count_selection.scope
+            assert reply.search.filter_scope == "catalog_selection"
+            assert set(_ids(reply.search)) <= matched
+            assert reply.search.more_relevant == (
+                len(matched) > len(reply.search.cards)
+            )
             for size in sizes:
                 _open_pages(engine, reply, matched, size)
 
@@ -274,7 +286,7 @@ def _open_pages(engine, reply, matched, size):
             previous_dataset_ids=shown,
         )
         page = asyncio.run(engine.turn(request, "page"))
-        assert page.followup_notice == reply.message
+        assert page.followup_notice == reply.followup_notice
         assert page.search is not None
         ids = _ids(page.search)
         assert ids[: len(shown)] == shown
@@ -285,6 +297,298 @@ def _open_pages(engine, reply, matched, size):
             assert set(ids) == matched
             break
         shown = ids
+
+
+def test_count_names_the_intersection_and_only_names_each_part_once():
+    state = SearchState(
+        topic="river",
+        time={"start": "2024", "end": "2024"},
+        extensions={"include": ["csv"]},
+        formats={"include": ["CSV"], "exclude": ["PDF"]},
+        licence={"include": ["cc-by"]},
+        place="county:67000",
+    )
+    topic = periods.CountTopic(("河流", "river water levels"))
+    with _sealed(_count_catalog(MIXED)):
+        text = _count(state, topic, 1, within=state)
+        for part in (
+            "title and description together",
+            "“river”, “water”, and “levels”",
+            "period 2024",
+            "file suffix csv",
+            "format not PDF",
+            "CC BY",
+            "Tainan",
+        ):
+            assert text.count(part) == 1, text
+        assert "2024–2024" not in text
+        assert "2024" in _count(state, topic, 0)
+
+
+def test_a_text_only_count_respects_the_search_in_force():
+    catalog = _count_catalog(MIXED)
+    state = SearchState(topic="river", place="county:67000")
+    with _sealed(catalog):
+        for saved, expected in (
+            (state, (1, 1)),
+            (
+                state.updated({"time": {"start": "2025", "end": "2025"}}),
+                (0, 1),
+            ),
+        ):
+            text = _count(SearchState(), periods.CountTopic(), 1, within=saved)
+            assert _numbers(text, 1) == expected
+
+
+def test_a_bare_total_and_a_page_share_the_same_withdrawal_set():
+    bundle, withdrawn = _count_catalog(MIXED)
+    with _sealed((bundle, withdrawn)):
+        for limit in (0, 1):
+            scan = periods.scan_count(
+                SETTINGS,
+                SearchState(),
+                periods.CountTopic(),
+                periods.CountSummary("count", 1, ""),
+                limit=limit,
+            )
+            assert scan.answer == "The catalog has 3 datasets."
+            assert scan.confirmed == 3
+            assert scan.excluded == withdrawn
+            assert len(scan.identifiers) == limit
+            assert withdrawn.isdisjoint(scan.identifiers)
+
+
+def test_a_subject_without_filters_cannot_use_the_unfiltered_total():
+    catalog = _count_catalog(MIXED)
+    with _sealed(catalog):
+        topic = periods.CountTopic(("Rain",))
+        text = _count(SearchState(topic="Rain"), topic, 1)
+        assert text.startswith("No dataset matches:")
+        topic = periods.CountTopic(("River",))
+        text = _count(SearchState(topic="River"), topic, 1)
+        assert text.startswith("2 datasets match:")
+
+
+def test_count_does_not_restore_an_old_filter_after_a_second_addition():
+    catalog = _count_catalog(MIXED)
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    engine.search.facets.bundle = catalog[0]
+    state = SearchState(topic="river")
+    with _sealed(catalog), patch("asyncio.to_thread", in_memory):
+        selection = None
+        for question, role, fields in (
+            ("How many have CSV?", "include", ["formats"]),
+            ("How many are from 2024?", "include", ["formats", "time"]),
+            ("How many have PDF only?", "only", ["formats", "time"]),
+        ):
+            backend.plan = {"kind": "count", "roles": {"1": role}}
+            request = TurnRequest(
+                query=question, state=state, previous_count=selection
+            )
+            reply = asyncio.run(engine.turn(request, "test"))
+            selection = reply.count_selection
+            assert selection is not None, reply.message
+            assert selection.added_fields == fields
+            state = reply.state
+        assert (
+            state.formats == SearchState(formats={"include": ["PDF"]}).formats
+        )
+        assert state.time and state.time.start == "2024"
+        assert reply.followup_notice.startswith("1 dataset matches:")
+
+
+def test_a_count_with_a_saved_year_only_lists_datasets_of_that_year():
+    catalog = _count_catalog(MIXED)
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    engine.search.facets.bundle = catalog[0]
+    backend.plan = {"kind": "count", "roles": {"1": "include"}}
+    state = SearchState(topic="river", time={"start": "2024", "end": "2024"})
+    with _sealed(catalog), patch("asyncio.to_thread", in_memory):
+        request = TurnRequest(query="How many have CSV?", state=state)
+        page = asyncio.run(engine.turn(request, "test"))
+        assert _ids(page.search) == [next(iter(catalog[0].by_id))]
+        assert page.search.condition_counts.match == 1
+        assert _numbers(page.followup_notice, 1) == (1, 1)
+        assert page.state.time == state.time
+        assert "2024" in page.followup_notice
+
+
+def test_a_count_can_save_a_place_as_a_limit_but_not_a_preference():
+    catalog = _count_catalog(MIXED)
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    engine.search.facets.bundle = catalog[0]
+    backend.plan = {"kind": "count", "roles": {"1": "include"}}
+    question = TurnRequest(
+        query="How many of these are in Tainan?",
+        state=SearchState(topic="river"),
+    )
+    with (
+        _sealed(catalog),
+        patch("asyncio.to_thread", in_memory),
+        patch.object(FacetLabels, "supports_place", True),
+    ):
+        page = asyncio.run(engine.turn(question, "test"))
+    assert page.state.place == "county:67000"
+    assert page.count_selection.scope == page.state
+    assert "Tainan" in page.followup_notice
+    assert page.search.applied_conditions.place == page.state.place
+
+
+def test_the_saved_forms_exclude_a_copied_question_frame():
+    catalog = _count_catalog(MIXED)
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    engine.search.facets.bundle = catalog[0]
+    backend.plan = {"kind": "count", "topic": "about river"}
+    backend.translation = {"topic_zh": "河流"}
+    request = TurnRequest(query="How many datasets about river?")
+    with _sealed(catalog), patch("asyncio.to_thread", in_memory):
+        reply = asyncio.run(engine.turn(request, "test"))
+    assert reply.count_selection.forms == ["river", "河流"]
+    assert reply.followup_notice.startswith("3 datasets match:")
+
+
+def test_a_repeated_quotation_keeps_the_same_failed_translation():
+    catalog = _count_catalog(MIXED)
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    engine.search.facets.bundle = catalog[0]
+    backend.plan = {"kind": "count", "topic": "river"}
+    backend.fail = "conversation_translate"
+    query = 'How many "river" datasets?'
+    with _sealed(catalog), patch("asyncio.to_thread", in_memory):
+        first = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+        assert first.count_selection.quoted == ["river"]
+        assert first.count_selection.translation_failed
+        backend.fail = None
+        backend.translation = {"topic_zh": "河流"}
+        backend.calls.clear()
+        request = TurnRequest(
+            query=query,
+            state=first.state,
+            previous_count=first.count_selection,
+        )
+        reply = asyncio.run(engine.turn(request, "test"))
+        assert reply.followup_notice == first.followup_notice
+        assert _ids(reply.search) == _ids(first.search)
+        assert "conversation_translate" not in [op for op, *_ in backend.calls]
+
+
+def test_a_count_keeps_the_exclusion_notice_and_its_text_fallback():
+    catalog = _count_catalog(MIXED)
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    engine.search.facets.bundle = catalog[0]
+    backend.plan = {"kind": "count", "topic": "river"}
+    backend.fail = "conversation_translate"
+    question = TurnRequest(query="How many river datasets except gulls?")
+    with _sealed(catalog), patch("asyncio.to_thread", in_memory):
+        page = asyncio.run(engine.turn(question, "test"))
+        with patch.object(periods, "_selected_search", return_value=None):
+            text = asyncio.run(engine.turn(question, "test"))
+    assert page.search is not None
+    assert text.search is None
+    assert text.message == page.followup_notice
+    assert "only they were counted" in text.message
+    assert page.notices == text.notices
+    assert "gulls" in page.notices[0]
+
+
+def test_a_literal_site_without_a_listing_step_only_answers_the_count():
+    catalog = _count_catalog(MIXED)
+    settings = replace(SETTINGS, literal_search=True, rerank_enabled=False)
+    backend = ConversationFixture()
+    engine = ConversationEngine(settings, backend)
+    request = TurnRequest(query="How many river datasets?")
+    now = time.monotonic()
+    turn = TurnContext(
+        settings,
+        backend,
+        engine.search,
+        request,
+        "test",
+        arrived=now,
+        started=now,
+    )
+    decision = catalog_counts.PlannerDecision(
+        Judged(MessageReading(request.state, (), False), ("count",)),
+        Reply("count", topic="river"),
+    )
+    counter = catalog_counts.CountCatalog()
+    counter.connected = frozenset({"answered"})
+    with _sealed(catalog), patch("asyncio.to_thread", in_memory):
+        port, reply = asyncio.run(counter.run(turn, decision))
+        # A malformed catalog is distinct from a failed eligibility check.
+        with (
+            patch.object(
+                periods, "sealed_bundle", side_effect=ValueError("bad catalog")
+            ),
+            pytest.raises(ValueError, match="bad catalog"),
+        ):
+            asyncio.run(counter.run(turn, decision))
+    assert port == "answered"
+    assert reply.search is None
+    assert reply.message.startswith("2 datasets match:")
+    assert not backend.calls
+
+
+def test_the_wording_of_an_intersection_keeps_the_first_format():
+    catalog = _count_catalog(MIXED)
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    engine.search.facets.bundle = catalog[0]
+    backend.plan = {"kind": "count", "roles": {"1": "include"}}
+    with _sealed(catalog), patch("asyncio.to_thread", in_memory):
+        request = TurnRequest(
+            query="How many have CSV?", state=SearchState(topic="river")
+        )
+        first = asyncio.run(engine.turn(request, "test"))
+        for query, roles in (
+            ("How many have PDF too?", {"1": "only"}),
+            ("How many have both CSV and PDF?", {"1": "only", "2": "only"}),
+        ):
+            backend.plan = {"kind": "count", "roles": roles}
+            request = TurnRequest(
+                query=query,
+                state=first.state,
+                previous_count=first.count_selection,
+            )
+            # An intersection that cannot be saved has no page to sort.
+            with patch.object(
+                periods, "_newest", wraps=periods._newest
+            ) as sort:
+                reply = asyncio.run(engine.turn(request, "test"))
+            sort.assert_not_called()
+            assert reply.search is None
+            assert reply.state == first.state
+            assert "CSV" in reply.message and "PDF" in reply.message
+            assert _numbers(reply.message, 1) == (1, 1)
+
+
+def test_a_changed_catalog_keeps_the_translation_warning_on_the_fallback():
+    catalog = _count_catalog(MIXED)
+    bundle, withdrawn = catalog
+    later = replace(
+        bundle, documents=bundle.documents[2:], manifest_sha256="c" * 64
+    )
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    backend.plan = {"kind": "count", "topic": "river"}
+    backend.fail = "conversation_translate"
+    request = TurnRequest(query="How many river datasets?")
+    with (
+        _sealed((bundle, withdrawn)),
+        patch("asyncio.to_thread", in_memory),
+        patch.object(periods, "sealed_bundle", side_effect=[bundle, later]),
+    ):
+        reply = asyncio.run(engine.turn(request, "test"))
+    assert reply.search is None
+    assert reply.count_selection is None
+    assert reply.message.startswith("No dataset matches:")
+    assert "only they were counted" in reply.message
 
 
 @settings(max_examples=24)
@@ -324,6 +628,14 @@ def test_format_union_counts_each_dataset_once_even_with_unknown_files(rows):
                 assert _numbers(text, 1) == (sum(checks), unknown)
 
 
+def _covered_years(rows):
+    """Return the years of all whole periods, and how many lack an end."""
+    spans = [row[1:3] for row in rows if not row[3]]
+    whole = [sorted(map(int, span)) for span in spans if all(span)]
+    years = {year for low, high in whole for year in range(low, high + 1)}
+    return years, len(spans) - len(whole)
+
+
 @settings(max_examples=32)
 @example(
     rows=[
@@ -336,16 +648,7 @@ def test_format_union_counts_each_dataset_once_even_with_unknown_files(rows):
 @given(rows=ROWS)
 def test_year_ranges_are_the_union_of_complete_coverage(rows):
     catalog = _catalog(rows)
-    years = set()
-    incomplete = 0
-    for _, start, end, hidden in rows:
-        if hidden:
-            continue
-        if not start or not end:
-            incomplete += 1
-            continue
-        low, high = sorted((int(start), int(end)))
-        years.update(range(low, high + 1))
+    years, incomplete = _covered_years(rows)
     with _sealed(catalog):
         for lang in (0, 1):
             text, total = periods.count_catalog(
@@ -361,6 +664,8 @@ def test_year_ranges_are_the_union_of_complete_coverage(rows):
             for lo, hi in re.findall(r"(\d{4})(?:–(\d{4}))?", text):
                 reported.update(range(int(lo), int(hi or lo) + 1))
             assert reported == years
+            if years:
+                assert ("According to" if lang else "依目錄記載") in text
             if years and incomplete:
                 assert f" {incomplete} " in text
 

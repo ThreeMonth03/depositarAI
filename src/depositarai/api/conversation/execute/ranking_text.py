@@ -27,17 +27,10 @@ from depositarai.catalog.query import (
     MAX_QUERY_TERMS,
     normalize_query,
 )
-from depositarai.catalog.regions import ENGLISH_COUNTIES
+from depositarai.catalog.regions import ENGLISH_COUNTY_NAMES
 from depositarai.catalog.search_terms import literal_text, phrase_pattern
 from depositarai.conditions.query import is_area_preference
 from depositarai.eligibility import EligibilityError
-
-# English metadata names counties; a town has no settled English name.
-_ENGLISH_NAMES = {
-    codes[0]: name
-    for name, codes in reversed(ENGLISH_COUNTIES.items())
-    if len(codes) == 1
-}
 
 
 def subject_text(
@@ -187,4 +180,4 @@ def area_names(code: str):
         # Several cities have a 東區, so the city stays with the name.
         return spatial.area_name(code), None
     # 宜蘭 is also in the titles that say 宜蘭縣.
-    return name[:-1], _ENGLISH_NAMES.get(code)
+    return name[:-1], ENGLISH_COUNTY_NAMES.get(code)

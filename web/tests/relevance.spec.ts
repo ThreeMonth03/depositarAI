@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import site from "../src/generated/site";
-import { ask } from "./ask";
+import { ask, openDetails } from "./ask";
 import {
   fixture,
   reply as replyWithCards,
@@ -25,44 +25,30 @@ const weakRegion = (page: Page) =>
     includeHidden: true,
   });
 
-test("shows a zero relevance count and folds all weaker candidates", async ({
+test("says that nothing fits closely and shows all that comes close", async ({
   page,
 }) => {
   await page.goto("/");
   await ask(page, "火星探測影像");
   await expect(results(page).locator(".result-total")).toContainText(
-    "0 筆較相關。展開清單可以查看 5 筆可能相關的資料",
+    "沒有完全符合的，這 5 筆比較接近",
   );
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "找到 0 筆較相關。展開清單可以查看 5 筆可能相關的資料。",
+    "搜尋已完成。沒有完全符合的，這 5 筆比較接近",
   );
   await expect(results(page).locator(".result-card")).toHaveCount(5);
-  const visible = results(page).locator(".result-card:visible");
-  await expect(visible).toHaveCount(0);
-  const toggle = results(page).getByRole("button", {
-    name: "查看其他 5 筆可能相關的結果",
-  });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(weakRegion(page)).toBeHidden();
-  const rephrase = results(page).getByRole("group", { name: "調整搜尋文字" });
-  await expect(rephrase).toContainText("換個說法再試：");
-  await expect(rephrase.getByRole("button")).toHaveText(["調整搜尋文字"]);
+  await expect(results(page).locator(".result-card:visible")).toHaveCount(5);
+  await expect(results(page).locator(".more-results-toggle")).toHaveCount(0);
+  const rephrase = results(page).getByRole("group", { name: "換個說法再找" });
+  await expect(rephrase.getByRole("button")).toHaveText(["換個說法再找"]);
   const feedback = results(page).getByRole("group", {
-    name: "這次結果有幫助嗎？",
+    name: "這樣有幫助嗎？",
   });
   await expect(feedback).toBeVisible();
   await expect(results(page).locator(".answer-feedback")).toHaveCount(1);
   await lastAnswer(page).screenshot({
     path: "test-results/ui-preview/weaker-matches.png",
   });
-
-  await toggle.click();
-  await expect(weakRegion(page)).toBeVisible();
-  await expect(feedback).toBeVisible();
-  await expect(results(page).locator(".result-card:visible")).toHaveCount(5);
-  await expect(
-    results(page).locator(".result-card .weak-label:visible"),
-  ).toHaveCount(5);
 });
 
 test("collapses weaker results after the relevant ones and labels them when shown", async ({
@@ -71,17 +57,17 @@ test("collapses weaker results after the relevant ones and labels them when show
   await page.goto("/");
   await ask(page, "颱風路徑");
   await expect(lastAnswer(page).locator(".message-text")).toHaveCount(0);
-  await expect(results(page).locator(".result-total")).toContainText(
-    "2 筆較相關，另有 3 筆可能相關",
+  await expect(results(page).locator(".result-total")).toHaveText(
+    "2 筆相關資料",
   );
   const visible = results(page).locator(".result-card:visible");
   await expect(visible).toHaveCount(2);
-  await expect(visible.locator(".card-rank")).toHaveText(["01", "02"]);
-  await expect(visible.locator(".weak-label")).toHaveCount(0);
+  await expect(visible.locator(".card-rank")).toHaveText(["1.", "2."]);
+  await expect(weakRegion(page).getByRole("article")).toHaveCount(0);
 
   // A real button: reachable by keyboard and announcing its state.
   const toggle = results(page).getByRole("button", {
-    name: "查看其他 3 筆可能相關的結果",
+    name: "看更多",
   });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   const region = await toggle.getAttribute("aria-controls");
@@ -95,14 +81,12 @@ test("collapses weaker results after the relevant ones and labels them when show
   await expect(toggle).toBeFocused();
   await expect(disclosure).toBeVisible();
   await expect(visible).toHaveCount(5);
-  // Each weaker card keeps its rank and says it is weaker.
+  // Each weaker card keeps its rank below the heading that says so.
   const weak = weakRegion(page).locator(".result-card");
-  await expect(weak.locator(".card-rank")).toHaveText(["03", "04", "05"]);
-  await expect(weak.locator(".weak-label")).toHaveText([
-    "可能相關",
-    "可能相關",
-    "可能相關",
-  ]);
+  await expect(weak.locator(".card-rank")).toHaveText(["3.", "4.", "5."]);
+  await expect(
+    weakRegion(page).getByRole("heading", { level: 3 }).first(),
+  ).toHaveText("可能相關");
 
   await page.keyboard.press("Space");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -116,7 +100,7 @@ test("equal counts are announced once for each search", async ({ page }) => {
   const messages = await live.evaluateHandle((region) => {
     const heard: string[] = [];
     new MutationObserver(() => {
-      if (region.textContent?.startsWith("Found "))
+      if (region.textContent?.startsWith("Search complete. "))
         heard.push(region.textContent);
     }).observe(region, {
       subtree: true,
@@ -125,17 +109,15 @@ test("equal counts are announced once for each search", async ({ page }) => {
     });
     return heard;
   });
-  const count = "2 close matches and 3 possible matches";
+  const count = "2 good matches";
   for (const query of ["Rivers", "Lakes"]) {
     await search(page, query);
-    await expect(lastAnswer(page).locator(".result-total")).toContainText(
-      count,
-    );
-    await expect(live).toHaveText(`Found ${count}.`);
+    await expect(lastAnswer(page).locator(".result-total")).toHaveText(count);
+    await expect(live).toHaveText(`Search complete. ${count}.`);
   }
   expect(await messages.jsonValue()).toEqual([
-    `Found ${count}.`,
-    `Found ${count}.`,
+    `Search complete. ${count}.`,
+    `Search complete. ${count}.`,
   ]);
 });
 
@@ -154,7 +136,7 @@ test("an empty search announces its own explanation", async ({ page }) => {
   await expect(page.locator(".more-results-toggle")).toHaveCount(0);
 });
 
-test("shows a comparison match below the band with its weaker label", async ({
+test("a comparison shows a match below the band without calling it close", async ({
   page,
 }) => {
   await page.route("**/api/turn", async (route) => {
@@ -170,11 +152,10 @@ test("shows a comparison match below the band with its weaker label", async ({
     "我無法直接回答或比較數值。",
   );
   const visible = results(page).locator(".result-card:visible");
-  await expect(visible.locator(".card-rank")).toHaveText(["01", "02", "03"]);
+  await expect(visible.locator(".card-rank")).toHaveText(["1.", "2.", "3."]);
   await expect(results(page).locator(".result-total")).toContainText(
-    "3 筆搜尋結果",
+    "3 筆結果",
   );
-  await expect(visible.locator(".weak-label")).toHaveText(["可能相關"]);
   await expect(weakRegion(page)).toBeHidden();
 });
 
@@ -205,9 +186,10 @@ test("print follows each linked title with its dataset address", async ({
   await expect(link).toHaveAttribute("href", url);
   const citation = results(page).locator(".overview-cite");
   await expect(citation).toBeVisible();
+  await openDetails(results(page).locator(".result-card").first());
   const controls = page.locator(
-    ".composer-area, .copy-link, .result-export, .card-feedback, " +
-      ".answer-feedback, .compare-choice, .description-toggle, .cite",
+    ".composer-area, .result-export, .answer-feedback, .card-toggle, " +
+      ".card-actions",
   );
   await expect(controls.first()).toBeVisible();
   const address = () =>
@@ -227,11 +209,13 @@ test("print follows each linked title with its dataset address", async ({
     await citation.evaluate(
       (node) => getComputedStyle(node, "::after").content,
     ),
-  ).toBe("none");
+  ).toBe('""');
   await expect(
     page.locator("button:visible:not(.condition-control > button)"),
   ).toHaveCount(0);
   await expect(controls.and(page.locator(":visible"))).toHaveCount(0);
+  // The facts of an open card are printed.
+  await expect(results(page).locator("dl").first()).toBeVisible();
   await expect(results(page).locator(".card-title").last()).toHaveText(
     cards[1].title,
   );
@@ -260,7 +244,7 @@ test("a printed page keeps the collapsed state and its count", async ({
   await ask(page, "颱風路徑");
   await page.emulateMedia({ media: "print" });
   const toggle = results(page).locator(".more-results-toggle");
-  await expect(toggle).toContainText("查看其他 3 筆可能相關的結果");
+  await expect(toggle).toContainText("看更多");
   await expect(toggle).toHaveCSS("display", "contents");
   await expect(toggle).toBeVisible();
   await expect(toggle.locator("span")).toBeHidden();

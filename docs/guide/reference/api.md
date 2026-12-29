@@ -113,6 +113,7 @@ whose data covers 2020 to 2025.
 | `locale` | Optional page language, `en` or `zh-TW`, for site steps, agent answers and catalog counts. |
 | `state` | The `state` of the last reply, for a [follow-up](#ask-a-follow-up) |
 | `earlier_topics` | The subjects of up to five earlier searches, newest first, each up to 128 characters. Only together with `state`. With them, the search notices a question about an earlier list. |
+| `earlier_searches` | The `state` of up to five earlier searches, newest first. Only together with `state`. With them, "back to the butterflies" brings that search back with its filters. |
 | `top_k` | How many cards you want, from 1 to 20. Without it, you get 5. |
 | `context` | The time and place of the asker, for words such as "last year": `{"reference_time": "2026-10-16T08:00:00+00:00", "timezone": "Asia/Taipei"}` |
 
@@ -203,17 +204,19 @@ Look at `status` first:
 | `degraded` | Only a [plain search](limits.md#when-many-people-search) ran. | Show the cards, and say that the conditions weren't used. |
 | `unavailable` | The search couldn't finish. The HTTP status is 503. | Keep the old `state`, and offer to try again. |
 
-For `catalog_count`, show `message` and keep the state and current list. The
+For `catalog_count` with a `search`, show `followup_notice` and the cards.
+Without one, show `message` and keep the state and the current list. The
 count covers the whole catalog before pagination. “How many of these have
 CSV?” adds CSV to the current filters. A preferred place affects only the order.
 A question with a new topic, such as “How many tide datasets are there?”, starts
 from the whole catalog, as does a question with its own topic, place and year.
 If other words could point at the shown list, a search answers instead.
 
-With the header `X-Depositar-Turn-Contract: 39`, the reply can include `count_selection`
-when at least one match is certain and the filters fit in one search. To list
-these datasets, send it back unchanged with the current `state` and a
-`restore` [edit](#conditions), whose `state` is the `scope` of `count_selection`.
+With the header `X-Depositar-Turn-Contract: 40`, the reply lists the datasets when
+at least one match is certain and the filters fit in one search. Its `state` is the
+`scope` of `count_selection`. Save this selection with the list, and send it back
+unchanged with a `repeat` or `restore` [edit](#conditions). With 39, the reply has only
+the number and the selection, and a `restore` edit with its `scope` lists the datasets.
 
 For water quality rivers, all three words must occur across the title and
 description. Regular singular and plural forms count alike. For “water

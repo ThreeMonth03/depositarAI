@@ -600,6 +600,10 @@ class CatalogBundleTests(unittest.TestCase):
             package, change, "inferred county disagrees"
         )
 
+    def test_first_english_spelling_wins_for_matsu(self):
+        self.assertEqual(("09007",), regions.ENGLISH_COUNTIES["Lienchiang"])
+        self.assertEqual("Matsu", regions.ENGLISH_COUNTY_NAMES["09007"])
+
     def test_county_rule_requires_a_location_cue_or_exact_corroboration(self):
         self.assertEqual(
             "63000", regions.infer_county("台北市觀測", "", ["臺北市"])

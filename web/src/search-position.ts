@@ -1,3 +1,5 @@
+import { flushSync } from "react-dom";
+
 type CardPosition = { id: string; top: number };
 
 // The preceding card can still show a few pixels above the one in view.
@@ -22,4 +24,11 @@ export function restoreCard(position?: CardPosition) {
   if (!card?.getClientRects().length) return false;
   window.scrollBy(0, card.getBoundingClientRect().top - position.top);
   return true;
+}
+
+/** Change the page, and scroll so that the pressed control stays in place. */
+export function keepInPlace(control: Element, change: () => void) {
+  const { top } = control.getBoundingClientRect();
+  flushSync(change);
+  window.scrollBy(0, control.getBoundingClientRect().top - top);
 }

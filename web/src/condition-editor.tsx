@@ -1,5 +1,5 @@
 import type { ChangeEvent, ReactNode, RefObject } from "react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type {
   CatalogField,
@@ -7,12 +7,11 @@ import type {
   SearchState,
   TurnResult,
 } from "./api/endpoints";
-import { catalogFields, commonFields } from "./api/endpoints";
+import { catalogFields } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
 import { literalText } from "./literal-text";
 import type { LocalizedText } from "./locale";
 import { localize, useMessages } from "./locale";
-import type { Messages } from "./locale-zh-tw";
 import MapSearch from "./map-search";
 import {
   boundaryDay,
@@ -53,10 +52,6 @@ export function catalogField(group: ConditionGroup) {
   return catalogFields.find((field) => group.startsWith(field + "_"));
 }
 
-const otherFields = catalogFields.filter(
-  (field) => !commonFields.includes(field),
-);
-
 export type ConditionChip = {
   group: ConditionGroup;
   label: () => string;
@@ -64,7 +59,7 @@ export type ConditionChip = {
   id?: string;
 };
 
-type Editor = {
+export type Editor = {
   group: ConditionValue["group"];
   id?: string;
   source: "chip" | "filter";
@@ -89,14 +84,14 @@ export function pickerFacets(search: NonNullable<TurnResult["search"]>) {
   return options;
 }
 
-type ToolProps = {
+export type ToolProps = {
   tools: ConditionEditor;
   state: SearchState;
   disabled: boolean;
   facets?: Partial<Record<CatalogField, Options>>;
 };
 
-type Reject = (message: LocalizedText, until?: number | null) => boolean;
+export type Reject = (message: LocalizedText, until?: number | null) => boolean;
 
 export type SubmitEdit = (
   edit: ConditionEdit,
@@ -104,7 +99,7 @@ export type SubmitEdit = (
   onReject?: Reject,
 ) => Promise<boolean>;
 
-type Draft = ConditionValue | "remove" | null;
+export type Draft = ConditionValue | "remove" | null;
 
 type FormProps = {
   id: string;
@@ -175,7 +170,7 @@ function EditorForm({
       <>
         <RetryCountdown left={left} />
         <button
-          className="condition-action"
+          className="pill"
           type="button"
           disabled={blocked || sending}
           onClick={() => void send(error.choice)}
@@ -195,18 +190,14 @@ function EditorForm({
           </p>
         )}
         <button
-          className="condition-action condition-apply"
+          className="primary-action"
           type="submit"
           disabled={!sending && !canSubmit}
           aria-disabled={sending || undefined}
         >
           {m.applyFilters}
         </button>
-        <button
-          className="condition-action condition-cancel"
-          type="button"
-          onClick={close}
-        >
+        <button className="text-action" type="button" onClick={close}>
           {m.cancel}
         </button>
       </div>
@@ -609,19 +600,10 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
   );
 }
 
-function Picker(props: PickerProps) {
+export function Picker(props: PickerProps) {
   if (props.initial.group === "place") return <AreaEditor {...props} />;
   if (props.initial.group === "time") return <YearEditor {...props} />;
   return <ValueEditor {...props} />;
-}
-
-function canEdit(group: ConditionGroup, box?: boolean) {
-  return (
-    box ||
-    group === "time" ||
-    group.startsWith("formats_") ||
-    catalogField(group)
-  );
 }
 
 /** Focus the pending choice before a different action can discard it. */
@@ -629,364 +611,4 @@ export function focusPendingFilter(root: HTMLElement | null) {
   const prompt = root?.querySelector<HTMLElement>(".condition-pending");
   prompt?.focus();
   return !!prompt;
-}
-
-export function ConditionToolbar({
-  tools,
-  state,
-  disabled,
-  facets,
-  chips,
-  topic,
-  appliedCount,
-  onJump,
-  removedBox,
-  onEdit,
-}: ToolProps & {
-  removedBox?: string;
-  chips: ConditionChip[];
-  topic?: string | null;
-  appliedCount: number;
-  onJump?: () => void;
-  onEdit: SubmitEdit;
-}) {
-  const m = useMessages();
-  const [editor, setEditor] = useState<Editor | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const id = useId();
-  const filtersId = useId();
-  const filtersTrigger = useRef<HTMLButtonElement>(null);
-  const moreId = useId();
-  const moreTrigger = useRef<HTMLButtonElement>(null);
-  const placeBox = state.place?.startsWith("bbox:");
-
-  useEffect(() => {
-    if (editor?.group === "place") {
-      form.current?.focus();
-      return;
-    }
-    const input =
-      form.current?.querySelector<HTMLElement>("input[type=search]");
-    (
-      input ?? form.current?.querySelector<HTMLElement>("select, input")
-    )?.focus();
-  }, [editor]);
-
-  function open(button: HTMLButtonElement, target: Editor) {
-    if (focusPendingFilter(form.current)) return;
-    if (trigger.current === button && editor) {
-      close();
-      return;
-    }
-    trigger.current = button;
-    setEditor(target);
-  }
-
-  function close() {
-    setEditor(null);
-    const button = trigger.current;
-    if (button?.getClientRects().length) button.focus();
-    else filtersTrigger.current?.focus();
-  }
-
-  async function apply(value: Draft, reject: Reject) {
-    if (!editor || !value || disabled) return;
-    const submittedForm = form.current;
-    const edit: ConditionEdit | undefined =
-      value === "remove"
-        ? editor.id
-          ? { op: "remove", id: editor.id }
-          : undefined
-        : editor.id
-          ? { op: "update", id: editor.id, value }
-          : { op: "add", value };
-    if (!edit) return;
-    const label = submissionLabel(editor, value);
-    const applied = await onEdit(edit, label, reject);
-    if (applied && form.current === submittedForm) close();
-  }
-
-  function submissionLabel(target: Editor, value: Draft): LocalizedText {
-    if (
-      value === "remove" &&
-      target.group === "place" &&
-      state.place?.startsWith("bbox:")
-    )
-      return (messages) => messages.removeCondition(messages.mapBox);
-    return editorLabel(target);
-  }
-
-  function editorLabel(target: Editor): (messages: Messages) => string {
-    if (target.source === "chip") {
-      const label = chips.find(
-        (chip) => chip.group === target.group && chip.id === target.id,
-      )?.label;
-      if (label) return (messages) => messages.modifyCondition(label());
-    }
-    if (target.group === "place") return (messages) => messages.areaFilter;
-    if (target.group === "time")
-      return (messages) => (target.id ? messages.editTime : messages.addTime);
-    const field = catalogField(target.group);
-    return (messages) =>
-      messages.addCondition(
-        field ? messages.catalogNames[field] : messages.formatFilter,
-      );
-  }
-
-  function filterButton(
-    name: string,
-    group: Editor["group"],
-    target?: string,
-    className = "condition-action",
-  ) {
-    const isOpen = editor?.source === "filter" && editor.group === group;
-    return (
-      <button
-        key={group}
-        type="button"
-        className={className}
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? id : undefined}
-        disabled={disabled}
-        onClick={(event) =>
-          open(event.currentTarget, { group, id: target, source: "filter" })
-        }
-      >
-        {name}{" "}
-        <span className="disclosure-caret" aria-hidden="true">
-          ▾
-        </span>
-      </button>
-    );
-  }
-
-  // The reply leaves out a condition for which the catalog has no data.
-  const offered = (fields: CatalogField[]) =>
-    fields.filter((field) => !facets || facets[field] || state[field]);
-  const others = offered(otherFields);
-  const staysVisible = (field: CatalogField) =>
-    commonFields.includes(field) || !!state[field];
-
-  function catalogButton(field: CatalogField) {
-    const isShown = moreOpen || staysVisible(field);
-    return filterButton(
-      m.catalogNames[field],
-      `${field}_include`,
-      undefined,
-      isShown ? undefined : "condition-action tucked",
-    );
-  }
-
-  function jumpButton() {
-    if (!onJump || editor || !(filtersOpen || moreOpen)) return null;
-    return (
-      <button
-        type="button"
-        className="condition-action"
-        onClick={() => {
-          setFiltersOpen(false);
-          setMoreOpen(false);
-          onJump();
-        }}
-      >
-        {m.goToResults}
-      </button>
-    );
-  }
-
-  function picker() {
-    if (!editor) return null;
-    return (
-      <Picker
-        key={`${editor.source}:${editor.group}:${editor.id ?? ""}`}
-        initial={editor}
-        removedBox={removedBox}
-        state={state}
-        tools={tools}
-        facets={facets}
-        props={{
-          id,
-          form,
-          label: localize(editorLabel(editor), m),
-          disabled,
-          apply,
-          close,
-        }}
-      />
-    );
-  }
-
-  return (
-    <div
-      className="condition-tools"
-      role="group"
-      aria-label={m.adjustFilters}
-      tabIndex={-1}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
-        if (editor) {
-          event.preventDefault();
-          close();
-        } else if (
-          filtersOpen &&
-          filtersTrigger.current?.getClientRects().length
-        ) {
-          event.preventDefault();
-          setFiltersOpen(false);
-          filtersTrigger.current.focus();
-        } else if (moreOpen && moreTrigger.current?.getClientRects().length) {
-          event.preventDefault();
-          setMoreOpen(false);
-          moreTrigger.current.focus();
-        }
-      }}
-    >
-      <div className="condition-row">
-        <div
-          className="conditions"
-          role={
-            appliedCount === chips.length && appliedCount > 0
-              ? "group"
-              : undefined
-          }
-          aria-label={
-            appliedCount === chips.length && appliedCount > 0
-              ? m.appliedFilters
-              : undefined
-          }
-        >
-          {topic && (
-            <span className="condition-chip search-topic">
-              <span className="sr-only">{m.topicLabel}</span>
-              {topic}
-            </span>
-          )}
-          {chips.map(({ group, label, descriptions, id: key }, index) => {
-            const box = group === "place" && placeBox;
-            const editable = key && canEdit(group, box);
-            const openChip = editor?.source === "chip" && editor.id === key;
-            return (
-              <span className="condition-group" key={group}>
-                {index > 0 && (
-                  <span className="condition-join">{m.andFilter}</span>
-                )}
-                <span
-                  className="condition-chip condition-control"
-                  title={descriptions.join(m.detailSeparator)}
-                >
-                  {editable ? (
-                    <button
-                      type="button"
-                      aria-label={m.modifyCondition(label())}
-                      aria-expanded={openChip}
-                      aria-controls={openChip ? id : undefined}
-                      disabled={disabled}
-                      onClick={(event) =>
-                        open(event.currentTarget, {
-                          group: group as Editor["group"],
-                          id: key,
-                          source: "chip",
-                        })
-                      }
-                    >
-                      {label()}
-                    </button>
-                  ) : (
-                    <span aria-hidden="true">{label()}</span>
-                  )}
-                  {descriptions.map((description) => (
-                    <span className="applied-item sr-only" key={description}>
-                      {description}
-                    </span>
-                  ))}
-                  {key && !box && (
-                    <button
-                      className="condition-remove"
-                      type="button"
-                      aria-label={m.removeCondition(label())}
-                      disabled={disabled}
-                      onClick={() => {
-                        if (!openChip && focusPendingFilter(form.current))
-                          return;
-                        void onEdit({ op: "remove", id: key }, (messages) =>
-                          messages.removeCondition(label()),
-                        );
-                      }}
-                    >
-                      ×
-                    </button>
-                  )}
-                </span>
-              </span>
-            );
-          })}
-        </div>
-        <button
-          type="button"
-          ref={filtersTrigger}
-          className="condition-action filter-disclosure"
-          aria-expanded={filtersOpen}
-          aria-controls={filtersId}
-          onClick={() => {
-            if (filtersOpen && trigger.current?.closest(".filter-actions")) {
-              if (focusPendingFilter(form.current)) return;
-              setEditor(null);
-            }
-            setFiltersOpen(!filtersOpen);
-          }}
-        >
-          {m.filters}
-          {appliedCount > 0 && <span>{m.appliedCount(appliedCount)}</span>}
-          <span className="disclosure-caret" aria-hidden="true">
-            ▾
-          </span>
-        </button>
-        <div className="filter-actions" id={filtersId}>
-          {filterButton(m.timeFilter, "time", tools.ids.time)}
-          {filterButton(m.areaFilter, "place", tools.ids.place)}
-          {filterButton(m.formatFilter, "formats_include")}
-          {tools.max_catalog_values && (
-            <>
-              {offered(commonFields).map(catalogButton)}
-              {others.length > 0 && (
-                <button
-                  type="button"
-                  ref={moreTrigger}
-                  className="condition-action more-conditions"
-                  aria-expanded={moreOpen}
-                  aria-controls={moreId}
-                  onClick={() => {
-                    const field = editor && catalogField(editor.group);
-                    if (
-                      moreOpen &&
-                      editor?.source === "filter" &&
-                      field &&
-                      !staysVisible(field)
-                    ) {
-                      if (focusPendingFilter(form.current)) return;
-                      setEditor(null);
-                    }
-                    setMoreOpen(!moreOpen);
-                  }}
-                >
-                  {m.moreConditions}{" "}
-                  <span className="disclosure-caret" aria-hidden="true">
-                    ▾
-                  </span>
-                </button>
-              )}
-              <div className="other-conditions" id={moreId}>
-                {others.map(catalogButton)}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-      {picker()}
-      {jumpButton()}
-    </div>
-  );
 }

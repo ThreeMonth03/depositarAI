@@ -15,8 +15,8 @@
 }
 
 .trace-details-link {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
+  align-content: center;
   min-height: var(--target);
 }
 
@@ -25,19 +25,6 @@
   margin-top: var(--space-3);
 }
 
-.trace-id {
-  font-size: var(--text-xs);
-}
-
 .trace-error {
   color: var(--error-ink);
-}
-
-.trace-withdraw {
-  min-height: var(--target);
-  padding-inline: var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  background: var(--surface);
 }

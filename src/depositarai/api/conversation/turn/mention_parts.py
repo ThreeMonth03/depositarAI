@@ -107,6 +107,10 @@ class Mention:
     # A feature can name an area and still belong to the subject.
     anchor: Anchor | None = None
 
+    def overlaps(self, other: "Mention"):
+        """Whether both were read from some of the same words."""
+        return self.span[0] < other.span[1] and other.span[0] < self.span[1]
+
 
 class Found(NamedTuple):
     span: tuple[int, int]

@@ -226,7 +226,7 @@ test("Tab out of the sharing panel uncovers the next control", async ({
 
   await trigger.press("Enter");
   await page.keyboard.press("Shift+Tab");
-  await expect(page.locator(".wordmark")).toBeFocused();
+  await expect(trigger).not.toBeFocused();
   await expect(panel).toBeHidden();
 });
 
@@ -401,7 +401,7 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
     await expect(page.locator(".previous-results")).toHaveCount(1);
     await expect(
       page.getByRole("button", {
-        name: /^重新搜尋（算 1 次提問）/,
+        name: /^回到這次搜尋/,
       }),
     ).toHaveCount(0);
     await composerReady(page);
@@ -878,11 +878,11 @@ for (const locale of ["zh-TW", "en"])
         await header.evaluate((item) => item.scrollWidth),
       ).toBeLessThanOrEqual(await header.evaluate((item) => item.clientWidth));
     };
-    await expect(header.locator(".wordmark")).toHaveText(title);
     await expect(traceDisclosure(page)).toBeVisible();
     await check();
     await submitWithEnter(page, "氣候資料");
     await expect(header.locator(".reset")).toBeVisible();
+    await expect(header.locator(".wordmark")).toHaveText(title);
     await check();
   });
 

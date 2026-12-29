@@ -176,7 +176,7 @@ test("real website server consent captures two turns, polls status, withdraws an
   }
 
   const restore = page.getByRole("button", {
-    name: /^重新搜尋（算 1 次提問）（第 1 次）：/,
+    name: /^回到這次搜尋（第 1 次）：/,
   });
   await expect(restore).toHaveCount(1);
   const withdrawal = page.waitForResponse(

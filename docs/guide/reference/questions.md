@@ -20,7 +20,7 @@ Tainan from 2016, only CSV". Three steps turn it into a search:
 The model sees the phrases only with their numbers. It never writes a year, a
 place or a format, so no condition can appear that isn't in the message.
 
-A click in the row of conditions, on the map or on "Load more results" is already
+A click in the row of conditions, on the map or on "Show more results" is already
 exact. It skips the first two steps.
 
 ## What the model decides
@@ -42,8 +42,8 @@ First, the model says what the whole message wants:
 For `refine`, the model returns only the new words, and a program puts the topic in force
 before them. After a search for 「公園」 (parks), 「有遊戲場的」 (with a playground) gives the topic
 「公園 有遊戲場」. If the new words name the old topic too, they become the topic as they are. If
-the topic would get longer than 512 characters, it stays as it was. If nothing else changes
-either, a notice says so.
+the topic would get longer than 512 characters, it stays as it was, and a notice names the
+words that were left out.
 
 `replace` is for a message such as 「我是說公園，不是花園」 (I meant parks, not gardens). The
 conditions stay. After a search for rainfall, 「那風速呢」 (And wind speed?) also keeps the

@@ -3,7 +3,7 @@ import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { privateAccess } from "./access-fixture";
-import { composerReady, searchEnded } from "./ask";
+import { composerReady, openDetails, searchEnded } from "./ask";
 import { contrast } from "./color-contrast";
 import { serveAccess } from "./fixture-replies";
 
@@ -50,7 +50,10 @@ function holdResponse(page: Page, path: string) {
 }
 
 async function audit(page: Page, state: string, info: TestInfo) {
-  const { violations } = await new AxeBuilder({ page })
+  const axe = new AxeBuilder({ page });
+  // The open menu lies over other buttons, which the state before has checked.
+  if (state === "export menu") axe.include(".result-export");
+  const { violations } = await axe
     .withTags([
       "wcag2a",
       "wcag2aa",
@@ -114,12 +117,10 @@ async function visitStates(
     await inspect("loading");
     turn.release();
     await turn.remove();
-    await expect(page.locator(".result-total")).toContainText("2 筆較相關");
+    await expect(page.locator(".result-total")).toContainText("2 筆相關資料");
     await inspect("results");
 
-    await page
-      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
-      .click();
+    await page.getByRole("button", { name: "看更多", exact: true }).click();
     await expect(page.getByRole("region", { name: "可能相關" })).toBeVisible();
     await inspect("weaker results expanded");
 
@@ -132,7 +133,7 @@ async function visitStates(
   }
   await page.locator(".result-export > summary").click();
   await expect(
-    page.getByRole("button", { name: "下載清單 CSV" }),
+    page.getByRole("button", { name: "下載清單（CSV）" }),
   ).toBeEnabled();
   await inspect("export menu");
   await page.keyboard.press("Escape");
@@ -174,15 +175,24 @@ async function visitStates(
 function sizeFailures(page: Page) {
   return page
     .locator("a[href], button, input, textarea, select, summary")
-    .evaluateAll((controls) =>
-      controls.flatMap((control) => {
+    .evaluateAll((controls) => {
+      function roomOf(target: Element) {
+        const { width, height } = target.getBoundingClientRect();
+        // The number of a source has more room than its text takes.
+        const more = getComputedStyle(target, "::after");
+        return {
+          width: Math.max(width, parseFloat(more.width) || 0),
+          height: Math.max(height, parseFloat(more.height) || 0),
+        };
+      }
+      return controls.flatMap((control) => {
         if (!control.checkVisibility({ visibilityProperty: true })) return [];
         const target = control.matches(
           "input[type=checkbox], input[type=radio]",
         )
           ? (control.closest("label") ?? control)
           : control;
-        const { width, height } = target.getBoundingClientRect();
+        const { width, height } = roomOf(target);
         if (width >= 24 && height >= 24) return [];
         return [
           {
@@ -194,8 +204,8 @@ function sizeFailures(page: Page) {
             height,
           },
         ];
-      }),
-    );
+      });
+    });
 }
 
 async function checkStructure(page: Page, state: string) {
@@ -316,7 +326,10 @@ test("a focused result is clear of the composer at high zoom", async ({
   await expect(composer).toHaveCSS("position", "sticky");
 
   // A press brings the input back to where the button is.
-  const button = page.locator(".card-feedback button").first();
+  const card = page.locator(".result-card").first();
+  await openDetails(card);
+  // It says so as soon as the site has the report.
+  const button = card.getByRole("button", { name: /這筆不相關|已回報/ });
   await link.focus();
   await button.evaluate((element) => element.scrollIntoView({ block: "end" }));
   await expect(composer).toHaveCSS("position", "static");
@@ -345,7 +358,7 @@ test("the first Tab skips to the box even with results", async ({ page }) => {
   await page.keyboard.insertText("颱風路徑");
   await page.keyboard.press("Enter");
   await expect(page.locator(".turn-heading")).toBeFocused();
-  await expect(page.locator(".turn-heading")).toBeInViewport();
+  await expect(page.locator(".result-total")).toBeInViewport();
   await query(page).fill("只要 CSV");
   await page.locator(".turn-heading").focus();
   await tabTo(page, skip, true);
@@ -364,8 +377,6 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await expect(query(page)).toBeEnabled();
   await page.keyboard.press("Tab");
   await expectFocusMark(page.getByRole("link", { name: "跳到搜尋框" }));
-  await page.keyboard.press("Tab");
-  await expectFocusMark(page.getByRole("link", { name: "depositar AI 首頁" }));
   await page.keyboard.press("Tab");
   const help = page
     .getByRole("banner")
@@ -397,7 +408,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   const go = page.getByRole("link", { name: "前往 AI 摘要" });
   await expectFocusMark(go);
   await page.keyboard.press("Tab");
-  await expectFocusMark(page.getByRole("button", { name: "複製目前搜尋" }));
+  await expectFocusMark(citation);
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
   const titleOfSummary = summary(page).locator(".overview-title");
@@ -420,8 +431,10 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await tabTo(page, exportTrigger);
   await page.keyboard.press("Enter");
   await expect(page.locator(".result-export")).toHaveJSProperty("open", true);
-  await page.keyboard.press("Tab");
-  await expectFocusMark(page.getByRole("button", { name: "下載清單 CSV" }));
+  for (const name of ["複製搜尋連結", "複製摘要與來源", "下載清單（CSV）"]) {
+    await page.keyboard.press("Tab");
+    await expectFocusMark(page.getByRole("button", { name }));
+  }
   await page.keyboard.press("Escape");
   await expectFocusMark(exportTrigger);
   await expect(page.locator(".result-export")).toHaveJSProperty("open", false);
@@ -527,8 +540,8 @@ test("new results, condition omissions and errors update live semantics once per
   await expect(alert.getByRole("button")).toHaveCount(0);
   expect(await readChanges.jsonValue()).toEqual({
     turns: [
-      "找到 2 筆較相關，另有 3 筆可能相關。",
-      expect.stringMatching(/^找到|^沒有/),
+      "搜尋完成，2 筆相關資料。",
+      expect.stringMatching(/^搜尋完成，.+未套用：附近。$/),
       "已有新的回覆。",
     ],
     alerts: ["搜尋服務暫時無法使用，請稍後再試。"],
@@ -544,6 +557,22 @@ async function textContrast(control: Locator) {
   expect(contrast(color, background)).toBeGreaterThanOrEqual(4.5);
 }
 
+/** The words of a card stand on its surface, whatever their colour. */
+async function cardContrast(card: Locator) {
+  const surface = await card.evaluate(
+    (node) => getComputedStyle(node).backgroundColor,
+  );
+  const words = card.locator(
+    ".card-rank, .card-title a, .card-facts, .card-toggle, dt, .text-action",
+  );
+  const colors = await words.evaluateAll((nodes) =>
+    nodes.map((node) => getComputedStyle(node).color),
+  );
+  expect(new Set(colors).size).toBeGreaterThan(1);
+  for (const color of colors)
+    expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5);
+}
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`chip, filter and focused map zoom contrast in ${colorScheme} mode`, async ({
     page,
@@ -551,10 +580,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto("/");
     await ask(page, "颱風路徑");
-    await page
-      .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
-      .click();
-    await textContrast(page.locator(".weak-label").first());
+    await page.getByRole("button", { name: "看更多", exact: true }).click();
+    const section = page.getByRole("region", { name: "可能相關" });
+    await expect(section.locator(".result-card")).toHaveCount(3);
+    await openDetails(section.locator(".result-card").first());
+    await cardContrast(section.locator(".result-card").first());
     await ask(page, "只要 CSV");
     const control = page.getByRole("button", {
       name: "修改條件：CSV",
@@ -666,7 +696,6 @@ test("recording disclosure returns focus on Escape", async ({ page }) => {
   const disclosure = page.locator(".trace-choice");
   const trigger = disclosure.locator("summary");
   await expect(trigger).toBeVisible();
-  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expectFocusMark(trigger);

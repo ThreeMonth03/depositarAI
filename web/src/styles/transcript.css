@@ -27,48 +27,29 @@
   background: var(--tint);
 }
 
-.message-label {
-  margin-block-end: var(--space-1);
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 650;
-}
-
-.turn-header {
+.question-line {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0 var(--space-3);
-  font-size: var(--text-xs);
+  align-items: baseline;
+  gap: var(--space-4);
 }
 
-/* A link beside other controls needs an area of 24 px (WCAG 2.5.8). */
-.turn-header a,
-.card-byline a {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--space-6);
+.question-line > .message-text {
+  min-width: 0;
 }
 
-/* It is as high as the link that arrives later, so nothing moves then. */
+.question-line > button {
+  flex: none;
+}
+
+@media (max-width: 40rem), (pointer: coarse) {
+  .question-line > button {
+    /* A finger needs 44 px, but the bubble stays as high as its text. */
+    margin-block: calc((1lh - var(--target)) / 2);
+  }
+}
+
 .turn-heading {
-  width: fit-content;
-  min-block-size: var(--space-6);
-  align-content: center;
-  margin: 0;
-  color: var(--muted);
   scroll-margin-block-start: var(--space-3);
-}
-
-.turn-header button,
-.undo-change {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
-  min-block-size: var(--space-6);
 }
 
 .message-text {
@@ -100,14 +81,20 @@
 }
 
 .transcript-action {
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--space-3);
   color: var(--muted);
-  font-size: var(--text-sm);
+}
+
+.message.user > .transcript-action {
+  margin-block: var(--space-1) 0;
 }
 
 .turn-notice {
   color: var(--ink);
   margin: var(--space-2) 0 0;
-  font-size: var(--text-sm);
   overflow-wrap: anywhere;
+}
+
+.turn-notice + .results {
+  margin-block-start: var(--space-6);
 }

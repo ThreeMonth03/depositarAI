@@ -19,7 +19,7 @@ export function BusyNotice({ stop }: { stop: () => void }) {
   return (
     <>
       {m.progressBusy}{" "}
-      <button type="button" onClick={stop}>
+      <button type="button" className="text-action" onClick={stop}>
         {m.progressStop}
       </button>
     </>
@@ -73,6 +73,14 @@ export function SearchProgress({
         <span className="elapsed" role="timer" aria-live="off">
           {messages.progressElapsed(seconds)}
         </span>
+        <button
+          ref={stop}
+          type="button"
+          className="text-action"
+          onClick={onStop}
+        >
+          {messages.progressStop}
+        </button>
       </div>
       {waiting && waiting.kind !== "recover" && (
         <p className="progress-hint">
@@ -85,19 +93,8 @@ export function SearchProgress({
               )}
         </p>
       )}
-      <button
-        ref={stop}
-        type="button"
-        className="show-more-results"
-        onClick={onStop}
-      >
-        {messages.progressStop}
-      </button>
-      <p className="progress-reminder">
-        {canDraft && seconds < 20 && messages.progressDraft}
-        <span aria-live="polite" aria-atomic="true">
-          {canDraft && seconds >= 20 && messages.progressKeepQuestion}
-        </span>
+      <p aria-live="polite" aria-atomic="true">
+        {canDraft && seconds >= 20 && messages.progressKeepQuestion}
       </p>
     </div>
   );

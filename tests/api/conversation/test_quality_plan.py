@@ -10,7 +10,7 @@ import unittest
 
 from depositarai.operations.shared.paths import repository_root
 from depositarai.quality.contract import normalized
-from depositarai.quality.evaluator import _topic_issues
+from depositarai.quality.topic import topic_issues
 from tests.support.conversation_http import ConversationHTTPCase
 
 PLAN = repository_root() / "tests/fixtures/search-quality.json"
@@ -225,13 +225,13 @@ class QualityPlanTests(ConversationHTTPCase):
                     self.assertEqual(
                         normalized(expected), normalized(reply["state"])
                     )
-                    issues, _ = _topic_issues(
+                    issues, _ = topic_issues(
                         reply, reply["state"], reply["status"], expected, state
                     )
                     self.assertEqual([], issues)
                     if reply["status"] == "ok":
                         wrong = {**reply["state"], "topic": "烤麵包機"}
-                        issues, _ = _topic_issues(
+                        issues, _ = topic_issues(
                             reply, wrong, reply["status"], expected, state
                         )
                         self.assertTrue(issues)

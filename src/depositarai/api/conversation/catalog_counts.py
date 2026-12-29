@@ -4,7 +4,7 @@ import asyncio
 import re
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import ClassVar, Literal, NamedTuple
+from typing import ClassVar, Literal, NamedTuple, cast
 
 from pydantic import ValidationError
 
@@ -33,10 +33,16 @@ from depositarai.conditions.query import is_area_preference
 from depositarai.eligibility import EligibilityError
 
 from . import cues, references
-from .commit import unread_exclusions
+from .commit import PlannedSearch, unread_exclusions
 from .context import TurnContext
 from .dates.calendar_masking import QUOTED_TITLE, with_breaks
-from .execute.periods import CountTopic, count_catalog
+from .execute.periods import (
+    CountScan,
+    CountSummary,
+    CountTopic,
+    count_catalog,
+    scan_count,
+)
 from .execute.ranking_text import area_names, quoted_phrases
 from .execute.search import topic_forms
 from .flow import MessagePiece
@@ -56,12 +62,16 @@ from .turn.roles import (
 from .turn.subjects import as_browse, topic_anchors, with_anchor_names
 from .turn.topic_text import own_words, says_more, words_beside
 from .turn.wording import refusal
+from .wire.turn_plan import executed_plan
 from .wire.turn_replies import TurnResponse
 from .wire.types import (
     PLACE_FIELDS,
+    CountField,
+    CountKind,
     CountSelection,
     SearchState,
     TurnRequest,
+    translation_note,
 )
 
 
@@ -273,6 +283,8 @@ class _CountScope(NamedTuple):
     filters: SearchState
     within: SearchState | None
     quoted: tuple[str, ...]
+    # The count on the page, if this one goes on with it.
+    saved: CountSelection | None = None
 
 
 def _record_request(request: TurnRequest, read: MessageReading, reply: Reply):
@@ -299,9 +311,7 @@ def _count_decision(
         return "refuse"
     if _copied_place(read, reply):
         reply = replace(reply, topic=None)
-    within = None
-    if current.has_search and not _independent_count(request, read, reply):
-        within = current
+    within = _search_to_count_in(request, read, reply)
     if within and (within.unapplied_time or within.place_choices):
         return "refuse"
     if _refuses_topic(query, read, reply.topic or current.topic):
@@ -313,11 +323,49 @@ def _count_decision(
         return scope
     if topic is None or _needs_search(query, read, reply, topic):
         return "search"
-    return _CountScope(scope, within, quoted)
+    return _continue_count(
+        _CountScope(scope, within, quoted), request.previous_count, read, reply
+    )
+
+
+def _search_to_count_in(
+    request: TurnRequest, read: MessageReading, reply: Reply
+) -> SearchState | None:
+    if read.state.has_search and not _independent_count(request, read, reply):
+        return read.state
+    return None
+
+
+def _continue_count(
+    scope: _CountScope,
+    saved: CountSelection | None,
+    read: MessageReading,
+    reply: Reply,
+):
+    """Replace only limits added by counts on the search still in force."""
+    within = scope.within
+    if not within or not saved or reply.base:
+        return scope
+    slots = planner_slots(read.condition_mentions, read.state)
+    together = {
+        item.field
+        for key, item in slots.items()
+        if reply.roles[key] == "also" or item.cue in {"added", "together"}
+    }
+    for field in saved.added_fields:
+        if field in together or not getattr(scope.filters, field):
+            continue
+        if field == "place":
+            within = within.with_place(None)
+        else:
+            within = within.updated({field: None})
+    return scope._replace(within=within, saved=saved)
 
 
 def _needs_search(query: str, read: MessageReading, reply: Reply, topic: str):
-    if reply.kind != "count":
+    # The search that comes back has the subject. The words that name it are
+    # no other one.
+    if reply.kind != "count" or reply.base:
         return False
     if reply.topic and stated_places(reply.topic).get(reply.topic):
         return True
@@ -347,6 +395,16 @@ def misread_count(request: TurnRequest, read: MessageReading, reply: Reply):
         and cues.asks_direct_value(query)
         and sum(m.field == "place" for m in read.condition_mentions) < 2
     )
+
+
+def searched_if_uncountable(
+    request: TurnRequest, read: MessageReading, reply: Reply
+):
+    """Show the search that comes back, even if its count is unclear."""
+    counts = reply.kind in COUNT_KINDS and reply.base
+    if counts and _count_decision(request, read, reply) == "search":
+        return replace(reply, kind="refine")
+    return reply
 
 
 def can_search(judged: Judged, reply: Reply, query: str):
@@ -414,8 +472,8 @@ def _count_problem(request: TurnRequest, read: MessageReading, reply: Reply):
 def _count_filters(
     read: MessageReading, reply: Reply, topic: str
 ) -> SearchState | Literal["search", "refuse"]:
-    # A count adds a test, even when an edit would replace an old filter
-    # or join two formats with OR. Keep both tests for the catalog scan.
+    # Read the new tests separately. Only a previous count's own filters
+    # can be replaced when the two scopes are combined.
     if len(read.condition_mentions) > MAX_MENTIONS:
         return "refuse"
     mentions = planner_slots(read.condition_mentions, read.state)
@@ -457,14 +515,32 @@ def _count_filters(
     return applied.state.updated({"topic": with_anchor_names(topic, anchors)})
 
 
+async def _count_subject(turn: TurnContext[TurnRequest], count: _CountScope):
+    """Keep the same interpretation of the subject across dependent counts."""
+    saved = count.saved
+    quoted = saved.quoted if saved and not count.quoted else count.quoted
+    if not saved or saved.reference:
+        ids = await references.reference(turn.settings, count.filters.topic)
+        if ids is None or (saved and not ids):
+            raise EligibilityError("the catalog can't be read")
+        if ids:
+            return CountTopic(reference_ids=ids, quoted=quoted), False
+    forms, failed = await _count_forms(turn, count)
+    return CountTopic(forms, quoted=quoted), failed
+
+
 async def _count_forms(turn: TurnContext[TurnRequest], count: _CountScope):
     """Return the forms actually counted and whether translation failed."""
+    if (
+        (saved := count.saved)
+        and saved.scope.topic == count.filters.topic
+        and set(count.quoted) <= set(saved.quoted)
+    ):
+        return tuple(saved.forms), saved.translation_failed
     topic = _unquoted(count.filters.topic)
     if not topic:
         return (), False
-    core = topic
-    if not whole_quotation(topic, count.quoted):
-        core = phrase_core(topic, count.quoted)
+    core = phrase_core(topic, count.quoted)
     translated = (
         () if turn.settings.literal_search else await topic_forms(turn, core)
     )
@@ -545,7 +621,7 @@ def _filters_basis(state: SearchState, lang: int):
     if state.time:
         yield _period_basis(state.time, lang)
     if state.place:
-        area = state.place.replace("prefer:", "county:")
+        area = state.place
         name = area_label(area)
         if lang and area.startswith("county:"):
             _, english = area_names(area.partition(":")[2])
@@ -608,9 +684,10 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
     possible_models = ("answer",)
     # Remove after 2027-03-31: older flows of a site connect "search", or
     # "search_words" for no_count.
-    optional = ("no_count", "search", "search_words")
+    optional = ("no_count", "search", "search_words", "list_matches")
     Output: ClassVar[dict[str, type]] = {
         "answered": TurnResponse,
+        "list_matches": PlannedSearch,
         "no_count": NoPlan,
         "search": PlannerDecision,
         "search_words": NoPlan,
@@ -641,7 +718,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
                 reason="catalog_count",
             )
         try:
-            answer, selection = await self._answer(
+            answer, selection, scan = await self._answer(
                 turn, read, reply, scope, lang
             )
         except EligibilityError:
@@ -651,6 +728,18 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             return "answered", turn.response(
                 "unavailable", _COUNT_UNAVAILABLE[lang], reason="catalog_count"
             )
+        return self._result(turn, value, scope, answer, selection, scan)
+
+    def _result(
+        self,
+        turn: TurnContext[TurnRequest],
+        value: PlannerDecision,
+        scope: _CountScope,
+        answer: str,
+        selection: CountSelection | None,
+        scan: CountScan | None,
+    ):
+        read = value.judged.read
         # The count ends at the dataset noun. Keep offsets for the
         # conditions in a following clause, as in "datasets except ...".
         query = re.sub(
@@ -663,12 +752,24 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             read.state.topic,
         )
         notices = [omitted_notice(rejected)] if rejected else []
-        return "answered", turn.response(
+        result = turn.response(
             "ok",
             answer,
             reason="catalog_count",
             notices=notices,
             count_selection=selection,
+        )
+        if not selection or not scan:
+            return "answered", result
+        turn.count_fallback = result
+        previous = turn.request.state
+        return "list_matches", PlannedSearch(
+            executed_plan(previous, selection.scope, "new_search"),
+            previous,
+            notices=notices,
+            count_selection=selection,
+            count_answer=result,
+            count_scan=scan,
         )
 
     async def _answer(
@@ -684,42 +785,71 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         scope = count.filters
         if is_area_preference(scope.place):
             scope = scope.with_place(as_browse(scope).place)
-        reference_ids = await references.reference(turn.settings, scope.topic)
-        if reference_ids is None:
-            raise EligibilityError("the catalog can't be read")
-        forms, failed = (
-            ((), False) if reference_ids else await _count_forms(turn, count)
-        )
-        subject = CountTopic(forms, reference_ids, count.quoted)
+        subject, failed = await _count_subject(turn, count)
         within = count.within
         if within and is_area_preference(within.place):
             within = within.with_place(None)
         states = (within, scope) if within else (scope,)
         basis = _basis(states, subject, lang)
+        visible = _visible_scope(scope, within)
+        summary = CountSummary(reply.kind, lang, basis)
+        answer, confirmed, scan = await self._scan(
+            turn, scope, within, subject, summary, visible
+        )
+        if not confirmed or visible is None:
+            return answer + translation_note(failed, lang), None, None
+        selection = CountSelection(
+            scope=visible if visible.topic else as_browse(visible),
+            forms=list(subject.forms),
+            reference=bool(subject.reference_ids),
+            quoted=list(subject.quoted),
+            basis=basis,
+            lang=lang,
+            kind=cast(CountKind, reply.kind),
+            translation_failed=failed,
+            added_fields=_added_fields(scope, count.saved),
+        )
+        return answer + translation_note(failed, lang), selection, scan
+
+    async def _scan(
+        self,
+        turn: TurnContext[TurnRequest],
+        scope: SearchState,
+        within: SearchState | None,
+        subject: CountTopic,
+        summary: CountSummary,
+        visible: SearchState | None,
+    ):
+        if (
+            visible is not None
+            and turn.count_pages
+            and "list_matches" in self.connected
+        ):
+            scan = await asyncio.to_thread(
+                scan_count,
+                turn.settings,
+                scope,
+                subject,
+                summary,
+                within=within,
+                limit=turn.request.top_k,
+            )
+            return scan.answer, scan.confirmed, scan
         answer, confirmed = await asyncio.to_thread(
             count_catalog,
             turn.settings,
             scope,
             subject,
-            reply.kind,
-            lang,
-            basis,
+            *summary,
             within=within,
         )
-        if failed:
-            answer += (
-                "這次無法翻譯，只計算你寫的詞。",
-                " Your words couldn't be translated this time, so only they"
-                " were counted.",
-            )[lang]
-        visible = _visible_scope(scope, within)
-        if not confirmed or visible is None:
-            return answer, None
-        return answer, CountSelection(
-            scope=visible if visible.topic else as_browse(visible),
-            forms=list(forms),
-            reference=bool(reference_ids),
-            quoted=list(count.quoted),
-            basis=basis,
-            lang=lang,
-        )
+        return answer, confirmed, None
+
+
+def _added_fields(scope: SearchState, saved: CountSelection | None):
+    fields: list[CountField] = list(saved.added_fields) if saved else []
+    for name in ("time", "formats", "extensions", "place", *CATALOG_FIELDS):
+        field = cast(CountField, name)
+        if getattr(scope, field) and field not in fields:
+            fields.append(field)
+    return fields

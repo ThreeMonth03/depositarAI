@@ -17,7 +17,6 @@ export function CoverageTimeline({
   reveal: (id: string) => void;
 }) {
   const m = useMessages();
-  if (cards.length < 2) return null;
   const axis = coverageAxis(cards.map((card) => card.temporal_coverage));
 
   const row = (index: number, mark?: (typeof axis.marks)[number]) => {
@@ -26,16 +25,17 @@ export function CoverageTimeline({
     const title = datasetName(card.title, m);
     const period = card.temporal_coverage;
     return (
-      <button
-        key={rank}
-        type="button"
-        onClick={() => {
-          reveal(cardAnchor(anchor, rank));
-        }}
-      >
-        <span lang={textLanguage(card, title)}>
+      <div className="coverage-row" key={rank}>
+        <button
+          type="button"
+          className="text-action"
+          lang={textLanguage(card, title)}
+          onClick={() => {
+            reveal(cardAnchor(anchor, rank));
+          }}
+        >
           {rank}. {title}
-        </span>
+        </button>
         <span>{coverageLabel(period) ?? m.timeGaps[period.status]}</span>
         {mark && (
           <span className="coverage-track" aria-hidden="true">
@@ -48,13 +48,12 @@ export function CoverageTimeline({
             />
           </span>
         )}
-      </button>
+      </div>
     );
   };
 
   return (
-    <details className="coverage-timeline">
-      <summary>{m.timeline.summary(cards.length)}</summary>
+    <div className="coverage-timeline">
       {"first" in axis && (
         <div className="coverage-years">
           {axis.first}
@@ -62,8 +61,10 @@ export function CoverageTimeline({
         </div>
       )}
       {axis.marks.map((mark) => row(mark.index, mark))}
-      {axis.missing.length > 0 && m.timeline.missing(axis.missing.length)}
+      {axis.missing.length > 0 && (
+        <p>{m.periodsMissing(axis.missing.length)}</p>
+      )}
       {axis.missing.map((index) => row(index))}
-    </details>
+    </div>
   );
 }

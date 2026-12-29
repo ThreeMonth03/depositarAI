@@ -74,6 +74,89 @@ class QualityTests(unittest.TestCase):
             ),
         )
 
+    def test_count_page_keeps_its_answer_for_evaluation(self):
+        exported = self.store.export(IDENTIFIER)
+        output = exported["events"][0]["output"]
+        output.update(
+            reason="catalog_count_page", notices=["有 1 筆資料集符合：CSV。"]
+        )
+        search = output["search"]
+        search.update(
+            ranking="catalog-selection",
+            rerank_status="not_run",
+            filter_scope="catalog_selection",
+            rerank_replay=None,
+            relevant_count=None,
+        )
+        search["cards"][0]["rerank_score"] = None
+        expected = plan()
+        turns = expected["cases"][0]["turns"]
+        turns[0]["expected"]["reason"] = "catalog_count"
+        for notices, issues in (
+            (output["notices"], []),
+            ([], ["count_answer_missing"]),
+        ):
+            output["notices"] = notices
+            captured = self.convert(exported=exported, expected=expected)
+            result = evaluate(captured)["cases"][0]["turns"][0]
+            self.assertEqual("catalog_count", result["reason"])
+            self.assertEqual(issues, result["issues"])
+
+    def test_count_answers_use_the_first_notice_or_the_text_reply(self):
+        from depositarai.quality.evaluator import check_turn
+        from tests.quality.fixtures import non_search, turn
+
+        text = non_search("ok", "catalog_count")
+        result = text["response"]["result"]
+        for answer in (
+            "No dataset matches: CSV.",
+            "No confirmed match: CSV.",
+            "沒有資料集符合：CSV。",
+            "沒有確認符合的資料集：CSV。",
+            "The catalog has 1,234 datasets.",
+            "目錄共有 1,234 筆資料集。",
+        ):
+            with self.subTest(answer=answer):
+                result["message"] = answer
+                report, state = check_turn(text, 1, None)
+                self.assertEqual([], report["issues"])
+                self.assertIsNone(state)
+
+        page = turn(None)
+        page["expected"]["reason"] = "catalog_count"
+        result = page["response"]["result"]
+        result["search"].update(
+            ranking="catalog-selection", rerank_status="not_run"
+        )
+        result.update(reason="catalog_count", notices=["Missing PDF"])
+        for answer in (
+            "1 dataset matches: CSV.",
+            "2 datasets match: CSV.",
+            "有 2 筆資料集符合：CSV。",
+        ):
+            with self.subTest(answer=answer):
+                result["followup_notice"] = answer
+                report, state = check_turn(page, 1, None)
+                self.assertEqual([], report["issues"])
+                self.assertEqual(result["state"], state)
+                del result["followup_notice"]
+                result["notices"] = [answer, "Missing PDF"]
+                self.assertEqual([], check_turn(page, 1, None)[0]["issues"])
+                result["notices"].reverse()
+                report, _ = check_turn(page, 1, None)
+                self.assertIn("count_answer_missing", report["issues"])
+        for answer in (
+            "See 2 datasets match: CSV.",
+            "1,,2 datasets match: CSV.",
+            "The catalog has 1, datasets.",
+            "目錄共有 1,2 筆資料集。",
+            "有 2,, 筆資料集符合：CSV。",
+        ):
+            with self.subTest(answer=answer):
+                result["notices"] = [answer]
+                report, _ = check_turn(page, 1, None)
+                self.assertIn("count_answer_missing", report["issues"])
+
     def test_answer_keys_never_reach_a_request(self):
         def run(name, key, answer):
             captured = self.convert(expected=key)

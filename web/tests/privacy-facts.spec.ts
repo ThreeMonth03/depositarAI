@@ -107,6 +107,8 @@ const outsideService = {
   ].join(),
 };
 const entryMissing = {
+  // Without the check of visitors there is no cookie.
+  "connection cookies-for-access": "",
   "test-records one-shared-search": "",
   "cookies check-only-in-memory": "cookies kept-in-the-browser",
   "quotas counters-without-address": "",
@@ -216,7 +218,6 @@ const sites: Record<string, Site> = {
     instead: {
       ...entryMissing,
       "connection address-not-kept": "",
-      "connection cookies-for-access": "",
     },
   },
   "that has closed its public entry": {
@@ -316,6 +317,10 @@ for (const locale of locales)
       page.locator('[data-promise="distress-left-out"]'),
     ).toHaveCount(0);
     await expect(page.locator("h2#ai-services")).toHaveCount(0);
+    // The record leaves out the typed words, and so an address among them.
+    await expect(
+      page.locator('[data-promise="records-without-account"]'),
+    ).not.toContainText(/type an IP address|輸入 IP 位址/);
   });
 
 /** Read the rows of the only table in a section. */
@@ -490,9 +495,9 @@ for (const locale of locales) {
       const contents =
         locale === "en"
           ? [
-              "the masked question and the filters",
-              "how many of its sentences",
-              "your earlier choice",
+              "The masked question and the filters",
+              "How many of its sentences",
+              "Your earlier choice",
             ]
           : [
               "遮蔽後的提問和套用的條件",
@@ -613,9 +618,7 @@ for (const locale of locales) {
     });
 
     await test.step("the default search storage", async () => {
-      const details = page.locator(
-        'section[aria-labelledby="sessions"] details',
-      );
+      const details = page.locator('section[aria-labelledby="sessions"]');
       await expect(details).toContainText(storage.memory);
       await expect(details).toContainText(storage.cache);
     });
@@ -733,16 +736,14 @@ for (const locale of locales) {
   }) => {
     await openPage(page, withoutSharing, locale);
     await test.step("only ordinary searches use Redis", async () => {
-      const details = page.locator(
-        'section[aria-labelledby="sessions"] details',
-      );
+      const details = page.locator('section[aria-labelledby="sessions"]');
       await expect(details).toContainText(storage.redis);
       await expect(details).not.toContainText(storage.memory);
       await expect(details).toContainText(storage.cache);
     });
     const texts = [
       await page.locator("main").innerText(),
-      ...(await page.locator("details").allTextContents()),
+      ...(await page.locator(".page-card section").allTextContents()),
     ].join();
     expect(texts).toContain(locale === "en" ? "Redis" : "搜尋的編號。");
     expect(texts).not.toMatch(
@@ -775,9 +776,7 @@ for (const locale of locales) {
       [withoutEntry, 0],
     ] as const) {
       await openPage(page, state, locale);
-      const stored = page.locator(
-        'section[aria-labelledby="sessions"] details',
-      );
+      const stored = page.locator('section[aria-labelledby="sessions"]');
       await expect(stored).toContainText("Redis");
       await expect(stored.filter({ hasText: words })).toHaveCount(count);
     }

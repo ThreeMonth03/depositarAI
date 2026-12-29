@@ -31,10 +31,10 @@ Suppose that somebody writes:
    together with each of up to 40 datasets and says how well they fit. This is more exact than the
    search before, but too slow for the whole catalog. A site without a graphics card can leave this
    step out. Then it has no summary either, because only datasets that fit well get into one.
-6. **It shows the list,** which has up to ten datasets, and up to twenty after **Load more
-   results** or if you choose a place under **Area**. Those that clearly fit come first, and the
+6. **It shows the list,** which has up to ten datasets, and up to twenty after **Show more
+   results** or if you choose a place under **Place**. Those that clearly fit come first, and the
    weaker ones are behind a button. If a dataset doesn't say which years it covers, it stays in the
-   list with the mark "Unconfirmed".
+   list, with a note that nobody can tell whether it fits.
 
 A follow-up such as "change the year to 2022" goes the same way, but changes only one filter.
 
@@ -46,8 +46,8 @@ quotation marks to require the words together in one field. The answer names the
 In a new search you can also ask which publisher has the most datasets, or which years they cover.
 
 After a search, "How many of these have a CSV file?" adds CSV to the topic and filters for the
-count. The page keeps your list and filters, and a button opens the datasets behind the number. If the
-site can't apply a condition, it says so.
+count. The answer gives the number and lists the datasets. If the site can't list them, your
+present list stays. If it can't apply a condition, it says so.
 
 There are two exceptions:
 

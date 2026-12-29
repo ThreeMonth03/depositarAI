@@ -209,7 +209,8 @@ def searched_as_text_notice(words: Sequence[str]):
     return coded(
         "searched_as_text",
         "、".join(f"「{word}」" for word in words)
-        + "只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用條件列。",
+        + "只當成搜尋文字，沒有當成篩選條件。"
+        "要用來篩選，請用結果上方的篩選條件。",
         labels=list(omission_labels(words)),
     )
 

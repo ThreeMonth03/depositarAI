@@ -4,8 +4,8 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import { withReference } from "./api/errors";
 import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
-import { CopyCurrentSearch, topicLink } from "./copy-link";
 import { HelpLines, HelpNote, helpText, searchHasHelp } from "./crisis-lines";
+import { ExpiryNotice } from "./download-share";
 import {
   describeSearch,
   EarlierResults,
@@ -25,28 +25,25 @@ import {
   searchOfVersion,
   searchState,
 } from "./search/messages";
-import { hasNoticeCode, renderNotice } from "./search/notices";
+import { countAnswer, hasNoticeCode, renderNotice } from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
+import { searchLink } from "./search/search-link";
 import type { ResultView, selectTurns } from "./search/turn-views";
 import { undoTarget } from "./search/turn-views";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
-import { ExpiryNotice, Results } from "./search-results";
+import { Results } from "./search-results";
 
-function copyControls(
+/** The link to a search. A search about somebody in distress has none. */
+function linkOf(
   source: SearchMessage,
-  { messages, latest, latestResult }: TranscriptProps["turns"],
+  { latest }: TranscriptProps["turns"],
   helpReply?: SearchMessage,
   literal?: boolean,
 ) {
-  const first = messages[0];
-  if (source === first) return topicLink(source, messages[1]);
-  if (literal) return topicLink(source, messages[messages.indexOf(source) + 1]);
-  if (source !== latestResult || helpReply || inDistress(latest?.result))
-    return null;
-  if (searchHasHelp(source)) return null;
-  return source.result?.status === "ok" ? (
-    <CopyCurrentSearch result={source.result} />
-  ) : null;
+  const needsHelp =
+    helpReply || inDistress(latest?.result) || searchHasHelp(source);
+  if (needsHelp || !source.result) return undefined;
+  return searchLink(source, source.result, literal);
 }
 
 /** A visitor can send this reference to ask what went wrong. */
@@ -77,11 +74,16 @@ function turnText(
   return source.result.status === "ok" ? text : forOperator(text, source, m);
 }
 
+/** Ways between the lists for the keyboard. They show while they have focus. */
 function ResultNavigation({ view }: { view: ResultView }) {
   const m = useMessages();
   return (
     <>
-      {view.summaryLink && <a href={view.summaryLink.href}>{m.goToOverview}</a>}
+      {view.summaryLink && (
+        <a className="text-action jump-link" href={view.summaryLink.href}>
+          {m.goToOverview}
+        </a>
+      )}
       {view.previousId && (
         <ViewResults id={view.previousId}>{m.viewPrevious}</ViewResults>
       )}
@@ -94,12 +96,10 @@ function TurnHeading({
   source,
   current,
   view,
-  headingControls,
 }: {
   source: SearchMessage;
   current: boolean;
   view?: ResultView;
-  headingControls: ReactNode;
 }) {
   const m = useMessages();
   const state = searchState(source);
@@ -114,14 +114,13 @@ function TurnHeading({
       heading.current?.focus();
   }, [current]);
   return (
-    <div className="turn-header">
-      <h2 className="message-label turn-heading" tabIndex={-1} ref={heading}>
+    <>
+      <h2 className="turn-heading sr-only" tabIndex={-1} ref={heading}>
         {headingLabel(source, m)}
-        {detail && <span className="sr-only">{m.headingDetail(detail)}</span>}
+        {detail && m.headingDetail(detail)}
       </h2>
       {view && <ResultNavigation view={view} />}
-      {headingControls}
-    </div>
+    </>
   );
 }
 
@@ -130,9 +129,16 @@ function searchAnnouncement(
   m: Messages,
   sections: ResultSections,
 ) {
-  const count = sections.emptyMessage
-    ? m.turnComplete(sections.emptyMessage)
-    : m.turnFound(sections.countLabel);
+  const { emptyMessage, farLabel, countLabel } = sections;
+  const text = farLabel || emptyMessage;
+  const note = result.followup_notice;
+  // A counted list says no second number.
+  const label = countAnswer(result, m.notices) ? "" : countLabel;
+  const found = text || (label && m.sentenceEnd(label));
+  const done = text ? m.turnComplete(text) : m.turnFound(countLabel);
+  const count = note
+    ? `${renderNotice(note, m.notices)} ${found}`.trim()
+    : done;
   const omitted = omittedConditionNames(result);
   const warning = omitted.length
     ? m.sentenceEnd(m.filtersOmitted(shortConditionList(omitted)))
@@ -200,13 +206,14 @@ function EditQuestion({
   return (
     <button
       type="button"
-      className="edit-question"
+      className="text-action"
+      aria-label={m.editThisQuestion}
       disabled={disabled}
       onClick={() => {
         fillQuery(question);
       }}
     >
-      {m.editThisQuestion}
+      {m.edit}
     </button>
   );
 }
@@ -231,7 +238,7 @@ function ReplyActions({
         <div className="notice-actions">
           <button
             type="button"
-            className="search-anyway"
+            className="pill"
             disabled={disabled}
             onClick={() => void searchInstead(previous.text)}
           >
@@ -256,7 +263,7 @@ function ReplyActions({
           {override && (
             <button
               type="button"
-              className="search-anyway"
+              className="pill"
               disabled={disabled}
               onClick={() => void searchAnyway(previous.text, override)}
             >
@@ -271,24 +278,36 @@ function ReplyActions({
   );
 }
 
-function TurnLabel({
-  source,
-  current,
-  view,
-  headingControls,
+function MessageText({
+  text,
+  byVisitor,
+  children,
 }: {
-  source: SearchMessage;
-  current: boolean;
-  view?: ResultView;
-  headingControls: ReactNode;
+  text: string;
+  byVisitor: boolean;
+  children: ReactNode;
 }) {
   const m = useMessages();
-  if (source.role === "assistant")
-    return <TurnHeading {...{ source, current, view, headingControls }} />;
-  return source.text ? (
-    <div className="message-label">{m.yourSearch}</div>
-  ) : null;
+  if (!text) return null;
+  if (!byVisitor) return <p className="message-text">{text}</p>;
+  return (
+    <div className="question-line">
+      <span className="sr-only">{m.yourSearch}</span>
+      <p className="message-text">{text}</p>
+      {children}
+    </div>
+  );
 }
+
+/** An earlier count says its number above its list. */
+const shortCount = (view: ResultView | undefined, m: Messages) =>
+  view && !countAnswer(view.result, m.notices)
+    ? view.sections.countLabel
+    : undefined;
+
+/** Whether the heading of the list says the answer to "how many". */
+const isInHeading = (view: ResultView | undefined, m: Messages) =>
+  !!view?.current && !!countAnswer(view.result, m.notices);
 
 function TurnBody({
   source,
@@ -296,8 +315,7 @@ function TurnBody({
   current,
   earlier,
   restore,
-  headingControls,
-  controls,
+  editButton,
   showHelpNote,
   hasEarlierResults,
   disabled,
@@ -308,8 +326,7 @@ function TurnBody({
   current: boolean;
   earlier?: SearchMessage;
   restore: boolean;
-  headingControls?: ReactNode;
-  controls?: ReactNode;
+  editButton: ReactNode;
   showHelpNote: boolean;
   hasEarlierResults: boolean;
   disabled: boolean;
@@ -322,9 +339,13 @@ function TurnBody({
       {source.expandedResults && (
         <p className="transcript-action">{expansionLabel(source, m)}</p>
       )}
-      <TurnLabel {...{ source, current, view, headingControls }} />
+      {source.role === "assistant" && (
+        <TurnHeading {...{ source, current, view }} />
+      )}
       {showHelpNote && <HelpNote />}
-      {text && <p className="message-text">{text}</p>}
+      <MessageText text={text} byVisitor={source.role === "user"}>
+        {editButton}
+      </MessageText>
       {restore && earlier && (
         <RestoreSearch
           source={earlier}
@@ -332,7 +353,6 @@ function TurnBody({
           onEdit={editConditions}
         />
       )}
-      {controls}
       {source.stopped && (
         <p className="transcript-action">{m.stoppedWaiting}</p>
       )}
@@ -343,6 +363,7 @@ function TurnBody({
           <TurnNotice
             result={source.result}
             hasEarlierResults={hasEarlierResults}
+            inHeading={isInHeading(view, m)}
           />
         )
       )}
@@ -419,6 +440,7 @@ export function Transcript({
       <Results
         operatorEmail={operatorEmail}
         view={view}
+        link={linkOf(source, turns, helpReply, literal)}
         report={source.reportInteraction}
         exportSnapshot={source.exportSnapshot ?? null}
         canExportSnapshot={canExportSnapshot}
@@ -459,6 +481,8 @@ export function Transcript({
     );
   }
 
+  // A count brings its datasets along. Where the list failed, or with an API
+  // from before that, the page asks for it.
   function countAction(source: SearchMessage) {
     const version = source.result?.count_version;
     // The server keeps a count until it has answered the next question.
@@ -466,13 +490,13 @@ export function Transcript({
     return (
       <button
         type="button"
-        className="show-more-results"
+        className="pill"
         disabled={disabled}
         onClick={() =>
           void editConditions({ op: "restore", version }, (t) => t.openCount)
         }
       >
-        {m.openCountButton}
+        {m.openCount}
       </button>
     );
   }
@@ -495,7 +519,7 @@ export function Transcript({
     return (
       <EarlierResults
         source={source}
-        count={view?.sections.shortCount}
+        count={shortCount(view, m)}
         available={available}
         disabled={disabled}
         onEdit={editConditions}
@@ -521,24 +545,6 @@ export function Transcript({
     return version ? searchOfVersion(messages, version) : undefined;
   }
 
-  /** A reply has its controls beside the heading, a question below its text. */
-  function controls(source: SearchMessage) {
-    const copy = copyControls(source, turns, helpReply, literal);
-    if (source.role === "assistant") return { headingControls: copy };
-    if (source !== turns.latestQuestion) return { controls: copy };
-    const edit = (
-      <div className="question-actions">
-        {copy}
-        <EditQuestion
-          question={source.text}
-          disabled={disabled}
-          fillQuery={fillQuery}
-        />
-      </div>
-    );
-    return { controls: edit };
-  }
-
   function turn(source: SearchMessage, position: number) {
     const previous = position > 0 ? messages[position - 1] : undefined;
     const current = source === latest;
@@ -559,7 +565,15 @@ export function Transcript({
             source={source}
             view={view}
             current={current}
-            {...controls(source)}
+            editButton={
+              source === turns.latestQuestion && (
+                <EditQuestion
+                  question={source.text}
+                  disabled={disabled}
+                  fillQuery={fillQuery}
+                />
+              )
+            }
             earlier={earlier}
             restore={!!earlier && goesBack(earlier)}
             showHelpNote={source === helpReply}

@@ -162,6 +162,23 @@ class StoreTests(unittest.TestCase):
         self.assertEqual("session_limit", self.store.attach_overview(update))
         self.assertTrue(self.store.export(IDENTIFIER)["complete"])
 
+    def test_overview_fits_when_only_the_replaced_turn_grows(self):
+        turn = event()
+        update = overview_update(turn)
+        self.store.append(turn)
+        folder = self.root / IDENTIFIER
+        amended = turn | {"overview": update["overview_update"]}
+        size = len(canonical(amended)) + sum(
+            p.stat().st_size
+            for p in folder.iterdir()
+            if p.name != "turn-001.json"
+        )
+        self.store.limits = replace(
+            TraceLimits(), max_session_bytes=size, max_total_bytes=size
+        )
+        self.assertEqual("captured", self.store.attach_overview(update))
+        self.assertEqual(size, sum(p.stat().st_size for p in folder.iterdir()))
+
     def test_overview_amendment_checks_fence_and_round_trips_once(self):
         turn = event()
         update = overview_update(turn)
@@ -610,6 +627,50 @@ class StoreTests(unittest.TestCase):
             ValueError, "trace_manifest_turns_invalid"
         ):
             self.store.export(IDENTIFIER)
+
+    def test_reopening_a_sealed_record_counts_only_the_bytes_added(self):
+        for operation in ("turn", "gap"):
+            with self.subTest(operation=operation):
+                store = TraceStore(self.base / operation, clock=lambda: 1000.0)
+                folder = store.root / IDENTIFIER
+
+                def write():
+                    if operation == "gap":
+                        store.gap(IDENTIFIER, 2, "shutdown")
+                        return None
+                    return store.append(event(2))
+
+                store.append(event())
+                self.assertTrue(store.seal(IDENTIFIER))
+                write()
+                size = sum(p.stat().st_size for p in folder.iterdir())
+                self.assertTrue(store.delete(IDENTIFIER))
+                store.append(event())
+                self.assertTrue(store.seal(IDENTIFIER))
+                before = {p.name: p.read_bytes() for p in folder.iterdir()}
+
+                for limits, limit in (
+                    (TraceLimits(max_session_bytes=size - 1), "session_limit"),
+                    (TraceLimits(max_total_bytes=size - 1), "total_limit"),
+                ):
+                    store.limits = limits
+                    if operation == "turn":
+                        self.assertEqual(write(), limit)
+                    else:
+                        with self.assertRaisesRegex(
+                            ValueError, "trace_gap_capacity"
+                        ):
+                            write()
+                    after = {p.name: p.read_bytes() for p in folder.iterdir()}
+                    self.assertEqual(before, after)
+
+                store.limits = replace(
+                    TraceLimits(), max_session_bytes=size, max_total_bytes=size
+                )
+                write()
+                self.assertEqual(
+                    size, sum(p.stat().st_size for p in folder.iterdir())
+                )
 
     def test_gap_admission_preserves_manifest_bytes(self):
         self.store.generation = "a" * 32

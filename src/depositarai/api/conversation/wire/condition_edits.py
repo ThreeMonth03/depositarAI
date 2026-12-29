@@ -265,6 +265,12 @@ class ConditionEditRequest(StrictModel):
             return self.previous_message
         return None
 
+    @property
+    def shown_ids(self):
+        """The cards that stay on the page when more of them follow."""
+        more = isinstance(self.edit, RepeatCondition)
+        return self.previous_dataset_ids if more else []
+
     @model_validator(mode="after")
     def applicable_edit(self):
         edit = self.edit

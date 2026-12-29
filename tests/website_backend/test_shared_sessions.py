@@ -37,7 +37,11 @@ from depositarai.api.conversation.wire.turn_replies import (
     TURN_CONTRACT_HEADER,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.types import (
+    CountSelection,
+    SearchState,
+    TurnRequest,
+)
 from depositarai.api.retrieval.results import _card
 from depositarai.api.retrieval.schemas import (
     Card,
@@ -297,6 +301,41 @@ class SessionSchemaTests(unittest.TestCase):
             session.state = state
             session.remember_search()
         self.assertEqual([2], [s.version for s in session.earlier_searches()])
+
+    def test_a_message_can_return_to_each_other_saved_search(self):
+        """The filters tell two searches for the topic on the page apart."""
+        first = SearchState(topic="rain")
+        csv = SearchState(topic="rain", formats={"include": ["CSV"]})
+        wind = SearchState(topic="wind")
+        session = Session(0)
+        for state in (first, wind, csv, first, csv):
+            session.advance_turn()
+            session.state = state
+            session.remember_search()
+        turn = session.previous_turn()
+        self.assertEqual([first, wind], turn["earlier_searches"])
+        self.assertEqual(["wind"], turn["earlier_topics"])
+        sent = TurnRequest(query="Go back", state=session.state, **turn)
+        self.assertEqual([first, wind], sent.earlier_searches)
+
+    def test_a_search_that_was_listed_and_counted_is_sent_once(self):
+        wind = SearchState(topic="wind")
+        count = CountSelection(
+            scope=wind,
+            forms=["wind"],
+            reference=False,
+            quoted=[],
+            basis="“wind”",
+            lang=1,
+        )
+        session = Session(0)
+        for state, selection in ((wind, None), (wind, count)):
+            session.advance_turn()
+            session.state = state
+            session.remember_search(selection)
+        self.assertEqual(2, len(session.history))
+        session.state = SearchState(topic="rain")
+        self.assertEqual([wind], session.previous_turn()["earlier_searches"])
 
     def test_long_topics_with_the_same_prefix_stay_distinct(self):
         from depositarai.api.conversation.turn.ask import read_list

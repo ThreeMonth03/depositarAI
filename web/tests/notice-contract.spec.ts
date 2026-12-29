@@ -93,8 +93,12 @@ for (const direct of [false, true]) {
     });
     await page.goto("/?lang=en");
     await submit(page, "How warm was the river yesterday?");
-    await expect(page.getByText(copy.direct_value_unavailable)).toBeVisible();
-    await expect(page.getByText(copy.direct_value_unavailable)).toHaveCount(1);
+    // A screen reader also hears it, in one text with the result.
+    const notice = page.getByText(copy.direct_value_unavailable, {
+      exact: true,
+    });
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toBeVisible();
     await expect(page.getByText("Open a dataset to check")).toHaveCount(0);
   });
 }
@@ -106,7 +110,7 @@ test("a site note stays visible below the summary", async ({ page }) => {
   );
   await page.goto("/?lang=en");
   await submit(page, "River water quality");
-  const line = page.locator(".overview + .result-context");
+  const line = page.locator(".overview ~ .result-context");
   await expect(line).toBeVisible();
   await expect(line).toHaveText(note);
   await expect(page.getByText(note, { exact: true })).toHaveCount(1);
@@ -173,9 +177,7 @@ for (const [code, expected] of Object.entries(copy)) {
     expect(replyHasCode(value.result, code)).toBe(true);
 
     const notice = page.getByText(expected, { exact: false }).first();
-    const disclosure = page
-      .getByText("About these results", { exact: true })
-      .last();
+    const disclosure = page.getByText("About these results").last();
     await expect
       .poll(
         async () =>
@@ -265,7 +267,7 @@ test("a carried county preference has no omission in the public turn", async ({
       .locator(".results")
       .last()
       .locator(".applied-item")
-      .getByText("Yilan County (ranked first)"),
+      .getByText("Yilan County first"),
   ).toBeVisible();
   await expect(page.getByText(/^Not applied:/)).toHaveCount(0);
   expect(replyHasCode(result, "conditions_omitted")).toBe(false);
@@ -387,7 +389,7 @@ test("the condition row names every kind of area", async ({ page }) => {
     ["en", `county:${yilan}`, "Yilan County"],
     ["en", "county:63000030", "大安區, Taipei City"],
     ["en", `near:${yilan}`, "Yilan County and nearby areas"],
-    ["en", `prefer:${yilan}`, "Yilan County (ranked first)"],
+    ["en", `prefer:${yilan}`, "Yilan County first"],
     ["en", "region:東部", "Eastern Taiwan"],
     ["en", `${near},20.000000`, "Within 20 km of 121.5, 25.05"],
     [

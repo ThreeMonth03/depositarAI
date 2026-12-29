@@ -21,7 +21,7 @@ from typing import Annotated, Any, cast
 
 from pydantic import AfterValidator, Field, ValidationError
 
-from depositarai.api.retrieval.schemas import relevance_cutoff
+from depositarai.api.retrieval.relevance import relevance_cutoff
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.serialization import compact_json, strict_json
 

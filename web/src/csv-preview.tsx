@@ -7,6 +7,7 @@ import {
   importGuide,
   rowMeaning,
 } from "./csv-preview-text";
+import { FoldoutLabel } from "./foldout-label";
 import type { CsvResourceContext } from "./generated/public-types";
 import { useMessages } from "./locale";
 
@@ -17,6 +18,7 @@ function Example({ language, code }: { language: string; code: string }) {
     <div className="csv-example">
       <button
         type="button"
+        className="text-action"
         disabled={outcome === "pending"}
         onClick={() => void copy(code)}
       >
@@ -37,7 +39,7 @@ function OpenFile({ file }: { file: CsvResourceContext }) {
   if (!guide) return null;
   return (
     <details>
-      <summary>{m.openCsv}</summary>
+      <FoldoutLabel>{m.readCsv}</FoldoutLabel>
       <p>{guide.text}</p>
       {guide.examples && (
         <>
@@ -72,21 +74,18 @@ export function CsvPreview({
   descriptions?: { name: string; text: string }[];
 }) {
   const m = useMessages();
-  const { count, names, matches, headings } = columnPreview(file, m);
-  const meaning = rowMeaning(file, descriptions, m);
+  const { names, matches, headings } = columnPreview(file, m);
+  const meaning = rowMeaning(file, descriptions);
   return (
     <>
+      <p className="column-names">
+        {headings ? m.matchingColumns(headings) : firstNames(file, m)}
+      </p>
+      {meaning && <p>{meaning}</p>}
       <details onToggle={revealMatch}>
-        <summary>
-          {headings ? (
-            <span className="matching-columns">
-              {headings.join(m.listSeparator)}
-            </span>
-          ) : (
-            <span>{firstNames(file, m)}</span>
-          )}{" "}
-          <span>{count}</span>
-        </summary>
+        <FoldoutLabel>
+          {m.showColumns(file.columns.length, file.csv_layout?.column_count)}
+        </FoldoutLabel>
         <div
           className="resource-columns"
           role="group"
@@ -109,7 +108,6 @@ export function CsvPreview({
           })}
         </div>
       </details>
-      {meaning && <p>{meaning}</p>}
       <OpenFile file={file} />
     </>
   );

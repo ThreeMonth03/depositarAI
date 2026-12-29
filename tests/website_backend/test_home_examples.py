@@ -9,11 +9,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from pydantic import ValidationError
 
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
-from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval import index
 from depositarai.api.shared.config import Settings
 from depositarai.conditions.predicates import combine
@@ -234,7 +235,11 @@ def test_example_searches_find_the_expected_datasets(
     ],
 )
 def test_example_count_names_the_words_it_counted(
-    ask: Callable[..., TurnResponse], locale: str, topic: str, answer: str
+    ask: Callable[..., TurnResponse],
+    locale: str,
+    topic: str,
+    answer: str,
+    tmp_path: Path,
 ):
     _, _, question = examples(locale)
     reply = ask(
@@ -244,5 +249,81 @@ def test_example_count_names_the_words_it_counted(
         en="water quality",
     )
     assert reply.reason == "catalog_count"
-    assert reply.search is None
-    assert reply.message == answer
+    assert reply.search is not None
+    assert len(reply.search.cards) == 3
+    assert reply.followup_notice == answer
+    assert reply.plan is not None and reply.plan.action == "new_search"
+    assert reply.state.topic == topic
+    assert reply.retrieval_text is not None
+    if locale == "zh-tw":
+        assert reply.retrieval_text.query_en == ["water quality"]
+    else:
+        assert reply.retrieval_text.query_zh == "水質"
+    from depositarai.website_backend.public_reply import browser_turn
+    from depositarai.website_backend.sessions import Session
+    from depositarai.website_backend.turn import _project_result, _settle
+
+    session = Session(expires=1)
+    received = TurnResponse.model_validate_json(reply.model_dump_json())
+    _settle(session, received, TurnRequest(query=question))
+    page = _project_result(session, received)
+    assert page["followup_notice"] == answer
+    assert len(page["search"]["cards"]) == 3
+    assert "count_selection" not in page
+    assert "count_version" not in page
+    assert session.saved_search(1).count_selection == reply.count_selection
+    assert session.previous_turn()["previous_count"] == reply.count_selection
+    assert session.previous_search({"op": "repeat"})["count_selection"] == (
+        reply.count_selection
+    )
+    key = tmp_path / "key"
+    key.write_text("a" * 64)
+    key.chmod(0o600)
+    public = browser_turn(
+        {
+            "version": 1,
+            "result": page,
+            "context_used": {
+                "reference_date": "2026-01-01",
+                "timezone": "UTC",
+            },
+        },
+        key,
+        current=True,
+    )
+    assert public["result"]["followup_notice"] == {"text": answer}
+    assert len(public["result"]["search"]["cards"]) == 3
+
+
+def test_a_count_page_needs_its_answer_and_the_same_selection(ask):
+    reply = ask(
+        "How many water datasets?",
+        {"kind": "count", "topic": "water"},
+        zh="水",
+        en="water",
+    )
+    data = reply.model_dump()
+    assert data["search"]["ranking"] == "catalog-selection"
+    selection = reply.count_selection
+    assert selection is not None
+    other = selection.model_copy(update={"scope": SearchState(topic="rain")})
+    for change in (
+        {"status": "unavailable"},
+        {"followup_notice": None},
+        {"count_selection": None},
+        {"count_selection": other.model_dump()},
+        {"reason": "none", "followup_notice": None},
+    ):
+        with pytest.raises(ValidationError, match="count page"):
+            TurnResponse.model_validate(data | change)
+    ranked = {
+        **data["search"],
+        "ranking": "opensearch-haystack-rrf",
+        "rerank_status": "disabled",
+    }
+    with pytest.raises(ValidationError, match="count page"):
+        TurnResponse.model_validate(data | {"search": ranked})
+    with pytest.raises(ValidationError, match="do not commit"):
+        TurnResponse.model_validate(
+            data | {"search": None, "followup_notice": None}
+        )

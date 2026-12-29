@@ -3,7 +3,7 @@
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence, Set
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import islice, pairwise
 from os.path import commonprefix
 from typing import Any, Literal
@@ -19,6 +19,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
     with_breaks,
 )
 from depositarai.api.conversation.notices import area_label, period_label
+from depositarai.api.conversation.translation import MAX_TOPIC_CHARS
 from depositarai.api.conversation.wire.types import EVERY_DATASET, SearchState
 from depositarai.api.retrieval.schemas import (
     CatalogCondition,
@@ -42,8 +43,9 @@ from .roles import (
     KINDS,
     OVERRULED_KINDS,
     SEARCH_KINDS,
-    allowed_roles,
+    fitted_role,
     keeps,
+    offered_roles,
 )
 from .topic_text import (
     corrected_words,
@@ -63,9 +65,13 @@ from .wording import (
 # other module has to know it.
 REPLACE = "replace"
 _SEARCHES = (*SEARCH_KINDS, REPLACE)
-MAX_TOPIC_CHARS = 256
 MAX_SHOWN_RECORDS = 20
 MAX_TITLE_CHARS = 128
+# What stands behind these words names the search to go back to.
+_BACK_TO = re.compile(
+    r"(?:\b(?:back|return)\s+to(?:\s+(?:the|that|my))?|回到?)\s*$", re.I
+)
+_GOES_BACK = re.compile(r"\b(?:back|return)\s+to\b|回到|[換换]回", re.I)
 _WORD = re.compile(r"[a-z0-9]+|[^\W\d_a-z]")
 _FIELD_NAMES = {
     "time": "period",
@@ -225,6 +231,23 @@ The input also has open_question. It is what the user asked about one of the
 shown datasets before the program asked which dataset was meant. A message
 that only picks a dataset is a record_question about that dataset.
 """
+# Sent only when the visit had other searches.
+EARLIER = """
+The input also has earlier: the numbered searches before the one in force,
+the latest first. back_to is the number of the search that the message returns
+to, or null. That search then comes back with its filters. The kind is refine,
+and topic has only the words that the message adds to it.
+
+With the same search in force, and with the earlier searches 1: 野薑花 in CSV,
+2: 梯田 without filters:
+還是看剛才的野薑花好了
+{"topic":null,"kind":"refine","back_to":1,"record":null,"roles":{}}
+回到最開始那次，但只要 2015 年的
+{"topic":null,"kind":"refine","back_to":2,"record":null,"roles":{
+"1":"include"}}
+那風速呢
+{"topic":"風速","kind":"replace","back_to":null,"record":null,"roles":{}}
+"""
 # Sent only when the scope model has refused the message.
 DOUBTED = """
 Another program would refuse this message. Use unsafe also when it asks for
@@ -270,7 +293,23 @@ class Reply:
     foreign_topic: bool = False
     # A place and a period can belong to a correction or a record question.
     reread: bool = False
+    # The earlier search that the message returns to. The roles edit it.
+    base: SearchState | None = None
+    # New words that would make the subject too long for one search.
+    left_out: str = ""
 
+
+@dataclass(frozen=True)
+class Before:
+    """What came before the message, other than the search in force."""
+
+    # What the user asked before the program asked which dataset was meant.
+    open_question: str | None = None
+    # The earlier searches, the latest first.
+    searches: Sequence[SearchState] = ()
+
+
+_NOTHING_BEFORE = Before()
 
 Values = Sequence[str | int]
 Order = Callable[[Values], Values]
@@ -282,25 +321,32 @@ def turn_message(
     state: SearchState,
     mentions: tuple[Mention, ...],
     shown: Titles,
-    open_question: str | None = None,
+    before: Before = _NOTHING_BEFORE,
     order: Order = tuple,
 ) -> str:
     """Describe the turn; shown maps each result number to its title."""
-    slots = planner_slots(mentions, state)
+    searches = state, *before.searches
+    slots = planner_slots(mentions, *searches)
+    question = before.open_question
+    earlier = {
+        str(number): _in_force(search, mentions)
+        for number, search in enumerate(before.searches, 1)
+    }
     given = {
         "search": _in_force(state, mentions) if state.has_search else None,
+        **({"earlier": earlier} if earlier else {}),
         "shown": {
             str(number): title[:MAX_TITLE_CHARS]
             for number, title in islice(shown.items(), MAX_SHOWN_RECORDS)
         },
-        **({"open_question": open_question} if open_question else {}),
+        **({"open_question": question} if question else {}),
         "conditions": {
             key: {
                 "field": _FIELD_MEANINGS[mention.field],
                 "phrase": mention.text,
                 # Without the list, the model reasons its way to a role that
                 # the schema then turns into any other one.
-                "roles": order(allowed_roles(mention, state)),
+                "roles": order(offered_roles(mention, searches)),
             }
             for key, mention in slots.items()
         },
@@ -310,13 +356,29 @@ def turn_message(
     return json.dumps(given, ensure_ascii=False)
 
 
-def planner_slots(mentions: Sequence[Mention], state: SearchState):
+def planner_slots(
+    mentions: Sequence[Mention], state: SearchState, *others: SearchState
+):
     """Number the mentions; the rest stay unused and reach a notice.
 
-    A kept limit needs no role, because its wording settles it.
+    A limit that each of the searches keeps needs no role, because its
+    wording settles it.
     """
-    slots = numbered(mentions[:MAX_MENTIONS])
-    return {key: item for key, item in slots.items() if not keeps(state, item)}
+    return {
+        key: item
+        for key, item in numbered(mentions[:MAX_MENTIONS]).items()
+        if not all(keeps(search, item) for search in (state, *others))
+    }
+
+
+def fitted_roles(
+    roles: Mapping[str, str], mentions: Sequence[Mention], state: SearchState
+):
+    """Turn the roles for any of the searches into those for this one."""
+    return {
+        key: fitted_role(item, roles.get(key, "unsure"), state)
+        for key, item in planner_slots(mentions, state).items()
+    }
 
 
 def _in_force(state: SearchState, mentions: Sequence[Mention]):
@@ -381,18 +443,23 @@ def reply_schema(
     allowed: Sequence[str] = KINDS,
     *,
     query: str = "",
+    earlier: Sequence[SearchState] = (),
 ) -> dict[str, Any]:
     """Constrain the reply. The order hook rearranges every enum alike."""
 
     def choice(values: Values, kind: str = "string"):
         return {"type": kind, "enum": list(order(values))}
 
+    def number(values: Values):
+        return {"anyOf": [{"type": "null"}, choice(values, "integer")]}
+
     def reply(kinds: Sequence[str], topic: Mapping[str, Any]):
         # Ollama writes properties in order. The topic settles the kind.
         fields = {"topic": topic, "kind": choice(kinds)}
+        if earlier:
+            fields["back_to"] = number(range(1, len(earlier) + 1))
         if shown and not stated_rank(query):
-            number = choice(tuple(shown)[:MAX_SHOWN_RECORDS], "integer")
-            fields["record"] = {"anyOf": [{"type": "null"}, number]}
+            fields["record"] = number(tuple(shown)[:MAX_SHOWN_RECORDS])
         return closed_object({**fields, "roles": closed_object(roles)})
 
     topic = {"type": "string", "minLength": 1, "maxLength": MAX_TOPIC_CHARS}
@@ -401,8 +468,8 @@ def reply_schema(
     if "refine" in kinds:
         kinds.insert(kinds.index("refine") + 1, REPLACE)
     roles = {
-        key: choice(allowed_roles(mention, state))
-        for key, mention in planner_slots(mentions, state).items()
+        key: choice(offered_roles(mention, (state, *earlier)))
+        for key, mention in planner_slots(mentions, state, *earlier).items()
     }
     optional = {"anyOf": [{"type": "null"}, topic]}
     if mentions or shown or state.has_search:
@@ -420,6 +487,7 @@ class Reading:
     allowed: Sequence[str] = KINDS
     own_topic: bool = False
     open_question: bool = False
+    earlier: Sequence[SearchState] = ()
 
 
 _AS_USUAL = Reading()
@@ -442,11 +510,35 @@ def read_reply(
     """
     raw = strict_json(text.encode())
     schema = reply_schema(
-        state, mentions, shown, allowed=reading.allowed, query=query
+        state,
+        mentions,
+        shown,
+        allowed=reading.allowed,
+        query=query,
+        earlier=reading.earlier,
     )
     if not matches_schema(raw, schema):
         raise ValueError("the reply does not match the schema")
+    reply = _decided(raw, query, state, mentions, shown, reading)
+    topic = reply.topic or ""
+    if len(topic) <= MAX_QUERY_CHARS:
+        return reply
+    words = topic[len((reply.base or state).topic) :].strip()
+    return replace(reply, topic=None, left_out=words)
+
+
+def _decided(
+    raw: Mapping[str, Any],
+    query: str,
+    state: SearchState,
+    mentions: tuple[Mention, ...],
+    shown: Titles,
+    reading: Reading,
+) -> Reply:
     kind, topic, roles = raw["kind"], raw["topic"], raw["roles"]
+    if raw.get("back_to") and kind in (*_SEARCHES, *COUNT_KINDS):
+        base = reading.earlier[raw["back_to"] - 1]
+        return _returned(raw, query, base, mentions, shown)
     if kind in COUNT_KINDS:
         return Reply(kind, topic, roles, raw.get("record"))
     # After "Which dataset do you mean?", the winter one is no new search.
@@ -464,6 +556,53 @@ def read_reply(
     elif kind == "refine":
         topic = _joined(state.topic, topic)
     return Reply(kind, topic, roles, raw.get("record"), foreign, reread)
+
+
+def _returned(
+    raw: Mapping[str, Any],
+    query: str,
+    base: SearchState,
+    mentions: Sequence[Mention],
+    shown: Titles,
+):
+    """Go back to an earlier search and add what the message says to it."""
+    topic = checked_query(raw["topic"]) if raw["topic"] else None
+    if copied := topic == checked_query(query):
+        topic = _own_topic(raw["roles"], query, mentions)
+    topic = _without_return(topic or "", copied)
+    if _is_foreign(topic, query, base.topic, shown) or _names_return(
+        topic, query, base.topic
+    ):
+        topic = None
+    added = _joined(base.topic, topic)
+    # The topic of a replacement is the whole new subject.
+    topic = topic if added and raw["kind"] == REPLACE else added
+    # A count knows only the subject of that search. More words need a search.
+    counts = raw["kind"] in COUNT_KINDS and not topic
+    kind = raw["kind"] if counts else "refine"
+    return Reply(kind, topic, raw["roles"], base=base)
+
+
+def _without_return(topic: str, copied: bool):
+    """Drop the clause that names the earlier search.
+
+    A copied message without such words begins with it: 濕地那次，加上鹽度.
+    """
+    clauses = DATE_CLAUSE.split(with_breaks(topic))
+    found = [n for n, text in enumerate(clauses) if _GOES_BACK.search(text)]
+    if not found and not copied:
+        return topic
+    del clauses[found[0] if found else 0]
+    return " ".join(clauses).strip()
+
+
+def _names_return(topic: str | None, query: str, subject: str):
+    """Whether "back to the otters" names an earlier search for 水獺."""
+    if not topic or topic.isascii() == subject.isascii():
+        return False
+    return bool(
+        _BACK_TO.search(query.casefold().partition(topic.casefold())[0])
+    )
 
 
 def _question(
@@ -518,15 +657,13 @@ def _is_foreign(topic: str | None, query: str, subject: str, shown: Titles):
 def _joined(subject: str, topic: str | None):
     """Add the words of a refinement to the subject in force.
 
-    Nothing means that the subject stays. It also stays when both are too
-    long for one search, and a notice then says that nothing has changed.
+    Nothing means that the subject stays.
     """
     if not topic or _has(_words(subject), _words(topic)):
         return None
     if _has(_words(topic), _words(subject)):
         return topic
-    whole = f"{subject} {topic}"
-    return whole if len(whole) <= MAX_QUERY_CHARS else None
+    return f"{subject} {topic}"
 
 
 def _has(words: Sequence[str], part: Sequence[str]):
@@ -699,6 +836,7 @@ class PlannerRequest(StrictModel):
     open_question: bool = False
     doubted: bool = False
     counts: bool = False
+    earlier: bool = False
     which_list: bool = False
     # Tell the model why it must plan again so it can revise its reply.
     second_try: (
@@ -712,19 +850,24 @@ def planner_request(
     mentions: tuple[Mention, ...],
     shown: Titles,
     order: Order = tuple,
-    open_question: str | None = None,
+    before: Before = _NOTHING_BEFORE,
     allowed: Sequence[str] = KINDS,
 ) -> PlannerRequest:
     return PlannerRequest(
-        message=turn_message(
-            query, state, mentions, shown, open_question, order
-        ),
+        message=turn_message(query, state, mentions, shown, before, order),
         reply_schema=reply_schema(
-            state, mentions, shown, order, allowed, query=query
+            state,
+            mentions,
+            shown,
+            order,
+            allowed,
+            query=query,
+            earlier=before.searches,
         ),
-        open_question=open_question is not None,
+        open_question=before.open_question is not None,
         doubted=allowed == OVERRULED_KINDS,
         counts=any(kind in allowed for kind in COUNT_KINDS),
+        earlier=bool(before.searches),
     )
 
 
@@ -768,6 +911,7 @@ def generate(
 ) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
     notes = COUNTS * request.counts
+    notes += EARLIER * request.earlier
     notes += OPEN_QUESTION * request.open_question
     notes += DOUBTED * request.doubted
     notes += SECOND_TRY[request.second_try] if request.second_try else ""

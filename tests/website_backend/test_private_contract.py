@@ -345,6 +345,9 @@ def _replies():
                 quoted=[],
                 basis="",
                 lang=1,
+                kind="years",
+                translation_failed=True,
+                added_fields=["formats"],
             )
             if status == "ok"
             else None,
@@ -765,6 +768,12 @@ def test_count_reply_fields_follow_the_website_contract(version):
         assert ("count_selection" in data) == (
             reply.status == "ok" and version >= COUNT_SELECTION_VERSION
         )
+        if version == 39 and reply.status == "ok":
+            _validate(version, "TurnResponse", data)
+            assert (
+                not {"kind", "translation_failed", "added_fields"}
+                & data["count_selection"].keys()
+            )
         known = "catalog_metadata" if reply.status == "ok" else "missing_topic"
         assert data["reason"] == (known if before_locale else reply.reason)
 
@@ -931,6 +940,31 @@ def test_requests_reach_the_frozen_reader(version):
                 assert data["retrieval_text"]["query"] == "Rain"
 
 
+def test_previous_count_and_restore_reach_the_previous_release():
+    upstream = Upstream(SETTINGS)
+    count = next(
+        reply.count_selection
+        for reply in _replies()
+        if isinstance(reply, TurnResponse) and reply.count_selection
+    )
+    with patch.object(upstream, "_contract", AsyncMock(return_value=39)):
+        for request in (
+            TurnRequest(
+                query="How many of them?",
+                state=count.scope,
+                previous_count=count,
+            ),
+            ConditionEditRequest(
+                state=count.scope, edit={"op": "repeat"}, count_selection=count
+            ),
+        ):
+            payload = request.model_dump()
+            old = asyncio.run(upstream._turn_payload(payload))
+            _validate(39, type(request).__name__, old)
+            assert payload == request.model_dump()
+            assert "previous_count" not in old
+
+
 def test_earlier_topics_alone_need_the_contract_lookup():
     upstream = Upstream(SETTINGS)
     payload = {"query": "Rain", "earlier_topics": ["Water"]}
@@ -942,6 +976,21 @@ def test_earlier_topics_alone_need_the_contract_lookup():
         old = asyncio.run(upstream._turn_payload(payload))
     assert old == {"query": "Rain"}
     assert payload["earlier_topics"] == ["Water"]
+
+
+@pytest.mark.parametrize("version", [32, 39, 40])
+def test_only_a_current_api_gets_the_earlier_searches(version):
+    upstream = Upstream(SETTINGS)
+    earlier = {"earlier_searches": [{"topic": "Water"}]}
+    payload = {"query": "Rain", **earlier}
+    with patch.object(
+        upstream,
+        "_version",
+        return_value={"conversation_contract_version": version},
+    ):
+        sent = asyncio.run(upstream._turn_payload(payload))
+    assert sent == {"query": "Rain"} | (earlier if version == 40 else {})
+    assert payload == {"query": "Rain", **earlier}
 
 
 def test_card_status_ignores_unsupported_file_access():

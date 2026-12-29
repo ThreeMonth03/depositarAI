@@ -1,36 +1,17 @@
-@media (max-width: 40rem) {
-  /* The links beside the heading arrive later. Its row must not grow then. */
-  .turn-header .copy-link {
-    flex-basis: 100%;
-  }
-
-  .condition-tools .conditions {
-    column-gap: var(--space-1);
-  }
-
-  .condition-tools .condition-control {
-    padding-inline: var(--space-1);
-  }
-
+/* A finger needs 44 px. */
+@media (max-width: 40rem), (pointer: coarse) {
+  .pill,
+  .text-action:not(.overview-cite),
   .card-title a,
-  .condition-action,
-  .condition-tools .condition-chip,
+  .condition-chip,
   .condition-control button,
-  .answer-feedback button,
-  .overview-toggle,
-  .overview-retry,
-  .card-feedback button,
-  .resource-contexts .resource-name a,
-  .result-export > summary {
+  .resource-contexts .resource-name a {
     min-height: var(--target);
   }
 
-  .overview-retry {
-    min-width: var(--target);
-  }
-
-  .overview-header {
-    min-block-size: var(--target);
+  .text-action:not(.overview-cite) {
+    display: inline-block;
+    align-content: center;
   }
 
   .card-title a {
@@ -42,59 +23,8 @@
     align-content: center;
   }
 
-  .resource-name a [aria-hidden="true"] {
-    margin-inline-start: var(--space-1);
-  }
-
+  .trace-close,
   .condition-control .condition-remove {
     min-width: var(--target);
-  }
-
-  .result-overview {
-    min-height: var(--target);
-  }
-
-  .result-export > summary {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-
-  .overview-cite {
-    min-width: 2rem;
-    min-height: 2rem;
-  }
-
-  .overview-citations {
-    gap: var(--space-2);
-  }
-
-  .excerpt,
-  .card-note {
-    font-size: 0.9375rem;
-  }
-
-  .condition-tools .condition-action {
-    white-space: nowrap;
-  }
-
-  .filter-disclosure {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--target);
-  }
-
-  .filter-disclosure[aria-expanded="false"] + .filter-actions {
-    display: none;
-  }
-
-  /* The button above has already asked for more. */
-  .more-conditions {
-    display: none;
-  }
-
-  .condition-action.tucked {
-    display: revert;
   }
 }

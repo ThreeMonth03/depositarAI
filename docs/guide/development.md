@@ -33,8 +33,8 @@ uv run --project dependencies --only-group checkout npm --prefix web run dev
 ```
 
 The last command prints `Listening on` and an address. Open the address with `?lang=en` at
-its end, and search for `coastal erosion data for 2024, CSV only`. Under each dataset
-stands the button "Report as not relevant". Suppose that you want it to be a whole sentence.
+its end, and search for `coastal erosion data for 2024, CSV only`. Open **Details** under a dataset.
+Its last button is "Not relevant". Suppose that you want it to be a whole sentence.
 
 ## Change the text of a button
 
@@ -52,17 +52,19 @@ the words on the screen to the name, and from the name to the two files.
 2. Search for the words that you saw:
 
     ```sh
-    git grep "Report as not relevant" web
+    git grep '"Not relevant"' web
     ```
 
     ```text
-    web/src/locale-en.ts:  feedbackIrrelevant: "Report as not relevant",
-    web/tests/english-ui.spec.ts:          first.getByRole("button", { name: "Report as not relevant" }),
-    web/tests/english-ui.spec.ts:        ).toHaveText("Report as not relevant");
-    web/tests/feedback.spec.ts:  await card.getByRole("button", { name: "Report as not relevant" }).click();
+    web/src/locale-en.ts:  feedbackIrrelevant: "Not relevant",
+    web/tests/card-details.spec.ts:      "Not relevant",
+    web/tests/card-details.spec.ts:    "Not relevant",
+    web/tests/english-ui.spec.ts:          first.getByRole("button", { name: "Not relevant" }),
+    web/tests/english-ui.spec.ts:        ).toHaveText("Not relevant");
+    web/tests/feedback.spec.ts:  await card.getByRole("button", { name: "Not relevant" }).click();
     ```
 
-    The first line has the name of the text, `feedbackIrrelevant`. The others are in two test
+    The first line has the name of the text, `feedbackIrrelevant`. The others are in three test
     files that expect these words.
 
 3. Search for the name. This finds the text in both languages, and the place in the code
@@ -73,15 +75,15 @@ the words on the screen to the name, and from the name to the two files.
     ```
 
     ```text
-    web/src/locale-en.ts:  feedbackIrrelevant: "Report as not relevant",
-    web/src/locale-zh-tw.ts:  feedbackIrrelevant: "回報不相關",
+    web/src/locale-en.ts:  feedbackIrrelevant: "Not relevant",
+    web/src/locale-zh-tw.ts:  feedbackIrrelevant: "這筆不相關",
     web/src/search-feedback.tsx:        {sent ? messages.feedbackReported : messages.feedbackIrrelevant}
     ```
 
-4. Change the text in `web/src/locale-en.ts`, for example to "Report that this isn't relevant".
+4. Change the text in `web/src/locale-en.ts`, for example to "This isn't relevant".
    Both languages must say the same, and here the Chinese text is already right. If it weren't, you
    would change it in `web/src/locale-zh-tw.ts`.
-5. Change the words in both test files in the same way.
+5. Change the words in the test files in the same way.
 6. Look at it. Stop the server with Ctrl+C, build the page, and start the server again:
 
     ```sh
@@ -94,7 +96,7 @@ the words on the screen to the name, and from the name to the two files.
 Run the test files that step 2 found:
 
 ```sh
-make test TESTS="web/tests/english-ui.spec.ts web/tests/feedback.spec.ts"
+make test TESTS="web/tests/card-details.spec.ts web/tests/english-ui.spec.ts web/tests/feedback.spec.ts"
 ```
 
 The first run downloads the container image and the packages, which takes some minutes.
@@ -105,7 +107,7 @@ You can also name one test yourself. A test of the page has the number of its fi
 Python test has its name:
 
 ```sh
-make test TESTS=web/tests/english-ui.spec.ts:42
+make test TESTS=web/tests/english-ui.spec.ts:47
 make test TESTS=tests/test_private_io.py::test_one_process_holds_a_directory
 ```
 
@@ -161,14 +163,14 @@ make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
     Related to #123
 
     ## Motivation
-    I didn't know that "Report as not relevant" sends a report.
+    I didn't know that "Not relevant" sends a report.
 
     ## Method
-    The English button now says "Report that this isn't relevant".
+    The English button now says "This isn't relevant".
 
     ## Results
-    The tests in `english-ui.spec.ts` and `feedback.spec.ts` pass. I looked at the button in
-    both languages.
+    The tests in `card-details.spec.ts`, `english-ui.spec.ts` and `feedback.spec.ts` pass. I
+    looked at the button in both languages.
     ```
 
 The maintainer reads each pull request personally, so the first answer can take some days.

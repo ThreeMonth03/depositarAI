@@ -510,7 +510,12 @@ class ConditionMessageTests(ConversationHTTPCase):
             ("只要無人測站量的", {}, said),
             ("unmanned gauges, no estimates", {}, said),
             # The subject has no room for another word.
-            ("只看高山湖泊", {"topic": "高山湖泊"}, said, FULL),
+            (
+                "只看高山湖泊",
+                {"topic": "高山湖泊"},
+                ["未套用的條件：高山湖泊。"],
+                FULL,
+            ),
             # The search has all that these messages say.
             ("河川水位", {"topic": "河川水位"}, []),
             ("CSV", {"roles": {"1": "only"}}, []),

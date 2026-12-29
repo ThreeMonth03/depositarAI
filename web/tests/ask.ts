@@ -17,8 +17,42 @@ export function keepQuestion(page: Page) {
 
 export function earlierSearch(page: Page, version: number) {
   return page.getByRole("button", {
-    name: new RegExp(`^Search again · 1 question \\(number ${version}\\):`),
+    name: new RegExp(`^Go back to this search \\(number ${version}\\):`),
   });
+}
+
+/** What a screen reader hears about the latest AI summary in this part. */
+export const summaryNews = (part: Page | Locator) =>
+  part
+    .locator("[aria-live]:has(+ .overview), [aria-live]:has(+ .overview-line)")
+    .last();
+
+/** Unfold the latest list, and return the button at its end that loads more. */
+export async function openRest(page: Page) {
+  const list = page.locator(".results").last();
+  await pressEnter(list.locator(".more-results-toggle"));
+  return list.locator(".list-end");
+}
+
+/** Open the menu of the latest list that copies and downloads. */
+export async function openDownloads(page: Page) {
+  const menu = page.locator(".result-export").last();
+  await menu.locator("summary").press("Enter");
+  await expect(menu).toHaveAttribute("open", "");
+  return menu.getByRole("group");
+}
+
+/** Open a panel about the latest list, such as its search words. */
+export async function openPanel(page: Page, name: string) {
+  const tools = page.locator(".results").last().locator(".condition-tools");
+  const button = tools.getByRole("button", { name, exact: true });
+  for (const folded of [".filter-disclosure", ".more-conditions"]) {
+    if (await button.isVisible()) break;
+    const opener = tools.locator(folded);
+    if (await opener.isVisible()) await opener.press("Enter");
+  }
+  await button.press("Enter");
+  return tools.getByRole("group", { name, exact: true });
 }
 
 export async function pressEnter(button: Locator) {
@@ -71,4 +105,35 @@ export async function askForError(page: Page, question: string) {
   const count = await submit(page, question);
   await expect(page.locator(".message.user")).toHaveCount(count);
   await composerReady(page);
+}
+
+/**
+ * Without this, the browser can hide that something moves. Safari has no such
+ * help. The rule for `html` alone still lets Chromium hold on to the footer.
+ */
+export const stopScrollAnchoring = (page: Page) =>
+  page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
+
+/** Show all that a result knows about its dataset. */
+export async function openDetails(card: Locator) {
+  // A card can hold others with the same data.
+  const toggle = card.locator(":scope > .card-toggle");
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
+export const comparisonButton = (card: Locator) =>
+  card.getByRole("button", {
+    name: /^(Add to|Remove from) comparison:|^(加入|移出)比較：/,
+  });
+
+/** Add a result to the comparison, or take it out again. */
+export async function switchCompared(card: Locator) {
+  const toggle = card.locator(":scope > .card-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) === "false")
+    await openDetails(card);
+  const button = comparisonButton(card);
+  const before = await button.textContent();
+  await button.press("Enter");
+  await expect(button).not.toHaveText(before!);
 }

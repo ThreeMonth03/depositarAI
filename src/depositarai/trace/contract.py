@@ -11,8 +11,9 @@ from depositarai.api.conversation.wire.turn_plan import (
     CommittedPlan,
     TurnPlan,
 )
-from depositarai.api.conversation.wire.turn_replies import WITHOUT_SEARCH
+from depositarai.api.conversation.wire.turn_replies import without_search
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.retrieval.relevance import valid_relevance_prefix
 from depositarai.api.retrieval.schemas import (
     CardConditionStatus,
     ConditionCounts,
@@ -25,7 +26,6 @@ from depositarai.api.retrieval.schemas import (
     RerankStatus,
     SearchStatus,
     TemporalCoverage,
-    valid_relevance_prefix,
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
@@ -36,6 +36,8 @@ from depositarai.reranker.contract import validate_replay
 
 # Records last a week, so an older version needs no reader here.
 TRACE_VERSION = 7
+# Version 7 readers treat "catalog_count" as a reply without a search.
+COUNT_PAGE_REASON = "catalog_count_page"
 # People agree to words, and each record names the version that they read. The
 # words are in web/src/privacy/consent.ts and in the panel of the search page.
 ConsentVersion = Literal["search-trace-v3", "search-trace-v4"]
@@ -311,7 +313,11 @@ class TraceEvent(TraceRecord):
         plan = self.execution.plan
         if not self.input.query and not self._browse_edit(plan):
             raise ValueError("trace_query_missing")
-        no_search = self.output.reason in WITHOUT_SEARCH
+        no_search = without_search(self.output.reason, self.output.search)
+        if self.output.reason == COUNT_PAGE_REASON or (
+            self.output.reason == "catalog_count" and self.output.search
+        ):
+            self._check_count_page()
         if no_search and (
             isinstance(plan, TurnPlan)
             or self.output.search is not None
@@ -330,6 +336,15 @@ class TraceEvent(TraceRecord):
         if expected != self.state_after or expected != self.output.state:
             raise ValueError("trace_replay_mismatch")
         return self
+
+    def _check_count_page(self):
+        search = self.output.search
+        if (
+            self.output.status != "ok"
+            or search is None
+            or search.ranking != "catalog-selection"
+        ):
+            raise ValueError("trace_invalid_count_page")
 
     def _browse_edit(self, plan: CommittedPlan | None):
         """A restore can open a topicless count from any prior state."""

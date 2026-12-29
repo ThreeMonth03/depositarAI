@@ -19,11 +19,8 @@
 @import "./styles/comparison.css";
 @import "./styles/coverage-timeline.css";
 @import "./styles/result-description.css";
-
-/* The toggle shares its base style with the description button. */
 @import "./styles/copy-link.css";
 @import "./styles/search-feedback.css";
-@import "./styles/search-words.css";
 @import "./styles/result-files.css";
 @import "./styles/result-notices.css";
 
@@ -36,7 +33,6 @@
 /* Narrow layouts override the header and search defaults. */
 @import "./styles/header-mobile.css";
 
-/* The editor adjusts chip spacing after the result styles. */
 @import "./styles/condition-editor.css";
 
 /* The disabled state follows the individual button colors here. */

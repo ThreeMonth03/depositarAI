@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any, ClassVar
 
 from depositarai.api.shared.backend import (
@@ -21,7 +22,7 @@ from .commit import (
 )
 from .context import TurnContext
 from .flow import MessagePiece
-from .notices import place_notices
+from .notices import omitted_notice, place_notices
 from .planning import PlannerDecision
 from .turn.apply import (
     Applied,
@@ -110,6 +111,9 @@ def apply_plan(
     )
     if applied.needs_topic or reply.kind not in SEARCH_KINDS:
         return applied
+    if reply.left_out:
+        notices = *applied.notices, omitted_notice([reply.left_out])
+        applied = replace(applied, notices=notices)
     plan = executed_plan(previous, applied.state, reply.kind)
     omitted = [
         mention.field
@@ -146,15 +150,19 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
         if isinstance(value.edit, RestoreCondition):
             plan = value.plan()
             return "edited", PlannedSearch(
-                plan, value.state, notices=place_notices(value.edit.state)
+                plan,
+                value.state,
+                notices=place_notices(value.edit.state),
+                count_selection=value.count_selection,
             )
         exact_ids: Sequence[str] = ()
         if isinstance(value.edit, RepeatCondition):
-            turn.shown_ids = value.previous_dataset_ids
-            # The ID that the visitor typed can be all that finds a card.
-            exact_ids = await references.looked_up(
-                turn.settings, value.previous_message, turn.shown_ids
-            )
+            turn.shown_ids = value.shown_ids
+            if not value.count_selection:
+                # The typed ID can be all that finds a card.
+                exact_ids = await references.looked_up(
+                    turn.settings, value.previous_message, turn.shown_ids
+                )
         previous = value.state
         state = value.plan().apply(previous)
         choosing = isinstance(value.edit, SetCondition) and isinstance(
@@ -173,6 +181,7 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
             previous,
             notices=place_notices(state),
             exact_ids=exact_ids,
+            count_selection=value.count_selection,
         )
 
     async def _check_catalog_values(

@@ -21,7 +21,7 @@ The site keeps your questions, and some sites also send them to an AI service of
 
 ## Narrow the results
 
-Write a follow-up below the results, or use the buttons above them, such as **Time**, **Area**
+Write a follow-up below the results, or use the buttons above them, such as **Period**, **Place**
 and **Format**. **More** shows the rest of the buttons. The other conditions of your search stay
 as they are.
 
@@ -47,7 +47,7 @@ results whether you mean the one in Taipei or the one in Keelung. Your other fil
 | Filter | What you can write | Good to know |
 | --- | --- | --- |
 | Years | "from 2015 to 2020", "since 2020", "before 1900", "last year" | These are the years that the data covers, not the date of the upload. A dataset from 2018 fits "from 2015 to 2020" too. |
-| Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | With "northern Taiwan" or "near Hualien", you see only datasets from that area. "Near" works with cities and counties. For a district, write its full Chinese name, as in "near 淡水區". You can also use some English spellings, such as "near Tamsui District" or "near Danshui". For a place in another country, draw a box on the map under **Area**. |
+| Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | With "northern Taiwan" or "near Hualien", you see only datasets from that area. "Near" works with cities and counties. For a district, write its full Chinese name, as in "near 淡水區". You can also use some English spellings, such as "near Tamsui District" or "near Danshui". For a place in another country, draw a box on the map under **Place**. |
 | Formats | "CSV only", "CSV or JSON", "no PDF", "file extension .gpkg" | "CSV only" means at least one CSV file, and "no PDF" leaves out every dataset that has a PDF file. |
 | Licences | "for commercial use", "CC BY" | "For commercial use" finds datasets with an open licence. depositar decides which licences are open. |
 | Files | "that I can download" | Some datasets have a description, but no file. Their results say so, and this filter leaves them out. |
@@ -56,7 +56,7 @@ results whether you mean the one in Taipei or the one in Keelung. Your other fil
 The page shows the filters above the results, so you can check whether it understood you.
 
 For example, the winter of 2023 is December 2023 to February 2024. You can change the dates under
-**Time**.
+**Period**.
 
 It also says which part of your sentence it couldn't use as a filter. **Not applied** means that
 the site left the part out. This happens when you exclude a place or a licence, name two
@@ -72,8 +72,9 @@ When you search for 「台北」, the site also matches 「臺北」.
 ## Why a result is "unconfirmed"
 
 Suppose that you ask for data from 2024, and the publisher of a dataset hasn't said which years
-it covers. The dataset may be what you need, so the site doesn't hide it. It adds the mark
-**Unconfirmed: time**, and puts the dataset after those that surely fit.
+it covers. The dataset may be what you need, so the site doesn't hide it. It puts the dataset
+after those that surely fit, and says why: "No dates given, so we can't tell whether it has data
+from 2024."
 
 The same can happen with a place. If you draw an area on the map or search within a distance, and a
 dataset names only its district, the site can't know on which side of your line the data lies.
@@ -84,15 +85,15 @@ name any terms either, ask the publisher before you use the data.
 
 ## See how complete a description is
 
-**Description check** in a result opens a page about its description. The page shows ten entries
-with what the publisher wrote, and says which missing one to add first. A program counts the points
-by fixed rules, without an AI model:
+**Description check**, under **Details** in a result, opens a page about its description. The page
+shows what is given for ten entries, and tells the publisher which missing one to add first. A
+program counts the points by fixed rules, without an AI model:
 
 | Points | When |
 | --- | --- |
-| 1 | The publisher gave the entry. |
-| 0.5 | The publisher left it out, but the site found it in the title, the description or the files. |
-| 0 | Nobody gave it, and the site found nothing. |
+| 1 | The entry is given. |
+| 0.5 | The entry is empty, but the site found it in the title, the description or the files. |
+| 0 | The entry is empty, and the site found nothing. |
 
 The ten entries are the description, the keywords, the period, the place, the language, the data
 type, the method, the licence, the file format and the publisher. Some of them have a rule of their
@@ -134,10 +135,10 @@ and read the page of a dataset before you cite it.
 You can ask about a dataset in the list, for example: "Does number 2 record water temperature,
 and how was it measured?" The page then shows what the catalog says about it, and quotes up to
 three passages from its files, word for word, with links to the files. If your question isn't quite
-right, select **Edit this question** next to it.
+right, select **Edit** next to it.
 
 The page can only describe the datasets of the current list. If you ask about one of an earlier
-search, it says so and shows **Search again · 1 question**. Select it, then ask again.
+search, it says so and shows **Go back to this search**. Select it, then ask again.
 
 We have read only the beginning of some PDF files and the names of the columns in some CSV
 files. If nothing fits, the page says so, but the answer can still be in the file. To look
@@ -147,17 +148,17 @@ up, calculate or compare values, open the file yourself.
 
 Ask "How many datasets are about water quality?", or after a search "How many of these have a CSV
 file?" The site counts datasets in the whole catalog, not values in their files. It says what it has
-counted, and how many more datasets it couldn't check, if there are any. Your list stays as it is.
-To see the matching datasets, select **View matching datasets · 1 question** below the number. There
-is no such button if no match is certain, or if your question and the list both filter the same
-thing, such as the format. In a new search, you can also ask which publisher has the most datasets,
-or which years they cover.
+counted, and how many more datasets it couldn't check, if there are any. Below the number, it lists
+the matching datasets, and your next question is about this list.
+
+You get only the number, and your list stays, if no match is certain, or if your question and the
+list both filter the same thing, such as the format. In a new search, you can also ask which
+publisher has the most datasets, or which years they cover.
 
 ## If you find too little
 
 1. Remove a filter, first the format and then the years. If nothing fits all your filters, the page
-   offers what helps, such as "Remove “CSV”: then 21 datasets mention “rain”", or a search without
-   any filter. The new list can be shorter than that number, because it shows only the datasets that
+   offers what helps, such as "Remove “CSV”: 21 datasets", or a search without any filter. The new list can be shorter than that number, because it shows only the datasets that
    fit best. With one to three results, the number counts the further datasets in the catalog that
    fit. Each offer can show one of them as an example, which you can open first.
 2. Use a wider word. If there is nothing about "chlorophyll a", try "water quality".
@@ -182,24 +183,30 @@ possible, so download the list in time if you need it.
 
 You can ask up to 20 questions in one search, and each changed filter counts as one. **View previous
 results** opens the earlier list and costs no question, but your next question is still about the
-latest list. **Search again · 1 question** runs an earlier search again with its filters, also after
-you load the page again. After a count, **View matching datasets · 1 question** opens the datasets
-behind the number. Save what you want to keep:
+latest list. **Go back to this search** runs an earlier search again with its filters, also after
+you load the page again. It counts as one question. Save what you want to keep. **Download and share**, to the
+right of the number of results, opens this menu:
 
-- **Download results list** saves the list as a CSV or JSON file, with a link to each dataset.
-- **Download comparison** saves the table of the two or three datasets that you compare as a
-  text file, with their links and room for your notes. **Days in common** includes both ends: a period that ends
-  on March 14 and one that starts on March 1 share March 1 to 14. The table uses only the dates
-  that the publishers declared. If one of them gives only a month or a year, it names the months
-  or years in common instead, and the periods may still share no day. If two CSV files have a
-  column with the same name, check the units and what a row stands for before you join them.
-- **Cite** beside a dataset saves a file for programs that manage references, such as Zotero. Look
-  up the year of publication on the dataset's page. The catalog knows only the date of the last
-  change.
-- **Copy link** makes a link with your first question. **Copy current search** writes one new
-  question from the topic and the filters you have now, and tells you which filters it can't
-  express. Whoever opens the link finds the question in the search box, can change it, and has
-  to send it.
+- **Download list** saves the list as a CSV or JSON file, with a link to each dataset.
+- **Download citations** saves a RIS file with all datasets of the list, for programs that manage
+  references, such as Zotero.
+- **Copy summary and sources** copies the AI summary with the links to its datasets.
+- **Copy link to this search** makes a link with one question, written from the topic and the
+  filters you have now. The page says which filters it can't express. Whoever opens the link finds
+  the question in the search box, can change it, and has to send it.
+
+You can also save less than the whole list:
+
+- **Add to comparison**, under **Details** in a result, puts two or three datasets side by side.
+  **Download comparison** saves the table as a text file, with the links and room for your notes.
+  **Days in common** includes both ends: a period that ends on March 14 and one that starts on March
+  1 share March 1 to 14. The table uses only the dates that the publishers declared. If one of them
+  gives only a month or a year, it names the months or years in common instead, and the periods may
+  still share no day. If two CSV files have a column with the same name, check the units and what a
+  row stands for before you join them.
+- **Download citation**, under **Details** in a result, saves a file for programs that manage
+  references, such as Zotero. Look up the year of publication on the dataset's page. The catalog
+  knows only the date of the last change.
 
 The site's **Help** page says how many questions you can ask in an hour.
 

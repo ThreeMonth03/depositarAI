@@ -17,6 +17,8 @@ from depositarai.catalog.choices import CHOICES, Choice, empty_choices
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.policy import MAX_FACET_OPTIONS
 
+from .schemas import selected_labels
+
 MAX_FACET_BYTES = 48 * 1024
 FACET_PRELOAD_SECONDS = 5
 
@@ -26,18 +28,12 @@ def _facet_order(option: Mapping[str, Any]):
     return -option["count"], value.casefold(), value
 
 
-def _selected(condition: Mapping[str, Any]) -> set[str]:
-    return set(condition.get("include", ())) | set(
-        condition.get("exclude", ())
-    )
-
-
 def _facet_options(
     metadata: Sequence[Mapping[str, Any]],
     choice: Choice,
     condition: Mapping[str, Any],
 ):
-    selected = _selected(condition)
+    selected = set(selected_labels(condition))
     counts = Counter(
         value for row in metadata for value in set(choice.values(row))
     )
@@ -71,7 +67,7 @@ def bounded_facets(
     facets, available = {}, {}
     for name, choices in options.items():
         condition = conditions.get(name) or {}
-        selected = _selected(condition)
+        selected = set(selected_labels(condition))
         facets[name] = [item for item in choices if item["value"] in selected]
         available[name] = sorted(
             (item for item in choices if item["value"] not in selected),

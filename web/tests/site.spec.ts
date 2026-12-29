@@ -53,7 +53,7 @@ test("the page names our site before the website answers", async ({ page }) => {
   await page.goto("/?lang=en");
   for (const step of [answer, () => {}]) {
     await expect(page.locator(".home-subtitle")).toHaveText(
-      "Find research data on depositar.",
+      "Describe the research data you need in one sentence.",
     );
     await expect(catalogLink(page)).toHaveText("Explore depositar ↗");
     await expect(catalogLink(page)).toHaveAttribute(
@@ -193,9 +193,10 @@ test("Zebra Library names every page before access", async ({
           "Zebra Library",
         );
         if (javaScriptEnabled) {
-          await expect(
-            page.locator(".site-header .brand-mark:visible"),
-          ).toHaveText("Zebra Library");
+          // Once on each page: in the header, or large in the middle.
+          await expect(page.locator(".brand-mark:visible")).toHaveText(
+            "Zebra Library",
+          );
           await expect(catalogLink(page)).toHaveAttribute(
             "href",
             "https://catalog.example.org",
@@ -262,20 +263,20 @@ test("the page takes over another site that the website names", async ({
   await serveAccess(page, { ...privateAccess, site });
   await page.goto("/?lang=en");
   await expect(page.locator(".home-subtitle")).toHaveText(
-    "Find research data on Open Data.",
+    "Describe the research data you need in one sentence.",
   );
   await expect(catalogLink(page)).toHaveText("Explore Open Data ↗");
   await expect(catalogLink(page)).toHaveAttribute("href", site.address);
   const heading = page.getByRole("heading", { level: 1 });
   await expect(heading).toHaveText("City Search");
   await expect(page).toHaveTitle("City Search");
-  await expect(page.getByRole("link", { name: "City Search home" })).toHaveText(
-    "City Search",
-  );
 
   await submitWithEnter(page, "bridges");
   const shown = page.locator(".result-card");
   await expect(shown).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "City Search home" })).toHaveText(
+    "City Search",
+  );
   await expect(
     shown.first().getByRole("link", { name: "Bridges", exact: true }),
   ).toHaveAttribute("href", cards[0].url);

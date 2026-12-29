@@ -66,7 +66,7 @@ test("cards use their own topic, preserve text and keep their size", async ({
   await expect(description.locator("mark")).toHaveText("水質");
   const other = page.locator(".result-card").nth(1);
   await expect(other.locator("mark")).toHaveCount(0);
-  const toggle = card.locator(".description-toggle");
+  const toggle = card.locator(".card-toggle");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -74,7 +74,8 @@ test("cards use their own topic, preserve text and keep their size", async ({
 
   await page.emulateMedia({ forcedColors: "active" });
   const mark = link.locator("mark");
-  await expect(mark).toHaveCSS("text-decoration-line", "underline");
+  await expect(mark).toHaveCSS("font-weight", "700");
+  await expect(mark).toHaveCSS("text-decoration-line", "none");
   await expect(mark).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
   await expectSameSize(card);
@@ -204,7 +205,7 @@ test("a hidden original word gives way to a visible translation", async ({
   await expect(card.locator(".card-title mark")).toHaveText("River");
   const mark = card.locator(".excerpt mark");
   await expect(mark).toHaveText("河川水質");
-  const toggle = card.locator(".description-toggle");
+  const toggle = card.locator(".card-toggle");
   await toggle.click();
   await expect(mark).toHaveText("Quality");
   await toggle.click();
@@ -227,7 +228,7 @@ test("earlier and expanded lists use the translation in their own reply", async 
   await search(page, "river");
   const current = page.locator(".results").last();
   await expect(current.locator(".card-title mark").first()).toHaveText("河川");
-  await current.getByRole("button", { name: "Load more results" }).click();
+  await current.getByRole("button", { name: "Show more results" }).click();
   await expect(current.locator(".card-title mark")).toHaveCount(11);
   await expect(current.locator(".card-title mark").last()).toHaveText("河流");
   const earlier = page.locator("details.previous-results").first();

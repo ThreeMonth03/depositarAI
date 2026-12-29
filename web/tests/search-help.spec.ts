@@ -283,19 +283,31 @@ test("help leaves out the summary and the file of a site without them", async ({
   ).toBeVisible();
 });
 
-test("the example opens a search in a new tab, ready to send", async ({
+test("the example leads to a search, ready to send, and Back to Help", async ({
   page,
 }) => {
   await serveAccess(page);
-  await page.goto("/help");
+  await page.goto("/");
+  const help = page
+    .getByRole("banner")
+    .getByRole("link", { name: "使用說明", exact: true });
+  await help.click();
   const example = page.locator(".page-example").getByRole("link");
-  const opened = page.waitForEvent("popup");
+  const question = await example.innerText();
   await example.click();
-  const search = await opened;
-  await expect(search.getByRole("textbox", { name: "搜尋或追問" })).toHaveValue(
-    await example.innerText(),
+  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toHaveValue(
+    question,
   );
-  await expect(search.locator(".message")).toHaveCount(0);
+  await expect(page.locator(".message")).toHaveCount(0);
+  await page.goBack();
+  await expect(example).toBeVisible();
+
+  // A search in this tab would end, so then the example opens beside it.
+  await page.goto("/");
+  await submit(page, "水質");
+  await expect(page.locator(".message")).toHaveCount(1);
+  await help.click();
+  await expect(example).toHaveAttribute("target", "_blank");
 });
 
 test("both pages and the record panel keep Chinese text together", async ({

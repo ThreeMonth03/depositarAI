@@ -3,6 +3,7 @@ import type { ComponentProps } from "react";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 
 import { isEnter } from "./enter-key";
+import { FoldoutLabel } from "./foldout-label";
 import { localize, useMessages, usesTaiwan } from "./locale";
 import type { Bounds } from "./map-area";
 import {
@@ -67,11 +68,9 @@ function MapViewport({
 export function CoverageMap({
   area,
   coverage,
-  label,
 }: {
   area?: string;
   coverage: string[];
-  label: string;
 }) {
   const m = useMessages();
   const [open, setOpen] = useState(false);
@@ -91,12 +90,9 @@ export function CoverageMap({
         setStatus(undefined);
       }}
     >
-      <summary>{m.showCoverage}</summary>
+      <FoldoutLabel>{m.showCoverage}</FoldoutLabel>
       {open && (
         <>
-          <p>
-            {m.countiesTouched} · {label}
-          </p>
           <span className="sr-only" role="status">
             {message}
           </span>
@@ -189,7 +185,7 @@ function CoordinateForm({
       ))}
       <button
         type="button"
-        className="condition-action"
+        className="pill"
         onPointerDown={(event) => {
           // A late summary above the editor can move this button mid-click.
           if (event.pointerType === "mouse" && event.button === 0) {
@@ -289,7 +285,7 @@ export default function MapSearch({
         <div className="condition-fields map-actions">
           <button
             type="button"
-            className="condition-action"
+            className="pill"
             aria-pressed={mode === "draw"}
             onClick={() => setMode(mode === "draw" ? "pan" : "draw")}
             disabled={disabled || status !== "ready"}
@@ -299,7 +295,7 @@ export default function MapSearch({
           </button>
           <button
             type="button"
-            className="condition-action"
+            className="pill"
             disabled={disabled || status !== "ready"}
             onClick={() => {
               const bounds = visibleBounds.current?.();
@@ -310,7 +306,7 @@ export default function MapSearch({
           </button>
           <button
             type="button"
-            className="condition-action"
+            className="pill"
             disabled={status !== "ready"}
             onClick={() => setView({ area: "world" })}
           >
@@ -319,7 +315,7 @@ export default function MapSearch({
           <button
             hidden={!usesTaiwan()}
             type="button"
-            className="condition-action"
+            className="pill"
             disabled={status !== "ready"}
             onClick={() => setView({ area: "taiwan" })}
           >
@@ -350,7 +346,7 @@ export default function MapSearch({
           {!current && removedBox && (
             <button
               type="button"
-              className="condition-action"
+              className="pill"
               disabled={disabled || (pending && area === removedBox)}
               onClick={(event) => {
                 focusCoordinates(event.currentTarget);
@@ -362,7 +358,7 @@ export default function MapSearch({
           )}
           <button
             type="button"
-            className="condition-action"
+            className="pill"
             onClick={(event) => {
               // Clearing the selection disables this button.
               if (document.activeElement === event.currentTarget) {
