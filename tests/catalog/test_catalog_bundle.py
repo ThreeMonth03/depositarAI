@@ -1135,7 +1135,7 @@ class CatalogBundleTests(unittest.TestCase):
             builder.build_bundle(
                 source,
                 self.output,
-                resource_context={UUID_1: [_resource_enrichment()]},
+                resource_context={UUID_1: [resource_enrichment()]},
             )
         self.assertFalse(list(self.output.glob("sha256-*")))
 
