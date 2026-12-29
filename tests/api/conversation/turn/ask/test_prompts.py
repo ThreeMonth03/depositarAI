@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from depositarai.api.conversation.planning import catalog_kinds
+from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     REPLACE,
     Before,
@@ -17,6 +18,7 @@ from depositarai.api.conversation.turn.ask import (
     reply_schema,
 )
 from depositarai.api.conversation.turn.limits import LIMIT_ROLES
+from depositarai.api.conversation.turn.mention_parts import numbered
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.prompts import (
     COUNTS,
@@ -34,6 +36,7 @@ from depositarai.api.conversation.turn.roles import (
     OVERRULED_KINDS,
     ROLES,
     SEARCH_KINDS,
+    holds,
 )
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.ollama import AnswerModelClient
@@ -97,6 +100,27 @@ def test_prompt_examples_match_what_the_code_sends_and_accepts(example):
     # The program writes the subject, so an example has only the new words.
     subject = "梯田 " if reply["topic"] and reply["kind"] == "refine" else ""
     assert (read.topic or "") == subject + (reply["topic"] or "")
+
+
+@pytest.mark.parametrize("example", list(prompt_examples()))
+def test_each_condition_of_an_example_limits_the_search(example):
+    state, _, message, reply = example
+    mentions, roles = read_mentions(message, CLOCK), reply["roles"]
+    # A count applies its conditions like a search.
+    kind = "refine" if reply["kind"] in {"refine", REPLACE} else "new_search"
+    applied = apply_roles(state, mentions, roles, reply["topic"], kind)
+    limits = {key for key, role in roles.items() if role != "topic"}
+    assert limits == {
+        key for key, place in applied.placed.items() if place == "state"
+    }
+    for key, mention in numbered(mentions).items():
+        if roles[key] in {"include", "also", "only"}:
+            assert holds(applied.state, mention)
+
+
+def test_the_tests_find_every_example():
+    replies = (PROMPT + COUNTS + LIMITS).count('\n{"topic"')
+    assert len(list(prompt_examples())) == replies
 
 
 def test_prompt_shows_every_kind_of_search_in_both_languages():

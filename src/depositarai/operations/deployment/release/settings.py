@@ -443,10 +443,10 @@ def _leaves(values: Mapping[str, Any], prefix: str = ""):
             yield prefix + name, value
 
 
-# The release sets some of these and refuses another site or nameOverride.
+# The release sets some of these and refuses another nameOverride.
 # show_images has the other images.
 NOT_CHOSEN = re.compile(
-    r"sourceRevision|refresh\.slot|nameOverride|site(\..+)?"
+    r"sourceRevision|refresh\.slot|nameOverride"
     r"|images\.(?!frontMachineListener$).+"
 )
 

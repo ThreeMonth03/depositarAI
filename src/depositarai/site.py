@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,7 @@ _ADDRESS = (
 _KEYS = {
     "address": "https, a host name and at most a path, without a last slash",
     "name": "zh and en, each with 1 to 60 characters",
+    "country": "its English name such as Canada, up to 60 characters",
     "filter": 'one part such as organization:parks, or ""',
     "types": 'a list such as ["info"], or []',
     "fields": f"a table with names among {', '.join(sorted(_FIELDS))}",
@@ -68,6 +69,13 @@ class Site:
     fields: Mapping[str, str | list[str]]
     # What visitors read at the top of the page.
     title: str = "depositar AI"
+    # What the datasets are about. The language models read this name. It
+    # makes no other site: the address, names and logo stay.
+    country: str = field(default="Taiwan", compare=False)
+
+    @property
+    def in_taiwan(self) -> bool:
+        return self.country.casefold() == Site.country.casefold()
 
     def source(self) -> dict[str, Any]:
         """Return the settings that decide which records the catalog holds."""
@@ -79,8 +87,22 @@ class Site:
         }
 
     def settings(self) -> dict[str, Any]:
-        """Keep the names for the API and the download, without the title."""
+        """Add the names. The installer and the refresh need no other key."""
         return {**self.source(), "name": self.name}
+
+    def for_country(self, text: str, elsewhere: Mapping[str, str]) -> str:
+        """Fit a text for a language model to the country of the site.
+
+        :param text: what the model reads on a site about Taiwan
+        :param elsewhere: each part that only fits Taiwan, and what takes
+            its place on a site about another country
+        """
+        if self.in_taiwan:
+            return text
+        for part, other in elsewhere.items():
+            assert part in text, part
+            text = text.replace(part, other)
+        return text
 
     def translate(self, record: Any) -> Any:
         """Give a downloaded record our field names; keep all other fields."""
@@ -229,6 +251,8 @@ def _passes(key: str, value: Any) -> bool:
             and value.keys() == {"zh", "en"}
             and _match(value.values(), r"\S(?:.{0,58}\S)?")
         )
+    if key == "country":
+        return _match([value], r"\S(?:.{0,58}\S)?")
     if key == "filter":
         return _match([value], r"(?:[a-z_]+:[A-Za-z0-9_-]+)?")
     if key == "types":
@@ -253,9 +277,9 @@ def _faults(given: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
     if "title" in given and not _match([given["title"]], _TITLE_FORM):
         yield "site.title", f"site.title: expected {_TITLE}"
     table = given.get("fields")
-    for field, paths in table.items() if isinstance(table, dict) else ():
-        if field not in _FIELDS:
-            name = safe_key(field)
+    for ours, paths in table.items() if isinstance(table, dict) else ():
+        if ours not in _FIELDS:
+            name = safe_key(ours)
             yield (
                 f"site.fields.{name}",
                 (
@@ -267,8 +291,8 @@ def _faults(given: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
             _paths(paths), r"[^\s.]+(?:\.[^\s.]+){0,4}"
         ):
             yield (
-                f"site.fields.{field}",
-                f"site.fields.{field}: expected {_PATHS}",
+                f"site.fields.{ours}",
+                f"site.fields.{ours}: expected {_PATHS}",
             )
 
 

@@ -19,6 +19,9 @@ site:
   address: https://ckan.example.org
   # Give the catalog name in both languages, 1 to 60 characters each.
   name: {zh: 開放資料, en: Open Data}
+  # The country that the datasets are about, by its English name. The
+  # language models read it. Left out: Taiwan.
+  # country: Canada
   filter: ""  # Take everything or give one filter such as organization:parks.
   types: []  # List other CKAN types to include besides dataset.
   fields: {}  # Map names to paths of up to five parts, e.g. {notes: extras.x}.

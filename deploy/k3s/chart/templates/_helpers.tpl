@@ -119,7 +119,7 @@
 {{- end -}}
 {{- end -}}
 
-{{/* Like Site.settings(), leave the page title to the website. */}}
+{{/* The API gets every key but the page title. */}}
 {{- define "depositarai.source" -}}
 {{- $text := include "depositarai.site" . -}}
 {{- $site := fromJson $text -}}

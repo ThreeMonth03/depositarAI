@@ -40,6 +40,7 @@ from depositarai.reranker.contract import (
     MAX_CANDIDATES,
     REQUEST_DEADLINE_S,
 )
+from depositarai.site import SITE
 
 from . import catalog_records, cues
 from .context import TurnContext
@@ -87,7 +88,8 @@ _PASSAGE = re.compile(
 )
 _COLUMN_WORDS = " 欄位 columns fields"
 
-PROMPT = """\
+PROMPT = SITE.for_country(
+    """\
 A user asks what is inside the files of public datasets. The input has the
 question and numbered passages from these files. Pick the passages that
 answer the question. Reply with JSON that fits the schema.
@@ -116,7 +118,9 @@ Is soil pH recorded? -> {"status":"found","passages":[1]}
 土壤是怎麼採樣的 -> {"status":"found","passages":[2]}
 有沒有記錄農藥 -> {"status":"not_found","passages":[]}
 哪一座茶園的土壤最酸 -> {"status":"needs_rows","passages":[]}
-"""
+""",
+    {" of Lugu": ""},
+)
 
 
 class Choice(StrictModel):

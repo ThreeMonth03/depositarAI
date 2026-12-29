@@ -294,6 +294,27 @@ class MySiteTests(unittest.TestCase):
                     json.loads(changed),
                 )
 
+    def test_only_the_website_and_the_api_get_the_country(self):
+        reranker = ("--set", "models.reranker.enabled=true")
+        site = SITE | {"filter": "", "types": [], "fields": {}}
+        changed = site | {"country": "Canada"}
+        for option in ("--set-literal", "--set-json"):
+            first, second = (
+                containers(
+                    render(option, f"site={json.dumps(given)}", *reranker)
+                )
+                for given in (site, changed)
+            )
+            with self.subTest(option=option):
+                self.assertIn("reranker", first)
+                self.assertEqual(
+                    {"web", "conversation-api"},
+                    {name for name in first if first[name] != second[name]},
+                )
+                for name in ("web", "conversation-api"):
+                    sent = environment(second[name])["DEPOSITAR_SITE"]
+                    self.assertEqual(changed, json.loads(sent))
+
     def test_it_reserves_less_and_keeps_the_limits(self):
         site = containers(self.site)
         for step, text in self.steps.items():

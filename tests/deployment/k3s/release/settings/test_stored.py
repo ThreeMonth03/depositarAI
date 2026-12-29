@@ -29,7 +29,7 @@ def test_empty_policy_renders_the_same_limits_as_defaults(site, capsys):
     assert empty == explicit
 
 
-def test_release_names_only_changed_catalog_keys(folder):
+def test_release_names_only_changed_catalog_keys(folder, capsys):
     old = {
         "address": "https://example.org",
         "name": {"zh": "館藏", "en": "Library"},
@@ -40,8 +40,13 @@ def test_release_names_only_changed_catalog_keys(folder):
     installed = folder / "values.json"
     installed.write_text(json.dumps({"sourceRevision": "a", "site": old}))
     values = folder / "site.yaml"
-    new = {**old, "name": {"zh": "公開資料", "en": "Public Data"}}
+    new = {**old, "country": "Canada"}
     options = ("-f", str(installed), "-f", str(values))
+    values.write_text(json.dumps({"site": new}))
+    assert settings._release_values("site", folder, options)["site"] == new
+    shown = capsys.readouterr().out
+    assert shown.split()[-1] == "site.country"
+    new["name"] = {"zh": "公開資料", "en": "Public Data"}
     values.write_text(json.dumps({"site": new}))
     with pytest.raises(ValueError, match="^Only install changes site.name"):
         settings._release_values("site", folder, options)

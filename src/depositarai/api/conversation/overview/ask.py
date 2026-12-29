@@ -77,24 +77,30 @@ _ENGLISH = {
         "you read, but write a name only as the record or the request writes "
         "it. Otherwise leave the name out."
     ),
-    "examples": """\
+    "examples": SITE.for_country(
+        """\
 Examples for the request "soil of tea farms in Nantou":
 {"source": 2, "contains": "covers acidity and organic matter in the soil of \
 12 tea farms in 鹿谷, Nantou", "match": "yes"}
 {"source": 3, "contains": "contains interviews with tea farmers about \
 fertiliser and harvest", "match": "partly"}""",
+        {" in Nantou": "", " in 鹿谷, Nantou": ""},
+    ),
 }
 _CHINESE = {
     "style": (
         "用臺灣的繁體中文寫一句自然順口的話，二十五字以內，"
         f"以「{'」、「'.join(CHINESE_VERBS)}」這類動詞開頭。"
     ),
-    "examples": """\
+    "examples": SITE.for_country(
+        """\
 需求是「南投茶園土壤」時的例子：
 {"source": 2, "contains": "記錄南投鹿谷 12 座茶園每一季的土壤酸鹼值和有機質", \
 "match": "yes"}
 {"source": 3, "contains": "收錄臺東茶農談施肥和採收的訪談", \
 "match": "partly"}""",
+        {"南投鹿谷": "", "南投": "", "臺東": ""},
+    ),
 }
 
 

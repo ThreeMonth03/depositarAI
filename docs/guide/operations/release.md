@@ -233,8 +233,9 @@ sure`.
 the settings that a newer `install` has stored.
 
 **You needn't save any settings.** The older version gets those of today. If it doesn't know one of
-them, the release says `Unknown setting` and changes nothing. Then [go back by
-hand](release-by-hand.md#go-back-by-hand), because that also brings back the settings of that time.
+them, the release says `Unknown setting` or `site file: unknown key 'country'`, and changes nothing.
+Then [go back by hand](release-by-hand.md#go-back-by-hand), because that also brings back the
+settings of that time.
 
 **Is it the program, a setting or the catalog?**
 

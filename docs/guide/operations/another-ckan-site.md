@@ -8,6 +8,7 @@ page itself shows, such as its title, has [a part of its own](#the-title-the-log
 site:
   address: https://ckan.example.org/data
   name: {zh: 開放資料, en: Open Data}
+  country: Canada
   filter: "organization:parks"
   types: [info]
   fields: {keywords: keywords.en, start_time: coverage_start}
@@ -17,13 +18,14 @@ site:
 | --- | --- |
 | `address` | Everything before `/dataset/` in the site's links. Use `https` with a host name and an optional path. Install accepts capital letters in the host and a final slash |
 | `name` | The name of the catalog on the Chinese and the English page, for example in **Explore Open Data**. Texts for the models use the English one. If your catalog has only one name, write it twice |
+| `country` | The English name of the country that your datasets are about, up to 60 characters. The language models read it, and get no examples from Taiwan. For Taiwan, write `Taiwan` or leave it out |
 | `filter` | One field and one value, as in `organization:parks`. Use lowercase letters and underscores in the field. The value can also use capitals, digits and hyphens. Leave it out to take everything. A larger site [needs a filter](#the-size-of-your-site) |
 | `types` | Other values of the site's `type` field that count as a dataset, besides `dataset` itself. Leave it out for none |
 | `fields` | Our field, and the path to the site's field with the same meaning, or a list of such paths. A path can go through objects, lists and `extras` |
 
-If a key is wrong, `install` stops and says what it should be. To correct either
-name, [run `install` again](install.md#start-the-installation). After a change
-to `address`, `filter`, `types` or `fields`, [make the catalog
+If a key is wrong, `install` stops and says what it should be. To correct one of
+the names or the country, [run `install` again](install.md#start-the-installation).
+After a change to `address`, `filter`, `types` or `fields`, [make the catalog
 anew](update-the-site.md#make-the-catalog-anew). The refresh starts at night in Taiwan, so [choose
 another time](nightly-refresh.md#choose-when-it-starts) if your visitors live elsewhere.
 
@@ -212,18 +214,26 @@ at any dataset that isn't public, because CKAN doesn't show one to anonymous rea
 
 Commands such as [`stage-catalog`](../reference/catalog.md#build-one-yourself) read the same
 keys as JSON from the variable `DEPOSITAR_SITE`. You can reuse the folder after
-a name change. After a change to `address`, `filter`, `types` or `fields`, give
-`stage-catalog` a new, empty folder.
+a change of the name or the country. After a change to `address`, `filter`,
+`types` or `fields`, give `stage-catalog` a new, empty folder.
 
 ```sh
 export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
-  "name": {"zh": "開放資料", "en": "Open Data"}, "filter": "organization:parks",
-  "types": ["info"], "fields": {"keywords": "keywords.en", "start_time": "coverage_start"}}'
+  "name": {"zh": "開放資料", "en": "Open Data"}, "country": "Canada",
+  "filter": "organization:parks", "types": ["info"],
+  "fields": {"keywords": "keywords.en", "start_time": "coverage_start"}}'
 ```
 
 ## Known limits
 
-- The site recognizes place names only for Taiwan.
+- **Places.** The site knows only the towns and regions of Taiwan, whatever `country` says. For "water
+  quality in Toronto", it searches for the word Toronto. It doesn't filter by the place or show it on
+  the map. If your datasets have an [area](#the-fields-of-your-site), visitors can draw a box on the
+  map instead.
+- **Languages.** The site reads questions in Chinese and English. In "last year, no PDF", it finds a
+  period and a format. In another language, it recognizes only years such as 2020 and the names of
+  formats, and searches for the other words. The page and the AI summary are in Chinese and English,
+  too.
 - Until the page has loaded completely, **Help** may mention the AI summary and the catalog file on a
   site that doesn't have them.
 - Dataset IDs must be in lower case, as CKAN itself creates them. The product

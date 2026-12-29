@@ -367,6 +367,7 @@
       "properties": {
         "address": {},
         "name": {},
+        "country": {},
         "title": {"x-owner": "retired"},
         "types": {},
         "filter": {"type": "string", "pattern": "^([a-z_]+:[A-Za-z0-9_-]+)?$"},

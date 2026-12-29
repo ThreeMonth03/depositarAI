@@ -61,6 +61,7 @@ class SiteFileTests(unittest.TestCase):
         self.assertEqual("https://data.depositar.io", SITE.address)
         self.assertEqual({"zh": "depositar", "en": "depositar"}, SITE.name)
         self.assertEqual(("", [], {}), (SITE.filter, SITE.types, SITE.fields))
+        self.assertEqual("Taiwan", SITE.country)
         # The page of depositar gets the same replies as before, and its
         # caches stay valid.
         self.assertEqual({}, PUBLIC)
@@ -150,6 +151,13 @@ class SiteFileTests(unittest.TestCase):
                 before.pop("reply")
                 self.assertEqual(before, after)
 
+    def test_the_country_keeps_the_catalog(self):
+        given = site(country="Côte d’Ivoire")
+        self.assertEqual("Côte d’Ivoire", given.country)
+        self.assertEqual(site().source(), given.source())
+        # The pages keep the logo and the pictures of the site.
+        self.assertEqual(site(), given)
+
     def test_a_foreign_catalog_has_no_taiwanese_help_number(self):
         process = subprocess.run(
             [
@@ -223,6 +231,10 @@ class SiteFileTests(unittest.TestCase):
             {"title": None},
             {"title": " Search"},
             {"title": "a" * 41},
+            {"country": ""},
+            {"country": None},
+            {"country": "Can\nada"},
+            {"country": "a" * 61},
             {"filter": "organization:parks OR private:true"},
             {"filter": "*:*"},
             {"filter": None},
@@ -285,6 +297,7 @@ class SiteFileTests(unittest.TestCase):
                 {"filter": 1, "types": 1},
                 r"site\.filter: .*\nsite\.types: .*",
             ),
+            ({"country": 1}, r"site\.country: expected its English name.*"),
         ):
             with (
                 self.subTest(changes=changes),

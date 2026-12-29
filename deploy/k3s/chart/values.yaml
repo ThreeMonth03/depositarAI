@@ -28,6 +28,8 @@ operator:
 # catalog. Helm alone also takes --set-file site=site.json.
 # Give both zh and en names of 1 to 60 characters. Install accepts
 # capital letters in the host and a final slash in the address.
+# Set country to the English name of the country that the datasets are
+# about. Omit it to use Taiwan.
 # Use filter for one condition such as organization:parks.
 # List other types to count as datasets. Use fields to map title, notes,
 # remarks, keywords, language, data_type, start_time, end_time,
