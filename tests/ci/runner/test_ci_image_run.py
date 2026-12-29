@@ -241,18 +241,15 @@ def test_new_files_are_formatted_before_git_knows_them(
 ):
     outside = tmp_path_factory.mktemp("outside")
 
-    def git(*command):
-        subprocess.run(["git", *command], cwd=tmp_path, check=True)
-
     code = {"py": ("x = {  }\n", "x = {}\n"), "sh": ("a  b\n", "a b\n")}
-    git("init", "-q")
+    ci_image_dev.git(tmp_path, "init", "-q")
     (tmp_path / ".gitignore").write_text("ignored.*\n")
     names = ("tracked", "moved", "new", "ignored")
     files = [(name, kind) for name in names for kind in code]
     for name, kind in files:
         (tmp_path / f"{name}.{kind}").write_text(code[kind][0])
         if name in {"tracked", "moved"}:
-            git("add", f"{name}.{kind}")
+            ci_image_dev.git(tmp_path, "add", f"{name}.{kind}")
     for kind in code:
         (tmp_path / f"moved.{kind}").unlink()
     # A link can lead to a file outside of the repository.
@@ -336,14 +333,13 @@ def test_a_command_sees_the_working_tree_without_a_network(
 
 
 def test_a_linked_worktree_mounts_its_git_directory(tmp_path):
-    def git(*command):
-        subprocess.run(["git", "-C", tmp_path, *command], check=True)
-
-    git("init", "--quiet", "main")
+    ci_image_dev.git(tmp_path, "init", "--quiet", "main")
     identity = ("-c", "user.name=CI", "-c", "user.email=ci@example.test")
     commit = ("commit", "--quiet", "--allow-empty", "--message=fixture")
-    git("-C", "main", *identity, *commit)
-    git("-C", "main", "worktree", "add", "--quiet", "../linked")
+    ci_image_dev.git(tmp_path, "-C", "main", *identity, *commit)
+    ci_image_dev.git(
+        tmp_path, "-C", "main", "worktree", "add", "--quiet", "../linked"
+    )
     common = Path(tmp_path, "main/.git").resolve()
     assert mounts(ci_image.git_mounts(tmp_path.resolve() / "linked")) == {
         f"type=bind,src={common},dst={common},readonly"

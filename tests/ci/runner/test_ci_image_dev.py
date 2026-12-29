@@ -29,6 +29,7 @@ from scripts.ci.runner import (
     ci_image_scope,
     ci_job,
 )
+from scripts.ci.runner.ci_image_dev import git
 
 ROOT = repository_root()
 # Start above zero and exceed the lane limit, as a host's CI slice can.
@@ -40,10 +41,6 @@ def all_cpus(monkeypatch):
     """Ignore the CPUs that the person who runs the tests chose."""
     cpus = set(range(os.cpu_count() or 1))
     monkeypatch.setattr(os, "sched_getaffinity", lambda _: cpus)
-
-
-def git(checkout, *args):
-    return ci_image_dev.git(checkout, *args)
 
 
 def commit(checkout):
