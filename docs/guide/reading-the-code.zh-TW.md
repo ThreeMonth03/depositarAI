@@ -10,7 +10,7 @@
 | 問題 | 測試 | 檔案 |
 | --- | --- | --- |
 | 有一個模型允許，訊息為什麼仍被拒絕？ | `test_an_overruled_refusal_leads_to_a_search_or_a_refusal` | [test_second_opinion.py] |
-| 資料集改了標題，哪些內容需要重新計算？ | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_refresh.py] |
+| 資料集改了標題，哪些內容需要重新計算？ | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_vectors.py] |
 | 新增一種篩選條件要改哪裡？ | `test_one_more_choice_filters_without_a_new_index` | [test_choices.py] |
 | 「第二筆」是指哪一張卡片？ | `test_the_second_one_is_the_second_card_of_the_page` | [test_website.py] |
 | 舊的摘要會出現在新的搜尋下面嗎？ | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_website_overview.py] |
@@ -540,7 +540,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
-[test_refresh.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/test_refresh.py
+[test_vectors.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/refresh/test_vectors.py
 [test_choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/catalog/test_choices.py
 [test_website.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py
 [test_website_overview.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website_overview.py
@@ -563,4 +563,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: c7f53cf6448b -->
+<!-- English: 66c4b91f28e3 -->
