@@ -529,6 +529,56 @@ test("cancelling during the final read discards its answer", async () => {
   }
 });
 
+test("withdrawal between reads wins over the recovered turn", async () => {
+  const original = globalThis.fetch;
+  const recording = {
+    ...trace,
+    enabled: true,
+    shared_search_id: "b".repeat(32),
+    capture_status: "captured",
+  };
+  const withdrawn = {
+    ...recording,
+    enabled: false,
+    capture_status: "revoked",
+    deletion_status: "complete",
+  };
+  globalThis.fetch = async (_url, init) =>
+    Response.json(
+      new Headers(init?.headers).has("X-Search-Turn")
+        ? {
+            version: 1,
+            context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+            result: results(),
+            search_versions: [1],
+            trace: recording,
+          }
+        : {
+            trace: withdrawn,
+            resume: {
+              version: 1,
+              expires_in: 1200,
+              max_turns: 20,
+              searches: [],
+            },
+          },
+    );
+  try {
+    const saved = await resumeSearch(
+      {
+        token: "session",
+        expiresAt: Date.now() + 60000,
+        lookup: { version: 0, ids: ["a".repeat(32)], topK: 10 },
+      },
+      new AbortController().signal,
+    );
+    expect(saved?.reply?.trace).toEqual(withdrawn);
+    expect(saved?.reply?.search_versions).toBeUndefined();
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("a later reply replaces just its own saved search", async () => {
   const original = globalThis.fetch;
   const result = results();
