@@ -8,7 +8,11 @@ the browser fixture, so a link on a card there leads to them.
 import json
 from pathlib import Path
 
+from depositarai.api.conversation.dataset_check import FILE_NAME
 from depositarai.api.shared.config import Settings
+from depositarai.conditions.completeness import completeness
+from depositarai.conditions.found_facts import question
+from depositarai.model_policy import ANSWER_MODEL_DIGEST
 from depositarai.site import SITE
 from tests.support.dataset_fixtures import csv_context
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture
@@ -152,10 +156,10 @@ FILES = {
 
 
 class DescribedDatasets(SealedCatalogFixture):
-    """A sealed catalog of the three, with the settings that read it."""
+    """A sealed catalog of such records, with the settings that read it."""
 
-    def __init__(self, **settings):
-        super().__init__(RECORDS, files=FILES)
+    def __init__(self, records=RECORDS, files=FILES, **settings):
+        super().__init__(records, files=files)
         self.settings = Settings(
             "a" * 40,
             self.manifest_sha256,
@@ -163,3 +167,17 @@ class DescribedDatasets(SealedCatalogFixture):
             Path("/unused"),
             **settings,
         )
+
+    def answer(self, folder: Path, quotes: dict[str, dict[str, str]]):
+        """Write what a model found at night, by dataset and entry."""
+        answers = {}
+        for key, found in quotes.items():
+            document = self.bundle.by_id[key]
+            metadata = self.bundle.condition_metadata[key]
+            display = self.bundle.display[key]
+            missing = completeness(document, metadata, display)["missing"]
+            asked = question(document, metadata, display, missing)
+            assert asked
+            answers[asked.digest(ANSWER_MODEL_DIGEST)] = found
+        folder.mkdir(exist_ok=True)
+        (folder / FILE_NAME).write_text(json.dumps(answers))

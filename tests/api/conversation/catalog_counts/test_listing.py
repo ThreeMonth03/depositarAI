@@ -78,14 +78,14 @@ class CatalogQuestions(CatalogCase):
                     reply = asyncio.run(
                         view.run_turn(question, "test", (None, None, None))
                     )
-                self.assertEqual(version == 40, listing.called)
+                self.assertEqual(version >= 40, listing.called)
                 data = _respond(reply, headers).data
                 received = TurnResponse.model_validate(data)
                 session = Session(expires=1)
                 _settle(session, received, question)
                 page = _project_result(session, received)
                 self.assertEqual(1, session.version)
-                if version == 40:
+                if version >= 40:
                     self.assertTrue(page["search"]["cards"])
                     self.assertEqual(
                         received.count_selection, session.current_count

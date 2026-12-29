@@ -390,7 +390,12 @@ class Upstream:
     async def dataset(self, identifier: str):
         """Return the check of a dataset, or None if there is no such one."""
         reply = await self._post(
-            "/v1/dataset", {"dataset_id": identifier}, DatasetReply, 65536, 8
+            "/v1/dataset",
+            {"dataset_id": identifier},
+            DatasetReply,
+            65536,
+            8,
+            admission=_admission_headers(None, None, False),
         )
         if reply.status == "unavailable":
             raise UpstreamError()

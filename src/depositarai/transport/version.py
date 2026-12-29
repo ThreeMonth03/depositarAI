@@ -97,6 +97,8 @@ CHANGES = (
     "its answer in followup_notice. "
     "A turn can carry the earlier searches with their conditions, and its "
     "message can return to one.",
+    "The check of a description can show where else the record states a "
+    "missing entry.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 # Remove after 2027-03-31: a site can go back to these versions, or update
@@ -116,6 +118,7 @@ COUNT_SELECTION_VERSION = 39
 FORMAT_MATCH_VERSION = 40
 COUNT_PAGE_VERSION = 40
 EARLIER_SEARCHES_VERSION = 40
+FOUND_FACTS_VERSION = 41
 SUPPORTED_CONTRACTS = (
     OLDEST_VERSION,
     CITATION_VERSION,

@@ -38,6 +38,8 @@ class Settings:
     rerank_candidates: int = 10
     # The mounted withdrawal list; None only outside a release.
     eligibility_root: Optional[Path] = None
+    # The mounted answers about missing entries of a description.
+    found_facts_root: Optional[Path] = None
 
     turn_slots: int = 1
     scope_slots: int = 1
@@ -87,6 +89,7 @@ class Settings:
             enabled == "1",
             literal_search=literal_search_enabled(),
             eligibility_root=CONTAINER_ROOT,
+            found_facts_root=Path("/run/found-facts"),
             **{
                 name: number(os.environ[variable])
                 for name in NUMBERS

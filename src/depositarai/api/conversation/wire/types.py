@@ -30,6 +30,7 @@ from depositarai.catalog.query import (
 from depositarai.conditions.query import (
     MAP_AREA,
     PLACE_KEY,
+    RecordText,
     checked_map_area,
     is_map_area,
 )
@@ -240,10 +241,21 @@ CheckedEntry = Literal[
 ]
 
 
+class FoundFact(StrictModel):
+    """A passage of the record that states an entry that is missing."""
+
+    quote: str
+    place: RecordText
+    # The name of the file, for its description and its text.
+    file: str
+
+
 class CheckedItem(StrictModel):
     state: Literal["stated", "read", "missing", "unreadable"]
     words: BothLanguages
     source: Literal["", "title", "text", "files", "coordinates"]
+    # A language model found it, and it changes neither state nor score.
+    found: FoundFact | None = OMITTED
 
 
 class FileColumns(StrictModel):

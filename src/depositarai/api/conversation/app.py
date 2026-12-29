@@ -89,6 +89,7 @@ from depositarai.transport.version import (
     COUNT_PAGE_VERSION,
     COUNT_SELECTION_VERSION,
     FORMAT_MATCH_VERSION,
+    FOUND_FACTS_VERSION,
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
@@ -472,8 +473,10 @@ class CheckDataset(PrivateView):
             asked = DatasetRequest.model_validate(request.data)
         except ValidationError:
             return error_response(422, request.scope["state"]["request_id"])
+        # An older website refuses a field that it doesn't know.
+        found = _reader_version(request.headers) >= FOUND_FACTS_VERSION
         reply = await asyncio.to_thread(
-            check_dataset, settings, asked.dataset_id
+            check_dataset, settings, asked.dataset_id, found=found
         )
         if reply.status == "unavailable":
             return Response(

@@ -14,7 +14,7 @@ from depositarai.api.conversation.wire.public_replies import (
     OverviewResponse,
 )
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
-from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.api.conversation.wire.types import DatasetReply, TurnRequest
 from depositarai.api.retrieval import card_fields
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 
@@ -30,6 +30,7 @@ def reader_schema():
             TurnResponse,
             OverviewRequest,
             OverviewResponse,
+            DatasetReply,
         )
     ]
     refs, schema = models_json_schema(models)
