@@ -222,10 +222,11 @@ count what runs only inside a container, so test the logic outside. There are no
 
 - A function has a cognitive complexity of at most 15 (Complexipy) and a McCabe complexity of at
   most 10 (Ruff).
-- A module outside `tests/` has at most 1,000 lines, and a shell script in `scripts/` at most 100.
+- A Python file has at most 1,000 lines, and a shell script in `scripts/` at most 100.
 - A function has at most seven parameters.
 
-Some older functions and modules are above a limit. They may stay or get smaller, but not grow.
+Some older functions are above a limit. They may stay or get smaller, but not grow. The test files
+that are still too long stand in `scripts/ci/source/lint.sh`, until somebody splits them.
 
 ### Rules that surprise people
 
