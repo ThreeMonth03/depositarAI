@@ -40,10 +40,9 @@ It has the filters only in the lines of a change above the results, with `input_
 ## Use two cards in one machine
 
 Start with [Install the site](install.md). At **Write the settings**, follow steps 1 and 2 there.
-Then follow [steps 1 to 3 for the reranker](#use-your-own-card-for-the-reranker) here. You need
-the NVIDIA driver, the container toolkit, the `nvidia` runtime in k3s and the reranker's files.
-Check the numbers with `nvidia-smi -L`, also after you replace a card. Keep both cards free for the
-site.
+Then follow [steps 1 to 3 for the reranker](#use-your-own-card-for-the-reranker) here. They show
+that a Pod sees both cards, and they get the reranker's files. After you replace a card, check the
+numbers with `nvidia-smi -L` again. Keep both cards free for the site.
 
 Replace the whole `models` section in `site.yaml` and add these two lines under the existing
 `requests`. Keep its other six lines. Here the answer model uses card 0 and the reranker card 1.
@@ -260,31 +259,38 @@ two](#choose-the-card-or-the-cpu). We have tried the `/v1` of Ollama only with a
 With the reranker, your site shows an AI summary. A service or your own Ollama still answers the
 questions. The reranker needs one card from NVIDIA with 5.1 GB of free memory. We haven't tried
 these steps on a machine that was set up with `install`, because our own site hands out its cards in
-another way. We have no tested pair of driver and toolkit versions for Ubuntu.
+another way. So we name no versions for Ubuntu, and the check in step 2 shows whether yours work.
 
-1. Install the driver from NVIDIA and its
+1. Install the driver with [NVIDIA's
+   guide](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/). Take a version that
+   still supports your card. Then do the part **Installation** in the guide for the
    [container toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-   **Go on only if** this lists your card. The number after `GPU` is the `device` in step 4:
+   You don't need its part **Configuration**, because k3s finds the toolkit itself. **Go on only
+   if** the first command shows `CUDA Version: 12.6` or higher, for the reranker, and the second one
+   lists your cards. The number after `GPU` is the `device` in step 4:
 
     ```sh
+    nvidia-smi
     nvidia-smi -L
     ```
 
 2. Restart k3s, because it looks for this toolkit [only when it
-   starts](https://docs.k3s.io/advanced). **Go on only if** the second command finds a line with
-   `nvidia`, and the third one the RuntimeClass:
+   starts](https://docs.k3s.io/advanced). Then let a small Pod list the cards. It gets them in the
+   same way as our models. **Go on only if** you see the cards of step 1 again:
 
     ```sh
     sudo systemctl restart k3s
-    sudo grep nvidia /var/lib/rancher/k3s/agent/etc/containerd/config.toml
-    kubectl get runtimeclass nvidia
+    image=$(sed -n 's/^ *image: //p' ~/depositarAI/deploy/k3s/gpu/device-plugin.yaml)
+    kubectl run card-check --rm -i --restart=Never --image="$image" \
+      --env=NVIDIA_VISIBLE_DEVICES=all --env=NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+      --overrides='{"spec": {"runtimeClassName": "nvidia"}}' --command -- nvidia-smi -L
     ```
 
-3. Make the folder `models/reranker` in the folder of your site, for example
-   `/srv/depositarai/models/reranker`. You can do this before the first `install` too. Download [the
-   files of the
-   reranker](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#reranker)
-   into it.
+3. Download the files of the reranker into the folder `models/reranker` in the folder of your site,
+   for example `/srv/depositarai/models/reranker`. You can do this before the first `install` too.
+   The command is under **Reranker** in the file
+   [`deploy/models/README.md`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#reranker)
+   of your checkout.
 
 4. Change the settings of your site. This is the whole part `models` with a service for the
    questions. Under `requests`, one line is new. Without it, Kubernetes keeps 20 GB of memory free
