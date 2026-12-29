@@ -94,7 +94,8 @@ def normalize_query(value: str) -> str:
     normalized = _SPACED_HAN.sub(_join_han, normalized)
     # Single characters between punctuation look like such a run from here
     # on. Join them too: the API and the index both normalize a query.
-    text = " ".join(_literal_words(normalized))
+    # Removing a joiner can bring two Hangul letters together.
+    text = unicodedata.normalize("NFKC", " ".join(_literal_words(normalized)))
     words = _SPACED_HAN.sub(_join_han, text).split()
     terms = [
         term.casefold() if term in _QUERY_OPERATOR_WORDS else term
@@ -102,7 +103,11 @@ def normalize_query(value: str) -> str:
     ]
     if not terms:
         raise UnsafeQueryError("query has no words")
-    return " ".join(terms)
+    literal = " ".join(terms)
+    # Truncation can leave a pair of Han characters as the whole query.
+    if len(words) > MAX_QUERY_TERMS:
+        return _SPACED_HAN.sub(_join_han, literal)
+    return literal
 
 
 def _literal_words(normalized: str):

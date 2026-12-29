@@ -10,7 +10,7 @@ import unittest
 import urllib.parse
 from unittest.mock import Mock, patch
 
-from hypothesis import assume, given
+from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
 from depositarai.api.retrieval import results
@@ -81,7 +81,17 @@ class RetrievalResultTests(unittest.TestCase):
                 self.assertEqual(expected, normalize_query(expected))
         self.assertEqual("河川", normalize_query("河，川"))
 
-    @given(text=st.text('水質土 -、，()A1"\u3000', min_size=1, max_size=12))
+    @given(
+        text=st.lists(
+            st.sampled_from(
+                [*'水質土 -、，()A1"\u3000ㄱㅏ각', "ㄱ\u200dㅏ", "ᄀ\u200cᅡ"]
+            ),
+            min_size=1,
+            max_size=12,
+        ).map("".join)
+    )
+    @example(text="ㄱ\u200dㅏ")
+    @example(text="水 質 " + "A " * 63)
     def test_a_query_that_is_normalized_twice_stays_the_same(self, text):
         assume(text.strip(' -、，()"\u3000'))
         once = normalize_query(text)

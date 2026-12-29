@@ -188,6 +188,14 @@ class AlternativeTests(SealedSearch):
                 [card] = response["cards"]
                 self.assertEqual("河川水質", card["title"])
 
+    def test_joined_hangul_survives_worker_checks(self):
+        self.publish({"river": {"title": "가"}})
+        request = RetrievalRequest(query="ㄱ\u200dㅏ")
+        response = asyncio.run(self.engine.search.search(request, "test"))
+        self.assertEqual("ok", response["status"])
+        [card] = response["cards"]
+        self.assertEqual("가", card["title"])
+
     def test_excluded_versions_cannot_supply_alternatives(self):
         def dataset(name, title):
             return {
