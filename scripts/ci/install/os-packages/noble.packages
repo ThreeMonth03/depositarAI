@@ -43,5 +43,9 @@ xz-utils=5.6.1+really5.4.5-1ubuntu0.4
 zstd=1.5.5+dfsg2-2ubuntu0.1
 
 [runtime]
+apt>=2.8.4ubuntu0.1
+libapt-pkg6.0t64>=2.8.4ubuntu0.1
+libc-bin>=2.39-0ubuntu8.13
+libc6>=2.39-0ubuntu8.13
 login>=1:4.13+dfsg1-4ubuntu3.4
 passwd>=1:4.13+dfsg1-4ubuntu3.4

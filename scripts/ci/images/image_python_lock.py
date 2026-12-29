@@ -72,7 +72,7 @@ def lock_packages(groups: tuple[str, ...], environment) -> dict[str, str]:
     uv = install_python_profile.pinned_uv()
     with TemporaryDirectory(prefix="image-python-lock-") as scratch:
         lock = Path(scratch) / "requirements.txt"
-        install_python_profile.export(uv, None, list(groups), lock)
+        install_python_profile.export(uv, list(groups), lock)
         packages = lock_pins(lock, environment)
     if not packages:
         raise ValueError(f"no applicable lock pins for {', '.join(groups)}")
