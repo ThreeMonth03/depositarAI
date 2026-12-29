@@ -1,6 +1,7 @@
 """A release that fails brings back what ran before."""
 
 from copy import deepcopy
+from unittest.mock import patch
 
 from depositarai.operations.deployment.refresh import record as refresh_record
 from depositarai.operations.deployment.release import (
@@ -20,6 +21,7 @@ from .stand_in_commands import (
     SLOT,
     VERSION,
     ReleaseFixture,
+    deployment,
     images,
     settings,
 )
@@ -168,6 +170,99 @@ class RollbackTests(ReleaseFixture):
             release._annotations(fake.live[refresh_record.API]),
         )
 
+    def test_rollback_refuses_each_change_to_the_saved_revision(self):
+        for field, value in (
+            ("info", {"status": "failed"}),
+            ("config", {}),
+            ("manifest", ""),
+        ):
+            with self.subTest(field=field):
+
+                def change(fake):
+                    fake.after_helm.side_effect = lambda: fake.history.update(
+                        {6: {**fake.previous, field: value}}
+                    )
+
+                self.change = change
+                fake, code, _, err = self.run_release("late-failure")
+                self.assertEqual(release.HALFWAY, code)
+                self.assertIn("refused (rollback Helm history)", err)
+                self.assertEqual(
+                    [("upgrade", NEW), (ROUTED, NEW)], fake.mutations
+                )
+
+    def test_rollback_checks_the_revision_helm_restored(self):
+        for field, value in (
+            ("version", 9),
+            ("info", {"status": "failed"}),
+            ("config", {}),
+            ("manifest", ""),
+        ):
+            with self.subTest(field=field):
+
+                def change(fake):
+                    rollback = fake.rollback
+
+                    def restore(args):
+                        result = rollback(args)
+                        fake.current[field] = value
+                        return result
+
+                    self.enterContext(patch.object(fake, "rollback", restore))
+
+                self.change = change
+                self.assert_full_rollback("late-failure", result="failed")
+
+    def test_rollback_checks_the_service_after_helm_restores_it(self):
+        def change(fake):
+            rollback = fake.rollback
+
+            def restore(args):
+                result = rollback(args)
+                fake.live_slot = "seed"
+                return result
+
+            self.enterContext(patch.object(fake, "rollback", restore))
+
+        self.change = change
+        _, code, _, err = self.run_release("late-failure")
+        self.assertEqual(release.HALFWAY, code)
+        self.assertIn("release_rollback=failed (Helm rollback", err)
+
+    def test_rollback_refuses_an_intervening_routed_change(self):
+        def change(fake):
+            rollout = fake.rollout
+
+            def replace():
+                result = rollout()
+                fake.live[ROUTED]["metadata"]["uid"] = "replaced"
+                return result
+
+            self.enterContext(patch.object(fake, "rollout", replace))
+
+        self.change = change
+        fake, code, _, err = self.run_release("late-failure")
+        self.assertEqual(release.HALFWAY, code)
+        self.assertIn("refused (routed Deployment identity or settings)", err)
+        self.assertEqual([("upgrade", NEW), (ROUTED, NEW)], fake.mutations)
+
+    def test_rollback_refuses_a_revision_in_an_unexpected_state(self):
+        def change(fake):
+            rollout = fake.rollout
+
+            def interrupt():
+                result = rollout()
+                fake.current["info"] = {"status": "pending-rollback"}
+                return result
+
+            self.enterContext(patch.object(fake, "rollout", interrupt))
+
+        self.change = change
+        fake, code, _, err = self.run_release("late-failure")
+        self.assertEqual(release.HALFWAY, code)
+        self.assertIn("refused (rollback Helm status)", err)
+        self.assertEqual([("upgrade", NEW), (ROUTED, NEW)], fake.mutations)
+
     def test_rollback_waits_for_the_annotation_rollout(self):
         fake, code, _, err = self.run_release("seed-rollout-unfinished")
         self.assertEqual(release.HALFWAY, code)
@@ -213,6 +308,55 @@ class RollbackTests(ReleaseFixture):
             with self.subTest(mode=mode):
                 fake = self.assert_full_rollback(mode, result="failed")
                 self.assertIn("api-restored", fake.order)
+
+    def test_a_missing_ready_count_cannot_confirm_a_rollback(self):
+        def change(fake):
+            rollout = fake.rollout
+
+            def omit_count():
+                result = rollout()
+                if "api-restored" in fake.order:
+                    fake.live[ROUTED]["status"] = {}
+                return result
+
+            self.enterContext(patch.object(fake, "rollout", omit_count))
+
+        self.change = change
+        _, code, _, err = self.run_release("late-failure")
+        self.assertEqual(release.HALFWAY, code)
+        self.assertIn("routed API rollback read-back", err)
+
+    def test_rollback_checks_the_selector_before_comparing_the_spec(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        row = deployment(ROUTED, OLD, slot=SLOT)
+        row["spec"]["selector"]["matchLabels"][commands.SLOT] = "seed"
+        transaction.route = ("service", {commands.SLOT: SLOT})
+        with (
+            patch.object(transaction, "rollout"),
+            patch.object(rollout.time, "monotonic", return_value=0),
+            patch.object(transaction, "inventory", return_value={ROUTED: row}),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "Deployment selector"
+            ),
+        ):
+            transaction.verify_routed_rollback(row, 1000)
+
+    def test_the_rollback_plan_refuses_a_misrouted_candidate(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        transaction.route = ("service", {commands.SLOT: SLOT})
+        row = deployment(ROUTED, OLD, slot=SLOT)
+        row["spec"]["selector"]["matchLabels"][commands.SLOT] = "seed"
+        saved = {"version": 6, "info": {"status": "deployed"}, "manifest": ""}
+        current = {**saved, "version": 7}
+        with (
+            patch.object(transaction, "status", side_effect=[current, saved]),
+            patch.object(transaction, "check_route"),
+            patch.object(transaction, "inventory", return_value={ROUTED: row}),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "Deployment selector"
+            ),
+        ):
+            transaction.rollback_plan(saved, {ROUTED: row}, row)
 
     def test_helm_failure_before_revision_skips_api_patch_and_refuses_rollback(
         self,
