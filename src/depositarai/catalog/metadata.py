@@ -346,38 +346,25 @@ def _parse_coordinate(value: Any) -> float:
 
 def _normalize_bbox(package: Mapping[str, Any]) -> dict[str, Any]:
     names = ("x_min", "y_min", "x_max", "y_max")
-    raw = [package.get(name) for name in names]
-    present = [item not in (None, "") for item in raw]
 
     def empty(status: str):
         return {"status": status, **dict.fromkeys(names)}
 
-    if not any(present):
-        return empty("absent")
-    if not all(present):
-        coordinates: list[Optional[float]] = []
-        try:
-            coordinates = [
-                _parse_coordinate(item) if flag else None
-                for item, flag in zip(raw, present)
-            ]
-        except MetadataError:
-            return empty("invalid")
-        return dict(
-            zip(("status",) + names, ("partial",) + tuple(coordinates))
-        )
     try:
-        coordinates_full = [_parse_coordinate(item) for item in raw]
+        box = {
+            name: _parse_coordinate(value)
+            for name in names
+            if (value := package.get(name)) not in (None, "")
+        }
     except MetadataError:
         return empty("invalid")
-    if (
-        coordinates_full[0] > coordinates_full[2]
-        or coordinates_full[1] > coordinates_full[3]
-    ):
+    if not box:
+        return empty("absent")
+    if len(box) < len(names):
+        return {**empty("partial"), **box}
+    if box["x_min"] > box["x_max"] or box["y_min"] > box["y_max"]:
         return empty("invalid")
-    return dict(
-        zip(("status",) + names, ("complete",) + tuple(coordinates_full))
-    )
+    return {"status": "complete", **box}
 
 
 def _normalize_temporal(
