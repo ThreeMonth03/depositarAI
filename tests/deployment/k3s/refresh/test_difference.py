@@ -4,9 +4,11 @@ import json
 import sys
 import unittest
 from contextlib import redirect_stdout
+from dataclasses import replace
 from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from depositarai import eligibility, private_io
 from depositarai.catalog import policy, steps
@@ -26,12 +28,15 @@ from depositarai.operations.deployment.refresh import (
 )
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.metadata_sync import ckan, scan_pair, visibility
-from tests.deployment.k3s.test_refresh import (
+from tests.metadata_sync.fixtures import keyset_page
+from tests.support.handbook import PAGES
+
+from . import stand_in_site
+from .stand_in_site import (
     EXTENT_A,
     EXTENT_B,
     RefreshFixture,
 )
-from tests.support.handbook import PAGES
 
 GONE = 25
 
@@ -566,3 +571,90 @@ class NightlyDifferenceTests(DifferenceFixture):
         second = self.night(16)
         self.assert_paused(second, "refresh_missing_limit")
         self.assertEqual(first["difference"], second["difference"])
+
+
+class IncompleteListTests(RefreshFixture):
+    """A list that is too short or too long hides no public dataset."""
+
+    def overcount(self):
+        page_for = keyset_page
+
+        def short_page(rows, after, limit):
+            page = page_for(rows, after, limit)
+            if after is None:
+                page["count"] += 1
+            return page
+
+        self.use_patch(stand_in_site, "keyset_page", short_page)
+        return self.use_patch(visibility, "dataset_state")
+
+    def test_exact_counts_cannot_hide_a_public_dataset(self):
+        missing = self.rows.pop()["id"]
+        lookup = self.use_patch(
+            visibility, "dataset_state", return_value=visibility.PUBLIC
+        )
+        result = self.run_window()
+        self.assertEqual("paused", result["status"])
+        self.assertEqual("refresh_unconfirmed_missing", result["reason"])
+        self.assertEqual(missing, lookup.call_args.args[0])
+        self.assertFalse(self.withdrawn)
+        self.assertFalse(self.patches)
+
+    def test_short_scans_keep_public_datasets_until_confirmed(self):
+        missing = self.rows.pop()["id"]
+        lookup = self.overcount()
+        for day, answer in enumerate(
+            [visibility.PUBLIC, visibility.UNKNOWN], 15
+        ):
+            if answer == visibility.UNKNOWN:
+                self.withdrawn[missing] = {
+                    "evidence": "manual",
+                    "observed_at": "2026-12-15T18:05:00Z",
+                }
+            lookup.return_value = answer
+            self.set_window(day)
+            code, result = self.run_cli()
+            self.assertEqual((1, "paused"), (code, result["status"]))
+            self.assertEqual("refresh_unconfirmed_missing", result["reason"])
+            self.assertEqual(8, self.state()["active"]["documents"])
+        self.assertEqual([], self.patches)
+        lookup.return_value = visibility.NOT_FOUND
+        self.set_window(17)
+        code, result = self.run_cli()
+        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        self.assertEqual(7, self.state()["active"]["documents"])
+        self.assertEqual(missing, lookup.call_args.args[0])
+
+    def test_overcount_alone_does_not_stop_the_refresh(self):
+        lookup = self.overcount()
+        self.assertEqual("refreshed", self.run_window()["status"])
+        lookup.assert_not_called()
+
+    def test_short_scans_check_membership_under_the_site_filter(self):
+        missing = self.rows.pop()
+        self.overcount().return_value = visibility.PUBLIC
+        site = replace(ckan.SITE, filter="organization:parks")
+        self.use_patch(ckan, "SITE", site)
+        query = self.use_patch(
+            ckan,
+            "_fetch_result",
+            return_value={"count": 1, "results": [missing]},
+        )
+        self.assertEqual("paused", self.run_window()["status"])
+        query.return_value = {"count": 0, "results": []}
+        self.assertEqual("refreshed", self.run_window(16)["status"])
+        self.assertFalse(self.withdrawn)
+        params = parse_qs(urlsplit(query.call_args.args[0].full_url).query)
+        self.assertEqual(
+            [f"organization:parks AND id:{missing['id']}"], params["fq"]
+        )
+
+    def test_short_scans_use_hourly_confirmation_without_another_lookup(self):
+        missing = self.rows.pop()["id"]
+        self.withdrawn[missing] = {
+            "evidence": visibility.PRIVATE,
+            "observed_at": "2026-12-15T18:05:00Z",
+        }
+        lookup = self.overcount()
+        self.assertEqual("refreshed", self.run_window()["status"])
+        lookup.assert_not_called()

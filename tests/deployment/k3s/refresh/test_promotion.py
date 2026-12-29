@@ -1,17 +1,33 @@
 """Check the journal and route after a failed switch."""
 
+import json
+import subprocess
 import unittest
-from unittest.mock import Mock, patch
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest.mock import Mock, call, patch
 
+from depositarai import private_io
+from depositarai.catalog.index_name import scoped_query_user
 from depositarai.operations import refresh_policy
+from depositarai.operations.deployment.refresh import (
+    cluster as refresh_cluster,
+)
 from depositarai.operations.deployment.refresh import (
     preflight as refresh_preflight,
 )
-from depositarai.operations.deployment.refresh import promotion, recovery
+from depositarai.operations.deployment.refresh import (
+    promotion,
+    reader,
+    recovery,
+)
 from depositarai.operations.deployment.refresh import record as journal
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh.timing import ROLLBACK_RESERVE
+from depositarai.operations.deployment.release import preflight
+
+from .stand_in_site import POD_IP, SERVICE_IP, RefreshFixture
 
 
 class PromotionTests(unittest.TestCase):
@@ -184,3 +200,159 @@ class PromotionTests(unittest.TestCase):
     def test_the_first_catalog_index_is_never_retired(self):
         self.state["previous"] = {**self.active, "slot": "other"}
         self.assertIsNone(recovery.retired_slot(self.cfg, self.state))
+
+
+class NightlyPromotionTests(RefreshFixture):
+    def test_routed_incumbent_manifest_refuses_promotion(self):
+        self.wrong_manifest = True
+        with self.assertRaises(TimeoutError):
+            self.run_window()
+        candidate_slot, _ = self.patches
+        self.assertIn((SERVICE_IP, candidate_slot, "/v1/version"), self.probes)
+        self.assert_rolled_back()
+
+    def test_missed_promotion_window_keeps_incumbent(self):
+        self.time.sleep.side_effect = lambda seconds: self.advance(
+            seconds + 180
+        )
+        report = self.run_window()
+        self.assertEqual("deferred", report["status"])
+        self.assertEqual("promotion_window_missed", report["reason"])
+        self.candidate_status.assert_called_once_with(30)
+        self.assertEqual([], self.patches)
+        self.assert_rolled_back()
+
+    def test_reverification_fails_before_the_first_route_patch(self):
+        self.candidate_status.side_effect = [200, 503]
+        with self.assertRaisesRegex(
+            refresh_cluster.APIStatusError, "^k3s_refresh_api_status$"
+        ):
+            self.run_window()
+        self.assertEqual(
+            [call(30), call(30)], self.candidate_status.call_args_list
+        )
+        self.assertEqual([], self.patches)
+        self.assert_rolled_back()
+
+    def test_a_different_withdrawal_list_during_wait_blocks_the_switch(self):
+        def change_list(seconds):
+            self.advance(seconds)
+            self.withdrawn[self.rows[0]["id"]] = {
+                "evidence": "manual",
+                "observed_at": "2026-12-15T18:05:00Z",
+            }
+            slot = self.state()["pending"]["slot"]
+            spec = self.standbys[journal.name(slot)]["spec"]
+            for volume in spec["template"]["spec"]["volumes"]:
+                if volume["name"] == "eligibility":
+                    volume["configMap"]["name"] = "old-list"
+
+        self.time.sleep.side_effect = change_list
+        self.set_window()
+        code, result = self.run_cli()
+        self.assertEqual((1, "failed"), (code, result["status"]))
+        self.assertFalse(self.patches)
+        self.assert_rolled_back()
+
+    def test_ready_route_confirms_candidate_and_query_only_access(self):
+        self.use_patch(reader.Reader, "_scale", side_effect=AssertionError)
+
+        def wait_with_lock(seconds):
+            self.assertEqual([], self.patches)
+            self.assertEqual("seed", self.routed)
+            self.assertEqual(
+                (POD_IP, self.state()["pending"]["slot"], "/readyz"),
+                self.probes[-1],
+            )
+            with (
+                self.assertRaises(BlockingIOError),
+                private_io.locked_directory(self.root),
+            ):
+                self.fail("refresh lock released before promotion")
+            self.advance(seconds)
+
+        self.time.sleep.side_effect = wait_with_lock
+        report = self.run_window()
+        self.assertEqual("refreshed", report["status"])
+        state = self.state()
+        self.assertNotIn("pending", state)
+        self.assertEqual("seed", state["previous"]["slot"])
+        active = state["active"]
+        self.assertEqual(self.routed, active["slot"])
+        self.assertEqual(active["bundle_id"], report["bundle_id"])
+        deployment = journal.name(self.routed)
+        pod = self.standbys[deployment]["spec"]["template"]["spec"]
+        volumes = {item["name"]: item for item in pod["volumes"]}
+        self.assertEqual(
+            deployment, volumes["query-credentials"]["secret"]["secretName"]
+        )
+        self.assertEqual(
+            deployment, volumes["query-binding"]["configMap"]["name"]
+        )
+        self.assertEqual(
+            [
+                (POD_IP, self.routed, "/v1/version"),
+                (POD_IP, self.routed, "/readyz"),
+                (SERVICE_IP, self.routed, "/v1/version"),
+                (SERVICE_IP, self.routed, "/readyz"),
+            ],
+            self.probes[-4:],
+        )
+        active_index = self.indexes[
+            refresh_preflight.catalog_index_name(active)
+        ]
+        self.assertEqual(
+            "true",
+            active_index.definition["settings"]["index"]["blocks.write"],
+        )
+        self.assertIn(scoped_query_user(active_index.index), self.users)
+
+    def test_release_preflight_consumes_the_refresh_journal(self):
+        def active_slot():
+            output = StringIO()
+            with redirect_stdout(output):
+                status = preflight.main(
+                    ["--active-refresh-slot", str(self.root)]
+                )
+            return status, json.loads(output.getvalue())
+
+        def hold_candidate(seconds):
+            self.assertEqual(
+                (
+                    1,
+                    {
+                        "status": "blocked",
+                        "code": preflight.REFRESH_SLOT_REFUSAL,
+                    },
+                ),
+                active_slot(),
+            )
+            self.advance(seconds)
+
+        self.time.sleep.side_effect = hold_candidate
+        self.assertEqual("refreshed", self.run_window()["status"])
+        self.time.sleep.assert_called_once()
+        self.assertNotEqual("seed", self.routed)
+        self.assertEqual(
+            (0, {"status": "ready", "code": "ok", "slot": self.routed}),
+            active_slot(),
+        )
+
+    def test_rollback_rereads_after_timed_out_forward_commits(self):
+        self.race = True
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.run_window()
+        self.assertEqual([self.delayed, "seed"], self.patches)
+        self.assert_rolled_back()
+
+    def test_routed_readiness_failure_rolls_back(self):
+        self.use_candidate_rollout(ready_after=0)
+        self.reject_routed = True
+        with self.assertRaises(TimeoutError):
+            self.run_window()
+        candidate, _ = self.patches
+        self.assertIn((POD_IP, candidate, "/readyz"), self.probes)
+        self.assertIn((SERVICE_IP, candidate, "/readyz"), self.probes)
+        self.assert_rolled_back()
+        standby = self.standbys[journal.name(candidate)]
+        self.assertEqual(0, standby["spec"]["replicas"])

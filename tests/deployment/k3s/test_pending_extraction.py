@@ -52,7 +52,7 @@ from depositarai.operations.metadata_sync import (
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from depositarai.site import SITE
-from tests.deployment.k3s.test_refresh import RefreshFixture
+from tests.deployment.k3s.refresh.stand_in_site import RefreshFixture
 from tests.metadata_sync.fixtures import Response
 from tests.metadata_sync.sync_fixture import dataset
 

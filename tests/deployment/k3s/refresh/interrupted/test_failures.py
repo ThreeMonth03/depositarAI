@@ -46,7 +46,7 @@ from depositarai.operations.metadata_sync import (
 )
 from depositarai.operations.shared import source_identity
 from depositarai.transport.http import UrllibTransport
-from tests.deployment.k3s.test_refresh import RefreshFixture
+from tests.deployment.k3s.refresh.stand_in_site import RefreshFixture
 
 
 def index_call(client: Any, method: str, path: str, *args: Any, **kw: Any):
