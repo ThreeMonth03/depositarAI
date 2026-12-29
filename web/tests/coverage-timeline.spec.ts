@@ -106,12 +106,12 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
   });
   const timeline = await openPanel(page, "Periods");
   await expect(timeline).toBeFocused();
-  const row = timeline.getByRole("button", {
-    name: "3. River stations",
-    exact: true,
-  });
+  const station = { name: "3. River stations", exact: true };
+  const row = timeline.getByRole("button", station);
   await expect(
-    timeline.locator(".coverage-row").filter({ has: row }),
+    timeline
+      .locator(".coverage-row")
+      .filter({ has: page.getByRole("button", station) }),
   ).toContainText("1950–2020");
   summary.resolve();
   await expect(list.locator(".overview-text")).toBeVisible();
