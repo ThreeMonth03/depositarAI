@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { overviewSources } from "../src/api/decode-replies";
 import type { TurnResult } from "../src/api/endpoints";
-import { overviewSources } from "../src/api/turn";
 import { getLocale, getMessages, setLocale } from "../src/locale";
 import { countAnswer } from "../src/search/notices";
 import {

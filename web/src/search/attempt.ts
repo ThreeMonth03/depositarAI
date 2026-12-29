@@ -1,4 +1,5 @@
 // Build the request for a message, and the one that sends it again.
+import { busyRetryAfter, manualRetryUntil } from "../api/busy-retry";
 import type { Session, TraceStatus } from "../api/endpoints";
 import { ApiError, isPublicEntryMaintenance } from "../api/errors";
 import type {
@@ -7,7 +8,7 @@ import type {
   TurnReconciliation,
   TurnSubmission,
 } from "../api/turn";
-import { busyRetryAfter, manualRetryUntil, newTurnAttempt } from "../api/turn";
+import { newTurnAttempt } from "../api/turn";
 import type { SearchMessage } from "./messages";
 import { questionForSearch } from "./question-texts";
 import { resultLimit } from "./result-limits";

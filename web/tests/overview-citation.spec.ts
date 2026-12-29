@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { decodeOverview } from "../src/api/turn";
+import { decodeOverview } from "../src/api/decode-replies";
 import { getMessages, getSiteAddress } from "../src/locale";
 import { summaryText } from "../src/search/export";
 import { openDownloads, submitWithEnter } from "./ask";

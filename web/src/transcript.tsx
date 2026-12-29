@@ -1,8 +1,8 @@
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 
+import { inDistress } from "./api/decode-replies";
 import { withReference } from "./api/errors";
-import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
 import { HelpLines, HelpNote, helpText, searchHasHelp } from "./crisis-lines";
 import { ExpiryNotice } from "./download-share";

@@ -2,9 +2,10 @@ import { expect, test } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { retryWhileBusy } from "../src/api/busy-retry";
 import type { Session } from "../src/api/endpoints";
 import { ApiError } from "../src/api/errors";
-import { retryWhileBusy, sendTurn } from "../src/api/turn";
+import { sendTurn } from "../src/api/turn";
 import { getMessages, localize } from "../src/locale";
 import { useOverviews } from "../src/search/overview";
 import {

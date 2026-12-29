@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { decodeReply } from "../api/decode-replies";
 import type { Session } from "../api/endpoints";
 import {
   ApiError,
@@ -12,7 +13,7 @@ import {
   withReference,
 } from "../api/errors";
 import type { TurnReconciliation } from "../api/turn";
-import { decodeReply, openSession, sendTurn } from "../api/turn";
+import { openSession, sendTurn } from "../api/turn";
 import type { Reject, SubmitEdit } from "../condition-editor";
 import type { LocalizedText } from "../locale";
 import { localize } from "../locale";

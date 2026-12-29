@@ -5,8 +5,12 @@ import { expect, type Page, type Route } from "@playwright/test";
 import Ajv from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 
+import {
+  decodeOverview,
+  decodeReply,
+  overviewSources,
+} from "../src/api/decode-replies";
 import type { Access, Reply } from "../src/api/endpoints";
-import { decodeOverview, decodeReply, overviewSources } from "../src/api/turn";
 import type { PublicOverviewReply } from "../src/generated/public-types";
 import {
   isPublicAccess,

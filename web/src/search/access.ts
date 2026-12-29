@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 
+import { retryWhileBusy } from "../api/busy-retry";
 import type { Access } from "../api/endpoints";
 import { requestAccess } from "../api/endpoints";
 import {
@@ -14,7 +15,6 @@ import {
   isVerificationRequired,
   maintenanceMessage,
 } from "../api/errors";
-import { retryWhileBusy } from "../api/turn";
 import type { LocalizedText } from "../locale";
 import { setSite } from "../locale";
 import { siteFeaturesOf } from "../site-features";

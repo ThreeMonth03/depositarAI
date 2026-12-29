@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
+import { inDistress, overviewSources } from "../api/decode-replies";
 import type { ReportInteraction, Session } from "../api/endpoints";
 import { reportInteraction } from "../api/endpoints";
-import { inDistress, overviewSources } from "../api/turn";
 import type { PublicTurnReply as Reply } from "../generated/public-types";
 import type { LocalizedText } from "../locale";
 import type { Attempt, NewAttempt } from "./attempt";

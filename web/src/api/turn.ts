@@ -1,31 +1,28 @@
 import limits from "../generated/limits";
 import type {
   PublicConditionIds,
-  PublicOverview as Overview,
   PublicTraceStatus as TraceStatus,
-  PublicTurnReply as Reply,
-  PublicTurnResult as TurnResult,
 } from "../generated/public-types";
 import {
   isPublicCommittedTurn,
-  isPublicOverviewReply,
   isPublicSession,
   isPublicSessionStatus,
-  isPublicTurnReply,
 } from "../generated/public-validators.mjs";
-import { getLocale, type Locale } from "../locale";
+import { getLocale } from "../locale";
 import {
-  catalogFields,
-  consentVersion,
-  requestSession,
-  type ResourceContext,
-  type Session,
-} from "./endpoints";
+  busyRetryAfter,
+  type BusyWait,
+  recoveryDelay,
+  retryWhileBusy,
+  wait,
+  type Waiting,
+  withJitter,
+} from "./busy-retry";
+import { consentVersion, requestSession, type Session } from "./endpoints";
 import {
   ApiError,
   InvalidTurnResponse,
   isAttemptCapacity,
-  isPublicEntryMaintenance,
   isRecord,
   UnconfirmedTurn,
 } from "./errors";
@@ -95,156 +92,7 @@ export function newTurnAttempt(): string {
   ).join("");
 }
 
-const BUSY_RETRY_ATTEMPTS = 3;
-const BUSY_RETRY_BUDGET_MS = 60_000;
-const RATE_SPREAD_MS = 24_000;
-
-type BusyWait = {
-  kind: "busy";
-  seconds: number;
-  retry: number;
-  attempts: number;
-};
 export type TurnWait = BusyWait | { kind: "reconnect" | "recover" };
-
-function withJitter(
-  delayMs: number,
-  maxExtraMs = Infinity,
-  retries = 0,
-  rate = false,
-  polling = false,
-): number {
-  const spread = rate ? RATE_SPREAD_MS : Math.min(delayMs / 4, 500);
-  const extra = Math.min(spread * 2 ** (polling ? 0 : retries), maxExtraMs);
-  return delayMs + Math.floor(Math.random() * extra);
-}
-
-function wait(
-  delayMs: number,
-  signal?: AbortSignal,
-  deadline?: number,
-): Promise<void> {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    let timer = setTimeout(ready, delayMs);
-    function ready() {
-      if (deadline && typeof document !== "undefined" && document.hidden) {
-        document.addEventListener("visibilitychange", visible);
-        timer = setTimeout(finish, Math.ceil(deadline - performance.now()));
-      } else finish();
-    }
-    function visible() {
-      if (document.hidden) return;
-      document.removeEventListener("visibilitychange", visible);
-      clearTimeout(timer);
-      // Tabs waking together need independent delays again.
-      const left = (deadline ?? Infinity) - performance.now();
-      timer = setTimeout(ready, Math.random() * Math.min(500, left));
-    }
-    function finish() {
-      clearTimeout(timer);
-      if (typeof document !== "undefined")
-        document.removeEventListener("visibilitychange", visible);
-      signal?.removeEventListener("abort", finish);
-      if (signal?.aborted) reject(new DOMException("Aborted", "AbortError"));
-      else resolve();
-    }
-    signal?.addEventListener("abort", finish, { once: true });
-  });
-}
-
-/** Manual retries honor the full hint. */
-export function manualRetryUntil(error: unknown): number | null {
-  if (!(error instanceof ApiError)) return null;
-  if (error.status !== 429 && !isPublicEntryMaintenance(error)) return null;
-  const seconds = error.retryAfterSeconds;
-  return seconds === undefined ? null : Date.now() + seconds * 1000;
-}
-
-/** Seconds to wait after a `busy` reply that didn’t count, else null. */
-export function busyRetryAfter(error: unknown): number | null {
-  if (
-    !(error instanceof ApiError) ||
-    error.status !== 429 ||
-    error.code !== "busy" ||
-    error.charged
-  )
-    return null;
-  return Math.max(error.retryAfterSeconds ?? 2, 1);
-}
-
-function rateRetryAfter(error: unknown, polling: boolean) {
-  return !polling &&
-    error instanceof ApiError &&
-    error.status === 429 &&
-    error.code === "rate_limited" &&
-    !error.charged
-    ? (error.retryAfterSeconds ?? 2)
-    : null;
-}
-
-/** The caller that waits for a reply. */
-type Waiting<Wait> = {
-  /** Whether it still wants the reply. */
-  isCurrent: () => boolean;
-  /** Learns what it waits for, and with null that this is over. */
-  onWait?: (wait: Wait | null) => void;
-  signal?: AbortSignal;
-};
-
-/**
- * Send, then retry refusals at most `attempts` times within one budget.
- * Polling keeps its own delays. Return null if ownership ends during a wait.
- */
-export async function retryWhileBusy<T>(
-  send: () => Promise<T>,
-  {
-    isCurrent,
-    onWait,
-    signal,
-    attempts = BUSY_RETRY_ATTEMPTS,
-    budgetMs = BUSY_RETRY_BUDGET_MS,
-    getRetryAfter = busyRetryAfter,
-    polling = false,
-  }: Waiting<BusyWait> & {
-    attempts?: number;
-    budgetMs?: number;
-    getRetryAfter?: (error: unknown) => number | null;
-    polling?: boolean;
-  },
-): Promise<T | null> {
-  const deadline = performance.now() + budgetMs;
-  for (let retries = 0; ; retries++) {
-    try {
-      return await send();
-    } catch (error) {
-      const rate = rateRetryAfter(error, polling);
-      const hint = rate ?? getRetryAfter(error);
-      if (hint === null || retries >= attempts || !isCurrent()) throw error;
-      const baseMs = hint * 1000;
-      const slackMs = deadline - performance.now() - baseMs;
-      if (slackMs <= 0) throw error;
-      // Leave room for timer delivery when the server's hint barely fits.
-      const delayMs = withJitter(
-        baseMs,
-        slackMs / 2,
-        retries,
-        rate !== null,
-        polling,
-      );
-      onWait?.({
-        kind: "busy",
-        seconds: Math.round(delayMs / 1000),
-        retry: retries + 1,
-        attempts,
-      });
-      await wait(delayMs, signal, deadline);
-      onWait?.(null);
-      if (!isCurrent()) return null;
-      if (performance.now() >= deadline) throw error;
-    }
-  }
-}
 
 async function readTurn(response: Response): Promise<TurnResponse> {
   const id = requestId(response);
@@ -468,12 +316,6 @@ async function retryInterruptedTurn(
     }
     return throwLookupFailure(failure, turnFailure);
   }
-}
-
-export function recoveryDelay(error: unknown, fallback: number) {
-  return error instanceof ApiError
-    ? error.retryAfterSeconds || fallback
-    : fallback;
 }
 
 async function waitForLookup(
@@ -703,17 +545,6 @@ export async function sendTurn(
   }
 }
 
-export function inDistress(result?: TurnResult): boolean {
-  return (
-    !!result && "code" in result.message && result.message.code === "distress"
-  );
-}
-
-export function overviewSources(search: TurnResult["search"]): number {
-  if (search?.warnings.includes("condition_filter_unavailable")) return 0;
-  return search?.relevant_count ?? 0;
-}
-
 async function createSession(choice: object, signal: AbortSignal) {
   const started = Date.now();
   const value = await requestSession(signal, choice);
@@ -756,170 +587,4 @@ export async function openSession(
   );
   if (!opened) throw new DOMException("Aborted", "AbortError");
   return opened;
-}
-
-export function decodeTraceReply(value: unknown): TraceStatus {
-  if (!isPublicSessionStatus(value) || !value.trace)
-    throw new Error("invalid_trace_response");
-  return value.trace;
-}
-
-// A restart of the website ends a shared search. Nothing is recorded any more,
-// but the answer can't tell whether the record is deleted.
-export function decodeResetReply(
-  value: unknown,
-  known: TraceStatus,
-): TraceStatus {
-  if (!isPublicSessionStatus(value) || value.trace !== null)
-    return decodeTraceReply(value);
-  return known.deletion_status === "complete"
-    ? known
-    : { ...known, enabled: false, deletion_status: "unavailable" };
-}
-
-export function decodeReply(
-  value: unknown,
-  session: Session,
-  id?: string,
-): Reply {
-  if (!isRecord(value)) throw new InvalidTurnResponse(id);
-  const { interaction, ...body } = value;
-  if (
-    !isPublicTurnReply(body) ||
-    // The page goes on as if a message of distress had not been sent.
-    body.version !== session.version + (inDistress(body.result) ? 0 : 1) ||
-    body.version > session.max_turns ||
-    !validResult(body.result) ||
-    !validTools(body.condition_editor)
-  )
-    throw new InvalidTurnResponse(id);
-  const full = { ...body, interaction };
-  return isPublicTurnReply(full) &&
-    full.interaction?.cards.length === (body.result.search?.cards.length ?? 0)
-    ? full
-    : body;
-}
-
-function validResult(result: TurnResult): boolean {
-  const { search, status, comparison_visible_count, search_anyway } = result;
-  if (search_anyway && (status !== "rejected" || search !== null)) return false;
-  if (search === null)
-    return status !== "degraded" && result.result_note === undefined;
-  const count = search.cards.length;
-  return (
-    result.timing_ms.total !== undefined &&
-    search.cards.every(validCardMetadata) &&
-    [result.state, search.applied_conditions, search.parsed_conditions].every(
-      (conditions) =>
-        [
-          conditions?.formats,
-          conditions?.extensions,
-          ...catalogFields.map((field) => conditions?.[field]),
-        ].every(
-          (group) => !group || group.include.length + group.exclude.length > 0,
-        ),
-    ) &&
-    (search.relevant_count === null || search.relevant_count <= count) &&
-    (comparison_visible_count === undefined ||
-      comparison_visible_count <= count) &&
-    catalogFields.every(
-      (field) =>
-        search.facets?.[field]?.every((option) => option.count <= count) ??
-        true,
-    )
-  );
-}
-
-function validLayout(resource: ResourceContext) {
-  if (resource.format !== "CSV" || !resource.csv_layout) return true;
-  const layout = resource.csv_layout;
-  const { positions, column_count, separator, encoding, header_line } = layout;
-  return (
-    (separator === null) === (column_count === 1) &&
-    (!layout.certain ||
-      (header_line <= 64 &&
-        separator !== null &&
-        encoding !== "cp950" &&
-        encoding !== "utf-32")) &&
-    positions.length === resource.columns.length &&
-    positions.every(
-      (n, i) => n <= column_count && (i === 0 || n > positions[i - 1]),
-    )
-  );
-}
-
-function validColumnMatches(resource: ResourceContext) {
-  if (resource.format !== "CSV" || !resource.matching_columns) return true;
-  return resource.matching_columns.every(
-    (index, position, indices) =>
-      index < resource.columns.length &&
-      (position === 0 || indices[position - 1] < index),
-  );
-}
-
-function validCardMetadata(
-  card: NonNullable<TurnResult["search"]>["cards"][number],
-): boolean {
-  const years = card.presentation?.filename_years;
-  const { start, end, source, status } = card.temporal_coverage;
-  const count = Number(start !== null) + Number(end !== null);
-  const validCoverage =
-    status === "invalid"
-      ? count > 0
-      : count === { absent: 0, partial: 1, complete: 2 }[status];
-  return (
-    validCoverage &&
-    (source !== "title" || status === "complete") &&
-    (!years ||
-      years.every((year, index) => index === 0 || year > years[index - 1])) &&
-    card.resource_context.every(
-      (resource, index, all) =>
-        validLayout(resource) &&
-        validColumnMatches(resource) &&
-        (index === 0 || all[index - 1].resource_id < resource.resource_id) &&
-        resource.columns.reduce(
-          (length, column) => length + Array.from(column).length,
-          0,
-        ) <= limits.columnCharacters,
-    )
-  );
-}
-
-function validTools(tools: Reply["condition_editor"]): boolean {
-  return (
-    !tools ||
-    (tools.max_formats <= tools.formats.length &&
-      tools.min_year <= tools.max_year &&
-      tools.max_year - tools.min_year <= 500)
-  );
-}
-
-export function decodeOverview(
-  value: unknown,
-  version: number,
-  cited: number,
-  locale: Locale,
-): Overview & { locale: Locale } {
-  if (
-    !isPublicOverviewReply(value) ||
-    value.version !== version ||
-    (value.overview.status === "ok") !== value.overview.sentences.length > 0 ||
-    !value.overview.sentences.every(
-      ({ sources, field, resource_id }) =>
-        (field === undefined || sources.length === 1) &&
-        (resource_id === undefined ||
-          field === "filename" ||
-          field === "column" ||
-          field === "excerpt") &&
-        sources.every(
-          (source, index) =>
-            source <= cited && (index === 0 || source > sources[index - 1]),
-        ),
-    )
-  )
-    throw new Error("invalid_overview_response");
-  return {
-    ...value.overview,
-    locale: value.overview.output_language ?? locale,
-  };
 }

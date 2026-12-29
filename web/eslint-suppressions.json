@@ -1,4 +1,14 @@
 {
+  "src/api/busy-retry.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/api/decode-replies.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
   "src/api/errors.ts": {
     "complexity": {
       "count": 1
@@ -17,7 +27,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 4
+      "count": 1
     }
   },
   "src/condition-editor.tsx": {

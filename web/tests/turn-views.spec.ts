@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { decodeReply } from "../src/api/decode-replies";
 import type { TurnResult } from "../src/api/endpoints";
-import { decodeReply } from "../src/api/turn";
 import { getMessages, getSiteAddress } from "../src/locale";
 import { createResultExport } from "../src/search/export";
 import {

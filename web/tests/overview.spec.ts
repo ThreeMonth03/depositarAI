@@ -1,7 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { decodeOverview } from "../src/api/turn";
+import { decodeOverview } from "../src/api/decode-replies";
 import { getLocale, setLocale } from "../src/locale";
 import {
   anonymousAccess,
