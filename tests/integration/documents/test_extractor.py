@@ -21,7 +21,7 @@ from depositarai.operations import dockerfile
 from depositarai.operations.documents import extractor
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
-from tests.operations.documents.test_extractor import FakeDocker
+from tests.support.extractor import FakeDocker
 
 ROOT = repository_root()
 SOURCE = ROOT / "deploy/docker/extractor"
