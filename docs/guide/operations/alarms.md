@@ -10,8 +10,9 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
 1. Open the site and search for something. Then you know what visitors see.
 2. If somebody has released or repaired something in the last 24 hours, call that person before you
    change anything. If nobody answers and visitors see something wrong, go on.
-3. Look at the clock. Between 19:25 and 20:48 UTC, which is 3:25 to 4:48 in Taiwan, the nightly
-   refresh runs, so change nothing on the host. If visitors see something wrong, [show the
+3. Look at the clock, and change nothing on the host while the nightly refresh runs. This is between
+   19:25 and 20:48 UTC, which is 3:25 to 4:48 in Taiwan, unless your site has [another
+   start](nightly-refresh.md#choose-when-it-starts). If visitors see something wrong, [show the
    maintenance page](open-to-visitors.md#shut-visitors-out-at-once) and wait until it has ended.
 4. Go to the section with the name of your alarm. The command after **First** is the first one to
    type: on the [machine in front of the site](machine-in-front.md) for `depositar-office-vm`, and
@@ -127,7 +128,7 @@ shows how to read the log.
 | `refresh_failed` | The last run failed, or it waits for you. [These tables](nightly-refresh.md#see-whether-it-worked) have the reasons. |
 | `refresh_catalog_file_failed` | The refresh couldn't write the [file for downloads](nightly-refresh.md#offer-the-catalog-as-a-file). It tries again every hour. If it goes on, look at the space on the disk. [`site`](../operations.md) says since when. |
 | `files_reader_failed`, `files_reader_not_started`, `files_source_refused`, `files_step_failed` | The reading of files has stopped early for three nights. The word after `files_` is the [reason of the last night](nightly-refresh.md#files-of-new-datasets). [`site`](../operations.md) says since when. |
-| `refresh_overdue` | No run has ended for 26 hours. If `site` shows `interrupted`, the last one was cut off, so [see whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). An overdue run is normal if you turned the timer off last night, and also [after a way back](#dataset-visibility-check-stale) to an older version. Otherwise, look at the timer with `as_refresh systemctl --user --timestamp=utc list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). If `install` made your site, start `install` again instead. |
+| `refresh_overdue` | No run has ended for 26 hours. If `site` shows `interrupted`, the last one was cut off, so [see whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). An overdue run is normal if you turned the timer off last night or [changed its start](nightly-refresh.md#choose-when-it-starts), and also [after a way back](#dataset-visibility-check-stale) to an older version. Otherwise, look at the timer with `as_refresh systemctl --user --timestamp=utc list-timers --all`. If its next run isn't at the time in `refresh.start`, or at 19:30 UTC without this setting, [install it again](release.md#finish). If `install` made your site, start `install` again instead. |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
 | `refresh_unavailable` | The file with the result is missing or damaged. If the log says `k3s_refresh_status_write_failed`, the refresh couldn't write it. See that [its folder](nightly-refresh.md#the-folder-for-the-result) belongs to the account of the refresh. |
 
@@ -282,9 +283,9 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 The end of the second output has the reason: no room, a missing image or volume, or a check that
 fails.
 
-**From 19:25 to 20:48 UTC,** which is 3:25 to 4:48 in Taiwan, only look. The nightly refresh runs
-then, and a new `conversation-api` Pod may just be starting. If visitors are affected, [show the
-maintenance page](open-to-visitors.md#shut-visitors-out-at-once) until the refresh has ended.
+**While [the nightly refresh](#what-to-do-first) runs,** only look, because a new `conversation-api`
+Pod may just be starting. If visitors are affected, [show the maintenance
+page](open-to-visitors.md#shut-visitors-out-at-once) until the refresh has ended.
 
 **If that doesn't help:**
 

@@ -366,8 +366,8 @@ The catalog changes, and the site follows it. The first `install` starts three t
 
 - Every day at 19:30 UTC (3:30 the next morning in Taiwan), the [nightly
   refresh](nightly-refresh.md) copies the metadata again and prepares a new catalog. If this has
-  worked, the searches move to it at 20:40 UTC, without a break. No setting changes these times,
-  because other timers and checks rely on them.
+  worked, the searches move to it at 20:40 UTC, without a break. If it is day in your country then,
+  [choose another start](nightly-refresh.md#choose-when-it-starts). The other times move with it.
 - Every hour, a check takes the datasets out of the search that are no longer public.
 - Every day at 20:55 UTC, AI [looks for missing entries of the
   descriptions](nightly-refresh.md#let-ai-look-for-missing-entries). As long as you haven't turned

@@ -103,6 +103,8 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ## 自動執行的時間
 
+以下是預設的時間。如果你的網站[更改了每晚更新的開始時間](operations/nightly-refresh.md#choose-when-it-starts)（英文），每晚更新、AI 尋找缺少的項目，以及不可變更網站的時間，都會跟著提早或延後。
+
 | 工作 | 臺灣時間 | UTC | 內容 |
 | --- | --- | --- | --- |
 | 每晚更新 | 3:30–4:48 | 19:30–20:48 | 取得新的資料集目錄，約在臺灣時間 4:40 將搜尋切換過去。 |
@@ -118,7 +120,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | 1:45–3:25 | 17:45–19:25 | 發行新版或更新 k3s。之後可能需要退回舊版，如此一來，當晚就不會執行每晚更新。[退回舊版](#go-back)本身則不受此限。 |
 | 3:25–4:48 | 19:25–20:48 | 發行、修復或測試。 |
 
-**如果訪客在臺灣時間 3:25 到 4:48 之間看到有誤的內容，** 請顯示維護頁，並等到每晚更新結束。其他時間則可以立即[退回舊版](#go-back)或進行修復。這兩項工作都需要由你先停用每晚更新的排程，進行期間才不會開始每晚更新。
+**如果訪客在每晚更新期間看到有誤的內容，** 請顯示維護頁，並等到更新結束。其他時間則可以立即[退回舊版](#go-back)或進行修復。這兩項工作都需要由你先停用每晚更新的排程，進行期間才不會開始每晚更新。
 
 如果在每小時的檢查期間開始發行，發行會自動停止，並顯示與鎖有關的訊息。檢查結束後，再重新執行即可。
 
@@ -250,13 +252,13 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ## 退回舊版
 
-如果訪客看到的內容有誤，請先[顯示維護頁](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）。如果只有摘要有誤，請改為執行 `python3 scripts/depositarai.py entry summaries-on-request`。搜尋可以繼續使用，但訪客按下按鈕後仍會看到摘要。摘要恢復正常之後，請以 `summaries-automatic` 換回原本的方式。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須等到每晚更新結束。
+如果訪客看到的內容有誤，請先[顯示維護頁](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）。如果只有摘要有誤，請改為執行 `python3 scripts/depositarai.py entry summaries-on-request`。搜尋可以繼續使用，但訪客按下按鈕後仍會看到摘要。摘要恢復正常之後，請以 `summaries-automatic` 換回原本的方式。如果[每晚更新](#what-runs-when)正在執行，則須等到更新結束。
 
 如果網站是以 `install` 安裝的，請[以 `install` 退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）。其他網站則從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。兩者都會說明如何查出前一個版本的 commit，並重新安裝該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
 
 ## 立即移除某個資料集
 
-**如果情況緊急，** 請先[停止對外服務](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）。接著執行一個指令，就能[將資料集移出搜尋](operations/withdraw-a-dataset.md)（英文），約一分鐘後生效。指令需要資料集的名稱，也就是它在來源網站的網址的最後一段。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。
+**如果情況緊急，** 請先[停止對外服務](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）。接著執行一個指令，就能[將資料集移出搜尋](operations/withdraw-a-dataset.md)（英文），約一分鐘後生效。指令需要資料集的名稱，也就是它在來源網站的網址的最後一段。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果[每晚更新](#what-runs-when)正在執行，則須等到更新結束。
 
 如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。不過，如果其他程式正在使用同一個鎖，檢查就會略過這一次，檢查也可能失敗。因此遇到重要的資料集時，請自行搜尋確認。如果仍找得到，就使用上述指令。未啟用每晚更新的網站也能使用這個指令。這類網站沒有每小時的檢查，因此所有不應出現的資料集都須由你自行移除。
 
@@ -362,4 +364,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: 89454dce57ae -->
+<!-- English: c03e3e438f06 -->

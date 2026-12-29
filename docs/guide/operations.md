@@ -125,6 +125,10 @@ nightly refreshes stop. The hourly check can still take datasets out if both slo
 
 ## What runs when
 
+These are the default times. If your site [starts the refresh at another
+time](operations/nightly-refresh.md#choose-when-it-starts), the first two rows move with it, and so
+do the hours in which you leave the site alone.
+
 | What | UTC | Taiwan | What it does |
 | --- | --- | --- | --- |
 | Nightly refresh | 19:30–20:48 | 3:30–4:48 | It gets the new catalog, and moves the searches to it at about 20:40, which is 4:40 in Taiwan. |
@@ -140,8 +144,8 @@ At these times, leave the site alone:
 | 17:45–19:25 | 1:45–3:25 | Release a new version or update k3s. You may have to go back, and then this night has no refresh. [Going back](#go-back) itself is allowed. |
 | 19:25–20:48 | 3:25–4:48 | Release, repair or test anything |
 
-**If visitors see something wrong from 19:25 to 20:48 UTC,** show the maintenance page and wait
-until the refresh has ended. At any other time, [go back](#go-back) or repair the site at once. In
+**If visitors see something wrong during the refresh,** show the maintenance page and wait until it
+has ended. At any other time, [go back](#go-back) or repair the site at once. In
 both, you turn the timer of the refresh off yourself, so that no refresh starts while you work.
 
 If a release starts while the hourly check works, it stops with a message about the lock. Try it
@@ -317,8 +321,7 @@ If visitors see something wrong, [show the maintenance
 page](operations/open-to-visitors.md#shut-visitors-out-at-once) first. If only the summaries are
 wrong, type `python3 scripts/depositarai.py entry summaries-on-request` instead. The search stays
 open, but visitors who click still get a summary. When they are good again, `summaries-automatic`
-brings them back. From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, wait until the nightly
-refresh has ended.
+brings them back. During [the nightly refresh](#what-runs-when), wait until it has ended.
 
 For install, [go back with
 `install`](operations/update-the-site.md#go-back-to-the-version-before). Otherwise, follow [Go
@@ -332,8 +335,8 @@ the newest `main`.
 out](operations/open-to-visitors.md#shut-visitors-out-at-once) first. Then [take it out of the
 search](operations/withdraw-a-dataset.md) with one command and its name, which is the last part of
 its address at the source. About a minute later, no search shows it any more. If the hourly check is
-running, you have to wait for up to 21 minutes, and during the nightly refresh until 20:48 UTC,
-which is 4:48 in Taiwan.
+running, you have to wait for up to 21 minutes, and during [the nightly refresh](#what-runs-when)
+until it has ended.
 
 If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself. But
 the check skips an hour when another program has its lock, and it can fail. So if it matters, search

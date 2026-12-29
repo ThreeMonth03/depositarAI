@@ -57,6 +57,12 @@ def test_a_night_is_apart_from_the_hourly_check_and_midnight(start):
     assert (facts + _limit("find-facts")).date() == STARTED.date()
 
 
+def test_the_guide_names_the_first_and_the_last_start():
+    guide = repository_root() / "docs/guide/operations/nightly-refresh.md"
+    first, second, *_, last = timing.STARTS
+    assert f"{first}, {second} and so on, up to {last}" in guide.read_text()
+
+
 @pytest.mark.parametrize("start", ["00:30", "19:30"])
 def test_the_limits_of_the_refresh_follow_its_start(start):
     begin = start_on(STARTED, time.fromisoformat(start))

@@ -25,8 +25,8 @@ in](../operations.md#on-a-site-from-install).
    [where it still is](#where-it-still-is). With `failed`, [find the cause](#if-it-cant-be-taken-out).
 
 With `skipped`, another program has the lock of the refresh, so try again when it has ended. The
-hourly check needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC. If you hold this lock
-yourself for a repair, let go of it.
+hourly check needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC [by
+default](../operations.md#what-runs-when). If you hold this lock yourself for a repair, let go of it.
 
 The dataset stays out until you bring it back, with `remove --dataset-id` and its ID in place of
 `add --dataset-name` and its name. That doesn't ask the source, so look there first.

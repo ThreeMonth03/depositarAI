@@ -8,7 +8,7 @@
 
 1. 開啟網站並搜尋一次，以確認訪客看到的情形。
 2. 如果最近 24 小時內有人發行新版或進行修復，先聯絡對方，再變更任何項目。如果聯絡不到對方，而訪客看到的內容有誤，就繼續處理。
-3. 確認目前的時間。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC，是每晚更新的時間，不可變更主機上的任何項目。如果訪客看到的內容有誤，就[顯示維護頁](open-to-visitors.md#shut-visitors-out-at-once)，並等到每晚更新結束。
+3. 確認目前的時間。每晚更新期間，不可變更主機上的任何項目。預設是臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC。如果你的網站[更改了開始時間](nightly-refresh.md#choose-when-it-starts)（英文），就以新的時間為準。如果訪客看到的內容有誤，就[顯示維護頁](open-to-visitors.md#shut-visitors-out-at-once)，並等到每晚更新結束。
 4. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在[前置機器](machine-in-front.md)（英文）上執行，也就是位於網站前方、負責轉送請求的機器。其他告警的指令都在執行網站的主機上執行。在主機上請先執行 [`site`](../operations.zh-TW.md)。
 
 <a id="checks-from-outside"></a>
@@ -99,7 +99,7 @@ uptime --since                          # 在主機上：何時啟動
 | `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。[這些表格](nightly-refresh.md#see-whether-it-worked)（英文）列出各種原因。 |
 | `refresh_catalog_file_failed` | 每晚更新無法寫入[供下載的目錄檔案](nightly-refresh.md#offer-the-catalog-as-a-file)，之後每小時會再試一次。如果持續失敗，請檢查磁碟空間。執行 [`site`](../operations.zh-TW.md) 可以查看從何時開始失敗。 |
 | `files_reader_failed`、`files_reader_not_started`、`files_source_refused`、`files_step_failed` | 檔案讀取已連續三晚提前停止。`files_` 後面的文字是[最近一晚的原因](nightly-refresh.md#files-of-new-datasets)。執行 [`site`](../operations.zh-TW.md) 可以查看從何時開始。 |
-| `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果 `site` 顯示 `interrupted`，代表最近一次更新中途被切斷，請確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果你在前一晚停止了排程，或[網站已退回舊版](#dataset-visibility-check-stale)，屬於正常情形。否則用 `as_refresh systemctl --user --timestamp=utc list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。以 `install` 安裝的網站則重新執行 `install`。 |
+| `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果 `site` 顯示 `interrupted`，代表最近一次更新中途被切斷，請確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果你在前一晚停止了排程、[更改了開始時間](nightly-refresh.md#choose-when-it-starts)（英文），或[網站已退回舊版](#dataset-visibility-check-stale)，屬於正常情形。否則用 `as_refresh systemctl --user --timestamp=utc list-timers --all` 檢查排程。如果下次執行的時間不是 `refresh.start` 的時間（沒有這項設定時是 19:30 UTC，也就是臺灣時間凌晨 3:30），就[重新安裝排程](release.md#finish)。以 `install` 安裝的網站則重新執行 `install`。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
 | `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表每晚更新無法寫入這個檔案。確認[該資料夾](nightly-refresh.md#the-folder-for-the-result)屬於執行每晚更新的帳號。 |
 
@@ -227,7 +227,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 第二個指令的結尾會說明原因，例如資源不足、缺少映像或磁碟區，或健康檢查失敗。
 
-**臺灣時間 3:25 到 4:48，** 也就是 19:25 到 20:48 UTC，只能查看，不可變更。每晚更新在這段時間執行，新的 `conversation-api` Pod 可能只是正在啟動。如果訪客受到影響，請[顯示維護頁](open-to-visitors.md#shut-visitors-out-at-once)，直到每晚更新結束。
+**[每晚更新](#what-to-do-first)期間，** 只能查看，不可變更，因為新的 `conversation-api` Pod 可能只是正在啟動。如果訪客受到影響，請[顯示維護頁](open-to-visitors.md#shut-visitors-out-at-once)，直到每晚更新結束。
 
 **如果仍未解決：**
 
@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 2121a324f18e -->
+<!-- English: 306119b23006 -->
