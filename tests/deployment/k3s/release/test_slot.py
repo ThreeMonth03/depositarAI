@@ -1,6 +1,7 @@
 """Before the upgrade, Helm gets the slot that the refresh chose."""
 
 from copy import deepcopy
+from unittest.mock import patch
 
 from depositarai.operations.deployment.release import commands
 from depositarai.operations.deployment.release import run as release
@@ -11,6 +12,7 @@ from .stand_in_commands import (
     ROUTED,
     SLOT,
     ReleaseFixture,
+    manifest,
 )
 
 
@@ -78,6 +80,99 @@ class SlotTests(ReleaseFixture):
         self.assertIn("incumbent chart required for slot-sync", err)
         self.assertNotIn("release_slot_sync=", out)
         self.assertEqual([], fake.mutations)
+
+    def test_slot_sync_checks_the_deployed_revision_before_upgrade(self):
+        for field, value in (
+            ("info", {"status": "failed"}),
+            ("config", {}),
+            ("manifest", manifest(None, SLOT)),
+        ):
+            with self.subTest(field=field):
+
+                def change(fake):
+                    sync = fake.slot_sync
+
+                    def wrong_readback(args):
+                        result = sync(args)
+                        fake.current[field] = value
+                        return result
+
+                    self.enterContext(
+                        patch.object(fake, "slot_sync", wrong_readback)
+                    )
+
+                self.change = change
+                fake, code, _, err = self.run_release(
+                    "helm-first", promoted=True
+                )
+                self.assertEqual(release.HALFWAY, code)
+                self.assertIn("slot-sync Helm read-back", err)
+                self.assertEqual(["slot-sync"], [m[0] for m in fake.mutations])
+
+    def test_resume_requires_the_preceding_deployed_revision(self):
+        for field, value in (
+            ("version", 5),
+            ("info", {"status": "failed"}),
+        ):
+            with self.subTest(field=field):
+                self.change = lambda fake: fake.previous.update({field: value})
+                fake, code, _, err = self.run_release(
+                    "resume-failed", promoted=True
+                )
+                self.assertEqual(1, code)
+                self.assertIn("incumbent Helm status", err)
+                self.assertEqual([], fake.mutations)
+
+    def test_a_revision_change_during_render_refuses_slot_sync(self):
+        def change(fake):
+            render = fake.render
+
+            def changed(args):
+                output = render(args)
+                fake.current = {**fake.current, "version": 7}
+                return output
+
+            self.enterContext(patch.object(fake, "render", changed))
+
+        self.change = change
+        fake, code, _, err = self.run_release("helm-first", promoted=True)
+        self.assertEqual(1, code)
+        self.assertIn("slot-sync incumbent revision", err)
+        self.assertEqual([], fake.mutations)
+
+    def test_the_slot_sync_needs_its_own_time_reserve(self):
+        def change(fake):
+            render = fake.render
+
+            def delayed(args):
+                result = render(args)
+                fake.clock_offset = commands.RUN_SECONDS
+                return result
+
+            self.enterContext(patch.object(fake, "render", delayed))
+
+        self.change = change
+        fake, code, _, err = self.run_release("helm-first", promoted=True)
+        self.assertEqual(1, code)
+        self.assertIn("release run deadline before slot-sync", err)
+        self.assertEqual([], fake.mutations)
+
+    def test_a_route_change_during_sync_stops_before_upgrade(self):
+        def change(fake):
+            sync = fake.slot_sync
+
+            def changed(args):
+                result = sync(args)
+                fake.live_slot = "seed"
+                return result
+
+            self.enterContext(patch.object(fake, "slot_sync", changed))
+
+        self.change = change
+        fake, code, _, err = self.run_release("helm-first", promoted=True)
+        self.assertEqual(release.HALFWAY, code)
+        self.assertIn("Service slot", err)
+        self.assertEqual(["slot-sync"], [m[0] for m in fake.mutations])
 
     def test_equal_slots_skip_sync(self):
         fake, code, out, err = self.run_release("helm-first")
