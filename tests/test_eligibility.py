@@ -5,7 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from depositarai import eligibility
 from depositarai.api.shared import catalog, setup_errors
@@ -126,6 +126,8 @@ class ReaderTests(unittest.TestCase):
         settings = Mock(eligibility_root=self.root)
         good = eligibility.encode(1, {ID: ENTRY})
         self.addCleanup(catalog.clear)
+        # An earlier test can have logged the first reason already.
+        self.enterContext(patch.dict(setup_errors._reasons, clear=True))
         with self.assertLogs(setup_errors.LOGGER) as logs:
             for raw in (
                 None,
