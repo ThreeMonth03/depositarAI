@@ -222,9 +222,7 @@ def build_bundle(
         storage._write_plain(
             staging_descriptor, layout.MANIFEST_NAME, manifest_bytes
         )
-        storage._fsync_directory(staging_descriptor)
-        os.fchmod(staging_descriptor, 0o500)
-        storage._fsync_directory(staging_descriptor)
+        storage.seal_directory(staging_descriptor)
         # Re-hash every sealed artifact immediately before publication.  This
         # catches accidental same-UID mutation after the manifest descriptors
         # were constructed instead of publishing a self-inconsistent bundle.
@@ -257,7 +255,7 @@ def build_bundle(
         else:
             created = True
         staging_name = None
-        storage._fsync_directory(root_descriptor)
+        os.fsync(root_descriptor)
 
         return {
             "bundle_id": manifest["bundle_id"],

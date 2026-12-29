@@ -5,17 +5,17 @@ import ctypes
 import errno
 import fcntl
 import gzip
-import hashlib
 import os
 import stat
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, BinaryIO, Optional
 
 from depositarai.catalog import layout
 from depositarai.catalog.codec import EmbeddingIdentity, gzip_embedding_field
 from depositarai.catalog.policy import MAX_DOCUMENT_LINE_BYTES, MAX_DOCUMENTS
+from depositarai.catalog.sealed import READ_FLAGS, artifact_digest
 from depositarai.private_files import (
     DIRECTORY,
     directory_identity,
@@ -76,15 +76,9 @@ def _safe_source_fd(path: str) -> tuple[int, os.stat_result]:
     if not name:
         raise policy.BundleError("source must name a regular file")
     parent_fd = _open_directory_chain(parent_path, "source path")
-    flags = (
-        os.O_RDONLY
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-    )
     try:
         try:
-            descriptor = os.open(name, flags, dir_fd=parent_fd)
+            descriptor = os.open(name, READ_FLAGS, dir_fd=parent_fd)
         except OSError as exc:
             raise policy.BundleError(
                 "unable to open source leaf safely; symlinks are not allowed"
@@ -206,6 +200,23 @@ def _make_staging_directory(root_fd: int) -> tuple[str, int]:
     raise policy.BundleError("unable to reserve a unique staging directory")
 
 
+@contextlib.contextmanager
+def _output_file(directory_fd: int, name: str) -> Iterator[BinaryIO]:
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    descriptor = os.open(name, flags, 0o600, dir_fd=directory_fd)
+    with os.fdopen(descriptor, "wb", closefd=True) as raw:
+        yield raw
+        os.fchmod(raw.fileno(), 0o400)
+        raw.flush()
+        os.fsync(raw.fileno())
+
+
 def write_gzip_jsonl(
     directory_fd: int,
     name: str,
@@ -215,75 +226,45 @@ def write_gzip_jsonl(
 ) -> int:
     if not 1 <= len(rows) <= MAX_DOCUMENTS:
         raise policy.BundleError("artifact record count is outside its limit")
-    flags = (
-        os.O_WRONLY
-        | os.O_CREAT
-        | os.O_EXCL
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-    )
-    descriptor = os.open(name, flags, 0o600, dir_fd=directory_fd)
     expanded_size = 0
-    with os.fdopen(descriptor, "wb", closefd=True) as raw:
-        with gzip.GzipFile(
+    with (
+        _output_file(directory_fd, name) as raw,
+        gzip.GzipFile(
             filename="", mode="wb", compresslevel=9, fileobj=raw, mtime=0
-        ) as compressed:
-            if embedding_identity is not None:
-                # With no filename, GzipFile has written the fixed header.
-                # Set FEXTRA and append the extra field before the first row.
-                raw.seek(3)
-                raw.write(b"\x04")
-                raw.seek(10)
-                raw.write(gzip_embedding_field(embedding_identity))
-            for row in rows:
-                encoded = codec.canonical_json(row) + b"\n"
-                if len(encoded) > MAX_DOCUMENT_LINE_BYTES:
-                    raise policy.BundleError(
-                        "artifact record exceeds its byte limit"
-                    )
-                if (
-                    expanded_size + len(encoded)
-                    > layout.MAX_ARTIFACT_EXPANDED_BYTES
-                ):
-                    raise policy.BundleError(
-                        "artifact exceeds its expanded-size limit"
-                    )
-                expanded_size += len(encoded)
-                compressed.write(encoded)
-        os.fchmod(raw.fileno(), 0o400)
-        raw.flush()
-        os.fsync(raw.fileno())
+        ) as compressed,
+    ):
+        if embedding_identity is not None:
+            # With no filename, GzipFile has written the fixed header.
+            # Set FEXTRA and append the extra field before the first row.
+            raw.seek(3)
+            raw.write(b"\x04")
+            raw.seek(10)
+            raw.write(gzip_embedding_field(embedding_identity))
+        for row in rows:
+            encoded = codec.canonical_json(row) + b"\n"
+            if len(encoded) > MAX_DOCUMENT_LINE_BYTES:
+                raise policy.BundleError(
+                    "artifact record exceeds its byte limit"
+                )
+            if (
+                expanded_size + len(encoded)
+                > layout.MAX_ARTIFACT_EXPANDED_BYTES
+            ):
+                raise policy.BundleError(
+                    "artifact exceeds its expanded-size limit"
+                )
+            expanded_size += len(encoded)
+            compressed.write(encoded)
     return expanded_size
 
 
 def _write_plain(directory_fd: int, name: str, value: bytes) -> None:
-    flags = (
-        os.O_WRONLY
-        | os.O_CREAT
-        | os.O_EXCL
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-    )
-    descriptor = os.open(name, flags, 0o600, dir_fd=directory_fd)
-    with os.fdopen(descriptor, "wb", closefd=True) as stream:
+    with _output_file(directory_fd, name) as stream:
         stream.write(value)
-        os.fchmod(stream.fileno(), 0o400)
-        stream.flush()
-        os.fsync(stream.fileno())
 
 
-def _hash_file(
-    directory_fd: int, name: str, expected_mode: int = 0o400
-) -> tuple[str, int]:
-    flags = (
-        os.O_RDONLY
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-    )
-    descriptor = os.open(name, flags, dir_fd=directory_fd)
-    digest = hashlib.sha256()
-    total = 0
+def _hash_file(directory_fd: int, name: str) -> tuple[str, int]:
+    descriptor = os.open(name, READ_FLAGS, dir_fd=directory_fd)
     try:
         info = os.fstat(descriptor)
         if not unchanged(info, descriptor, name, dir_fd=directory_fd):
@@ -296,22 +277,17 @@ def _hash_file(
             or info.st_nlink != 1
         ):
             raise policy.BundleError("bundle artifact is unsafe")
-        if stat.S_IMODE(info.st_mode) != expected_mode:
+        if stat.S_IMODE(info.st_mode) != 0o400:
             raise policy.BundleError("bundle artifact has unsafe permissions")
         with os.fdopen(descriptor, "rb", closefd=False) as stream:
-            while True:
-                chunk = stream.read(1024 * 1024)
-                if not chunk:
-                    break
-                total += len(chunk)
-                digest.update(chunk)
+            digest, total = artifact_digest(stream.read)
         if not unchanged(info, descriptor, name, dir_fd=directory_fd):
             raise policy.BundleError(
                 "bundle artifact changed while it was read"
             )
     finally:
         os.close(descriptor)
-    return digest.hexdigest(), total
+    return digest, total
 
 
 def _artifact_description(
@@ -334,7 +310,9 @@ def _artifact_description(
     }
 
 
-def _fsync_directory(descriptor: int) -> None:
+def seal_directory(descriptor: int) -> None:
+    os.fsync(descriptor)
+    os.fchmod(descriptor, 0o500)
     os.fsync(descriptor)
 
 
@@ -390,7 +368,7 @@ def _cleanup_directory_entry(
     if not still_named():
         return
     os.fchmod(directory_fd, 0o700)
-    for artifact_name in layout.ARTIFACT_NAMES + (layout.MANIFEST_NAME,):
+    for artifact_name in layout.BUNDLE_FILES:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(artifact_name, dir_fd=directory_fd)
     if still_named():
@@ -411,16 +389,14 @@ def _move_portable_artifacts(source_fd: int, destination_fd: int) -> None:
     # Directory-entry moves require owner write permission; consumers never
     # reference this random private staging name.
     os.fchmod(source_fd, 0o700)
-    for name in layout.ARTIFACT_NAMES + (layout.MANIFEST_NAME,):
+    for name in layout.BUNDLE_FILES:
         os.rename(
             name,
             name,
             src_dir_fd=source_fd,
             dst_dir_fd=destination_fd,
         )
-    _fsync_directory(destination_fd)
-    os.fchmod(destination_fd, 0o500)
-    _fsync_directory(destination_fd)
+    seal_directory(destination_fd)
 
 
 def _retire_portable_staging(
@@ -525,7 +501,7 @@ def _verify_existing(
         raise policy.BundleError(
             "bundle destination ownership or permissions are unsafe"
         )
-    expected_names = set(layout.ARTIFACT_NAMES + (layout.MANIFEST_NAME,))
+    expected_names = set(layout.BUNDLE_FILES)
     if set(os.listdir(directory_fd)) != expected_names:
         raise policy.BundleError(
             "existing bundle has unexpected or missing entries"
