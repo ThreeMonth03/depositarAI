@@ -17,6 +17,7 @@ import time
 import urllib.parse
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from typing import Any
 
 from depositarai.api.shared.service_address import service_address
@@ -223,14 +224,11 @@ def _warm_role(
             ),
             body,
         )
-        row.pop("_http_status", None)
         response = transport.send(
             logical,
             timeout=remaining(timeout),
             max_bytes=MAX_RESPONSE_BYTES,
         )
-        if isinstance(response, HTTPResponse):
-            row["_http_status"] = response.status
         remaining(timeout)
         if (
             not isinstance(response, HTTPResponse)
@@ -296,7 +294,6 @@ def probe_models(
     clock: Callable[[], float] = time.monotonic,
     budget_seconds: float = TOTAL_BUDGET_SECONDS,
     parallel: bool = False,
-    diagnose_failure: Callable[[Exception, int | None], str] | None = None,
 ):
     """Warm both models once, or only the planner, and report the result.
 
@@ -305,8 +302,6 @@ def probe_models(
     failed warmup automatically. Total elapsed time is bounded by the injected
     transports' remaining deadline as well as a final monotonic deadline check.
     Parallel warmup requires separate upstreams with disjoint GPU allocations.
-    The release probe may attach a sanitized classification to failed roles
-    through diagnose_failure(error, http_status).
     """
     if (
         type(budget_seconds) not in {int, float}
@@ -338,7 +333,8 @@ def probe_models(
                 raise ValueError("probe_deadline_exceeded")
             return min(cap, left)
 
-        try:
+        # The row already says how far a failed role came.
+        with suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
             _warm_role(
                 row,
                 role,
@@ -348,19 +344,6 @@ def probe_models(
                 transports,
                 remaining,
             )
-        except (
-            OSError,
-            ValueError,
-            KeyError,
-            TypeError,
-            RuntimeError,
-        ) as error:
-            if diagnose_failure is not None:
-                row["failure"] = diagnose_failure(
-                    error, row.get("_http_status")
-                )
-        finally:
-            row.pop("_http_status", None)
         row["elapsed_ms"] = round(max(0, clock() - tick) * 1000, 3)
         return row
 

@@ -153,15 +153,11 @@ def public_authority(value: str):
     return host, authority, port
 
 
-def ipv4(value: str | None, *, allow_unspecified: bool = False):
+def ipv4(value: str | None):
     if type(value) is not str:
         raise ValueError("edge_tls_address_invalid")
     address = IPv4Address(value)
-    if (
-        (address.is_unspecified and not allow_unspecified)
-        or address.is_multicast
-        or address.is_reserved
-    ):
+    if address.is_unspecified or address.is_multicast or address.is_reserved:
         raise ValueError("edge_tls_address_invalid")
     return str(address)
 
