@@ -190,6 +190,7 @@ class StabilityTests(unittest.TestCase):
         with self.assertRaises(MetadataSourceError) as caught:
             self.stable([self.page, self.empty, changed, self.empty])
         self.assertEqual("source_content_changed", caught.exception.code)
+        self.assertIn("changed between complete scans", str(caught.exception))
         self.assertEqual(
             [(None, 500, 10), (self.first["id"], 500, 10)] * 2, self.calls
         )
@@ -277,6 +278,25 @@ class StabilityTests(unittest.TestCase):
         self.assertEqual([self.first, disputed], records)
         self.assertEqual([disputed["id"]], reconciliation.confirmed)
         self.assertEqual(1, checks[-1]["reconciled_ids"])
+
+    def test_a_failed_lookup_cannot_be_overruled_by_matching_scans(self):
+        disputed = dataset(2)
+        both = keyset_page([self.first, disputed], None, scan.PAGE_ROWS)
+        pages = [self.page, self.empty, both, self.empty]
+        pages += [both, self.empty] * 2
+        reconciliation = scan_pair.Reconciliation()
+        with (
+            patch.object(time, "monotonic", return_value=0),
+            patch.object(time, "sleep"),
+            patch.object(ckan, "fetch_page", side_effect=pages),
+            patch.object(ckan, "fetch_package", side_effect=OSError),
+        ):
+            for _ in range(2):
+                with self.assertRaises(MetadataSourceError):
+                    scan_pair.stable_download(
+                        60, reconciliation=reconciliation
+                    )
+        self.assertEqual({disputed["id"]}, reconciliation.unconfirmed)
 
     def test_with_a_filter_a_difference_repeats_the_download(self):
         # The second record can have left the filter since the first scan.
@@ -415,6 +435,13 @@ class StabilityTests(unittest.TestCase):
 
 
 class JsonContractTests(unittest.TestCase):
+    def test_the_operator_clock_cannot_precede_the_epoch(self):
+        with (
+            patch.object(time, "time", return_value=-1),
+            self.assertRaises(MetadataSourceError),
+        ):
+            scan_pair.operator_time()
+
     def test_canonical_is_utf8_sorted_and_has_no_newline(self):
         self.assertEqual(
             '{"a":1,"主題":"水"}'.encode(),

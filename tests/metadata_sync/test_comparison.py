@@ -339,6 +339,10 @@ class ComparisonTests(SyncFixture):
         report = self.sync(baseline=self.baseline(first))
         self.assertEqual("review_required", report["diff"]["status"])
         self.assertEqual([dataset(2)["id"]], report["diff"]["missing"])
+        self.assertIn(
+            "missing_datasets_require_visibility_and_completeness_review",
+            report["diff"]["review_reasons"],
+        )
         self.assertFalse(report["promotion_allowed"])
         self.assertEqual(
             "complete_online", report["source_observation"]["kind"]
