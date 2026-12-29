@@ -99,17 +99,22 @@ def _checked_condition_states(
     return states, parts
 
 
+def _included_fields(conditions: Mapping[str, Any]):
+    """Name the catalog fields of which the search asks for a value."""
+    return {
+        name
+        for name in CATALOG_FIELDS
+        if (conditions.get(name) or {}).get("include")
+    }
+
+
 def _facet_rows(
     rows: Any,
     bundle: CatalogBundle,
     conditions: Mapping[str, Any],
     hints: SearchHints,
 ):
-    active = {
-        name
-        for name in CATALOG_FIELDS
-        if (conditions.get(name) or {}).get("include")
-    }
+    active = _included_fields(conditions)
     if type(rows) is not dict or any(
         key not in bundle.by_id or (field is not None and field not in active)
         for key, field in rows.items()
@@ -131,14 +136,7 @@ def _condition_request(
     hints: SearchHints,
 ):
     payload: dict[str, Any] = {"ids": ids, "conditions": conditions}
-    if (
-        bundle
-        and not hints.exact_ids
-        and any(
-            (conditions.get(name) or {}).get("include")
-            for name in CATALOG_FIELDS
-        )
-    ):
+    if bundle and not hints.exact_ids and _included_fields(conditions):
         topic = hints.facet_topic or run.request
         payload["facet_topic"] = topic.model_dump(
             include={"query", "query_zh", "query_en"}

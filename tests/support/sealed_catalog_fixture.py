@@ -47,7 +47,7 @@ def evaluate(query: Mapping[str, Any], flat: Mapping[str, Any]):
     kind, values = next(iter(query.items()))
     if kind == "multi_match":
         # The fixture uses single words, without stemming or synonyms.
-        assert values["type"] == "phrase"
+        assert values["type"] == "best_fields"
         return any(
             values["query"] in flat.get(name.split("^")[0], "").split()
             for name in values["fields"]

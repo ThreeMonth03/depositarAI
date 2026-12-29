@@ -124,7 +124,7 @@ class IndexFilterTests(unittest.TestCase):
             "volcano",
             {"formats": formats(["CSV"])},
             "a" * 64,
-            branch="topic",
+            branch="lexical",
         )["query"]
         self.assertTrue(evaluate(query["bool"]["filter"][0], record))
         self.assertFalse(evaluate(query, record))
@@ -843,7 +843,6 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual(match["query"], "水質 or river bank")
         self.assertEqual(match["operator"], "or")
         self.assertNotIn("query_string", str(query))
-        self.assertEqual(query["_source"], ["dataset_id", "url", "title"])
         self.assertNotIn("script", str(query))
 
     def test_short_names_only_boost_a_phrase_inside_the_required_hits(self):

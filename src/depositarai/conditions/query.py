@@ -164,6 +164,11 @@ def is_area_preference(key: str | None):
     return key is not None and key.startswith("prefer:")
 
 
+def is_drawn_area(key: str):
+    """Tell a box or a circle from an area made of townships."""
+    return key.startswith(("bbox:", "radius:"))
+
+
 def is_map_area(key: str | None):
     return key is not None and re.fullmatch(MAP_AREA, key) is not None
 

@@ -63,6 +63,7 @@ from depositarai.conditions.query import (
     ADDED_FORMATS,
     classify_parts,
     is_area_preference,
+    is_drawn_area,
     is_map_area,
     supplemental_formats,
     validate_conditions,
@@ -92,6 +93,17 @@ from .results import (
     card_fields,
 )
 
+# validate_hits compares each of them with the sealed catalog.
+_HIT_FIELDS = (
+    "dataset_id",
+    "url",
+    "role",
+    "label",
+    "virtual_host",
+    "depositar_document_sha256",
+    "resource_context",
+    filters.FIELD,
+)
 _AREA_RECALL_WAIT_S = 0.25
 # Pair each admitted search's recall with an in-area request on a bounded pool.
 _area_recall_workers = ThreadPoolExecutor(
@@ -412,24 +424,11 @@ class IndexClient:
             raise ValueError("invalid filter removal examples")
         return hits
 
-    def _search_hits(self, body: dict[str, Any]):
-        body["_source"] = [
-            "dataset_id",
-            "url",
-            "role",
-            "label",
-            "virtual_host",
-            "depositar_document_sha256",
-            "resource_context",
-            filters.FIELD,
-        ]
-        return self._search(body)
-
     def _checked_hits(
-        self, body: dict[str, Any], conditions: Mapping[str, Any]
+        self, body: Mapping[str, Any], conditions: Mapping[str, Any]
     ):
         return validate_hits(
-            self._search_hits(body),
+            self._search({**body, "_source": _HIT_FIELDS}),
             self.bundle,
             self.binding["index"],
             conditions,
@@ -455,9 +454,7 @@ def place_state(
         return "unknown"
     if identifier in area_ids:
         return "match"
-    if extent["provenance"] == "inferred_region" and key.startswith(
-        ("bbox:", "radius:")
-    ):
+    if extent["provenance"] == "inferred_region" and is_drawn_area(key):
         _, _, partial = drawn_area(key)
         if not partial.isdisjoint(extent["codes"]):
             return "unknown"
@@ -647,7 +644,7 @@ def withdrawn_ids(value: object):
     return frozenset(value)
 
 
-def alternate_queries(value: object, query: str):
+def checked_alternates(value: object, query: str):
     """Validate the other forms a retrieve request also searches with.
 
     :param query: the request's normalized query.
@@ -719,7 +716,7 @@ def _exact_urls(client: "IndexClient", value: object):
 
 @lru_cache(maxsize=32)
 def area_filter(key: str):
-    if not key.startswith(("radius:", "bbox:")):
+    if not is_drawn_area(key):
         code, towns = _code_area(key)
         townships = {"terms": {spatial.TOWNSHIPS: towns}}
         if code is None:
@@ -743,7 +740,7 @@ def area_filter(key: str):
 @lru_cache(maxsize=32)
 def area_members(settings: Settings, key: str):
     bundle = sealed_bundle(settings)
-    if key.startswith(("radius:", "bbox:")):
+    if is_drawn_area(key):
         return IndexClient(bundle, ()).area_members(area_filter(key))
     return code_area_members(bundle.condition_metadata, key)
 
@@ -833,7 +830,10 @@ def retrieve_from_index(
     }:
         raise ValueError("index request shape")
     query = normalize_query(payload["query"])
-    queries = [query, *alternate_queries(payload.get("alternates", []), query)]
+    queries = [
+        query,
+        *checked_alternates(payload.get("alternates", []), query),
+    ]
     if (
         type(payload["top_k"]) is not int
         or not 1 <= payload["top_k"] <= MAX_RETRIEVED
