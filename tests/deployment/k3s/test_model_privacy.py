@@ -45,6 +45,7 @@ WORDS = {
     "previous": "vellumor",
     "topic": "reedora",
     "earlier": "marshora",
+    "earlier filter": "suffixora",
     "filter": "filtrora",
     "dataset": "pondora",
     "identifier": "identifierora",
@@ -182,7 +183,12 @@ def conversation(settings: Settings, models: Models):
         state=state,
         previous_answer=previous,
         earlier_topics=[WORDS["earlier"]],
-        earlier_searches=[{"topic": WORDS["earlier"]}],
+        earlier_searches=[
+            {
+                "topic": WORDS["earlier"],
+                "extensions": formats(include=[WORDS["earlier filter"]]),
+            }
+        ],
         previous_dataset_ids=[PONDS],
     )
     models.plan = {"kind": "refine", "topic": "observations"}
@@ -345,13 +351,18 @@ def disclosed(policy):
     if policy.get("agents"):
         [agent] = policy["agents"]
         routes["agents"] = next(iter(agent["providers"]), None)
-    return {
+    told = {
         (role, recipient(work, name)): {
             name for field in fields for name in field.split(" or ")
         }
         for work, name in routes.items()
         for role, fields in inputs[work].items()
     }
+    for given in told.values():
+        if "earlier" in given:
+            # The page tells of the earlier subjects and filters in one line.
+            given.add("earlier filter")
+    return told
 
 
 def recipient(work, provider):

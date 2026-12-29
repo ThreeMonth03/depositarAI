@@ -258,15 +258,15 @@ class Session:
     def previous_turn(self):
         """Return what a new message can go on with."""
         found = self.has_previous_results
+        # Also those of the topic on the page. Their filters tell them apart.
+        # A list and a count can have the same filters.
+        earlier: list[SearchState] = []
+        for saved in reversed(self.history):
+            if saved.state not in (self.state, *earlier):
+                earlier.append(saved.state)
         return {
             "earlier_topics": self._earlier_topics(),
-            # Also those of the topic on the page. Their filters tell them
-            # apart.
-            "earlier_searches": [
-                saved.state
-                for saved in reversed(self.history)
-                if saved.state != self.state
-            ],
+            "earlier_searches": earlier,
             "previous_answer": self.previous_answer,
             "previous_search": self.retrieval_text if found else None,
             "previous_count": self.current_count,
