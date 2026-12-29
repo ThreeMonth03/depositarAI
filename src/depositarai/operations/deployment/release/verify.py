@@ -255,6 +255,13 @@ def _check_version(
             attempts += 1
             try:
                 version = read_routed_version(peer, key, min(5, remaining))
+                if _check_reply(version, expected, stale):
+                    _require(
+                        time.monotonic() < deadline, "routed version budget"
+                    )
+                    return
+                # A node may still route to the draining Pod.
+                stale_answers += 1
             except (
                 ConnectionRefusedError,
                 ConnectionResetError,
@@ -263,17 +270,9 @@ def _check_version(
                 first_error = first_error or type(error).__name__
                 if attempts > 1:
                     raise ReleaseError("routed version transport") from None
-                time.sleep(min(0.5, max(0, deadline - time.monotonic())))
-                continue
             except (HTTPException, OSError):
                 raise ReleaseError("routed version transport") from None
-            if not _check_reply(version, expected, stale):
-                # A node may still route to the draining Pod.
-                stale_answers += 1
-                time.sleep(min(0.5, max(0, deadline - time.monotonic())))
-                continue
-            _require(time.monotonic() < deadline, "routed version budget")
-            return
+            time.sleep(min(0.5, max(0, deadline - time.monotonic())))
         raise ReleaseError("routed version budget")
     except ReleaseError as error:
         first_error = first_error or str(error)
