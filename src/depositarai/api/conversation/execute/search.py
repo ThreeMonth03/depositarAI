@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import time
-from collections import Counter
 from typing import ClassVar
 
 from depositarai.api.conversation import (
@@ -38,7 +37,11 @@ from depositarai.api.conversation.wire.turn_replies import (
     SearchWords,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import CountSelection, SearchState
+from depositarai.api.conversation.wire.types import (
+    CountSelection,
+    SearchState,
+    translation_note,
+)
 from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.conditions import (
     executable_conditions,
@@ -60,7 +63,7 @@ from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
 from depositarai.http_server.request_audit import log_diagnostic
 
-from .periods import CountTopic, _total, browse_search
+from .periods import CountTopic, browse_count, browse_search
 from .ranking_text import (
     missing_phrases,
     search_words,
@@ -97,8 +100,8 @@ class Search(MessagePiece[PlannedSearch]):
             if "condition_filter_unavailable" in reply.search.warnings:
                 omitted = [*omitted, "place"]
             turn.pending_commit = value.plan.action, omitted
-        elif value.count_answer:
-            return "reply", value.count_answer
+        elif value.count_answer and reply.status != "ok":
+            return "reply", turn.count_fallback or value.count_answer
         return "reply", reply
 
     async def _search(self, turn: TurnContext, planned: PlannedSearch):
@@ -146,33 +149,57 @@ async def _count_topic(turn: TurnContext, count: CountSelection):
 
 async def _browse(turn: TurnContext, planned: PlannedSearch):
     count = planned.count_selection
-    topic = await _count_topic(turn, count) if count else None
+    context = normalize_context(turn.clock)
+    if not count:
+        search = await asyncio.to_thread(
+            browse_search,
+            turn.settings,
+            turn.request,
+            planned.state,
+            turn.request_id,
+            context,
+        )
+        if search is None:
+            return _refusal(turn, "browse_unavailable")
+        return await _found(turn, planned, search)
+    topic = await _count_topic(turn, count)
     if isinstance(topic, TurnResponse):
         return topic
-    totals: Counter[bool] = Counter()
-    search = await asyncio.to_thread(
-        browse_search,
+    result = await asyncio.to_thread(
+        browse_count,
         turn.settings,
         turn.request,
-        planned.state,
+        count,
         turn.request_id,
-        normalize_context(turn.clock),
+        context,
         topic,
-        totals if count else None,
+        planned.count_scan,
     )
-    if search is None:
+    if result is None:
         return _refusal(turn, "browse_unavailable")
-    if not count:
-        return await _found(turn, planned, search)
-    if not search.cards and planned.count_answer:
-        return planned.count_answer
-    search.more_relevant = totals[True] > len(search.cards)
-    if planned.count_answer and planned.count_kind != "count":
-        notice = planned.count_answer.message
-    else:
-        notice = _total(totals[True], totals[False], count.basis, count.lang)
-        notice += planned.translation_note
-    return await _found(turn, planned, search, followup_notice=notice)
+    search, answer = result
+    notice = answer + translation_note(count.translation_failed, count.lang)
+    if planned.count_answer:
+        turn.count_fallback = planned.count_answer.model_copy(
+            update={
+                "message": notice,
+                "count_selection": count if search.cards else None,
+            }
+        )
+        if not search.cards:
+            return turn.count_fallback
+    return await _found(
+        turn, planned, search, _count_text(count), followup_notice=notice
+    )
+
+
+def _count_text(count: CountSelection):
+    if not count.scope.topic or not count.forms:
+        return None
+    primary, *alternates = count.forms
+    if needs_translation(primary):
+        return subject_text(count.scope, next(iter(alternates), None), [])
+    return subject_text(count.scope, None, alternates)
 
 
 async def _rank(
@@ -274,7 +301,11 @@ async def _found(
     followup_notice: str | None = None,
 ):
     search = await link_resources(turn.settings, turn.request, search, planned)
-    if text is not None and not planned.exact_ids:
+    if (
+        text is not None
+        and not planned.exact_ids
+        and not planned.count_selection
+    ):
         await _suggest_removals(turn, search, planned.state.topic, text)
     if ranking_query == planned.state.topic:
         ranking_query = None

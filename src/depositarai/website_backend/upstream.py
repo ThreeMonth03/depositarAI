@@ -40,6 +40,7 @@ from depositarai.api.conversation.wire.turn_replies import (
 from depositarai.api.conversation.wire.types import (
     DatasetReply,
     EligibilityReply,
+    downgrade_count,
 )
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import (
@@ -77,6 +78,7 @@ from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
+    COUNT_PAGE_VERSION,
     COUNT_SELECTION_VERSION,
     EARLIER_SEARCHES_VERSION,
     OLDEST_VERSION,
@@ -100,6 +102,7 @@ READ_MARGIN_SECONDS = 3
 _FIRST_VERSIONS = {
     "locale": TURN_LOCALE_VERSION,
     "earlier_searches": EARLIER_SEARCHES_VERSION,
+    "previous_count": COUNT_PAGE_VERSION,
 }
 
 
@@ -276,6 +279,10 @@ def retry_hint(value: str | None):
     return 2
 
 
+def _has_search_words(payload: Mapping[str, Any], texts: Sequence[str]):
+    return any("search_words" in (payload.get(name) or {}) for name in texts)
+
+
 def _downgrade_edit(payload: dict[str, Any], version: int, group: str):
     edit = payload.get("edit") or {}
     if version <= OLDEST_VERSION:
@@ -449,6 +456,7 @@ class Upstream:
         newest = any((payload.get("count_selection"), value.get("period")))
         if not (
             newest
+            or payload.get("previous_count")
             or payload.get("locale")
             or payload.get("earlier_topics")
             or payload.get("earlier_searches")
@@ -457,9 +465,7 @@ class Upstream:
             or edit.get("op") == "restore"
             or group == "place_choice"
             or group.startswith("file_access_")
-            or any(
-                "search_words" in (payload.get(name) or {}) for name in texts
-            )
+            or _has_search_words(payload, texts)
         ):
             return payload
         version = await self._contract()
@@ -470,6 +476,8 @@ class Upstream:
             for name, value in payload.items()
             if version >= _FIRST_VERSIONS.get(name, 0)
         }
+        if version < COUNT_PAGE_VERSION:
+            downgrade_count(old)
         if version >= TURN_LOCALE_VERSION:
             return old
         for name in texts:

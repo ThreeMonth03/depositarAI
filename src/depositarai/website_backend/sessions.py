@@ -269,6 +269,7 @@ class Session:
             ],
             "previous_answer": self.previous_answer,
             "previous_search": self.retrieval_text if found else None,
+            "previous_count": self.current_count,
             "previous_dataset_ids": list(self.previous_dataset_ids),
             "focused_dataset_id": self.focused_dataset_id,
             "record_question": self.record_question,

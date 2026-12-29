@@ -1,6 +1,5 @@
 """Check relations between searches on invented catalogs, without a model."""
 
-from collections import Counter
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -22,7 +21,11 @@ from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
-from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.types import (
+    CountSelection,
+    SearchState,
+    TurnRequest,
+)
 from depositarai.api.retrieval import index, query
 from depositarai.api.retrieval.conditions import (
     executable_conditions,
@@ -347,9 +350,22 @@ def test_opening_a_reference_count_keeps_one_card_per_eligible_owner():
         answer, total = periods.count_catalog(
             SETTINGS, state, topic, "count", 1, "report.csv"
         )
-        page = periods.browse_search(
-            SETTINGS, request, state, "page", None, topic, Counter()
+        page, notice = periods.browse_count(
+            SETTINGS,
+            request,
+            CountSelection(
+                scope=state,
+                forms=[],
+                quoted=[],
+                reference=True,
+                basis="report.csv",
+                lang=1,
+            ),
+            "page",
+            None,
+            topic,
         )
+        assert answer == notice
     assert "2 datasets" in answer
     assert total == len(page.cards) == 2
     assert set(_ids(page)) == {first, third}
@@ -536,8 +552,20 @@ def test_a_restored_record_invalidates_the_count_and_its_page():
         ),
     ):
         assert (
-            periods.browse_search(
-                SETTINGS, request, state, "test", None, topic, Counter()
+            periods.browse_count(
+                SETTINGS,
+                request,
+                CountSelection(
+                    scope=state,
+                    forms=["River"],
+                    quoted=[],
+                    reference=False,
+                    basis="River",
+                    lang=1,
+                ),
+                "test",
+                None,
+                topic,
             )
             is None
         )
@@ -561,9 +589,23 @@ def test_an_unavailable_previous_area_cannot_be_dropped_from_a_count():
         _sealed(catalog),
         patch.object(periods, "area_members", side_effect=ValueError),
     ):
-        args = (SETTINGS, request, state, "test", None)
+        count = CountSelection(
+            scope=state,
+            forms=["river"],
+            quoted=[],
+            reference=False,
+            basis="format CSV",
+            lang=1,
+        )
         assert (
-            periods.browse_search(*args, periods.CountTopic(), Counter())
+            periods.browse_count(
+                SETTINGS,
+                request,
+                count,
+                "test",
+                None,
+                periods.CountTopic(count.forms),
+            )
             is None
         )
     with (

@@ -126,6 +126,7 @@ from .wire.types import (
     EligibilityCheck,
     EligibilityReply,
     TurnRequest,
+    downgrade_count,
 )
 
 _Payload = TypeVar(
@@ -170,11 +171,17 @@ def _downgrade_offers(search: dict[str, Any], version: int):
             ]
 
 
-def _downgrade_turn(data: dict[str, Any], version: int):
+def _downgrade_selection(data: dict[str, Any], version: int):
     if version < COUNT_SELECTION_VERSION or (
         version < COUNT_PAGE_VERSION and data.get("search")
     ):
         data.pop("count_selection", None)
+    elif version < COUNT_PAGE_VERSION:
+        downgrade_count(data)
+
+
+def _downgrade_turn(data: dict[str, Any], version: int):
+    _downgrade_selection(data, version)
     search = data.get("search") or {}
     _downgrade_offers(search, version)
     if version < RESULT_NOTE_VERSION:

@@ -1352,6 +1352,214 @@ class CatalogQuestions(unittest.TestCase):
             tuple(card.dataset_id for card in page.search.cards),
         )
 
+    def test_group_and_page_share_the_later_catalog_read(self):
+        self.backend.plan = {"kind": "top_publisher"}
+        for row, name in zip(
+            self.rows, ("East",) * 3 + ("West",) * 2, strict=True
+        ):
+            row["publisher"] = [name]
+        removed = self.bundle.documents[0]["dataset_id"]
+        with patch(
+            f"{BROWSE}.withdrawals",
+            side_effect=[SimpleNamespace(ids=set())] * 2
+            + [SimpleNamespace(ids={removed})] * 6,
+        ):
+            page = self.run_turn(
+                query="Which publisher has the most datasets?"
+            )
+        self.assertEqual(4, len(page.search.cards))
+        self.assertFalse(page.search.more_relevant)
+        self.assertIn("4 datasets", answer(page))
+        self.assertIn("East, West (2 each)", answer(page))
+
+    def test_last_match_withdrawn_before_listing(self):
+        self._titles(["water"])
+        self.backend.plan = {"kind": "count", "topic": "water"}
+        removed = self.bundle.documents[0]["dataset_id"]
+        with patch(
+            f"{BROWSE}.withdrawals",
+            side_effect=[SimpleNamespace(ids=set())] * 2
+            + [SimpleNamespace(ids={removed})] * 6,
+        ):
+            page = self.run_turn(query="How many water datasets?")
+        self.assertIsNone(page.search)
+        self.assertIsNone(page.count_selection)
+        self.assertIn("No dataset matches", answer(page))
+
+    def test_one_scan_for_the_group_and_cards(self):
+        from depositarai.api.conversation.execute import periods
+
+        with patch.object(
+            periods, "_candidates", wraps=periods._candidates
+        ) as scan:
+            page = self.ask("Which years are covered?", "years")
+        self.assertIn("2020", answer(page))
+        scan.assert_called_once()
+
+    def test_group_and_failed_translation_survive_repeat_and_restore(self):
+        self._titles(["water"] * 5)
+        self.backend.fail = "conversation_translate"
+        for row in self.rows:
+            row["publisher"] = ["East"]
+        for kind, query, locale in (
+            (
+                "top_publisher",
+                "Which publisher has the most water data?",
+                "en",
+            ),
+            ("years", "Which years cover water datasets?", "zh-TW"),
+        ):
+            with self.subTest(kind=kind):
+                page = self.ask(query, kind, "water", locale=locale)
+                self.expand_count(page)
+                saved = TurnResponse.model_validate_json(
+                    page.model_dump_json()
+                )
+                self.rows[0]["temporal"] = {"start": "2018", "end": "2018"}
+                self.rows[0]["publisher"] = ["West"]
+                restored = ConditionEditRequest(
+                    state=SearchState(topic="rain"),
+                    edit={"op": "restore", "state": saved.state},
+                    count_selection=saved.count_selection,
+                )
+                reply = asyncio.run(self.engine.turn(restored, "restore"))
+                self.assertIn(
+                    "East (4)" if kind == "top_publisher" else "2018",
+                    answer(reply),
+                )
+                self.assertIn(
+                    "only they were counted" if locale == "en" else "無法翻譯",
+                    answer(reply),
+                )
+
+    def test_filter_after_count_keeps_the_index_translation(self):
+        from depositarai.website_backend.sessions import Session, Sessions
+        from depositarai.website_backend.turn import _settle
+        from depositarai.website_backend.user_turn import (
+            upstream_turn,
+            user_turn,
+        )
+
+        self._titles(["water quality", "水質"])
+        self.backend.translation = {"topic_zh": "水質"}
+        self.backend.plan = {"kind": "new_search", "topic": "water quality"}
+        session = Session(expires=1)
+        initial = TurnRequest(query="water quality")
+        _settle(session, self.run_turn(query=initial.query), initial)
+        question = TurnRequest(query="How many of these?", state=session.state)
+        count = self.ask(question.query, state=session.state)
+        _settle(session, count, question)
+        edit = upstream_turn(
+            user_turn(
+                {
+                    "version": 2,
+                    "edit": {
+                        "op": "add",
+                        "value": {
+                            "group": "formats_include",
+                            "values": ["PDF"],
+                            "mode": "any",
+                        },
+                    },
+                }
+            ),
+            session,
+            Sessions(),
+            {"reference_time": "2026-01-01T00:00:00Z", "timezone": "UTC"},
+        )
+        self.backend.calls.clear()
+        asyncio.run(self.engine.turn(edit, "filter"))
+        retrieval = next(
+            p for op, p, _ in self.backend.calls if op == "retrieve"
+        )
+        self.assertEqual("water quality", retrieval["query"])
+        self.assertEqual(["水質"], retrieval["alternates"])
+
+    def follow_count(self, page, query, role="include"):
+        from depositarai.website_backend.sessions import Session
+        from depositarai.website_backend.turn import _settle
+
+        session = Session(expires=1)
+        _settle(session, page, TurnRequest(query="How many datasets?"))
+        self.backend.plan = {"kind": "count", "roles": {"1": role}}
+        request = TurnRequest(
+            query=query, state=session.state, **session.previous_turn()
+        )
+        return asyncio.run(self.engine.turn(request, "follow"))
+
+    def test_second_count_replaces_only_the_counted_field(self):
+        self._titles(["water"] * 5)
+        self.rows[0]["temporal"] = {"start": "2021", "end": "2021"}
+        self.rows[0]["licence"] = ["cc-by-sa"]
+        for row in self.rows[1:]:
+            row["licence"] = ["cc-by"]
+        for doc, row, name in zip(
+            self.bundle.documents,
+            self.rows,
+            ("East",) * 3 + ("West",) * 2,
+            strict=True,
+        ):
+            row["publisher"] = [name]
+            doc["organization_id"] = name.lower()
+        self.engine.search.facets.bundle = replace(self.bundle)
+        state = SearchState(topic="water", place="county:67000")
+        for first, second, role, total in (
+            ("have PDF", "have CSV", "only", 1),
+            ("in 2020", "in 2021", "include", 1),
+            ("published by East", "published by West", "only", 2),
+            ("have CC BY", "have CC BY-SA", "only", 1),
+            ("in Taipei", "in Tainan", "include", 4),
+        ):
+            with self.subTest(first=first):
+                page = self.ask(
+                    f"How many of these {first}?",
+                    roles={"1": "include"},
+                    state=SearchState(topic="water")
+                    if first == "in Taipei"
+                    else state,
+                )
+                reply = self.follow_count(
+                    page, f"How many of these {second}?", role
+                )
+                self.assertIsNotNone(reply.search, answer(reply))
+                self.assertEqual(total, len(reply.search.cards), answer(reply))
+                self.assertEqual("county:67000", reply.state.place)
+        both = self.follow_count(
+            self.ask(
+                "How many have PDF?", state=state, roles={"1": "include"}
+            ),
+            "How many also have CSV?",
+            "also",
+        )
+        self.assertIn("No dataset matches", answer(both))
+
+    def test_count_does_not_replace_a_filter_set_before_the_counts(self):
+        self._titles(["water"] * 5)
+        state = SearchState.model_validate(
+            {"topic": "water", "formats": {"include": ["PDF"]}}
+        )
+        page = self.ask(
+            "How many are in Tainan?", state=state, roles={"1": "include"}
+        )
+        reply = self.follow_count(page, "How many have CSV?", "only")
+        self.assertIn("No dataset matches", answer(reply))
+        self.assertIn("format PDF", answer(reply))
+        self.assertIn("format CSV", answer(reply))
+
+    def test_of_them_reuses_the_quoted_subject_and_its_forms(self):
+        self._titles(["water quality", "water ... quality", "水質"])
+        page = self.ask(
+            'How many "water quality" datasets?', topic="water quality"
+        )
+        self.assertIn("1 dataset matches", answer(page))
+        self.backend.translation = {"topic_zh": "水質"}
+        reply = self.follow_count(page, "How many of them are from Taipei?")
+        self.assertIn("No dataset matches", answer(reply))
+        self.assertIn("exact phrase", answer(reply))
+        other = self.follow_count(page, "How many of them are in Tainan?")
+        self.assertIn("1 dataset matches", answer(other))
+        self.assertNotIn("水質", answer(other))
+
     def test_page_and_total_share_the_later_catalog_read(self):
         self.backend.plan = {"kind": "count"}
         withdrawn = self.bundle.documents[0]["dataset_id"]

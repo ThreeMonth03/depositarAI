@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field as data_field
 from itertools import pairwise
+from typing import TYPE_CHECKING
 
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.stages import (
@@ -36,6 +37,9 @@ from .wire.public_replies import MESSAGES
 from .wire.turn_plan import TurnPlan
 from .wire.turn_replies import TurnResponse
 from .wire.types import CountSelection, SearchState
+
+if TYPE_CHECKING:
+    from .execute.periods import CountScan
 
 MAX_NOTICES = 4
 _YEARS = MIN_CONDITION_YEAR, MAX_CONDITION_YEAR
@@ -72,8 +76,7 @@ class PlannedSearch:
     count_selection: CountSelection | None = None
     # A new question has a full answer. An edit only has the selection.
     count_answer: TurnResponse | None = None
-    count_kind: str = "count"
-    translation_note: str = ""
+    count_scan: "CountScan | None" = None
 
     state: SearchState = data_field(init=False)
 

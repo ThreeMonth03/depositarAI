@@ -21,6 +21,7 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.retrieval.schemas import DatasetId as DatasetId
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel
+from depositarai.catalog.choices import CatalogField
 from depositarai.catalog.query import (
     DEFAULT_TOP_K,
     MAX_QUERY_CHARS,
@@ -154,6 +155,10 @@ class SearchState(CatalogConditions):
         return checked_query(value) if value else value
 
 
+CountKind = Literal["count", "top_publisher", "years"]
+CountField = Literal["time", "place", "formats", "extensions", CatalogField]
+
+
 class CountSelection(StrictModel):
     """The resolved criteria of a count, without its old total or rows."""
 
@@ -163,6 +168,35 @@ class CountSelection(StrictModel):
     quoted: list[str]
     basis: str
     lang: Annotated[int, Field(ge=0, le=1)]
+    kind: CountKind = Field(
+        default="count", exclude_if=lambda value: value == "count"
+    )
+    translation_failed: bool = Field(
+        default=False, exclude_if=lambda value: not value
+    )
+    added_fields: list[CountField] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+
+
+def translation_note(failed: bool, lang: int):
+    if not failed:
+        return ""
+    return (
+        "這次無法翻譯，只計算你寫的詞。",
+        " Your words couldn't be translated this time, so only they"
+        " were counted.",
+    )[lang]
+
+
+def downgrade_count(data: dict[str, Any]):
+    """Remove count-page details for a contract 39 reader."""
+    if count := data.get("count_selection"):
+        data["count_selection"] = {
+            name: value
+            for name, value in count.items()
+            if name not in {"kind", "translation_failed", "added_fields"}
+        }
 
 
 class ConditionChanges(StrictModel):
@@ -285,6 +319,7 @@ class TurnRequest(StrictModel):
     context: QueryContext | None = None
     top_k: int = Field(default=DEFAULT_TOP_K, ge=1, le=MAX_TOP_K)
     previous_search: RetrievalText | None = OMITTED
+    previous_count: CountSelection | None = OMITTED
     previous_dataset_ids: list[DatasetId] = Field(
         default_factory=list,
         max_length=MAX_TOP_K,
@@ -304,6 +339,8 @@ class TurnRequest(StrictModel):
 
     @model_validator(mode="after")
     def override_requires_initial_search(self):
+        if self.previous_count and self.previous_count.scope != self.state:
+            raise ValueError("previous count needs its saved search")
         earlier = self.earlier_topics or self.earlier_searches
         if earlier and not self.state.has_search:
             raise ValueError("earlier searches require a current search")

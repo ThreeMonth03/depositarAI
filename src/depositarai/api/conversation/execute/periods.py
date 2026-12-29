@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import cached_property
 from heapq import nlargest
-from typing import Any
+from typing import Any, NamedTuple
 
 from depositarai.api.conversation import (
     catalog_answers,
@@ -28,6 +28,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.types import (
+    CountSelection,
     SearchState,
     TurnRequest,
 )
@@ -587,6 +588,23 @@ class CountTopic:
         return not self.forms or mentions_topic(doc, self.patterns)
 
 
+@dataclass(frozen=True)
+class CountScan:
+    """The answer and its first page from one catalog and withdrawal set."""
+
+    answer: str
+    confirmed: int
+    identifiers: list[str]
+    manifest: str
+    excluded: frozenset[str]
+
+
+class CountSummary(NamedTuple):
+    kind: str
+    lang: int
+    basis: str
+
+
 def count_catalog(
     settings: Settings,
     state: SearchState,
@@ -598,19 +616,42 @@ def count_catalog(
     within: SearchState | None = None,
 ):
     """Count the whole catalog. `basis` names what was counted."""
+    scan = scan_count(
+        settings, state, topic, CountSummary(kind, lang, basis), within=within
+    )
+    return scan.answer, scan.confirmed
+
+
+def scan_count(
+    settings: Settings,
+    state: SearchState,
+    topic: CountTopic,
+    summary: CountSummary,
+    *,
+    within: SearchState | None = None,
+    limit: int = 0,
+):
+    kind, lang, basis = summary
     selection = _browse_selection(settings, as_browse(state), within)
     if selection is None or selection[1].missing:
         raise EligibilityError("count conditions unavailable")
     bundle, _, excluded, groups = selection
-    if kind == "count" and not (groups or topic.forms or topic.reference_ids):
+    if (
+        not limit
+        and kind == "count"
+        and not (groups or topic.forms or topic.reference_ids)
+    ):
         count = len(bundle.documents) - len(bundle.by_id.keys() & excluded)
         answer = _total(count, 0, basis, lang)
+        ids = []
     else:
         candidates = _candidates(bundle, excluded, groups, topic)
-        answer, count = _summarize_count(bundle, candidates, kind, lang, basis)
+        answer, count, ids = _summarize_count(
+            bundle, candidates, kind, lang, basis, limit
+        )
     if withdrawals(settings).ids != excluded:
         raise EligibilityError("withdrawals changed during count")
-    return answer, count
+    return CountScan(answer, count, ids, bundle.manifest_sha256, excluded)
 
 
 def _summarize_count(
@@ -619,20 +660,53 @@ def _summarize_count(
     kind: str,
     lang: int,
     basis: str,
+    limit: int,
 ):
-    rows = []
-    unknown = 0
-    for match, doc in candidates:
-        if match:
-            rows.append(bundle.condition_metadata[doc["dataset_id"]])
-        else:
-            unknown += 1
-    answer = _total(len(rows), unknown, basis, lang)
+    totals: Counter[bool] = Counter()
+    rows: list[Mapping[str, Any]] = []
+    matches = _confirmed(bundle, candidates, totals, rows, kind)
+    ids = _newest(matches, limit) if limit else []
+    if not limit:
+        for _ in matches:
+            pass
+    answer = _total(totals[True], totals[False], basis, lang)
     if rows and kind == "top_publisher":
         answer += ("", " ")[lang] + _publishers(rows, lang)
     elif rows and kind == "years":
         answer += ("", " ")[lang] + _years(rows, lang)
-    return answer, len(rows)
+    return answer, totals[True], ids
+
+
+def _confirmed(
+    bundle: CatalogBundle,
+    candidates: Iterable[tuple[bool, Mapping[str, Any]]],
+    totals: Counter[bool],
+    rows: list[Mapping[str, Any]],
+    kind: str,
+):
+    trace = current_trace.get()
+    target = trace.explanation if trace else None
+    for match, doc in candidates:
+        key = doc["dataset_id"]
+        if target and key == target.dataset_id:
+            target.counted = match
+        totals[match] += 1
+        if match:
+            if kind != "count":
+                rows.append(bundle.condition_metadata[key])
+            yield match, doc
+
+
+def _newest(candidates: Iterable[tuple[bool, Mapping[str, Any]]], limit: int):
+    def priority(item: tuple[bool, Mapping[str, Any]]):
+        matched, row = item
+        updated = catalog_time(row["metadata_modified"]) or _OLDEST
+        return matched, updated, row["dataset_id"]
+
+    return [
+        row["dataset_id"]
+        for _, row in nlargest(limit, candidates, key=priority)
+    ]
 
 
 def browse_search(
@@ -641,8 +715,6 @@ def browse_search(
     state: SearchState,
     request_id: str,
     context: dict[str, str] | None,
-    topic: CountTopic | None = None,
-    totals: Counter[bool] | None = None,
 ):
     """Select matches first, then unconfirmed rows, newest in each group."""
     selection = _browse_selection(settings, state)
@@ -651,45 +723,60 @@ def browse_search(
     bundle, filters, excluded, groups = selection
     # Never turn a failed only filter into a list of the entire catalog.
     failed = filters.missing and not groups
-    if topic and filters.missing:
-        return None
-    candidates = () if failed else _candidates(bundle, excluded, groups, topic)
-
-    if totals is not None:
-        candidates = _confirmed(candidates, totals)
-
-    def priority(item: tuple[bool, Mapping[str, Any]]):
-        matched, row = item
-        updated = catalog_time(row["metadata_modified"]) or _OLDEST
-        return matched, updated, row["dataset_id"]
-
-    newest = nlargest(request.top_k, candidates, key=priority)
-    identifiers = [row["dataset_id"] for _, row in newest]
-    page = _selected_search(
+    candidates = () if failed else _candidates(bundle, excluded, groups)
+    return _selected_search(
         settings,
         bundle,
-        identifiers,
+        _newest(candidates, request.top_k),
         request_id,
         context,
         filters,
     )
-    if topic and withdrawals(settings).ids != excluded:
-        return None
-    return page
 
 
-def _confirmed(
-    candidates: Iterable[tuple[bool, Mapping[str, Any]]],
-    totals: Counter[bool],
+def browse_count(
+    settings: Settings,
+    request: TurnRequest | ConditionEditRequest,
+    count: CountSelection,
+    request_id: str,
+    context: dict[str, str] | None,
+    topic: CountTopic,
+    scan: CountScan | None = None,
 ):
-    trace = current_trace.get()
-    target = trace.explanation if trace else None
-    for match, row in candidates:
-        if target and row["dataset_id"] == target.dataset_id:
-            target.counted = match
-        totals[match] += 1
-        if match:
-            yield match, row
+    """Reuse the first scan unless the catalog or withdrawals changed."""
+    selection = _browse_selection(settings, count.scope)
+    if selection is None or selection[1].missing:
+        return None
+    bundle, filters, excluded, groups = selection
+    if (
+        not scan
+        or scan.manifest != bundle.manifest_sha256
+        or scan.excluded != excluded
+    ):
+        candidates = _candidates(bundle, excluded, groups, topic)
+        answer, confirmed, ids = _summarize_count(
+            bundle,
+            candidates,
+            count.kind,
+            count.lang,
+            count.basis,
+            request.top_k,
+        )
+        scan = CountScan(
+            answer, confirmed, ids, bundle.manifest_sha256, excluded
+        )
+    page = _selected_search(
+        settings,
+        bundle,
+        scan.identifiers,
+        request_id,
+        context,
+        filters,
+    )
+    if page is None or withdrawals(settings).ids != excluded:
+        return None
+    page.more_relevant = scan.confirmed > len(page.cards)
+    return page, scan.answer
 
 
 def _candidates(
