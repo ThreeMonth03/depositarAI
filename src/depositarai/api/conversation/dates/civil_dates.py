@@ -187,6 +187,9 @@ _SHARED_YEAR_MONTH = re.compile(
     rf"\s*(?:到|至|~|〜|–|—)\s*(?P<month>{_NUMBER})\s*月"
     rf"(?:\s*(?P<day>{_NUMBER})\s*[日號号])?"
 )
+_SHARED_MONTH_DAY = re.compile(
+    rf"\s*(?:到|至|~|〜|–|—|-)\s*(?P<day>{_NUMBER})\s*[日號号]"
+)
 _YEAR_TEXT = rf"(?:{_ERA}\s*)?{_NUMBER}\s*年"
 _LUNAR_MONTH = rf"(?:(?:閏|闰)\s*)?(?:正|冬|臘|腊|{_NUMBER})\s*月"
 _LUNAR_DAY = (
@@ -254,7 +257,7 @@ def _date_end(query: str, match: re.Match[str]):
     # In 2024年1月至3月,2025年 the 3月 already belongs to 2024.
     at = match.end()
     if match["month"] or _dated_iso(match):
-        end = _SHARED_YEAR_MONTH.match(query, at)
+        end = _shared_end(query, match)
     elif match["year"] and not match["leading_month"]:
         end = _COMPACT_MONTH_RANGE.match(query, at)
     else:
@@ -590,14 +593,29 @@ def _month_bounds(year: int, first: int, last: int):
     return start, end
 
 
-def _shared_month_range(query: str, match: re.Match[str], year: int):
-    """Use the written year for an end month that shares the start year."""
+def _shared_end(query: str, match: re.Match[str]):
+    """Find an end that leaves out the year, or the year and the month."""
     end = _SHARED_YEAR_MONTH.match(query, match.end())
+    if end is None and match["day"]:
+        end = _SHARED_MONTH_DAY.match(query, match.end())
+    return end
+
+
+def _shared_end_value(match: re.Match[str], end: re.Match[str], year: int):
+    if end.re is _SHARED_YEAR_MONTH:
+        return _civil_value(end, year)
+    month = _civil_value(match, year)[:7]
+    return f"{month}-{number(end['day']):02d}"
+
+
+def _shared_month_range(query: str, match: re.Match[str], year: int):
+    """Use the written year and month for an end that leaves them out."""
+    end = _shared_end(query, match)
     if not end:
         return None
     try:
         start, _, precision = date_bounds(_civil_value(match, year))
-        last = date_bounds(_civil_value(end, year))[1]
+        last = date_bounds(_shared_end_value(match, end, year))[1]
     except ValueError:
         return None
     if precision in {"month", "day"} and start <= last:
@@ -682,10 +700,11 @@ def stated_date_literals(query: str):
         except ValueError:
             continue
         if (match["month"] or _dated_iso(match)) and (
-            end := _SHARED_YEAR_MONTH.match(query, match.end())
+            end := _shared_end(query, match)
         ):
+            value = _shared_end_value(match, end, year)
             try:
-                yield end.span(), date_bounds(_civil_value(end, year))[:2]
+                yield end.span(), date_bounds(value)[:2]
             except ValueError:
                 continue
 
