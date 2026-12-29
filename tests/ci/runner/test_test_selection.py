@@ -15,7 +15,7 @@ import pytest
 
 from conftest import docker_suites
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.runner import ci_image_run, ci_job
+from scripts.ci.runner import ci_image_run, ci_job, unittest_proof
 from tests.integration.documents import fixtures
 
 ROOT = repository_root()
@@ -269,7 +269,7 @@ def test_every_test_file_belongs_to_one_job(checkout):
     assert selected == Counter(files - in_image)
 
 
-def test_the_redis_job_loads_every_file_of_its_folder():
+def test_the_redis_job_loads_every_file_of_its_folder(monkeypatch):
     name = "tests.website_backend.shared_sessions.real_redis"
     assert name in IN_IMAGE
 
@@ -280,7 +280,8 @@ def test_the_redis_job_loads_every_file_of_its_folder():
             else:
                 yield type(test).__module__
 
-    loaded = unittest.defaultTestLoader.loadTestsFromName(name)
+    monkeypatch.chdir(ROOT)
+    loaded = unittest_proof.load(name)
     files = (ROOT / name.replace(".", "/")).glob("test_*.py")
     assert set(modules(loaded)) == {f"{name}.{file.stem}" for file in files}
 
