@@ -71,8 +71,8 @@ from tests.deployment.k3s.chart.render import (
     assert_restricted,
     validate,
 )
-from tests.deployment.k3s.test_settings import _png
 from tests.support.handbook import commands_under
+from tests.support.png import make_png
 
 EXAMPLE = DEPLOY / "k3s/my-site/site.yaml"
 [REFRESH] = re.findall("^refresh: .*", EXAMPLE.read_text(), re.M)
@@ -1169,7 +1169,7 @@ def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
     values["images"]["frontMachineListener"] = RELEASE["images"][
         "frontMachineListener"
     ]
-    file.with_name("mark.png").write_bytes(_png(192, bytes(193 * 192)))
+    file.with_name("mark.png").write_bytes(make_png(192, bytes(193 * 192)))
     values["page"]["logo"] = "mark.png"
     file.write_text(yaml.safe_dump(values))
     runner = release.Release("depositarai", "depositarai", "")
