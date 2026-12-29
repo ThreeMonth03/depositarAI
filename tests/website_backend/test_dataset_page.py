@@ -123,7 +123,7 @@ def test_a_complete_description(site):
     assert {(state, spoken) for state, _, spoken in found.values()} == {
         ("stated", "已填")
     }
-    assert found["時間"][1] == "資料記錄 2021-01-04 到 2023-12-25"
+    assert found["時間"][1] == "資料期間：2021-01-04 到 2023-12-25"
     assert found["授權"][1] == "CC BY 4.0"
     assert found["關鍵字"][1].endswith("等 5 個")
     # Two files have the same columns, and nobody has read the picture.

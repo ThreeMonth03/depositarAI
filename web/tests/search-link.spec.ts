@@ -13,8 +13,14 @@ import {
   searchEnded,
   submitWithEnter,
 } from "./ask";
-import { conditions, fixture, reply, results } from "./english-fixture";
-import { sendAccess } from "./fixture-replies";
+import {
+  conditions,
+  fixture,
+  reply,
+  results,
+  sampleCards,
+} from "./english-fixture";
+import { sendAccess, sendOverview } from "./fixture-replies";
 
 test("a shared question stays in the fragment and leaves the language", () => {
   const origin = "https://example.test";
@@ -82,7 +88,9 @@ test("a search that failed in part links to the typed words", () => {
     leftOut: [],
   });
   const edited = { ...message, editedFilters: true };
-  expect(searchLink(edited, degraded)?.leftOut).not.toEqual([]);
+  const link = searchLink(edited, degraded);
+  expect(link?.text).toBeTruthy();
+  expect(link?.leftOut).not.toEqual([]);
 });
 
 const texts = {
@@ -268,11 +276,15 @@ test("the page shows the link if the browser refuses to copy it", async ({
     navigator.clipboard.writeText = () =>
       Promise.reject(new DOMException("refused", "NotAllowedError"));
   });
-  await fixture(page, (route) => reply(route));
+  const publisher = { mode: "any" as const, include: ["Example"], exclude: [] };
+  await fixture(page, (route) =>
+    reply(route, results({ applied_conditions: { ...conditions, publisher } })),
+  );
   await page.goto("/");
   await submitWithEnter(page, "河川水質");
   const menu = await openDownloads(page);
   await menu.getByRole("button", { name: texts["zh-TW"].copy }).press("Enter");
+  await expect(menu.getByText("這個問題未包含")).toContainText("Example");
   const link = page.getByRole("textbox", { name: texts["zh-TW"].byHand });
   await expect(link).toBeFocused();
   await expect(link).toHaveValue(
@@ -283,6 +295,60 @@ test("the page shows the link if the browser refuses to copy it", async ({
       field.value.slice(field.selectionStart!, field.selectionEnd!),
     ),
   ).toBe(await link.inputValue());
+});
+
+test("a late answer to one copy says nothing about the next", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const first = Promise.withResolvers<undefined>();
+    let isFirst = true;
+    navigator.clipboard.writeText = () => {
+      if (!isFirst)
+        return Promise.reject(new DOMException("refused", "NotAllowedError"));
+      isFirst = false;
+      return first.promise;
+    };
+    addEventListener("copy-ends", () => {
+      first.resolve(undefined);
+    });
+  });
+  await fixture(page, (route) =>
+    reply(route, results({ cards: sampleCards(2) })),
+  );
+  await page.route("**/api/overview", (route) =>
+    sendOverview(route, {
+      version: 1,
+      overview: {
+        status: "ok",
+        sentences: [{ text: "Rivers.", sources: [1] }],
+      },
+    }),
+  );
+  await page.goto("/?lang=en");
+  await submitWithEnter(page, "rain");
+  await expect(page.locator(".overview")).toContainText("Rivers.");
+  const menu = await openDownloads(page);
+  await menu.getByRole("button", { name: texts.en.copy }).press("Enter");
+  await menu.getByRole("button", { name: "Copy summary" }).press("Enter");
+  const byHand = menu.getByRole("textbox");
+  await expect(byHand).toHaveValue(/Rivers/);
+  await page.evaluate(() => dispatchEvent(new Event("copy-ends")));
+  await expect(byHand).toHaveValue(/Rivers/);
+  await expect(menu.locator('[aria-live="polite"]')).toBeEmpty();
+});
+
+test("the menu of a search without results stays on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page, (route) =>
+    reply(route, results({ cards: [], relevant_count: 0 })),
+  );
+  await page.goto("/");
+  await submitWithEnter(page, "河川水質");
+  const menu = await openDownloads(page);
+  await expect(menu).toBeInViewport({ ratio: 1 });
 });
 
 for (const way of ["by itself", "by hand"] as const)

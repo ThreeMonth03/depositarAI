@@ -122,9 +122,9 @@ test.describe("on a touch screen", () => {
     await arrive();
     expect(await top()).toBe(before);
     // The room for a finger around the source is no hidden line.
-    await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(
-      0,
-    );
+    await expect(
+      page.getByRole("button", { name: "Show full summary" }),
+    ).toHaveCount(0);
     await card.evaluate((element) => element.scrollIntoView());
     const read = await top();
     await expect(page.locator(".overview")).toHaveAttribute(
@@ -148,7 +148,7 @@ const longSummaries = {
   en: {
     path: "/?lang=en",
     panel: "AI summary",
-    expand: "Show more",
+    expand: "Show full summary",
     texts: [
       "These may only partly match your request: “臺灣颱風路徑觀測資料” contains the hourly position and strength of each typhoon centre, with the observation method and notes about missing values (2020–2025, CSV).",
       "“Typhoon track records” covers the direction and speed of each storm before and after landfall, and explains the time standard and the columns of every year (2018–2024, CSV, PDF).",

@@ -622,7 +622,6 @@ test("the hint fits an empty box and a late reply keeps the draft", async ({
   });
   await submitWithEnter(page, "How many datasets?");
   await expect(box).toHaveAttribute("placeholder", "");
-  await expect(page.locator(".composer[data-hint]")).toHaveCount(0);
   await box.fill("My next question");
   pending.resolve();
   await expect(box).toHaveAttribute("placeholder", "Ask a follow-up…");

@@ -208,7 +208,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await page.goto("/");
     await submit(page, descriptionQuery);
     await expect(page.locator(".result-total")).toContainText("2 筆相關資料");
-    await page.getByRole("button", { name: "看另外 3 筆可能相關的" }).click();
+    await page.getByRole("button", { name: "看更多", exact: true }).click();
     const toggles = page.getByRole("button", { name: /^詳細資料：/ });
     await expect(toggles).toHaveCount(5);
     await toggles.first().press("Enter");
@@ -238,7 +238,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await page.clock.install();
     await page.goto("/");
     await submit(page, "颱風路徑");
-    await page.getByRole("button", { name: "看另外 3 筆可能相關的" }).click();
+    await page.getByRole("button", { name: "看更多", exact: true }).click();
     const followUp = "改找水庫水位 CSV 資料";
     let release = () => {};
     const hold = new Promise<void>((resolve) => {
@@ -930,7 +930,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ),
       ).toBeLessThan(6);
       const weak = results.getByRole("button", {
-        name: "看另外 3 筆可能相關的",
+        name: "看更多",
       });
       const weakBox = (await weak.boundingBox())!;
       const resultsBox = (await results.boundingBox())!;
@@ -1176,7 +1176,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       );
       await expect(results.locator(".result-card:visible")).toHaveCount(2);
       await expect(
-        results.getByRole("button", { name: "看另外 3 筆可能相關的" }),
+        results.getByRole("button", { name: "看更多", exact: true }),
       ).toBeVisible();
       await expect(results.locator(".conditions")).toHaveCount(1);
       const applied = results.getByRole("group", { name: "這次的搜尋條件" });

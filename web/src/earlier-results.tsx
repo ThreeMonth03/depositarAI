@@ -167,7 +167,7 @@ export function EarlierResults({
         }}
       >
         <summary className="text-action">
-          {m.previousResults(count ?? "")}
+          {m.previousResults(count)}
           <span className="disclosure-caret" aria-hidden="true">
             ▾
           </span>

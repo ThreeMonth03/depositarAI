@@ -327,7 +327,7 @@ class _Page:
             return self.of(_FOUND[item.source]) + words + end
         if words or item.state == "stated":
             # Beside the date of the last update, "time" alone is not clear.
-            covers = self.say("資料記錄 ", "The data covers ")
+            covers = self.say("資料期間：", "Period of the data: ")
             return covers + words if words and key == "time" else words
         start = self.say("沒有填。", "Not given. ")
         if item.state == "unreadable":

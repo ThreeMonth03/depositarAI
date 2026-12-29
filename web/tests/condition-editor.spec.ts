@@ -10,6 +10,7 @@ import { activeAlert, anonymousAccess, pauseClock } from "./access-fixture";
 import {
   composerReady,
   openDetails,
+  openRest,
   pressEnter,
   submit,
   submitWithEnter,
@@ -621,7 +622,7 @@ test("a different follow-up keeps the earlier search results available", async (
   await expect(cards).toHaveCount(10);
   await expect(cards.first()).toBeVisible();
 
-  await page.getByRole("button", { name: "看更多結果" }).click();
+  await (await openRest(page)).click();
   await expect(page.getByText("已載入更多結果", { exact: true })).toBeVisible();
   await expect(summary).toHaveText(caption);
   await expect(cards.first()).toBeVisible();
@@ -1382,7 +1383,7 @@ for (const [locale, name, open, chip, possible, missing, messages] of [
     "授權",
     "開放（可商用） 3 筆",
     "修改條件：授權 開放（可商用）",
-    "看另外 1 筆，不確定是否符合",
+    "看更多",
     "資料沒有標示授權。",
     ["不限授權", "也要可以商用的"],
   ],
@@ -1391,7 +1392,7 @@ for (const [locale, name, open, chip, possible, missing, messages] of [
     "Licence",
     "Open (commercial use allowed) 3 results",
     "Edit filter: Licence Open (commercial use allowed)",
-    "Show 1 more that may not match",
+    "Show more",
     "No licence is listed.",
     ["any license is fine", "only what I may use commercially"],
   ],

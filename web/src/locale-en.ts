@@ -34,20 +34,6 @@ function noticePeriod(value: string) {
   return start === end ? start : `${start}–${end}`;
 }
 
-function foldedGroups(unconfirmed: number, weaker: number, overlap: number) {
-  const others = unconfirmed - overlap;
-  const noun = (count: number) => (count === 1 ? "dataset" : "datasets");
-  const unsure = "that may not match";
-  const group = `${String(weaker)} less relevant ${noun(weaker)}`;
-  if (others) {
-    const pending = `${String(others)} ${noun(others)} ${unsure}`;
-    return weaker ? `${pending} and ${group}` : pending;
-  }
-  return overlap === weaker
-    ? `${group} ${unsure}`
-    : `${group}, ${String(overlap)} of which may not match`;
-}
-
 /** "Added CSV", but "Added: Excludes ZIP", which is no name. */
 const named = (label: string) =>
   /\b(?:Excludes|From|Has|Lists|Through)\b/.test(label)
@@ -243,7 +229,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     column: "Source: Column names",
     excerpt: "Source: File excerpt",
   },
-  overviewExpand: "Show more",
+  overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
   overviewRequest: "Generate AI summary",
   whereToLook: "Where to look",
@@ -371,13 +357,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   yearsInNames: "Years in file names",
   namesMention: (years: string) => `File names mention ${years}`,
   inferredLanguage: (label: string) => `${label} (inferred)`,
-  showMore: (count, unconfirmed) =>
-    `Show ${String(count)} more` +
-    (unconfirmed === count
-      ? " that may not match"
-      : unconfirmed
-        ? `, ${String(unconfirmed)} of which may not match`
-        : " that may be related"),
+  showMore: "Show more",
   conditionsNotConfirmed: "Conditions not confirmed",
   areaNotConfirmed: "Not clear whether they cover this area",
   exportUnavailable: "These results aren’t available for download.",
@@ -588,8 +568,6 @@ const en = (site: string, siteTitle: string): Messages => ({
     count === 1 ? "good match" : "good matches",
   resultCountConfirmed: (count: number) =>
     count === 1 ? "dataset matches" : "datasets match",
-  firstResults: (count: number) =>
-    count === 1 ? "First dataset" : `First ${String(count)} datasets`,
   noCloseMatch: (count) =>
     count === 1
       ? "No exact match. This one comes close:"
@@ -600,11 +578,6 @@ const en = (site: string, siteTitle: string): Messages => ({
       : `These ${String(count)} match your filters, but are further from your topic.`,
   closestCount: (count) =>
     `${String(count)} ${count === 1 ? "comes" : "come"} close`,
-  andMoreResults: (count, unconfirmed, overlap) =>
-    ", plus " +
-    (unconfirmed
-      ? foldedGroups(unconfirmed, count, overlap)
-      : `${String(count)} that may be related`),
   uncertainEmpty: (count?: number) => {
     const candidates = count
       ? `${String(count)} ${count === 1 ? "dataset" : "datasets"}`
@@ -815,7 +788,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory: `This message didn’t change the search. To use earlier filters, select “${restoreSearch}” beside them.`,
-  previousResults: (label: string) => `Earlier results (${label})`,
+  previousResults: (label) =>
+    label ? `Earlier results (${label})` : "Earlier results",
   fillExample: (label: string) => `${label}: use this example`,
   literal: {
     label: "Search dataset titles and descriptions",

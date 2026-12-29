@@ -42,16 +42,6 @@ function noticePeriod(value: string) {
   return civilRange(start, end);
 }
 
-function foldedGroups(unconfirmed: number, weaker: number, overlap: number) {
-  const others = unconfirmed - overlap;
-  const group = `${String(weaker)} 筆與主題較不相關`;
-  if (others)
-    return `${String(others)} 筆不確定是否符合${weaker ? `、${group}` : ""}`;
-  return overlap === weaker
-    ? `${group}、也不確定是否符合條件`
-    : `${group}的資料集，其中 ${String(overlap)} 筆不確定是否符合`;
-}
-
 /** Latin letters and numbers have a space before them. */
 const spaced = (text: string) => (/^\w/.test(text) ? ` ${text}` : text);
 
@@ -356,13 +346,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   yearsInNames: "檔名年份",
   namesMention: (years: string) => `檔名提到 ${years} 年`,
   inferredLanguage: (label: string) => `${label}（推測）`,
-  showMore: (count: number, unconfirmed: number) =>
-    `看另外 ${String(count)} 筆` +
-    (unconfirmed === count
-      ? "，不確定是否符合"
-      : unconfirmed
-        ? `，其中 ${String(unconfirmed)} 筆不確定是否符合`
-        : "可能相關的"),
+  showMore: "看更多",
   conditionsNotConfirmed: "條件無法確認",
   areaNotConfirmed: "無法確認是否涵蓋這個範圍",
   exportUnavailable: "目前無法下載這份清單。",
@@ -550,17 +534,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   resultCountGeneral: (() => "筆結果") as ResultSuffix,
   resultCountRelevant: (() => "筆相關資料") as ResultSuffix,
   resultCountConfirmed: (() => "筆符合條件") as ResultSuffix,
-  firstResults: (count: number) => `先列出 ${String(count)} 筆`,
   noCloseMatch: (count: number) =>
     `沒有完全符合的，這 ${String(count)} 筆比較接近`,
   fartherMatch: (count: number) =>
     `這 ${String(count)} 筆符合篩選條件，但和主題的關係較遠。`,
   closestCount: (count: number) => `${String(count)} 筆比較接近`,
-  andMoreResults: (count: number, unconfirmed: number, overlap: number) =>
-    "，另有 " +
-    (unconfirmed
-      ? foldedGroups(unconfirmed, count, overlap)
-      : `${String(count)} 筆可能相關`),
   uncertainEmpty: (count?: number) =>
     `沒有確認符合條件的資料集，但${count ? `有 ${String(count)} 筆` : "有些資料集"}可能符合。`,
   noFilteredResults: "這組條件沒有找到資料。",
@@ -730,7 +708,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   replyRecovered: "這是重新整理前的回覆。提問的文字沒有保留。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory: `這則訊息沒有改變搜尋。若要套用先前的條件，請按旁邊的「${restoreSearch}」。`,
-  previousResults: (label: string) => `先前的結果（${label}）`,
+  previousResults: (label?: string) =>
+    label ? `先前的結果（${label}）` : "先前的結果",
   fillExample: (label: string) => `${label}：填入搜尋範例`,
   literal: {
     label: "搜尋資料集的標題和說明",

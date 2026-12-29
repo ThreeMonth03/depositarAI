@@ -455,7 +455,9 @@ test("search → format → year, reset; real website and private API HTTP", asy
   await expect(page.locator(".results").last()).toContainText("CSV");
   await expect(page.locator(".previous-results")).toHaveCount(2);
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
-  await latest(page).getByText("看另外 1 筆，不確定是否符合").press("Enter");
+  await latest(page)
+    .getByRole("button", { name: "看更多", exact: true })
+    .press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.screenshot({
     path: "test-results/desktop-results.png",
@@ -676,7 +678,9 @@ test("long descriptions expand as text, older result groups remain accessible", 
   await expect(card.locator(".excerpt")).toContainText("完整內容結尾");
   await ask(page, "只要 CSV");
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
-  await latest(page).getByText("看另外 1 筆，不確定是否符合").press("Enter");
+  await latest(page)
+    .getByRole("button", { name: "看更多", exact: true })
+    .press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(5);
   await page.locator(".previous-results summary").first().click();
   await expect(page.locator(".result-card:visible")).toHaveCount(10);

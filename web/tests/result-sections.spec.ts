@@ -4,25 +4,36 @@ import type { TurnResult } from "../src/api/endpoints";
 import { overviewSources } from "../src/api/turn";
 import { getLocale, getMessages, setLocale } from "../src/locale";
 import { missingDatasetLink } from "../src/search/missing-dataset-link";
+import { countAnswer } from "../src/search/notices";
 import { mapCounts, resultSections } from "../src/search/result-sections";
 import { results, sampleCards } from "./english-fixture";
 
-test("the count describes the folded groups in both languages", async () => {
+test("the count names only what surely fits", async () => {
   const previous = getLocale();
   const count = (relevant_count: number) =>
     resultSections(results({ relevant_count }).search!).countLabel;
   try {
     await setLocale("en");
-    expect(count(0)).toBe("0 good matches");
-    expect(count(2)).toBe("2 good matches, plus 3 that may be related");
-    expect(count(4)).toBe("4 good matches, plus 1 that may be related");
+    expect(count(2)).toBe("2 good matches");
     expect(count(5)).toBe("5 good matches");
     await setLocale("zh-TW");
-    expect(count(0)).toBe("0 筆相關資料");
-    expect(count(2)).toBe("2 筆相關資料，另有 3 筆可能相關");
+    expect(count(2)).toBe("2 筆相關資料");
   } finally {
     await setLocale(previous);
   }
+});
+
+test("a number of a ranked list is no answer to a count", () => {
+  const answer = (relevant_count: number | null) =>
+    countAnswer(
+      {
+        ...results({ relevant_count }),
+        followup_notice: { text: "12 datasets match: format CSV." },
+      },
+      getMessages().notices,
+    );
+  expect(answer(null)).toBe("12 datasets match: format CSV");
+  expect(answer(2)).toBe("");
 });
 
 test("a district selection counts only confirmed intersections", async () => {
@@ -61,30 +72,6 @@ test("reranking alone can leave an empty search incomplete", () => {
   expect(resultSections(search).emptyMessage).toBe(
     getMessages().incompleteSearch,
   );
-});
-
-test("a weaker dataset can also have unconfirmed conditions", async () => {
-  const cards = sampleCards(3);
-  cards[1].condition_status = "unknown";
-  cards[1].condition_parts.time = "unknown";
-  const search = results({ cards, relevant_count: 1 }).search!;
-  const previous = getLocale();
-  try {
-    await setLocale("en");
-    const sections = resultSections(search);
-    expect(sections.moreCount).toBe(2);
-    expect(sections.moreLabel).toBe("Show 2 more, 1 of which may not match");
-    expect(sections.countLabel).toContain("1 of which may not match");
-    await setLocale("zh-TW");
-    expect(resultSections(search).moreLabel).toBe(
-      "看另外 2 筆，其中 1 筆不確定是否符合",
-    );
-    expect(resultSections(search).countLabel).toContain(
-      "其中 1 筆不確定是否符合",
-    );
-  } finally {
-    await setLocale(previous);
-  }
 });
 
 test("an empty unscored list makes no claim about relevance", () => {
@@ -289,11 +276,9 @@ test("the disclosure counts groups across hidden sections", async () => {
     expect(sections.primary).toEqual([0]);
     expect(sections.pending).toEqual([1]);
     expect(sections.weaker).toEqual([2, 4]);
-    expect(sections.moreCount).toBe(3);
-    expect(sections.countLabel).toBe(
-      "1 筆相關資料，另有 1 筆不確定是否符合、2 筆與主題較不相關",
-    );
-    expect(sections.moreLabel).toBe("看另外 3 筆，其中 1 筆不確定是否符合");
+    expect(sections.folds).toBe(true);
+    // The heading counts only what surely fits. The rest is behind a button.
+    expect(sections.countLabel).toBe("1 筆相關資料");
   } finally {
     await setLocale(previous);
   }
@@ -314,18 +299,18 @@ test("a folded list distinguishes uncertain filters from a weak topic", async ()
     const mixed = resultSections(search);
     expect(mixed.emptyMessage).toBe("");
     expect(mixed.uncertainEmpty).toBe(false);
-    expect(mixed).toMatchObject({ nothingClose: true, moreCount: 3 });
+    expect(mixed).toMatchObject({ nothingClose: true, folds: false });
     expect(mixed.farLabel).toBe(getMessages().noCloseMatch(3));
     expect(mixed.pending).toEqual([0, 1]);
     expect(mixed.weaker).toEqual([2]);
     cards[1].condition_status = "match";
-    expect(resultSections(search).moreLabel).toBe(
-      "Show 2 more, 1 of which may not match",
-    );
-    cards[2].condition_status = "unknown";
-    expect(resultSections(search).moreLabel).toBe(
-      "Show 2 more that may not match",
-    );
+    expect(resultSections(search)).toMatchObject({
+      nothingClose: false,
+      folds: true,
+      primary: [1],
+      pending: [0],
+      weaker: [2],
+    });
   } finally {
     await setLocale(previous);
   }
@@ -349,7 +334,7 @@ test("datasets that match every filter are only far from the topic", async () =>
       await setLocale(locale);
       const sections = resultSections(search);
       expect(sections.farLabel).toBe(label);
-      expect(sections.shortCount).toBe(count);
+      expect(sections.countLabel).toBe(count);
       // Without a filter, there is nothing that they match.
       const free = { ...search, applied_conditions: null };
       expect(resultSections(free).farLabel).toBe(getMessages().noCloseMatch(2));

@@ -513,7 +513,9 @@ test("drawing applies to the current result and keeps the two result groups", as
     exact: true,
   });
   await expect(unknown).toBeHidden();
-  await latest(page).getByText("看另外 1 筆，不確定是否符合").press("Enter");
+  await latest(page)
+    .getByRole("button", { name: "看更多", exact: true })
+    .press("Enter");
   await expect(unknown).toBeVisible();
   await composerReady(page);
   await query(page, "請繼續搜尋");

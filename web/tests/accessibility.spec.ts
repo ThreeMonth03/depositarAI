@@ -120,7 +120,7 @@ async function visitStates(
     await expect(page.locator(".result-total")).toContainText("2 筆相關資料");
     await inspect("results");
 
-    await page.getByRole("button", { name: "看另外 3 筆可能相關的" }).click();
+    await page.getByRole("button", { name: "看更多", exact: true }).click();
     await expect(page.getByRole("region", { name: "可能相關" })).toBeVisible();
     await inspect("weaker results expanded");
 
@@ -540,7 +540,7 @@ test("new results, condition omissions and errors update live semantics once per
   await expect(alert.getByRole("button")).toHaveCount(0);
   expect(await readChanges.jsonValue()).toEqual({
     turns: [
-      "搜尋完成，2 筆相關資料，另有 3 筆可能相關。",
+      "搜尋完成，2 筆相關資料。",
       expect.stringMatching(/^搜尋完成，.+未套用：附近。$/),
       "已有新的回覆。",
     ],
@@ -580,7 +580,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto("/");
     await ask(page, "颱風路徑");
-    await page.getByRole("button", { name: "看另外 3 筆可能相關的" }).click();
+    await page.getByRole("button", { name: "看更多", exact: true }).click();
     const section = page.getByRole("region", { name: "可能相關" });
     await expect(section.locator(".result-card")).toHaveCount(3);
     await openDetails(section.locator(".result-card").first());

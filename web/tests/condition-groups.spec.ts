@@ -235,7 +235,6 @@ test.describe("resultSections", () => {
       noLocation,
       weaker,
       duplicates,
-      shortCount,
       countLabel,
       unknownLocationCount,
     } = resultSections(search);
@@ -258,9 +257,7 @@ test.describe("resultSections", () => {
       ...search,
       cards: search.cards.slice(0, 3),
     });
-    expect(shortCount).toBe(fewer.shortCount);
-    expect(countLabel).toContain("3");
-    expect(fewer.countLabel).toContain("2");
+    expect(countLabel).toBe(fewer.countLabel);
   });
 
   test("folds a weaker copy under the unconfirmed card that comes first", () => {
@@ -285,10 +282,9 @@ test.describe("resultSections", () => {
   test("honors the comparison range and unscored searches", () => {
     const search = mixedMapSearch();
     const compared = resultSections(search, 5);
-    expect(compared.shortCount).toBe(
+    expect(compared.countLabel).toBe(
       "2 " + getMessages().resultCountGeneral(2),
     );
-    expect(compared.countLabel).toContain("3");
     expect(compared).toMatchObject({
       primary: [0, 3],
       pending: [1, 4],
@@ -362,9 +358,7 @@ for (const locale of ["zh-TW", "en"] as const)
         );
         const disclosure = results.locator(".more-results");
         const toggle = disclosure.getByRole("button", {
-          name: en
-            ? "Show 5 more, 4 of which may not match"
-            : "看另外 5 筆，其中 4 筆不確定是否符合",
+          name: en ? "Show more" : "看更多",
           exact: true,
         });
         await expect(results.locator(".more-results-toggle")).toHaveCount(1);
@@ -383,11 +377,8 @@ for (const locale of ["zh-TW", "en"] as const)
               ]
             : ["條件無法確認", "無法確認是否涵蓋這個範圍", "可能相關"],
         );
-        await expect(sections.locator(":scope > p")).toHaveText(
-          en
-            ? ["No dates given.", "No place is listed that could be confirmed."]
-            : ["資料沒有標示時間。", "資料沒有標示可確認的地區。"],
-        );
+        // Each card says itself what is missing.
+        await expect(sections.locator(":scope > p")).toHaveCount(0);
         await expect(sections.nth(0).locator(".card-rank")).toHaveText(["2."]);
         await expect(sections.nth(1).locator(".card-rank")).toHaveText(["3."]);
         const weak = sections.nth(2);
@@ -627,7 +618,10 @@ test("mixed results are grouped, and the summary separates the filters", async (
   await expect(latest(page).locator(".result-total")).toContainText(
     "1 筆符合條件",
   );
-  const candidates = latest(page).getByText("看另外 2 筆，不確定是否符合");
+  const candidates = latest(page).getByRole("button", {
+    name: "看更多",
+    exact: true,
+  });
   await expect(latest(page).locator(".result-card:visible")).toHaveCount(1);
   await candidates.click();
   // Each candidate keeps its original rank after expansion.

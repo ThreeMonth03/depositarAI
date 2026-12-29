@@ -45,23 +45,60 @@ test("load more repeats a count with its saved scope", async ({ page }) => {
   });
   await ask(page, "有幾筆 CSV 資料集？");
   await expect(page.locator(".result-card")).toHaveCount(10);
-  // The cards are a part of the number, and a screen reader hears both.
-  await expect(page.locator(".turn-announcement")).toHaveText(
-    `${notice.text} 先列出 10 筆。`,
-  );
+  await expect(page.locator(".turn-announcement")).toHaveText(notice.text);
   const reply = page.locator(".assistant").last();
   const answer = reply.getByRole("heading", {
     name: "有 12 筆資料集符合：格式 CSV",
     exact: true,
   });
   await expect(answer).toBeVisible();
-  await expect(reply.locator(".result-first")).toHaveText("先列出 10 筆");
   await page.getByRole("button", { name: "看更多結果" }).click();
   await expect(page.locator(".result-card")).toHaveCount(12);
   await expect(answer).toBeVisible();
-  // The whole list has no number beside the one of the answer.
-  await expect(reply.locator(".result-first")).toHaveCount(0);
   await expect(reply.getByText(/12 筆/)).toHaveCount(1);
+});
+
+test("an earlier count says one number, also beside equal datasets", async ({
+  page,
+}) => {
+  const equal = sampleCards(3).map((card) => ({
+    ...card,
+    presentation: { ...card.presentation, duplicate_key: "a".repeat(64) },
+  }));
+  await fixture(page, (route) =>
+    route.request().postDataJSON().version === 0
+      ? sendReply(route, {
+          ...results({ cards: equal, relevant_count: null }),
+          followup_notice: { text: "有 3 筆資料集符合：格式 CSV。" },
+        })
+      : sendReply(route, results({ relevant_count: 2 })),
+  );
+  await ask(page, "有幾筆 CSV 資料集？");
+  await expect(page.locator(".result-card:visible")).toHaveCount(1);
+  await submitWithEnter(page, "河川水質");
+  const earlier = page.locator(".assistant").first();
+  await expect(earlier.locator("summary").first()).toHaveText("先前的結果▾");
+  await earlier.locator("summary").first().click();
+  await expect(earlier.getByText(/\d 筆.*符合/)).toHaveText(
+    "有 3 筆資料集符合：格式 CSV。",
+  );
+  await expect(earlier.locator(".result-total")).toHaveCount(0);
+});
+
+test("a reader hears why nothing was counted, and that nothing fits", async ({
+  page,
+}) => {
+  await fixture(page, (route) =>
+    sendReply(route, {
+      ...results({ relevant_count: 0, applied_conditions: null }),
+      followup_notice: { text: "I searched without counting." },
+    }),
+  );
+  await page.goto("/?lang=en");
+  await submitWithEnter(page, "How many datasets are easy to read?");
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    "I searched without counting. No exact match. These 5 come close:",
+  );
 });
 
 test("a count shows the number and cards in one question", async ({ page }) => {

@@ -67,7 +67,7 @@ test("collapses weaker results after the relevant ones and labels them when show
 
   // A real button: reachable by keyboard and announcing its state.
   const toggle = results(page).getByRole("button", {
-    name: "看另外 3 筆可能相關的",
+    name: "看更多",
   });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   const region = await toggle.getAttribute("aria-controls");
@@ -109,12 +109,10 @@ test("equal counts are announced once for each search", async ({ page }) => {
     });
     return heard;
   });
-  const count = "2 good matches, plus 3 that may be related";
+  const count = "2 good matches";
   for (const query of ["Rivers", "Lakes"]) {
     await search(page, query);
-    await expect(lastAnswer(page).locator(".result-total")).toHaveText(
-      "2 good matches",
-    );
+    await expect(lastAnswer(page).locator(".result-total")).toHaveText(count);
     await expect(live).toHaveText(`Search complete. ${count}.`);
   }
   expect(await messages.jsonValue()).toEqual([
@@ -246,7 +244,7 @@ test("a printed page keeps the collapsed state and its count", async ({
   await ask(page, "颱風路徑");
   await page.emulateMedia({ media: "print" });
   const toggle = results(page).locator(".more-results-toggle");
-  await expect(toggle).toContainText("看另外 3 筆可能相關的");
+  await expect(toggle).toContainText("看更多");
   await expect(toggle).toHaveCSS("display", "contents");
   await expect(toggle).toBeVisible();
   await expect(toggle.locator("span")).toBeHidden();

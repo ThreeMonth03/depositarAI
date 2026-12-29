@@ -8,7 +8,7 @@ import type { SearchMessage } from "../src/search/messages";
 import { renderNotice } from "../src/search/notices";
 import { searchNeedsHelp } from "../src/search/turn-views";
 import { activeAlert } from "./access-fixture";
-import { ask, askForError, openDownloads, submit } from "./ask";
+import { ask, askForError, openDownloads, openRest, submit } from "./ask";
 import { results as sampleResults } from "./english-fixture";
 
 const languages = {
@@ -184,7 +184,7 @@ test("help stays through edits until the next question", async ({ page }) => {
     .click();
   await expect(page.locator(".message.assistant")).toHaveCount(3);
   await checkHelp();
-  await page.getByRole("button", { name: "看更多結果" }).click();
+  await (await openRest(page)).click();
   await expect(page.locator(".message.assistant")).toHaveCount(4);
   await checkHelp();
   await ask(page, "颱風路徑", 15_000);
@@ -299,7 +299,7 @@ test("the line comes before the one about changed conditions", async ({
   await ask(page, "改成 CSV，自殺", 15_000);
   await expect(both).toHaveText([/1925/, /^已加上 CSV。已移除 PDF。/]);
   await expect(spoken).toHaveText(/119。 [^。]+。 已加上 CSV。/);
-  await page.getByRole("button", { name: "看更多結果" }).click();
+  await (await openRest(page)).click();
   await expect(page.locator(".message.assistant")).toHaveCount(3);
   await expect(both).toHaveText([/1925/, /^已加上 CSV。已移除 PDF。/]);
   await expect(spoken).not.toHaveText(/1925|CSV/);

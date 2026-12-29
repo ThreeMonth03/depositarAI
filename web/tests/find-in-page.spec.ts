@@ -21,7 +21,7 @@ test("a match opens the cards and allows refolding", async ({ page }) => {
   const group = list.locator(".more-results > div");
   const visible = list.locator(".result-card:visible");
   const count = await list.locator(".result-total").textContent();
-  await expect(toggle).toHaveAccessibleName("Show 3 more that may be related");
+  await expect(toggle).toHaveAccessibleName("Show more");
   await expect(group).toHaveAttribute("hidden", "until-found");
   await expect(group).toHaveCSS("content-visibility", "hidden");
   await expect(visible).toHaveCount(2);
@@ -86,7 +86,7 @@ test("an unconfirmed year match keeps the confirmed count", async ({
   await page.goto("/?lang=en");
   await search(page);
   const toggle = page.locator(".more-results-toggle");
-  await expect(toggle).toHaveAccessibleName("Show 2 more that may not match");
+  await expect(toggle).toHaveAccessibleName("Show more");
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
   await page.locator(".more-results > div").dispatchEvent("beforematch");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -185,8 +185,8 @@ test("a match opens only the cards already returned", async ({ page }) => {
   await search(page);
   const list = page.locator(".results");
   const load = list.getByRole("button", { name: "Show more results" });
-  await expect(load).toBeVisible();
   await expect(list.locator(".result-card:visible")).toHaveCount(8);
+  await expect(load).toHaveCount(0);
   await list.locator(".more-results > div").dispatchEvent("beforematch");
   await expect(list.locator(".result-card:visible")).toHaveCount(10);
   await expect(load).toBeVisible();

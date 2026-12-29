@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { useId, useRef, useState } from "react";
 
 import type { Card } from "./api/endpoints";
@@ -101,6 +102,22 @@ function LinkItem({ link, copy }: { link?: SearchLink; copy: () => void }) {
   );
 }
 
+/** A text that the browser doesn't copy, and what it leaves out. */
+function RefusedCopy({
+  missing,
+  ...field
+}: ComponentProps<typeof CopyByHand> & { missing?: string[] }) {
+  const m = useMessages();
+  return (
+    <>
+      <CopyByHand {...field} />
+      {missing?.length ? (
+        <p>{m.linkOmissions(missing.join(m.listSeparator))}</p>
+      ) : null}
+    </>
+  );
+}
+
 /** Copy the link or the summary, and say what is on the clipboard now. */
 function CopyItems({
   cards,
@@ -122,9 +139,15 @@ function CopyItems({
     link: {
       done: link && m.linkCopied(link.text, link.leftOut),
       byHand: m.copyLinkByHand,
+      missing: link?.leftOut,
       rows: 1,
     },
-    summary: { done: m.summaryCopied, byHand: m.copySummaryByHand, rows: 5 },
+    summary: {
+      done: m.summaryCopied,
+      byHand: m.copySummaryByHand,
+      missing: undefined,
+      rows: 5,
+    },
   }[copied];
   return (
     <>
@@ -149,7 +172,12 @@ function CopyItems({
         {outcome === "copied" && texts.done}
       </p>
       {outcome === "refused" && (
-        <CopyByHand value={value} label={texts.byHand} rows={texts.rows} />
+        <RefusedCopy
+          value={value}
+          label={texts.byHand}
+          rows={texts.rows}
+          missing={texts.missing}
+        />
       )}
       <hr />
     </>

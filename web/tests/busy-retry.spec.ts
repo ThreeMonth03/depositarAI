@@ -555,8 +555,13 @@ for (const [lang, label] of [
       lang === "en" ? "Search is busy" : "服務正在處理其他搜尋",
     );
     const link = alert.locator('a[href="/catalog"]');
-    if (label) await expect(link).toHaveText(label);
-    else await expect(link).toHaveCount(0);
+    if (!label) {
+      await expect(link).toHaveCount(0);
+      return;
+    }
+    await expect(link).toHaveText(label);
+    // It must not replace a search that is open.
+    await expect(link).toHaveAttribute("target", "_blank");
   });
 }
 

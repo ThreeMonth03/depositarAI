@@ -9,6 +9,7 @@ import { pauseClock, privateAccess } from "./access-fixture";
 import {
   ask,
   composerReady,
+  openRest,
   pressEnter,
   submitWithEnter,
   summaryNews,
@@ -151,15 +152,15 @@ const labels = {
   "zh-TW": {
     query: "河川水質",
     input: "搜尋或追問",
-    lessRelevant: "看另外 2 筆，不確定是否符合",
-    unconfirmed: "看另外 2 筆，不確定是否符合",
+    lessRelevant: "看更多",
+    unconfirmed: "看更多",
     load: "看更多結果",
   },
   en: {
     query: "River water quality",
     input: "Search or ask a follow-up",
-    lessRelevant: "Show 2 more that may not match",
-    unconfirmed: "Show 2 more that may not match",
+    lessRelevant: "Show more",
+    unconfirmed: "Show more",
     load: "Show more results",
   },
 };
@@ -207,14 +208,11 @@ for (const { name, count, relevant, visible } of [
 ]) {
   test(`load more with ${name}`, async ({ page }) => {
     const searchResults = await showResults(page, "zh-TW", count, relevant);
-    if (visible)
-      await expect(
-        searchResults.getByRole("button", {
-          name: labels["zh-TW"].load,
-          exact: true,
-        }),
-      ).toBeEnabled();
-    else await expect(searchResults.locator(".list-end")).toHaveCount(0);
+    const end = searchResults.locator(".list-end");
+    await expect(end).toHaveCount(0);
+    if (relevant !== 0) await openRest(page);
+    if (visible) await expect(end).toHaveText(labels["zh-TW"].load);
+    else await expect(end).toHaveCount(0);
   });
 }
 
@@ -283,14 +281,11 @@ for (const locale of ["zh-TW", "en"] as const) {
     await expect(page.locator(".turn-heading").last()).toBeFocused();
     await expect(announcement).toHaveText(
       locale === "en"
-        ? "Loaded more results. Search complete. 10 good matches, plus " +
-            "10 that may be related."
-        : "已載入更多結果。 搜尋完成，10 筆相關資料，另有 10 筆可能相關。",
+        ? "Loaded more results. Search complete. 10 good matches."
+        : "已載入更多結果。 搜尋完成，10 筆相關資料。",
     );
     await expect(page.locator(".more-results-toggle")).toHaveAccessibleName(
-      locale === "en"
-        ? "Show 10 more that may be related"
-        : "看另外 10 筆可能相關的",
+      locale === "en" ? "Show more" : "看更多",
     );
   });
 
@@ -315,18 +310,14 @@ for (const locale of ["zh-TW", "en"] as const) {
           });
           await expect(disclosure).toHaveAttribute("aria-expanded", "false");
 
-          if (relevant === 8) {
-            await expect(searchResults.locator(".list-end")).toHaveCount(0);
-          } else {
-            const load = searchResults.getByRole("button", {
-              name: labels[locale].load,
-              exact: true,
-            });
-            await expect(load).toBeEnabled();
-            await expect(
-              searchResults.locator(".more-results + .list-end"),
-            ).toHaveText(labels[locale].load);
-          }
+          const load = searchResults.locator(".list-end");
+          await expect(load).toHaveCount(0);
+          await pressEnter(disclosure);
+          await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+          // Below eight good matches there is nothing more to load.
+          await expect(load).toHaveText(
+            relevant === 8 ? [] : [labels[locale].load],
+          );
 
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           await disclosure.evaluate((button) =>

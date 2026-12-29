@@ -34,7 +34,6 @@ import { localize, useMessages } from "./locale";
 import { RelaxConditions } from "./relax-conditions";
 import { cardAnchor, ResultCard } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
-import { gaps } from "./result-conditions";
 import { ConditionChanges, ResultNotices } from "./result-notices";
 import type { RevealCard } from "./result-overview";
 import { OverviewPanel, WhereToLook } from "./result-overview";
@@ -50,18 +49,18 @@ import { AnswerFeedback } from "./search-feedback";
 
 /** The rest of the list. It is folded only below a list that fits. */
 function MoreResults({
-  label,
   children,
+  after,
   open,
   setOpen,
 }: {
-  label: string;
   children: ReactNode;
+  after: ReactNode;
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
+  const m = useMessages();
   const region = useId();
-  if (!label) return <>{children}</>;
   return (
     <div className="more-results">
       <button
@@ -73,7 +72,7 @@ function MoreResults({
           setOpen(!open);
         }}
       >
-        {label}
+        {m.showMore}
         <span className="disclosure-caret" aria-hidden="true">
           ▾
         </span>
@@ -87,17 +86,17 @@ function MoreResults({
       >
         {children}
       </FindableGroup>
+      {/* One button at a time: first what is folded, then what isn't loaded. */}
+      {open && after}
     </div>
   );
 }
 
 function MoreResultSection({
   title,
-  reason,
   children,
 }: {
   title: string;
-  reason?: string;
   children: ReactNode;
 }) {
   const heading = useId();
@@ -105,9 +104,31 @@ function MoreResultSection({
   return (
     <section className="more-results-section" aria-labelledby={heading}>
       <h3 id={heading}>{title}</h3>
-      {reason && <p>{reason}</p>}
       {children}
     </section>
+  );
+}
+
+/** The datasets below the ones that surely fit, each group with its reason. */
+function OtherResults({
+  sections,
+  render,
+}: {
+  sections: ResultSections;
+  render: (indexes: number[], heading: "h4") => ReactNode;
+}) {
+  const m = useMessages();
+  return [
+    { title: m.conditionsNotConfirmed, indexes: sections.pending },
+    { title: m.areaNotConfirmed, indexes: sections.noLocation },
+    { title: sections.weakerTitle, indexes: sections.weaker },
+  ].map(
+    ({ title, indexes }) =>
+      indexes.length > 0 && (
+        <MoreResultSection key={title} title={title}>
+          {render(indexes, "h4")}
+        </MoreResultSection>
+      ),
   );
 }
 
@@ -267,40 +288,23 @@ function ResultList({
         ),
       );
     });
-  const { primary, weaker, pending, noLocation, moreCount } = sections;
+  const { folds, nothingClose } = sections;
+  const others = (folds || nothingClose) && (
+    <OtherResults sections={sections} render={renderSection} />
+  );
   return (
     <>
-      {renderSection(primary, "h3")}
-      {moreCount > 0 && (
-        <MoreResults
-          label={sections.moreLabel}
-          open={moreOpen}
-          setOpen={setMoreOpen}
-        >
-          {pending.length > 0 && (
-            <MoreResultSection
-              title={m.conditionsNotConfirmed}
-              reason={m.sentenceEnd(gaps(pending.map((index) => cards[index])))}
-            >
-              {renderSection(pending, "h4")}
-            </MoreResultSection>
-          )}
-          {noLocation.length > 0 && (
-            <MoreResultSection
-              title={m.areaNotConfirmed}
-              reason={m.sentenceEnd(gaps(noLocation.map((i) => cards[i])))}
-            >
-              {renderSection(noLocation, "h4")}
-            </MoreResultSection>
-          )}
-          {weaker.length > 0 && (
-            <MoreResultSection title={sections.weakerTitle}>
-              {renderSection(weaker, "h4")}
-            </MoreResultSection>
-          )}
+      {renderSection(sections.primary, "h3")}
+      {folds ? (
+        <MoreResults open={moreOpen} setOpen={setMoreOpen} after={children}>
+          {others}
         </MoreResults>
+      ) : (
+        <>
+          {others}
+          {children}
+        </>
       )}
-      {children}
       {feedback}
       {selectable && (
         <Comparison
@@ -360,9 +364,12 @@ const isInUse = (list: Element, space: Element) =>
   // Nobody knows where a finger comes down next.
   !canHover() || (list.matches(":hover") && !space.matches(":hover"));
 
+/** The files to look at stand in a box of the same class above the summary. */
+const summaryPlace = ".overview[data-reserved]";
+
 /** Whether the summary is on the screen, and nobody uses the list. */
 function isRead(list: Element | null) {
-  const space = list?.querySelector(".overview");
+  const space = list?.querySelector(summaryPlace);
   if (!list || !space) return false;
   return space.getBoundingClientRect().bottom > 0 && !isInUse(list, space);
 }
@@ -429,7 +436,7 @@ function useSummarySpace(
   if (loading && !reserved) setReserved(true);
   useLayoutEffect(() => {
     const list = panel.current;
-    const space = list?.querySelector(".overview");
+    const space = list?.querySelector(summaryPlace);
     if (loading || !reserved || !list || !space) return undefined;
     const empty = emptyPlace(space);
     if (empty && empty.lines <= 1.1) return undefined;
@@ -451,8 +458,8 @@ function ResultCount({
   answer: string;
   sections: ResultSections;
 }) {
-  const { farLabel, firstLabel, primary, suffix, emptyWords } = sections;
-  const label = answer || farLabel || firstLabel;
+  const { farLabel, primary, suffix, emptyWords } = sections;
+  const label = answer || farLabel;
   if (label) return <h3 className="result-total">{label}</h3>;
   if (primary.length)
     return (
@@ -488,7 +495,7 @@ function ResultHeader({
 }) {
   const m = useMessages();
   const { cards } = view.result.search;
-  const answer = view.current ? countAnswer(view.result, m.notices) : "";
+  const answer = countAnswer(view.result, m.notices);
   return (
     <>
       {isValueSearch(view.result) && (
@@ -509,7 +516,10 @@ function ResultHeader({
         <p className="result-context">{view.result.result_note}</p>
       )}
       <div className="result-note">
-        <ResultCount answer={answer} sections={view.sections} />
+        {/* The answer of an earlier count stands above its folded list. */}
+        {(view.current || !answer) && (
+          <ResultCount answer={answer} sections={view.sections} />
+        )}
         {exportSnapshot !== undefined && (
           <DownloadShare
             cards={cards}
@@ -519,9 +529,6 @@ function ResultHeader({
             overview={overview}
             expiring={expiring}
           />
-        )}
-        {answer && view.sections.firstLabel && (
-          <p className="result-first">{view.sections.firstLabel}</p>
         )}
       </div>
     </>

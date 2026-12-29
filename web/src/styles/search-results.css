@@ -12,13 +12,8 @@
 }
 
 .result-expiry,
-.result-extended,
-.result-first {
+.result-extended {
   flex-basis: 100%;
-}
-
-.result-first {
-  margin: 0;
 }
 
 /* The count of an earlier list, which has no menu, is as high as this line. */
@@ -57,8 +52,4 @@
   margin: 0 0 var(--space-3);
   font-size: var(--text-xl);
   line-height: 1.4;
-}
-
-.more-results-section > p {
-  margin: calc(-1 * var(--space-2)) 0 var(--space-3);
 }

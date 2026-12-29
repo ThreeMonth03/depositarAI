@@ -8,7 +8,7 @@ import type {
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
 import { getLocale, setLocale } from "../src/locale";
 import { conditionChanges } from "../src/result-conditions";
-import { ask, askForError } from "./ask";
+import { ask, askForError, openRest } from "./ask";
 import {
   fixture,
   reply as sendReply,
@@ -47,10 +47,10 @@ const copy = {
   },
 };
 
-const found = "Search complete. 2 good matches, plus 3 that may be related.";
+const found = "Search complete. 2 good matches.";
 for (const [locale, expected] of [
   ["en", `${found} Not applied: spreadsheets.`],
-  ["zh-TW", "搜尋完成，2 筆相關資料，另有 3 筆可能相關。 未套用：試算表。"],
+  ["zh-TW", "搜尋完成，2 筆相關資料。 未套用：試算表。"],
 ]) {
   test(`announces a dropped filter with the count (${locale})`, async ({
     page,
@@ -153,7 +153,7 @@ test("the count, omitted filter and map coverage share one announcement", async 
   await page.goto("/?lang=en");
   await ask(page, "Spreadsheets in this area");
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "Search complete. 1 good match, plus 1 dataset that may not match. " +
+    "Search complete. 1 good match. " +
       "Not applied: spreadsheets. " +
       "1 in the drawn area · 1 not clear",
   );
@@ -233,7 +233,6 @@ for (const [locale, words] of Object.entries({
     first: "找氣候觀測樣本，只要 PDF",
     change: "改成 CSV",
     line: "已加上 CSV。已移除 PDF。",
-    more: "看更多結果",
     remove: /^移除.*CSV/,
     kept: /^移除.*PDF/,
     failed: "無法更新這次搜尋，畫面上仍是先前的結果。",
@@ -243,7 +242,6 @@ for (const [locale, words] of Object.entries({
     first: "氣候觀測樣本 PDF only",
     change: "Change to CSV",
     line: "Added CSV. Removed PDF.",
-    more: "Show more results",
     remove: /^Remove.*CSV/,
     kept: /^Remove.*PDF/,
     failed:
@@ -258,7 +256,7 @@ for (const [locale, words] of Object.entries({
     await ask(page, words.first);
     await ask(page, words.change);
     await expect(line(page)).toHaveText(words.line);
-    await page.getByRole("button", { name: words.more }).click();
+    await (await openRest(page)).click();
     await expect(page.locator(".message.assistant")).toHaveCount(3);
     await expect(line(page)).toHaveText(words.line);
     await expect(undo(page)).toHaveCount(0);

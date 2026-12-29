@@ -241,5 +241,5 @@ test("a copy with a confirmed year stands for the one without", () => {
   const sections = resultSections(replySearch);
   expect(sections.primary).toEqual([1]);
   expect(sections.pending).toEqual([2]);
-  expect(sections.moreLabel).toBe("Show 1 more that may not match");
+  expect(sections.folds).toBe(true);
 });

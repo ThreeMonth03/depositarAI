@@ -176,60 +176,40 @@ function resultCounts(
   hasMore: boolean,
 ) {
   const m = getMessages();
-  const suffix = resultLabel(shown, relevant, conditioned, unconfirmed);
+  // More datasets match the filters than the ones that came with the reply.
+  const suffix =
+    hasMore && relevant === null
+      ? m.resultCountGeneral(shown.length)
+      : resultLabel(shown, relevant, conditioned, unconfirmed);
   const moreCount = unconfirmed + weaker - overlap;
-  const counted = `${String(shown.length)} ${suffix}`;
   const counts = {
-    moreCount,
+    // What the reply also has, behind a button at the end of the list.
+    folds: shown.length > 0 && moreCount > 0,
     nothingClose: false,
     farLabel: "",
-    firstLabel: "",
     suffix,
-    moreLabel: m.showMore(moreCount, unconfirmed),
     weakerTitle: m.possibleMatches,
-    shortCount: counted,
-    countLabel: moreCount
-      ? `${counted}${m.andMoreResults(weaker, unconfirmed, overlap)}`
-      : counted,
+    countLabel: `${String(shown.length)} ${suffix}`,
   };
-  if (!shown.length && moreCount)
-    return {
-      ...counts,
-      countLabel: counted,
-      ...farResults(moreCount, unconfirmed, conditioned),
-    };
-  // More datasets match the filters than the ones that came with the reply.
-  return hasMore && relevant === null
-    ? { ...counts, ...firstResults(shown.length) }
+  return !shown.length && moreCount
+    ? { ...counts, ...farResults(moreCount, unconfirmed, conditioned) }
     : counts;
-}
-
-function firstResults(count: number) {
-  const m = getMessages();
-  const label = m.firstResults(count);
-  return {
-    firstLabel: label,
-    countLabel: label,
-    shortCount: `${String(count)} ${m.resultCountGeneral(count)}`,
-  };
 }
 
 /** The words for a list whose datasets are all far from the topic or unsure. */
 function farResults(count: number, unconfirmed: number, conditioned: boolean) {
   const m = getMessages();
-  // Nobody has to unfold the only cards that there are.
-  const folded = { nothingClose: true, moreLabel: "" };
   if (unconfirmed)
     return {
-      ...folded,
+      nothingClose: true,
       farLabel: m.noCloseMatch(count),
-      shortCount: m.closestCount(count),
+      countLabel: m.closestCount(count),
     };
   return {
-    ...folded,
+    nothingClose: true,
     weakerTitle: "",
     farLabel: conditioned ? m.fartherMatch(count) : m.noCloseMatch(count),
-    shortCount: conditioned
+    countLabel: conditioned
       ? `${String(count)} ${m.resultCountConfirmed(count)}`
       : m.closestCount(count),
   };

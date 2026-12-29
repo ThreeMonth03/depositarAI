@@ -27,6 +27,13 @@ export const summaryNews = (part: Page | Locator) =>
     .locator("[aria-live]:has(+ .overview), [aria-live]:has(+ .overview-line)")
     .last();
 
+/** Unfold the latest list, and return the button at its end that loads more. */
+export async function openRest(page: Page) {
+  const list = page.locator(".results").last();
+  await pressEnter(list.locator(".more-results-toggle"));
+  return list.locator(".list-end");
+}
+
 /** Open the menu of the latest list that copies and downloads. */
 export async function openDownloads(page: Page) {
   const menu = page.locator(".result-export").last();

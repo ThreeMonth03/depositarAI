@@ -129,15 +129,16 @@ function searchAnnouncement(
   m: Messages,
   sections: ResultSections,
 ) {
-  const { emptyMessage, farLabel, firstLabel, countLabel } = sections;
+  const { emptyMessage, farLabel, countLabel } = sections;
   const text = farLabel || emptyMessage;
   const note = result.followup_notice;
-  // A counted list says no second number, except how many come first.
-  const label = countAnswer(result, m.notices) ? firstLabel : countLabel;
-  const found = note
-    ? `${renderNotice(note, m.notices)} ${label && m.sentenceEnd(label)}`.trim()
-    : m.turnFound(countLabel);
-  const count = text ? m.turnComplete(text) : found;
+  // A counted list says no second number.
+  const label = countAnswer(result, m.notices) ? "" : countLabel;
+  const found = text || (label && m.sentenceEnd(label));
+  const done = text ? m.turnComplete(text) : m.turnFound(countLabel);
+  const count = note
+    ? `${renderNotice(note, m.notices)} ${found}`.trim()
+    : done;
   const omitted = omittedConditionNames(result);
   const warning = omitted.length
     ? m.sentenceEnd(m.filtersOmitted(shortConditionList(omitted)))
@@ -297,6 +298,12 @@ function MessageText({
     </div>
   );
 }
+
+/** An earlier count says its number above its list. */
+const shortCount = (view: ResultView | undefined, m: Messages) =>
+  view && !countAnswer(view.result, m.notices)
+    ? view.sections.countLabel
+    : undefined;
 
 /** Whether the heading of the list says the answer to "how many". */
 const isInHeading = (view: ResultView | undefined, m: Messages) =>
@@ -512,7 +519,7 @@ export function Transcript({
     return (
       <EarlierResults
         source={source}
-        count={view?.sections.shortCount}
+        count={shortCount(view, m)}
         available={available}
         disabled={disabled}
         onEdit={editConditions}

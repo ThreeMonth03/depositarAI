@@ -39,7 +39,13 @@ import {
   SearchProgress,
   useRetryCountdown,
 } from "./search-progress";
-import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
+import {
+  besideSearch,
+  BrandMark,
+  SiteFooter,
+  SiteHeader,
+  siteHref,
+} from "./site-chrome";
 import { siteFeaturesOf } from "./site-features";
 import { TraceChoice } from "./trace-choice";
 import { Transcript } from "./transcript";
@@ -448,7 +454,7 @@ function busyCatalogLink(props: NoticeProps, label: string) {
     return null;
   return (
     <p>
-      <a className="text-action" href="/catalog">
+      <a className="text-action" href="/catalog" {...besideSearch(true)}>
         {label}
       </a>
     </p>
