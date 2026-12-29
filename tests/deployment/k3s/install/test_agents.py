@@ -296,8 +296,8 @@ def test_only_the_named_services_can_be_reached(
         ),
         (
             lambda f: (f / "big.csv").write_bytes(bytes(500_000)),
-            "more than 500000 bytes",
-            "",
+            "agents check found",
+            "wrong: the files of the agents have more than 500000 bytes",
         ),
     ],
 )

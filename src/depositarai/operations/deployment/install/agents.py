@@ -1,6 +1,5 @@
 """Read the folder with the agents, tools and steps of the operator."""
 
-import json
 import stat
 import subprocess
 import sys
@@ -9,7 +8,7 @@ from pathlib import Path
 
 from depositarai.operations.deployment.install import inputs
 from depositarai.operations.deployment.release.commands import _require
-from depositarai.operations.shared.agent_files import check_size, read_files
+from depositarai.operations.shared.agent_files import add_settings, read_files
 
 SETTINGS = "extensions.yaml"
 FLOW = "flow.yaml"
@@ -62,14 +61,12 @@ def read(
     if quiet and ended.returncode:
         print(ended.stdout.decode(errors="replace"), file=sys.stderr, end="")
     _require(not ended.returncode, "agents check found the mistakes above")
-    settings = yaml.safe_load(files[SETTINGS])
+    settings = add_settings(files, files[SETTINGS])
     _require(
         not (literal and (settings.get("agents") or settings.get("services"))),
         "With models.answer: null, no agent can answer. Write only {} into "
         "extensions.yaml. Your search steps in flow.yaml can stay.",
     )
-    files["extensions.json"] = json.dumps(settings).encode()
-    check_size(files)
     services = {
         name: {
             "address": service["address"],
