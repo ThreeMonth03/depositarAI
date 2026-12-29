@@ -182,6 +182,14 @@ mkdir -p ~/.kube
 sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 ```
 
+<a id="the-version-of-helm"></a>
+
+### Helm 的版本
+
+每一版網站都附有測試過的 Helm，目前是 Helm 4。上面的指令會設定它的路徑，請不要改用其他版本。**如果你的網站是用 Helm 3 安裝的，不需要另外做任何事。** 兩者都能讀取對方儲存的紀錄，因此也可以退回使用 Helm 3 的版本。
+
+每次安裝與發布都會加上 `--server-side=false`。否則每晚更新或維運人員改過叢集中的某個欄位後，Helm 4 會在該欄位停止。如果你自己用 `helm` 指令變更網站，也請加上這個選項。
+
 <a id="on-a-site-from-install"></a>
 
 ### 以 install 安裝的網站
@@ -354,4 +362,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: 86af9cfd3680 -->
+<!-- English: 89454dce57ae -->

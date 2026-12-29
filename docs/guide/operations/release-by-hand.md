@@ -34,7 +34,7 @@ same name. Only the listener has two names: `DEPLOYMENT=office-origin` and
 nonce=$(date -u +%Y%m%dT%H%M%S%NZ)
 helm upgrade "$HELM_RELEASE" "$INCUMBENT_CHART" --namespace "$SITE_NAMESPACE" \
   --reuse-values --set-string "restartNonce.$PART=$nonce" \
-  --atomic --wait --timeout 5m --history-max 10 &&
+  --server-side=false --rollback-on-failure --wait --timeout 5m --history-max 10 &&
   kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout=5m
 ```
 
@@ -83,7 +83,7 @@ Now store the remaining values:
 ```bash
 helm upgrade "$HELM_RELEASE" "$INCUMBENT_CHART" --namespace "$SITE_NAMESPACE" \
   --reset-values --values "$values" \
-  --atomic --wait --timeout 5m --history-max 10
+  --server-side=false --rollback-on-failure --wait --timeout 5m --history-max 10
 ```
 
 Then [finish as after a repair](recovery.md#when-you-are-done).
@@ -154,7 +154,8 @@ a certificate had ended, Helm knows only the revisions since then.
 4. **Put back everything else:**
 
     ```sh
-    helm rollback "$HELM_RELEASE" "$GOOD_REVISION" --namespace "$SITE_NAMESPACE" --wait --timeout 10m
+    helm rollback "$HELM_RELEASE" "$GOOD_REVISION" --namespace "$SITE_NAMESPACE" \
+      --server-side=false --wait --timeout 10m
     ```
 
     The newest line of `helm history` must say `deployed`, and `helm get values` must show
