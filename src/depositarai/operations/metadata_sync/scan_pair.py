@@ -84,7 +84,7 @@ def records_digest(records: Sequence[Mapping[str, Any]]):
     return digest.hexdigest()
 
 
-def _stored_record(item: Mapping[str, Any]):
+def stored_record(item: Mapping[str, Any]):
     _, _, corpus = metadata.normalize_package(item, {}, shape_codes=())
     # Profile reuse also consults source fields before text normalization.
     resources = sorted(
@@ -113,10 +113,10 @@ def _confirm_record(
     unconfirmed.add(identifier)
     try:
         # Normalization enforces active, public dataset admission and identity.
-        confirmed = _stored_record(show(identifier))
+        confirmed = stored_record(show(identifier))
     except (ValueError, OSError, http.client.HTTPException):
         raise refused from None
-    if confirmed != _stored_record(scanned):
+    if confirmed != stored_record(scanned):
         raise MetadataSourceError(
             "CKAN dataset details differ from the scan",
             code="source_content_changed",

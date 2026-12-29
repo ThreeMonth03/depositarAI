@@ -7,6 +7,7 @@
 | --- | --- |
 | `agents` | [agents/cli.py](agents/cli.py) |
 | `install` | [deployment/install/run.py](deployment/install/run.py) |
+| `try-fields` | [deployment/try_fields.py](deployment/try_fields.py) |
 | `site` | [deployment/site.py](deployment/site.py) |
 | `stage-catalog` | [metadata_sync/stage_catalog.py](metadata_sync/stage_catalog.py) and [metadata_sync/sync.py](metadata_sync/sync.py) |
 | `k3s-refresh` | [deployment/refresh/run.py](deployment/refresh/run.py) |

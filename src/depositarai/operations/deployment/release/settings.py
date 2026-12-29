@@ -290,6 +290,26 @@ def _catalog(values: dict[str, Any]):
             )
 
 
+def catalog_settings(file: Path):
+    """Return the part `site` of a settings file, without Helm."""
+    import yaml
+
+    values = yaml.safe_load(site_yaml.checked_yaml(file)) or {}
+    if not isinstance(values, dict):
+        raise ReleaseError(f"{file.name}: expected settings such as `site:`")
+    _catalog(values)
+    return values.get("site")
+
+
+def restart_with_site(site: str | Mapping[str, Any] | None):
+    """Start this program again if it has loaded with another site."""
+    site = catalog_source(site)
+    if site != os.environ.get("DEPOSITAR_SITE", ""):
+        # The modules read the site when they load.
+        os.environ["DEPOSITAR_SITE"] = site
+        os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+
+
 def _normalize_site(values: dict[str, Any], options: Sequence[str | Path]):
     """Use the same catalog and folder names for preview and release."""
     _catalog(values)

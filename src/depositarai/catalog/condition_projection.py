@@ -39,7 +39,7 @@ def _resource_evidence(
     return tuple(evidence)
 
 
-def _choice_labels(
+def choice_labels(
     corpus: Mapping[str, Any],
     document: Mapping[str, Any],
     source: Mapping[str, Any],
@@ -85,7 +85,7 @@ def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
             },
             "resource_formats": tuple(corpus["resource_formats"]),
             **{
-                choice.name: _choice_labels(
+                choice.name: choice_labels(
                     corpus, row.document, row.source, choice
                 )
                 for choice in CKAN_CHOICES

@@ -107,10 +107,10 @@ def _fetch_result(request: urllib.request.Request, deadline: float):
             "CKAN certificate verification failed",
             code="source_tls_certificate",
         ) from None
-    return _decode_page(raw)
+    return decode_page(raw)
 
 
-def _decode_page(raw: bytearray):
+def decode_page(raw: bytes | bytearray):
     try:
         payload = strict_json(bytes(raw))
     except ValueError:

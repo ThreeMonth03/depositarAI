@@ -103,19 +103,10 @@ gets the page **Dataset not found**, usually until the next day.
 
 The copy waits ten seconds between requests, as for depositar. Check that your site allows this rate.
 
-The catalog takes at most 10,000 datasets after filtering. To count them, open this address with
-your own address at the beginning and look at `count`:
-
-```text
-https://ckan.example.org/data/api/3/action/package_search?rows=0
-```
-
-If it is more, choose a part of the site, such as one organization. This is the same address for the
-filter `organization:parks`. Write the filter into `filter` when its `count` fits:
-
-```text
-https://ckan.example.org/data/api/3/action/package_search?rows=0&fq=organization:parks
-```
+The catalog takes at most 10,000 datasets. The page that you save in the next section says after
+`count` how many your site has. If it has more, choose a part, such as one organization, write it
+into `filter`, and add it to the address of the page, for example `&fq=organization:parks`. Then
+`count` is the number of this part, not of the whole site.
 
 The hourly check reads the names of all public datasets of the site, also with a filter, and at most
 100,000. `install` tries this before the first copy, and warns if it doesn't work or if there are
@@ -123,87 +114,95 @@ more. Then a dataset that is no longer public stays in the search until the nigh
 
 ## The fields of your site
 
-To see which fields your site has, open this address in a browser, with your own
-address at the beginning. It shows two datasets as the catalog gets them:
+Before you install, one command shows what the search would take from your site. First open this
+address in a browser, with your own address at the beginning and your `filter`, if you use one, at
+the end. The page has 300 datasets of all ages, because CKAN sorts them by their random IDs. Save it
+as `datasets.json` in your home folder on the machine of the site:
 
 ```text
-https://ckan.example.org/data/api/3/action/package_search?rows=2
+https://ckan.example.org/data/api/3/action/package_search?rows=300&sort=id+asc
 ```
 
-If several offices fill your catalog, their datasets can have different fields. Open the same
-address with `rows=100`, save the page as `datasets.json`, and count the fields of these hundred
-datasets:
+Your settings need only `address` and `name` for this. The command sends and stores nothing:
 
 ```sh
-jq -r '.result.results[] | (to_entries[] | select(.value | . != null and . != "" and . != []) | .key),
-  (.extras[]? | "extras.\(.key)")' datasets.json | sort | uniq -c | sort -rn
+cd ~/depositarAI
+python3 scripts/depositarai.py try-fields ~/my-site/site.yaml ~/datasets.json
 ```
 
-Count the values of `type` as well. Every value that is a dataset for you, such as `info`, belongs
-into `types`, because the copy skips all others:
+For a page of 100 invented datasets, it says this, among other things:
 
-```sh
-jq -r '.result.results[].type' datasets.json | sort | uniq -c
+```text
+The search would take 88 of 100 datasets.
+...
+  12            every dataset must have type=dataset. Add their type to
+                site.types if you want them: info (12).
+...
+  title         88 from title
+  notes         0 from notes
+  start_time    0 from start_time
+...
+The search doesn't read the following fields. The number says how many of these
+datasets have a value there. If a field means the same as one of the ten above,
+write its path into site.fields:
+  88            extras.abstract, themes
+  62            title_translated.en
+  53            extras.valid_from
 ```
 
-Only these ten names work in `fields`. A new search condition needs code. Leave out `fields`
-to read the same names directly from the dataset. For a value in `extras`, give its path.
+So this site needs one more type and three paths in the part `site` of its settings:
+
+```yaml
+site:
+  address: https://ckan.example.org/data
+  name: {zh: 開放資料, en: Open Data}
+  types: [info]
+  fields:
+    title: [title_translated.en, title]
+    notes: extras.abstract
+    start_time: extras.valid_from
+```
+
+With these lines, the same command takes all 100 datasets and says:
+
+```text
+  title         70 from title_translated.en, 30 from title
+  notes         100 from extras.abstract
+  start_time    55 from extras.valid_from. 5 others can't be read.
+```
+
+The five are dates such as `1/1/2010`. Go on until the last lines name no field that you need. A `0`
+is right if your site has no such field. Only you can see whether the meaning fits:
 
 | Our field | What it holds |
 | --- | --- |
 | `title`, `notes` | The title and the description. CKAN itself has both. |
 | `keywords` | Words for the subject. The search also reads the `tags` of CKAN itself, so a site that has only tags needs no setting. |
 | `remarks` | More text about the dataset |
-| `language` | The languages of the data, for the condition **Language**. The page knows the names of codes such as `zho` and `eng`, and shows other values as they are. If each file has its own language, the path is `resources.language`. |
+| `language` | The languages of the data, for the condition **Language**. The page knows the names of codes such as `zho` and `eng`, and shows other values as they are, but no links or HTML. If each file has its own language, the path is `resources.language`. Without a value, the search guesses Chinese or English from the text, and takes some Japanese titles for Chinese. |
 | `data_type` | The kind of data, for the condition **Data type** |
-| `start_time`, `end_time` | The first and the last day that the data is about, not the day of the upload |
+| `start_time`, `end_time` | The first and the last day that the data is about, not the day of the upload. Without them, the search takes the years from the title, such as 1980–2017, and the result says so. |
 | `created_time` | The day on which somebody made the data. No search uses it yet. |
 | `spatial` | The area, as GeoJSON. Many CKAN sites have it in `extras`, so their path is `extras.spatial`. |
 
-If your site has such a value under another name, write it into `fields`. For example, this
-site has its descriptions and its areas in `extras`, and a list `themes` directly in the
-dataset:
+- No line means the field of the same name. A list of paths means the first one that has a value.
+- A path has up to five names with dots between them. A name with a space or a dot can't be used,
+  so the command doesn't show it. In `extras`, neither can `key`, `value`, `id` and `state`.
+- Keywords, languages and data types are lists. A list as JSON text, such as `["水", "water"]`, or a
+  single text needs a line in `fields`, even with the same name. Only `language` doesn't. Other text
+  counts as one entry: `eng, chi` is a single language, which the filter for `eng` doesn't find.
+- A date is a year, a month or a day: `2021`, `2021-05` or `2021-05-12`. In a named field, a time
+  after the day is left out, and the year 1 means that there is no date. If one date of a period
+  can't be read, or the period ends before it starts, the search uses neither of its dates.
 
-```yaml
-fields:
-  title: [title_translated.en, title]
-  notes: extras.abstract
-  spatial: extras.spatial
-  keywords: themes
-```
+After the copy, `install` counts the values again, now for all datasets. It warns if a path takes
+away values that were there before, and stops if more than half of the datasets have lost their
+title. So put the site's own field at the end of the list, such as `title` above.
 
-Here the search takes the English title if there is one. For a dataset with only a Chinese
-title, it takes the original `title`. Both the first copy and the nightly refresh try the paths
-in order and take the first value. Each path has one to five names separated by dots, so a name with
-a space or a dot in it can't be used. A misspelled name counts as a field without a value. Compare
-the paths with the names that you have just counted. In `extras`, don't use a field that is itself
-called `key`, `value`, `id` or `state`. CKAN has a part with this name in every entry, so the path
-would take all of them.
-
-Without such a line, the search still works, but knows less. Without `start_time` and `end_time`, it
-takes the years from the title, such as 1980–2017, and the result says so. Such a year can also be
-the year of publication. Without `language`, it guesses Chinese or English from the text, so it takes
-some Japanese titles for Chinese. A person has to check that the meaning fits.
-Three rules apply to a named field, even if the site uses the same name:
-
-- For keywords, languages and data types, a list can also come as JSON text, such as
-  `["水", "water"]`. Other text counts as one entry. Blank text and empty lists have no value.
-  For `language`, this holds without a line in `fields`, too.
-- A date is a year, a month or a day: `2021`, `2021-05` or `2021-05-12`. A time after the day is left
-  out. The search can't read other forms, such as `12/05/2021`.
-- The year 1 means that there is no date.
-
-After the copy, `install` says how many datasets have a description, and a value in each named field.
-If datasets had a value before and have none now, it warns, counts them and names one of them. If more
-than half of the datasets have lost their title, it stops. To keep the original values, put the
-site's own field at the end of the list.
-
-A record that the catalog can't read is skipped, for example because it is larger than 1 MiB, or has
-more than 128 tags or 256 files. The [report of the
-download](../reference/catalog.md#build-one-yourself) counts such records and says why. If there are
-more than 5 and more than 2 % of all records, the download stops, because the table probably misses
-a field. A record that isn't public always stops it. CKAN doesn't show such records to anonymous
-readers, so something is wrong at the source.
+The copy leaves out a dataset that the catalog can't read, for example with more than 1 MiB, 128
+tags or 256 files. The [report of the download](../reference/catalog.md#build-one-yourself) counts
+them and says why. If they are more than 5 and more than 2 % of all, the copy stops. It also stops
+at any dataset that isn't public, because CKAN doesn't show one to anonymous readers.
 
 ### Give the keys to another command
 

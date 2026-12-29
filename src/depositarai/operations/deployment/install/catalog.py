@@ -10,7 +10,9 @@ import json
 import os
 import shutil
 import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
@@ -18,9 +20,12 @@ from typing import Any
 from depositarai.catalog import metadata
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.build.snapshot import load_source
+from depositarai.catalog.choices import CKAN_CHOICES
+from depositarai.catalog.condition_projection import choice_labels
 from depositarai.catalog.embedding import CATALOG_MANIFEST
 from depositarai.catalog.errors import CatalogError
 from depositarai.catalog.index_name import catalog_index
+from depositarai.conditions.predicates import date_bounds, project_time
 from depositarai.operations.catalog import (
     access,
     admin_secret,
@@ -35,7 +40,7 @@ from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.metadata_sync.options import SyncPolicy
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from depositarai.operations.metadata_sync.sync import sync
-from depositarai.site import SITE, has_value
+from depositarai.site import SITE
 
 RECORD = "catalog.json"
 SERVICE = "service.json"
@@ -106,23 +111,47 @@ def _explain(cache: Path):
         ) from None
 
 
+def usable_fields(record: Mapping[str, Any]):
+    """Return the names of the fields whose value the search can use."""
+    _, _, corpus = metadata.clean_package(record, {}, shape_codes=())
+    usable = {field for field, value in corpus.items() if value}
+    # A condition offers only short plain labels, so no links.
+    usable -= {
+        choice.name
+        for choice in CKAN_CHOICES
+        if choice.name in usable
+        and not choice_labels(corpus, {}, record, choice)
+    }
+    if corpus["extent"]["provenance"] == "geometry":
+        usable.add("spatial")
+    for name in ("start", "end", "created"):
+        with suppress(ValueError):
+            date_bounds(corpus["temporal"][name])
+            usable.add(name + "_time")
+    # One date that can't be read makes the whole period unknown.
+    if project_time(corpus)["time_status"] == "invalid":
+        usable -= {"start_time", "end_time"}
+    return usable
+
+
 def _show_fields(
     records: Sequence[Mapping[str, Any]], losses: Mapping[str, set[str]]
 ):
     """Show whether the paths in the settings lead to something."""
+    counts = Counter(field for row in records for field in usable_fields(row))
     # Without descriptions, the search knows almost only the titles.
     for field, paths in {"notes": "notes", **SITE.fields}.items():
-        count = sum(has_value(row.get(field)) for row in records)
-        line = f"{count:,} of {len(records):,} datasets have a value"
+        count = counts[field]
+        line = f"{count:,} of {len(records):,} datasets have a usable value"
         if not count:
             path = paths if isinstance(paths, str) else f"site.fields.{field}"
             print(f"WARNING: {line} at `{path}`. Is this path right?")
         else:
             print(f"{field}: {line}.")
-    _show_losses(records, losses)
+    show_losses(records, losses)
 
 
-def _show_losses(
+def show_losses(
     records: Sequence[Mapping[str, Any]], losses: Mapping[str, set[str]]
 ):
     stop = False
@@ -132,8 +161,8 @@ def _show_losses(
         ]
         line = f"{field}: {len(missing):,} of {len(records):,} lost a value."
         if missing:
-            _, name, _ = metadata.package_identity(missing[0], {})
-            print(f"WARNING: {line} Example: {name}")
+            example = f"{SITE.address}/dataset/{missing[0]['id']}"
+            print(f"WARNING: {line} Example: {example}")
         else:
             print(line)
         if field == "title" and len(missing) > len(records) // 2:

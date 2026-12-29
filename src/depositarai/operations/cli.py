@@ -61,6 +61,10 @@ MODULES = {
         "depositarai.operations.deployment.refresh.run",
         "refresh the catalog or restore the previous one",
     ),
+    "try-fields": (
+        "depositarai.operations.deployment.try_fields",
+        "try the settings of a site on a saved page of its datasets",
+    ),
     "site": (
         "depositarai.operations.deployment.site",
         "show the running site and its nightly refresh",

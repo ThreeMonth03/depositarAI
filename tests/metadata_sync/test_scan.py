@@ -362,7 +362,7 @@ class CollectTests(unittest.TestCase):
             spatial, "_intersecting_townships", side_effect=AssertionError
         ):
             records, _ = self.collect(pages)
-            scan_pair._stored_record(item)
+            scan_pair.stored_record(item)
         self.assertEqual([item], records)
 
     def collect_large(self, large):
