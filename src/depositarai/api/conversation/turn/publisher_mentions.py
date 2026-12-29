@@ -265,8 +265,8 @@ def _english_publisher(
     )
     stop = item.span[1] if item else limit
     if link := _ALTERNATIVE.match(text, stop):
-        _, rest = same_clause("", text[link.end() :])
-        return Found((start, link.end() + len(rest.rstrip())), "other")
+        end = _list_end(text, link, limit, conditions)
+        return Found((start, end), "other")
     if (
         item
         and item.values
@@ -277,6 +277,25 @@ def _english_publisher(
     if match["not"] and not re.search(r"\bor\b", name, re.I):
         return None
     return Found((start, limit), "other")
+
+
+def _list_end(
+    text: str, link: re.Match[str], limit: int, conditions: Sequence[Found]
+):
+    """End a list of publishers with its clause or before another condition.
+
+    "and not PDF" is a condition of its own, but "and PDF" is in the list.
+    """
+    if link.start() < limit:
+        return limit
+    _, rest = same_clause("", text[link.end() :])
+    ends = [
+        item.span[0]
+        for item in conditions
+        if item.span[0] > link.end()
+        and not separates_values(text[link.start() : item.span[0]])
+    ]
+    return len(text[: min([link.end() + len(rest), *ends])].rstrip())
 
 
 def _publisher_lead(prefix: str):

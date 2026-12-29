@@ -349,6 +349,28 @@ def test_which_publishers_a_message_names(query, expected):
         assert query[slice(*item.span)] == item.text
 
 
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("by Moon Lab and not PDF", ["by Moon Lab and not", "PDF"]),
+        ("by Moon Lab and only CSV", ["by Moon Lab and only", "CSV"]),
+        ("by Moon Lab and in Taipei", ["by Moon Lab and", "Taipei"]),
+        (
+            "by Moon Lab, Bay Lab and East Lab and not PDF",
+            ["by Moon Lab, Bay Lab and East Lab and not", "PDF"],
+        ),
+        # Without other words between them, the format is a part of the list.
+        ("by Moon Lab and CSV", ["by Moon Lab and CSV"]),
+    ],
+)
+def test_a_publisher_phrase_ends_before_the_next_condition(query, expected):
+    query = f"Tainan tides published {query}"
+    _, *found = read_mentions(query, publisher_labels=PUBLISHERS)
+    phrase, *others = expected
+    assert [item.text for item in found] == [f"published {phrase}", *others]
+    assert found[0].field == "other"
+
+
 def test_words_of_publishing_without_a_publisher_give_no_notice():
     assert read_mentions("paintings not by hand") == ()
     # The verb says when, or its publisher starts with a place.
