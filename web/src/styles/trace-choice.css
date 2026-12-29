@@ -15,8 +15,8 @@
 }
 
 .trace-details-link {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
+  align-content: center;
   min-height: var(--target);
 }
 

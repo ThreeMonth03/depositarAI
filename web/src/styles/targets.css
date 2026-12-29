@@ -23,6 +23,7 @@
     align-content: center;
   }
 
+  .trace-close,
   .condition-control .condition-remove {
     min-width: var(--target);
   }

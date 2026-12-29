@@ -132,12 +132,12 @@ test("headings keep their own topic and filters after a late summary", async ({
   const hold = Promise.withResolvers<void>();
   await earlier(page, undefined, hold.promise);
   const headings = page.locator(".turn-heading");
-  // The browser puts a space before the part that only screen readers get.
-  const first = "Search results : River water quality, 2020–2025, CSV";
-  const last = "Search results : Birds";
+  const first = "Search results: River water quality, 2020–2025, CSV";
+  const last = "Search results: Birds";
   await expect(headings.first()).toHaveAccessibleName(first);
   await expect(headings.last()).toHaveAccessibleName(last);
-  await expect(headings.first().locator(".sr-only")).toHaveCount(1);
+  // The question above it already says so to everybody else.
+  await expect(headings.first()).toHaveClass(/sr-only/);
   hold.resolve();
   await expect(page.locator(".overview-text:visible")).toHaveCount(1);
   await expect(headings.first()).toHaveAccessibleName(first);
@@ -176,7 +176,7 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   ]);
   await expect(page.locator(".turn-heading").last()).toBeFocused();
   await expect(page.locator(".turn-announcement")).not.toBeEmpty();
-  await expect(page.locator(".results").last()).toContainText(
+  await expect(page.locator(".message.user").last()).toContainText(
     "River water quality",
   );
   await expect(page.locator(".results").last()).not.toContainText(
@@ -184,14 +184,14 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   );
   await expect(action(page, 3)).toHaveCount(0);
   await action(page, 2).click();
-  await expect(page.locator(".results").last()).toContainText("Birds");
+  await expect(page.locator(".message.user").last()).toContainText("Birds");
   await expect(action(page, 4)).toHaveCount(0);
   await action(page, 1).click();
-  await expect(page.locator(".results").last()).toContainText(
+  await expect(page.locator(".message.user").last()).toContainText(
     "River water quality",
   );
   await action(page, 2).click();
-  await expect(page.locator(".results").last()).toContainText("Birds");
+  await expect(page.locator(".message.user").last()).toContainText("Birds");
   await expect(action(page, 1)).toHaveCount(0);
   await expect(action(page, 6)).toHaveCount(0);
   await expect(

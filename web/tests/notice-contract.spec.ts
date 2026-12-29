@@ -263,7 +263,7 @@ test("a carried county preference has no omission in the public turn", async ({
       .locator(".results")
       .last()
       .locator(".applied-item")
-      .getByText("Yilan County (ranked first)"),
+      .getByText("Yilan County first"),
   ).toBeVisible();
   await expect(page.getByText(/^Not applied:/)).toHaveCount(0);
   expect(replyHasCode(result, "conditions_omitted")).toBe(false);
@@ -385,7 +385,7 @@ test("the condition row names every kind of area", async ({ page }) => {
     ["en", `county:${yilan}`, "Yilan County"],
     ["en", "county:63000030", "大安區, Taipei City"],
     ["en", `near:${yilan}`, "Yilan County and nearby areas"],
-    ["en", `prefer:${yilan}`, "Yilan County (ranked first)"],
+    ["en", `prefer:${yilan}`, "Yilan County first"],
     ["en", "region:東部", "Eastern Taiwan"],
     ["en", `${near},20.000000`, "Within 20 km of 121.5, 25.05"],
     [
