@@ -399,7 +399,6 @@ class IndexFilterTests(unittest.TestCase):
                 "a" * 64,
                 branch=branch,
                 vector=[1.0] * 768,
-                top_k=2,
                 dataset_filter=client.dataset_filter,
             )
             query = body["query"]["bool"]
@@ -414,7 +413,8 @@ class IndexFilterTests(unittest.TestCase):
                     filters, self._flat_catalog_doc(row) | {"_id": ids[i]}
                 )
             ][: body["size"]]
-            self.assertEqual([3, 5], found, branch)
+            self.assertEqual([3, 5, 6], found, branch)
+            self.assertEqual(compiler.MAX_TOP_K, body["size"])
 
     def _flat_catalog_doc(self, row):
         return {
@@ -819,12 +819,7 @@ class IndexFilterTests(unittest.TestCase):
         fields = self._flat_catalog_doc(document)
         self.assert_translated(translated_filters(conditions), fields, state)
 
-    def test_unsafe_limits_and_vectors_rejected(self):
-        for size in (0, 21, True, "5"):
-            with self.assertRaises(ValueError):
-                compiler.retrieval_query(
-                    "水質", {}, "a" * 64, branch="lexical", top_k=size
-                )
+    def test_unsafe_vectors_rejected(self):
         for vec in (
             None,
             [1],

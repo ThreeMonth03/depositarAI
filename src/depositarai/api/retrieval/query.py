@@ -277,7 +277,6 @@ def retrieval_query(
     bundle_id: str,
     *,
     branch: str,
-    top_k: int = MAX_TOP_K,
     vector: list[float] | None = None,
     dataset_filter: Mapping[str, Any] | None = None,
     format_keys: Mapping[str, list[str]] | None = None,
@@ -285,7 +284,6 @@ def retrieval_query(
     area_filter: Mapping[str, Any] | None = None,
     area_scope: Literal["any", "inside", "unknown"] = "any",
     exact_urls: Sequence[str] = (),
-    topic_forms: Sequence[str] = (),
 ):
     """Both lexical and nested ANN paths choose among the SAME datasets.
 
@@ -295,8 +293,6 @@ def retrieval_query(
     paths, validate_hits refuses a hit that should not be there. BM25 weights
     here are fixed settings shared by every product query.
     """
-    if type(top_k) is not int or not 1 <= top_k <= MAX_TOP_K:
-        raise ValueError(f"top_k outside 1..{MAX_TOP_K}")
     literal = normalize_query(query)
     filt = {
         "bool": {
@@ -331,9 +327,7 @@ def retrieval_query(
     chosen = filt
     if dataset_filter is not None:
         chosen = {"bool": {"filter": [filt, dataset_filter]}}
-    ranked = _ranked_query(
-        branch, literal, vector, chosen, exact_urls, topic_forms
-    )
+    ranked = _ranked_query(branch, literal, vector, chosen, exact_urls, ())
     # The kNN filter has the list, and a second copy costs time.
     outer = filt if branch == "vector" else chosen
     selection: dict[str, Any] = {"filter": [outer], "must": [ranked]}
@@ -348,7 +342,7 @@ def retrieval_query(
         ]
         selection["minimum_should_match"] = 0
     return {
-        "size": top_k,
+        "size": MAX_TOP_K,
         "timeout": "10s",
         "track_total_hits": True,
         "_source": ["dataset_id", "url", "title"],
