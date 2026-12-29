@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { decodeReply } from "../api/decode-replies";
 import type { Session } from "../api/endpoints";
@@ -29,7 +29,7 @@ import {
   traceOf,
 } from "./attempt";
 import { useConversation } from "./conversation";
-import { useSearchExpiry } from "./expiry";
+import { useDeadlineCheck, useSearchExpiry } from "./expiry";
 import { useQuestionBox } from "./question-box";
 import {
   MAX_QUERY_LENGTH,
@@ -74,12 +74,6 @@ export function useSearchSession(
   const [reload, setReload] = useState(() => readReload());
   const box = useQuestionBox(readBox);
   const { alternate, agent } = box;
-  const checking = useRef<{
-    submitting?: boolean;
-    controller: AbortController;
-    done: Promise<boolean>;
-  } | null>(null);
-  useEffect(() => () => checking.current?.controller.abort(), [opened, reload]);
   const work = useRunningRequest();
   const { runningRequest, isRunning } = work;
   const deletion = useDeletion();
@@ -143,8 +137,7 @@ export function useSearchSession(
   }
 
   function clearSession(keepTexts = true, saved?: Handle) {
-    checking.current?.controller.abort();
-    checking.current = null;
+    deadline.cancel();
     stopped.cancel();
     setFilterUntil(null);
     history.clear();
@@ -331,7 +324,7 @@ export function useSearchSession(
   function submission(text: string, options: AttemptOptions) {
     if (!text || !canSubmit() || (options.edit && filterWaiting)) return null;
     const message = newAttempt(text, messages, options, trace.isChosen);
-    if (checking.current?.submitting) {
+    if (deadline.isHoldingQuestion()) {
       if (!message.edit) box.put(message);
       return null;
     }
@@ -363,7 +356,7 @@ export function useSearchSession(
   async function confirmSearch(message: NewAttempt) {
     // The box is empty by now. Show the question while the site answers.
     if (!message.edit) box.put(message);
-    return (await checkDeadline(true)) && canSubmit();
+    return (await deadline.check(true)) && canSubmit();
   }
 
   /** The session can end during each await, so check it before each step. */
@@ -422,7 +415,7 @@ export function useSearchSession(
 
   /** The POST and the deadline read can finish in either order. */
   async function deadlineHolds(turn: Turn) {
-    return work.owns(turn) && (!history.expired() || (await checkDeadline()));
+    return work.owns(turn) && (!history.expired() || (await deadline.check()));
   }
 
   function prepareBox(message: NewAttempt, isFromBox?: boolean) {
@@ -434,65 +427,8 @@ export function useSearchSession(
   /** A background tab or a sleeping computer can hold the timer back. */
   function endIfDue() {
     if (!history.expired()) return false;
-    void checkDeadline();
+    void deadline.check();
     return true;
-  }
-
-  async function checkDeadline(submitting = false) {
-    const current = history.current();
-    if (!current || reload) return false;
-    if (checking.current) {
-      if (submitting) checking.current.submitting = true;
-      return checking.current.done;
-    }
-    const controller = new AbortController();
-    const done = confirmDeadline(current, controller).finally(() => {
-      if (checking.current?.controller === controller) checking.current = null;
-    });
-    checking.current = { controller, done, submitting };
-    return done;
-  }
-
-  async function confirmDeadline(
-    current: NonNullable<typeof opened>,
-    controller: AbortController,
-  ) {
-    const { session, expiresAt } = current;
-    const handle = { token: session.token, expiresAt };
-    const owns = () =>
-      history.current() === current && !controller.signal.aborted;
-    try {
-      const saved = await resumeSearch(handle, controller.signal);
-      if (!owns()) return false;
-      if (!saved) {
-        expireSession();
-        return false;
-      }
-      if (saved.session.version === session.version) {
-        history.extend(current, saved.expiresAt, saved.extensions);
-        recording.update(session, saved.session.trace, recording.generation());
-        return true;
-      }
-      work.cancel();
-      restore(saved);
-      storage.clear();
-      setNotice(
-        turnLimit(saved.session, {
-          message: (m) => m.searchUpdated,
-          tone: "info",
-        }),
-      );
-    } catch (err) {
-      if (!owns()) return false;
-      if (searchEnded(err)) expireSession();
-      else {
-        work.cancel();
-        box.putBack();
-        keepReload(handle);
-        resumeFailed(err);
-      }
-    }
-    return false;
   }
 
   function expireSession() {
@@ -509,13 +445,33 @@ export function useSearchSession(
       setNotice({ tone: "error", message: (m) => m.sessionExpired, reset: {} });
   }
 
+  const deadline = useDeadlineCheck(history, !!reload, {
+    ended: expireSession,
+    changed(saved) {
+      work.cancel();
+      restore(saved);
+      storage.clear();
+      setNotice(
+        turnLimit(saved.session, {
+          message: (m) => m.searchUpdated,
+          tone: "info",
+        }),
+      );
+    },
+    failed(handle, err) {
+      work.cancel();
+      box.putBack();
+      keepReload(handle);
+      resumeFailed(err);
+    },
+  });
   const expiring = useSearchExpiry(
     history,
     !!reload,
     !disabled,
     expireSession,
     () => {
-      void checkDeadline();
+      void deadline.check();
     },
   );
 
