@@ -40,6 +40,21 @@ from .test_capacity import scheduled_pod
 
 
 class RolloutTests(ReleaseFixture):
+    def test_the_report_says_when_the_listener_goes(self):
+        """Then the machine in front no longer reaches the site."""
+        listener = {"office-origin": deployment("office-origin", OLD)}
+        for live, goes in ((listener, True), ({}, False)):
+            with self.subTest(goes=goes):
+                self.change = lambda fake, live=live: fake.live.update(live)
+                _, code, out, err = self.run_release("helm-first")
+                self.assertEqual(0, code, err)
+                [report] = [
+                    json.loads(line)
+                    for line in out.splitlines()
+                    if "capacity_preflight" in line
+                ]
+                self.assertIs(goes, report["office_origin_template_changed"])
+
     def test_a_setting_without_room_on_the_host_changes_nothing(self):
         def change(fake):
             fake.add_standby()
@@ -84,6 +99,8 @@ class RolloutTests(ReleaseFixture):
         self.assertEqual(
             [STANDBY], rollout._standbys({STANDBY: standby}, SLOT)
         )
+        standby["spec"]["replicas"] = 0
+        self.assertEqual([], rollout._standbys({STANDBY: standby}, SLOT))
 
     def test_helm_must_start_the_planned_revision_with_the_planned_images(
         self,
@@ -237,6 +254,19 @@ class RolloutTests(ReleaseFixture):
         self.assertEqual(1, code)
         self.assertEqual([], fake.mutations)
         self.assertIn('"reasons": ["cpu"]', out)
+
+    def test_only_what_is_missing_or_different_needs_room(self):
+        web = {"web": deployment("web", OLD)}
+        spec = {"web": web["web"]["spec"]}
+        # An operator can have deleted a Deployment that Helm still knows.
+        for old, live, expected in (
+            (web, web, {}),
+            (web, {}, spec),
+            ({}, web, spec),
+        ):
+            with self.subTest(old=old, live=live):
+                changed, _ = rollout._changed_deployments(web, old, live)
+                self.assertEqual(expected, changed)
 
     def test_one_more_replica_must_fit_without_a_template_change(self):
         runner = release.Release("fixture", "fixture", None)

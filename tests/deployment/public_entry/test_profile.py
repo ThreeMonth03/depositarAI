@@ -145,6 +145,25 @@ class PublicEntryTests(unittest.TestCase):
         for route in ("turn", "session-create"):
             self.assertNotIn(MODE_OPEN_FILE, json.dumps(routes()[route]))
 
+    def test_only_opted_in_sites_log_raw_addresses(self):
+        for settings, raw in (
+            ({}, False),
+            ({"observability_access": False}, False),
+            ({"observability_access": True}, True),
+        ):
+            text = "\n".join(entry(**settings).values())
+            formats = dict(re.findall(r"log_format (\w+) ([^;]+);", text))
+            # A log without a format of its own would be a KeyError here.
+            fields = [
+                formats[f"{log} ".split(" ")[1]]
+                for log in re.findall(r"access_log ([^;]+);", text)
+            ]
+            with self.subTest(settings=settings):
+                self.assertEqual(
+                    raw,
+                    bool(re.search(r"_addr|forwarded|agent", str(fields))),
+                )
+
     def test_tightened_ceilings_share_normal_counter_keys_and_windows(self):
         original = routes()
         ceilings = {name: QUOTA_DEFAULTS[name] // 2 for name in CEILINGS}
@@ -493,6 +512,8 @@ class PublicEntryTests(unittest.TestCase):
             plugins = route["plugins"]
             meta = plugins["limit-req"]["_meta"]
             with self.subTest(route=identifier):
+                # A burst within the limit passes without a wait.
+                self.assertTrue(plugins["limit-req"]["nodelay"])
                 self.assertEqual(
                     meta["error_response"], {"error": {"code": "rate_limited"}}
                 )

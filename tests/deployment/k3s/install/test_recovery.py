@@ -216,11 +216,15 @@ def test_a_refused_replacement_stops_even_before_rollback(
 
 
 @pytest.mark.parametrize(
-    ("status", "good"),
-    [("pending-upgrade", "deployed"), ("failed", "superseded")],
+    ("status", "good", "name"),
+    [
+        ("pending-upgrade", "deployed", ""),
+        # The objects of an old site keep their name.
+        ("failed", "superseded", "depositarai-shadow"),
+    ],
 )
 def test_a_refreshed_site_goes_back_before_reading_its_settings(
-    machine, folder, refresh_config, status, good
+    machine, folder, refresh_config, status, good, name
 ):
     installed(refresh_config)
     slot = "0123456789abcdef"
@@ -242,6 +246,7 @@ def test_a_refreshed_site_goes_back_before_reading_its_settings(
         }
     machine.helm = ["superseded", "superseded", good, status]
     machine.values["inputs"]["catalogTLS"] = "never-stored"
+    machine.saved[3]["nameOverride"] = name
     machine.programs.clear()
     as_new(machine)
 
@@ -249,6 +254,7 @@ def test_a_refreshed_site_goes_back_before_reading_its_settings(
     assert machine.changes.count("rollback") == 1
     assert "uninstall" not in machine.changes
     assert len(machine.releases) == 1 and machine.timers
+    assert machine.releases[0][1]["nameOverride"] == name
     assert json.loads((folder / STATE).read_text()) == state
     commands = [words[3:] for words in machine.programs if words[0] == "helm"]
     rollback = commands.index(["rollback", "depositarai", "3"])
@@ -272,11 +278,13 @@ def test_the_release_itself_goes_on_with_the_slot_of_the_refresh(
     machine.saved[2] = copy.deepcopy(machine.values)
     machine.helm.append("pending-upgrade")
     machine.values["refresh"]["slot"] = slot
+    machine.values["nameOverride"] = "depositarai-shadow"
     machine.syncs_slot = True
     as_new(machine)
 
     installed(refresh_config)
     assert "rollback" not in machine.changes and len(machine.releases) == 1
+    assert machine.releases[0][1]["nameOverride"] == "depositarai-shadow"
 
 
 def test_a_refreshed_site_without_a_good_revision_stops(

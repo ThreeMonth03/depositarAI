@@ -174,6 +174,26 @@ class SlotTests(ReleaseFixture):
         self.assertIn("Service slot", err)
         self.assertEqual(["slot-sync"], [m[0] for m in fake.mutations])
 
+    def test_a_release_that_ends_after_the_sync_is_not_halfway(self):
+        """Exit status 1 means that the site still runs one version."""
+
+        def change(fake):
+            sync = fake.slot_sync
+
+            def delayed(args):
+                result = sync(args)
+                fake.clock_offset = commands.RUN_SECONDS
+                return result
+
+            self.enterContext(patch.object(fake, "slot_sync", delayed))
+
+        self.change = change
+        fake, code, out, err = self.run_release("helm-first", promoted=True)
+        self.assertEqual(1, code)
+        self.assertIn("release_slot_sync=ok", out)
+        self.assertIn("release run deadline before Helm upgrade", err)
+        self.assertEqual(["slot-sync"], [m[0] for m in fake.mutations])
+
     def test_equal_slots_skip_sync(self):
         fake, code, out, err = self.run_release("helm-first")
         self.assertEqual(0, code, err)

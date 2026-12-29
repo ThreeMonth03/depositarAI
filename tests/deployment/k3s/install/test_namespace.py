@@ -93,6 +93,10 @@ def test_a_stopped_claim_leaves_a_mark_before_writing_to_the_cluster(tmp_path):
 
     with patch.object(namespace, "_store", stop), pytest.raises(RuntimeError):
         namespace._claim(tmp_path, "label", None, "new")
+    # The next run finds the label. A folder that kept the word `new` could
+    # still go to another site.
+    namespace._claim(tmp_path, "label", "label", "new")
+    assert (tmp_path / "mark").read_text() == "label"
 
 
 def test_a_new_cluster_gets_the_old_passwords(machine, folder, file):
@@ -120,6 +124,8 @@ def test_a_new_folder_takes_a_namespace_only_if_the_person_says_so(
     installed(file)
     labels = machine.objects["namespace", "depositarai"]["metadata"]["labels"]
     assert (folder / "mark").read_text() == labels[FOLDER_LABEL]
+    # The sites in use have such a label. Another one would shut them out.
+    assert len(labels[FOLDER_LABEL]) == 16
     assert ("secret", "password-of-the-old-site") in machine.objects
 
 

@@ -120,6 +120,9 @@ class ComparisonTests(SyncFixture):
             diff = comparison.compare(other, after)
             self.assertNotIn("lost_entries", diff)
             self.assertEqual(10, len(diff["changed"]))
+        # Without these texts there is nothing to warn of.
+        with self.assertNoLogs(level="WARNING"):
+            comparison.compare(replace(before, display={}), after)
         with mock.patch.object(comparison, "description_items") as items:
             diff = comparison.compare(before, replace(after, display={}))
             self.assertNotIn("lost_entries", diff)
