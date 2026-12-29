@@ -78,6 +78,7 @@ decade of its period.
   `data_type` values (`--data-type` on the command line). Use canonical
   formats such as CSV.
 - A dataset without a licence ID or a language is uncertain for such a filter.
+  The site also finds the language from the text, this tool doesn't.
   One without a publisher or a data type doesn't match.
 - The year and format filters choose the same datasets as on the site:
   - `period` has the dates as the publisher wrote them, `years` what the

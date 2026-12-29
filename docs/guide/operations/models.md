@@ -119,11 +119,11 @@ models:
     provider: Example Models Ltd.
 ```
 
-The service then gets the questions of your visitors, the subject of their search so far, and public
-information about the datasets that they find, including passages from the files. Visitors have to
-know that before they ask, so the page **Data and privacy** then names the service and says what it
-gets. If it only does the subject check (`models.scope`, with the same settings), it gets the
-question, the subject of the search and public information about datasets, but no files.
+The service then gets the questions of your visitors, the subjects and filters of their searches so
+far, and public information about the datasets that they find, including passages from the files.
+Visitors have to know that before they ask, so the page **Data and privacy** then names the service
+and says what it gets. If it only does the subject check (`models.scope`, with the same settings),
+it gets the question, the subject of the search and public information about datasets, but no files.
 
 1. Put the key into a file with one line, and the file into a Secret. If you follow [Install the
    site](install.md#store-the-key), you have done this already:
