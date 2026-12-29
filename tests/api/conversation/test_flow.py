@@ -76,7 +76,7 @@ from depositarai.api.shared.catalog import CatalogLookups
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.turn import _overview_query
 from tests.api.conversation import test_overview as overview
-from tests.api.conversation.agents.test_answer import SETTINGS, Site
+from tests.api.conversation.fixtures.agents import SETTINGS, Site
 from tests.api.conversation.fixtures.withdrawal import WithdrawalCase
 from tests.fixtures.site_flow.judge import Refuse
 from tests.support.dataset_fixtures import (

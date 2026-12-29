@@ -26,9 +26,8 @@ from depositarai.transport.http import (
     ResponseTooLargeError,
     UrllibTransport,
 )
+from tests.api.conversation.fixtures.agents import DONE, Site
 from tests.support.mcp_server import play, reply, result
-
-from .test_answer import DONE, Site
 
 SETTINGS = {
     "services": {

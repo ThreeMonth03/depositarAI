@@ -25,6 +25,7 @@ from depositarai.api.shared.model_service import ModelService
 from depositarai.extension import Agent, Form, Item, List, ToolError
 from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.transport.http import HTTPResponse
+from tests.api.conversation.fixtures.agents import Echo, Site, use
 from tests.api.conversation.test_conversation_backend import (
     EXPECTED_MODEL,
     OPTIONS,
@@ -32,8 +33,6 @@ from tests.api.conversation.test_conversation_backend import (
     dispatch,
 )
 from tests.support.loopback import serve_loopback
-
-from .test_answer import Echo, Site, use
 
 WANTED = {"word": "hello"}
 

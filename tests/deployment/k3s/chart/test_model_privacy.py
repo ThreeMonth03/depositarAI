@@ -30,7 +30,7 @@ from depositarai.website_backend.visitor_data import (
     read_features,
     read_services,
 )
-from tests.api.conversation.agents.test_answer import DONE, Site
+from tests.api.conversation.fixtures.agents import DONE, Site
 from tests.api.conversation.fixtures.quotes import PONDS, entry
 from tests.api.conversation.test_conversation_backend import OurModel
 from tests.api.shared.test_model_service import completion
