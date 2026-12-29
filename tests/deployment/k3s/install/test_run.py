@@ -2254,7 +2254,8 @@ def test_blank_tables_cannot_remove_generated_values(machine, file):
         assert f"{path}: " in error
 
 
-def test_a_site_can_name_its_embedding_and_download(machine, file):
+def test_a_site_can_name_its_embedding_and_download(machine, refresh_config):
+    file = refresh_config
     digest = "a" * 64
     with file.open("a") as settings_file:
         settings_file.write(
@@ -2272,6 +2273,16 @@ def test_the_download_needs_the_claim_of_the_refresh(machine, file, flags):
     code, _, err = invoke(file, *flags)
     assert code == 1
     assert "inputs.catalogDownload must be cache or empty" in err
+    assert not machine.changes and not machine.releases
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_the_download_needs_the_refresh_that_writes_it(machine, file, flags):
+    with file.open("a") as settings_file:
+        settings_file.write("inputs: {catalogDownload: cache}\n")
+    code, _, err = invoke(file, *flags)
+    assert code == 1
+    assert "inputs.catalogDownload, set refresh.enabled to true" in err
     assert not machine.changes and not machine.releases
 
 

@@ -275,6 +275,15 @@ class MySiteTests(unittest.TestCase):
                     f"publicEntry.enabled=false,{way_in}",
                 )
 
+    def test_countries_are_counted_only_without_logged_addresses(self):
+        self.assert_refused(
+            "countryCollector works only without",
+            "--set",
+            "countryCollector.namespace=a,countryCollector.release=b,"
+            "countryCollector.entrySettings=c,"
+            "entryPolicy.observability_access=true",
+        )
+
     def test_a_reservation_names_a_container(self):
         self.assert_refused(
             "requests names an unknown container",
