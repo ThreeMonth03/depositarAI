@@ -1,10 +1,8 @@
 """Which files a better reader reads once more, and what they keep."""
 
-import gzip
 import hashlib
 import json
 from datetime import date
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -70,14 +68,7 @@ class RereadTests(PendingExtractionFixture):
         facts["header_line"] = 2
         result, _ = self.night(17)
         self.assertEqual(1, result["files"]["reread"])
-        path = Path(self.state()["active"]["bundle_path"])
-        with gzip.open(path / "resource-context.v1.jsonl.gz") as lines:
-            layout = next(
-                item["context"]["csv_layout"]
-                for line in lines
-                for item in json.loads(line)["resources"]
-                if item["context"]["resource_id"] == table["id"]
-            )
+        layout = self.saved()[table["id"]]["context"]["csv_layout"]
         self.assertEqual(2, layout["header_line"])
         self.night(18)
         self.assertEqual([], self.requests)
@@ -114,19 +105,24 @@ class RereadTests(PendingExtractionFixture):
         self.assertEqual([], self.requests)
 
     def test_a_new_image_with_the_same_reader_version_rereads_nothing(self):
-        self.add_files(file_entry(1, format="CSV"))
+        old, new = file_entry(1, format="CSV"), file_entry(2)
+        self.add_files(old)
         # A later version of the reader would read this file again.
         self.answer = lambda raw: report_of(raw, columns=["Title"])
-        self.night()
-        texts = self.texts()
-        self.assertEqual(1, len(texts))
-        new_image = "example/resource-extractor@sha256:" + "f" * 64
-        self.assertNotEqual(new_image, stand_in_reader.IMAGE)
-        with patch.object(stand_in_reader, "IMAGE", new_image):
-            result, _ = self.night(16)
-        self.assertEqual("unchanged", result["status"])
-        self.assertEqual([], self.requests)
-        self.assertEqual(texts, self.texts())
+        with patch.object(file_turns, "READER_VERSION", 5):
+            self.night()
+        before = self.saved()[old["id"]]
+        # Only a night with a new file starts the reader and sees its image.
+        self.add_files(new)
+        self.answer = self.read_file
+        digest = "sha256:" + "f" * 64
+        self.assertNotEqual(digest, before["extractor_image_id"])
+        with patch.object(stand_in_reader, "IMAGE", "example@" + digest):
+            self.night(16)
+        self.assertEqual(["PDF/utf-8"], self.reads)
+        saved = self.saved()
+        self.assertEqual(digest, saved[new["id"]]["extractor_image_id"])
+        self.assertEqual(before, saved[old["id"]])
 
     def test_a_picture_after_a_cover_keeps_the_text_and_its_page_count(self):
         pdf = file_entry(1)

@@ -1,13 +1,12 @@
 """The catalog after a refresh has the text of new files."""
 
-import gzip
 import hashlib
-import json
-from pathlib import Path
 
 import pytest
 
+from depositarai.catalog.resources import canonical_dataset_url
 from depositarai.operations.documents import (
+    extractor,
     file_turns,
     pending_extraction,
 )
@@ -44,14 +43,7 @@ class GoodNightTests(PendingExtractionFixture):
         self.answer = self.read_file
         self.night(16)
         self.assertEqual(["PDF/utf-8"], self.reads)
-        path = Path(self.state()["active"]["bundle_path"])
-        with gzip.open(path / "resource-context.v1.jsonl.gz") as lines:
-            entry = next(
-                item
-                for line in lines
-                for item in json.loads(line)["resources"]
-                if item["context"]["resource_id"] == table["id"]
-            )
+        entry = self.saved()[table["id"]]
         self.assertEqual(facts["input_sha256"], entry["content_sha256"])
         context = entry["context"]
         self.assertEqual(names[:29] + names[-3:], context["columns"])
@@ -154,6 +146,7 @@ class GoodNightTests(PendingExtractionFixture):
     [
         ("測站,水溫".encode(), "utf-8"),
         ("測站,水溫".encode("utf-8-sig"), "utf-8"),
+        ("測站,水溫".encode("utf-8-sig") + b"\xff", "utf-8"),
         ("測站,水溫".encode("utf-16"), "utf-16"),
         ("測站,水溫".encode("cp950"), "cp950"),
     ],
@@ -161,6 +154,18 @@ class GoodNightTests(PendingExtractionFixture):
 def test_encodings_of_csv_files(content, encoding):
     assert pending_extraction._encoding(content, "CSV") == encoding
     assert pending_extraction._encoding(content, "PDF") == "utf-8"
+
+
+def entry_of(answer, file_format):
+    return pending_extraction._entry(
+        answer,
+        "a" * 64,
+        answer["input_sha256"],
+        file_entry(1, format=file_format),
+        canonical_dataset_url("water"),
+        "b" * 64,
+        {},
+    )
 
 
 def test_an_empty_truncated_csv_is_not_a_pdf_timeout():
@@ -171,15 +176,49 @@ def test_an_empty_truncated_csv_is_not_a_pdf_timeout():
         rows_observed=0,
         text_truncated=True,
     )
-    assert pending_extraction._entry(
-        answer,
-        "a" * 64,
-        answer["input_sha256"],
-        file_entry(1, format="CSV"),
-        "dataset",
-        "b" * 64,
-        {},
-    ) == ("empty", None)
+    assert entry_of(answer, "CSV") == ("empty", None)
+
+
+@pytest.mark.parametrize(
+    ("columns", "file_format"), [(["site"], "PDF"), ([], "CSV")]
+)
+def test_a_report_counts_only_for_its_own_format(columns, file_format):
+    with pytest.raises(extractor.ExtractorError):
+        entry_of(report_of(b"", "text", columns), file_format)
+
+
+@pytest.mark.parametrize(
+    ("text", "by_reader", "cut"),
+    [
+        ("text", False, False),
+        ("text", True, True),
+        # The catalog keeps less of a text than the reader sends.
+        ("text " * 10_000, False, True),
+    ],
+)
+def test_a_text_is_marked_as_cut_whoever_cuts_it(text, by_reader, cut):
+    answer = report_of(b"", text, text_truncated=by_reader)
+    assert entry_of(answer, "PDF")[1]["truncated"] is cut
+
+
+def test_column_names_lose_contacts_and_keep_to_the_limit():
+    # 32 names are not too many, but these are too long together.
+    names = ["abc@example.test", *["x" * 128] * 30, "last"]
+    entry = entry_of(report_of(b"", "rows", names), "CSV")[1]
+    assert "@" not in str(entry)
+    columns = entry["context"]["columns"]
+    assert len("".join(columns)) <= 2048
+    assert entry["index_text"] == " ".join(columns)
+    assert entry["truncated"]
+
+
+def test_a_letter_at_the_end_of_the_excerpt_keeps_its_accent():
+    # The sign between the letter and its accent has no width.
+    raw = "A" * 319 + "e\u200b\u0301"
+    entry = entry_of(report_of(b"", raw), "PDF")[1]
+    text = "A" * 319 + "é"
+    assert (entry["index_text"], entry["context"]["excerpt"]) == (text, text)
+    assert not entry["truncated"]
 
 
 def test_only_the_beginning_decides_the_encoding():

@@ -2,6 +2,7 @@
 services."""
 
 import gzip
+import time
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -48,6 +49,14 @@ class ProfilesTests(SyncFixture):
         report = self.read_night(baseline, read_files)
         self.assertNotEqual(baseline["bundle_id"], report["bundle_id"])
         self.assertEqual(10, report["diff"]["lost_entries"]["notes"]["count"])
+
+    def test_reading_files_leaves_the_time_for_the_second_build(self):
+        baseline = self.sync()
+        end = time.monotonic() + 1000
+        read_files = Mock(return_value={})
+        settings = SyncPolicy(outer_deadline=end)
+        self.read_night(baseline, read_files, settings=settings)
+        self.assertEqual(end - 95, read_files.call_args.args[-1])
 
     def test_a_cached_download_starts_without_the_file_texts(self):
         entry = self.dataset_with_a_file()

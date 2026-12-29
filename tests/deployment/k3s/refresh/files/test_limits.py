@@ -100,6 +100,14 @@ class RoomTests(PendingExtractionFixture):
         self.assertEqual({exact["id"]}, self.texts().keys())
         self.assertNotIn(large["url"], [url for url, _ in self.requests])
 
+    def test_a_file_that_is_larger_than_its_record_says_is_refused(self):
+        file = file_entry(1)
+        self.add_files(file)
+        self.use_patch(extractor, "MAX_INPUT_BYTES", file["size"])
+        self.contents[file["url"]] = bytes(file["size"] + 1)
+        result, _ = self.night()
+        self.assertEqual({"size": 1}, result["files"]["causes"])
+
     def test_many_changes_at_the_source_leave_no_room_for_files(self):
         self.add_files(file_entry(1))
         for row in self.rows[1:8]:

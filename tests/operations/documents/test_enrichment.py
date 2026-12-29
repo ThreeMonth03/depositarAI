@@ -223,6 +223,13 @@ class ResourceEnrichmentTests(unittest.TestCase):
         self.rows[0]["resources"][0]["state"] = "deleted"
         self.assert_carry_counts(self.carry(baseline), 0, 1)
 
+    def test_a_withdrawn_dataset_takes_its_text_along(self):
+        other = "00000000-0000-4000-8000-000000000002"
+        self.rows.append(dataset(id=other, name="air"))
+        baseline = self.sealed_baseline()
+        del self.rows[0]
+        self.assert_carry_counts(self.carry(baseline), 0, 1)
+
     def test_unchanged_file_survives_a_change_to_its_neighbour(self):
         files = self.rows[0]["resources"]
         files.append({**files[0], "id": DATASET, "name": "Other"})
