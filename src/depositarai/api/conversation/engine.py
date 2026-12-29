@@ -76,12 +76,14 @@ class ConversationEngine:
             a plain search. After admission, lost capacity yields unavailable.
         """
         now = time.monotonic()
-        services = (self.settings, self.backend, self.search)
-        options = (request_id, session, capture_replay)
         turn = TurnContext(
-            *services,
+            self.settings,
+            self.backend,
+            self.search,
             request,
-            *options,
+            request_id,
+            session,
+            capture_replay,
             arrived=now,
             network=network,
             started=now,

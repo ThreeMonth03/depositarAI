@@ -286,13 +286,12 @@ def _named_resource(question: str, resources: Sequence[Resource]):
 
 def _ambiguous_format(
     question: str,
-    selection: Selection | None,
+    selection: Selection,
     selected: Sequence[CitedResource],
     resources: Sequence[Resource],
 ):
     if (
         len(selected) != 1
-        or not selection
         or selection.order != "as_selected"
         or not {"size", "created", "modified"}.intersection(selected[0][1])
     ):
@@ -322,19 +321,15 @@ def _selection_status(
     question: str,
     all_rows: Sequence[Resource],
 ):
-    status = (
-        selection.status
-        if selection and (selected or selection.status == "ambiguous_file")
-        else "insufficient"
-    )
-    ambiguous = (
-        _ambiguous_format(question, selection, selected, all_rows)
-        if status == "answer"
-        else []
-    )
-    if ambiguous:
-        return "ambiguous_file", [(row, ("format",)) for row in ambiguous]
-    return status, selected
+    if selection is None:
+        return "insufficient", selected
+    if not selected and selection.status != "ambiguous_file":
+        return "insufficient", selected
+    if selection.status == "answer":
+        ambiguous = _ambiguous_format(question, selection, selected, all_rows)
+        if ambiguous:
+            return "ambiguous_file", [(row, ("format",)) for row in ambiguous]
+    return selection.status, selected
 
 
 def _select_resources(
@@ -376,7 +371,8 @@ def _select_resources(
         )[lang]
     else:
         message = ("目錄列出的資源", "Catalog resource entries")[lang]
-        order = selection.order if selection is not None else "as_selected"
+        assert selection is not None
+        order = selection.order
         status = _answer_status(selected, order)
         if order != "as_selected":
             selected = _version_order(selected, all_rows, order == "latest")

@@ -3,7 +3,8 @@
 import asyncio
 import logging
 import time
-from typing import ClassVar
+from collections.abc import Sequence
+from typing import Any, ClassVar
 
 from depositarai.api.conversation import (
     cues,
@@ -198,9 +199,33 @@ def _count_text(count: CountSelection):
     if not count.scope.topic or not count.forms:
         return None
     primary, *alternates = count.forms
-    if needs_translation(primary):
-        return subject_text(count.scope, next(iter(alternates), None), [])
-    return subject_text(count.scope, None, alternates)
+    return _translated_text(count.scope, primary, alternates)
+
+
+def _translated_text(state: SearchState, topic: str, forms: Sequence[str]):
+    """Keep one Chinese form of a topic, or all English forms."""
+    if needs_translation(topic):
+        return subject_text(state, next(iter(forms), None), [])
+    return subject_text(state, None, forms)
+
+
+def retrieval_request(text: RetrievalText, state: SearchState, top_k: int):
+    """Send the same public filters for ranked and plain recall."""
+    return RetrievalRequest(
+        **text.model_dump(),
+        top_k=top_k,
+        conditions=Conditions.model_validate(
+            public_conditions(state.model_dump())
+        ),
+    )
+
+
+def retrieval_reply(turn: TurnContext, result: dict[str, Any]):
+    """Check the result of a search, and add its times to the turn's."""
+    result["context_used"] = normalize_context(turn.clock)
+    search = RetrievalResponse.model_validate(result)
+    turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
+    return search
 
 
 async def _rank(
@@ -220,13 +245,7 @@ async def _rank(
     prefixes: dict[str, str] = {}
     ranked = with_preferred_area(expanded, state.place, prefixes=prefixes)
     result = await turn.retrieval.search(
-        RetrievalRequest(
-            **ranked.model_dump(),
-            top_k=request.top_k,
-            conditions=Conditions.model_validate(
-                public_conditions(state.model_dump())
-            ),
-        ),
+        retrieval_request(ranked, state, request.top_k),
         turn.request_id,
         turn.session,
         capture_replay=turn.capture_replay,
@@ -245,13 +264,11 @@ async def _rank(
             else None,
         ),
     )
-    result["context_used"] = normalize_context(turn.clock)
     replay = result.pop("rerank_replay", None)
     pinned = result.pop("_pinned_first", None)
-    search = RetrievalResponse.model_validate(result)
+    search = retrieval_reply(turn, result)
     search._rerank_replay = replay
     search._pinned_first = pinned
-    turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
     if search.status != "ok":
         return retrieval_failure(turn, search)
     words = search_words(
@@ -418,10 +435,7 @@ async def _subject_text(
             return saved.model_copy(update=update), forms is None
         return _edited_text(request, state, saved), False
     forms = await topic_forms(turn, state.topic)
-    if needs_translation(state.topic):
-        text = subject_text(state, next(iter(forms or ()), None), [])
-    else:
-        text = subject_text(state, None, forms or ())
+    text = _translated_text(state, state.topic, forms or ())
     return text, forms is None
 
 

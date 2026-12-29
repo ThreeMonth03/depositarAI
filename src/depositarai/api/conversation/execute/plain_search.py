@@ -14,23 +14,20 @@ from depositarai.api.conversation.wire.public_replies import (
 from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState
-from depositarai.api.retrieval.conditions import public_conditions
-from depositarai.api.retrieval.schemas import (
-    Conditions,
-    RetrievalRequest,
-    RetrievalResponse,
-    RetrievalText,
-)
+from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.backend import observe_stage
 from depositarai.api.shared.stages import Action
-from depositarai.conditions.clock import normalize_context
 
 from .ranking_text import (
     missing_phrases,
     search_words,
     with_preferred_area,
 )
-from .search import retrieval_failure
+from .search import (
+    retrieval_failure,
+    retrieval_reply,
+    retrieval_request,
+)
 
 
 class PlainSearch(MessagePiece[NoPlan]):
@@ -58,21 +55,13 @@ class PlainSearch(MessagePiece[NoPlan]):
         retrieval = RetrievalText(query=text)
         ranked = with_preferred_area(retrieval, state.place)
         result = await turn.retrieval.plain_search(
-            RetrievalRequest(
-                query=ranked.query,
-                top_k=turn.request.top_k,
-                conditions=Conditions.model_validate(
-                    public_conditions(state.model_dump())
-                ),
-            ),
+            retrieval_request(ranked, state, turn.request.top_k),
             turn.request_id,
             admitted=turn.crowded,
             network=turn.network,
             request_deadline=turn.deadline,
         )
-        result["context_used"] = normalize_context(turn.clock)
-        search = RetrievalResponse.model_validate(result)
-        turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
+        search = retrieval_reply(turn, result)
         if search.status != "ok":
             return "reply", retrieval_failure(turn, search)
         if continuing:

@@ -159,7 +159,7 @@ def _line_sentences(line: str):
     for end in _SENTENCE_END.finditer(line):
         sentence = line[start : end.end()]
         # "Notice!" introduces the sentence after it.
-        if end[0][0] in "!！" and _is_notice_label(sentence):
+        if end[0][0] in "!！" and _is_notice_heading(_notice_line(sentence)):
             continue
         yield sentence
         start = end.end()
@@ -179,8 +179,8 @@ def _starts_with_notice(sentence: str):
     return _NOTICE_LABEL.match(_notice_content(_notice_line(sentence)))
 
 
-def _is_notice_label(sentence: str):
-    label = _starts_with_notice(sentence)
+def _is_notice_heading(line: str):
+    label = _NOTICE_LABEL.match(_notice_content(line))
     return label and _HEADING_TAIL.fullmatch(label.string[label.end() :])
 
 
@@ -192,9 +192,7 @@ def _without_notices(text: str):
             skip_paragraph = False
         if skip_paragraph:
             continue
-        content = _notice_content(normalized)
-        label = _NOTICE_LABEL.match(content)
-        if label and _HEADING_TAIL.fullmatch(content[label.end() :]):
+        if _is_notice_heading(normalized):
             skip_paragraph = True
             continue
         yield "".join(

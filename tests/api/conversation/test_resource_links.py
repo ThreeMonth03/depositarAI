@@ -1,6 +1,7 @@
 import tempfile
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -179,6 +180,38 @@ class ResourceLinkTests(CatalogRecordFixture):
         )
         reply = await self.engine.turn(request, "test")
         self.assertEqual(["測站點位", "鳥類"], self.link_names(reply))
+
+    async def test_each_card_links_its_own_files(self):
+        birds = self.resources[IDS[1]]
+        birds.append(resource(3, "鳥類清單", "CSV"))
+        self.bundle.condition_metadata[IDS[1]]["resource_evidence"].append(
+            format_evidence(birds[-1]["url"], "CSV")
+        )
+        request = ConditionEditRequest(
+            edit={"op": "repeat"},
+            state={"topic": "河口", "formats": formats(["CSV"])},
+        )
+        links = {IDS[0]: ["測站點位"], IDS[1]: ["鳥類清單"]}
+        # A dataset can be withdrawn while the search runs.
+        for withdrawn in ((), IDS[1:2]):
+            listed = SimpleNamespace(ids=frozenset(withdrawn))
+            with (
+                self.subTest(withdrawn=withdrawn),
+                patch.object(
+                    catalog_records, "withdrawals", return_value=listed
+                ),
+            ):
+                reply = await self.engine.turn(request, "test")
+                self.assertEqual(
+                    {k: v for k, v in links.items() if k not in withdrawn},
+                    {
+                        card.dataset_id: [
+                            link.name for link in card.matched_resources
+                        ]
+                        for card in reply.search.cards
+                        if card.matched_resources
+                    },
+                )
 
     async def test_filter_row_links_only_an_included_format(self):
         for value, expected in (
