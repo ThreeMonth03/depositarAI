@@ -79,12 +79,26 @@ class BatchTests(BatchFixture):
         with self.assertRaisesRegex(batches.BatchError, "plan_invalid"):
             self.prepare()
         self.assertFalse(self.state.exists())
+        self.selection.write_text(json.dumps([self.ids[0]] * 2))
+        with self.assertRaisesRegex(batches.BatchError, "selection_invalid"):
+            self.prepare()
         self.selection.write_text(
             json.dumps([self.ids[0]] * (sets.MAX_SELECTED + 1))
         )
         with self.assertRaisesRegex(batches.BatchError, "selection_invalid"):
             self.prepare()
         self.fetch.assert_not_called()
+
+    def test_a_saved_plan_requires_its_version_and_unique_resources(self):
+        self.prepare()
+        plan = json.loads((self.state / "plan.json").read_bytes())
+        first = plan["resources"][0]
+        for change in (
+            {"schema_version": 2},
+            {"resources": [first, first]},
+        ):
+            with self.assertRaisesRegex(batches.BatchError, "plan_invalid"):
+                batches._validate_plan({**plan, **change})
 
     def test_space_preflight_fails_before_build_or_download(self):
         self.prepare()

@@ -1,9 +1,11 @@
 """Check which terminal outcomes and profiles can be reused."""
 
 import json
+from unittest.mock import patch
 
 from depositarai.operations.documents import (
     batches,
+    controller,
     sets,
 )
 from tests.support.batches import BatchFixture
@@ -64,6 +66,29 @@ class BatchTests(BatchFixture):
         with self.assertRaisesRegex(batches.BatchError, "outcome_invalid"):
             self.run_batch()
         self.assertEqual(self.fetch.call_count, 1)
+
+    def test_failure_to_read_an_outcome_is_not_a_pending_item(self):
+        with (
+            patch.object(batches, "_read", side_effect=PermissionError),
+            self.assertRaises(PermissionError),
+        ):
+            batches._outcome(0, {"resource_id": self.ids[0]}, "a" * 64)
+
+    def test_a_valid_profile_must_use_the_policy_in_the_plan(self):
+        self.prepare()
+        self.run_batch(max_resources=1)
+        outcome = self.state / "outcomes" / (self.ids[0] + ".json")
+        row = json.loads(outcome.read_bytes())
+        path = self.state / "profiles" / (row["profile_sha256"] + ".json")
+        profile = json.loads(path.read_bytes())
+        profile["policy"]["encoding"] = "cp950"
+        row["profile_sha256"] = controller.digest(profile)
+        changed = path.with_name(row["profile_sha256"] + ".json")
+        changed.write_bytes(batches.private_io.canonical(profile))
+        changed.chmod(0o600)
+        outcome.write_bytes(batches.private_io.canonical(row))
+        with self.assertRaisesRegex(batches.BatchError, "profile_invalid"):
+            batches.status(self.state, self.plan_sha)
 
     def test_tampered_success_profile_fails_closed_without_retry(self):
         self.prepare()
