@@ -107,7 +107,7 @@ You can also name one test yourself. A test of the page has the number of its fi
 Python test has its name:
 
 ```sh
-make test TESTS=web/tests/english-ui.spec.ts:42
+make test TESTS=web/tests/english-ui.spec.ts:47
 make test TESTS=tests/test_private_io.py::test_one_process_holds_a_directory
 ```
 
