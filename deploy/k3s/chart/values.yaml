@@ -24,9 +24,11 @@ operator:
 # Give both zh and en names of 1 to 60 characters. Install accepts
 # capital letters in the host and a final slash in the address.
 # Use filter for one condition such as organization:parks.
-# List other types to count as datasets. Use fields to map names
-# to paths of up to five parts. Omit these three to use CKAN defaults,
-# but a site.json needs all of them: "", [] and {} are the defaults.
+# List other types to count as datasets. Use fields to map title, notes,
+# remarks, keywords, language, data_type, start_time, end_time,
+# created_time and spatial to paths of up to five parts. Omit these
+# three to use CKAN defaults, but a site.json needs all of them: "", []
+# and {} are the defaults.
 # See docs/guide/operations/another-ckan-site.md.
 site:
 

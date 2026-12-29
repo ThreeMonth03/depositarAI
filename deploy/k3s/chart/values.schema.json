@@ -7,10 +7,17 @@
     "siteFields": {
       "type": "object",
       "additionalProperties": false,
-      "patternProperties": {
-        "^(title|notes|remarks|keywords|language|data_type|start_time|end_time|created_time|spatial)$": {
-          "$ref": "#/definitions/fieldPaths"
-        }
+      "properties": {
+        "title": {"$ref": "#/definitions/fieldPaths"},
+        "notes": {"$ref": "#/definitions/fieldPaths"},
+        "remarks": {"$ref": "#/definitions/fieldPaths"},
+        "keywords": {"$ref": "#/definitions/fieldPaths"},
+        "language": {"$ref": "#/definitions/fieldPaths"},
+        "data_type": {"$ref": "#/definitions/fieldPaths"},
+        "start_time": {"$ref": "#/definitions/fieldPaths"},
+        "end_time": {"$ref": "#/definitions/fieldPaths"},
+        "created_time": {"$ref": "#/definitions/fieldPaths"},
+        "spatial": {"$ref": "#/definitions/fieldPaths"}
       }
     },
     "fieldPath": {
@@ -349,13 +356,17 @@
       }
     },
     "site": {
-      "anyOf": [
-        {"type": ["string", "null"]},
-        {
-          "type": "object",
-          "properties": {"fields": {"$ref": "#/definitions/siteFields"}}
-        }
-      ]
+      "type": ["string", "null", "object"],
+      "additionalProperties": false,
+      "required": ["address", "name"],
+      "properties": {
+        "address": {},
+        "name": {},
+        "title": {"x-owner": "retired"},
+        "types": {},
+        "filter": {"type": "string", "pattern": "^([a-z_]+:[A-Za-z0-9_-]+)?$"},
+        "fields": {"$ref": "#/definitions/siteFields"}
+      }
     },
     "onlyIndex": {"x-owner": "command", "type": "boolean"},
     "operator": {

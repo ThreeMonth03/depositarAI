@@ -34,6 +34,10 @@ BUILD = (*START, "--set", "onlyIndex=true")
 ENTRY = {"public-edge", "public-entry", "antibot", "quota-redis"}
 ELSEWHERE = {"answer-model", "scope-model", "reranker"}
 MEBIBYTES = {"Mi": 1, "Gi": 1024}
+SITE = {
+    "address": "https://ckan.example.org",
+    "name": {"zh": "開放資料", "en": "Open Data"},
+}
 
 
 def amounts(resources):
@@ -159,26 +163,22 @@ class MySiteTests(unittest.TestCase):
 
     def test_the_site_is_a_table_or_a_text(self):
         """Our own releases name a file, which Helm reads as text."""
-        site = {
-            "address": "https://ckan.example.org",
-            "name": {"zh": "開放資料", "en": "Open Data"},
-        }
         defaults = {"filter": "", "types": [], "fields": {}}
         for option, given in (
-            ("--set-literal", site | defaults),
-            ("--set-json", site),
+            ("--set-literal", SITE | defaults),
+            ("--set-json", SITE),
         ):
             with self.subTest(option=option):
                 text = render(option, f"site={json.dumps(given)}")
                 for name in ("web", "conversation-api"):
                     env = environment(containers(text)[name])
                     sent = env["DEPOSITAR_SITE"].encode()
-                    self.assertEqual(site | defaults, json.loads(sent))
+                    self.assertEqual(SITE | defaults, json.loads(sent))
                     self.assertEqual("Open Data", read_site(sent).name["en"])
 
     def test_mapped_paths_reach_the_catalog_in_order(self):
         fields = {"title": ["title_translated.en", "title"], "notes": "text"}
-        option = f"site.fields={json.dumps(fields)}"
+        option = f"site={json.dumps(SITE | {'fields': fields})}"
         site = containers(render("--set-json", option))
         sent = environment(site["conversation-api"])["DEPOSITAR_SITE"]
         self.assertEqual(fields, json.loads(sent)["fields"])
@@ -186,7 +186,14 @@ class MySiteTests(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 option = f"site.fields.title={json.dumps(invalid)}"
                 self.assert_refused("site/fields/title", "--set-json", option)
-        self.assert_refused("private", "--set-json", 'site.fields.private="a"')
+        for option, reason in (
+            ("site.fields.private=a", "'private' not allowed"),
+            ("site.fitler=organization:parks", "'fitler' not allowed"),
+            ("site.filter=parks", "at '/site/filter'"),
+            ("site.types={info}", "missing properties 'address', 'name'"),
+        ):
+            with self.subTest(option=option):
+                self.assert_refused(reason, "--set", option)
 
     def test_a_page_title_reaches_only_the_website(self):
         first = containers(render("--set-string", "page.title=First"))
@@ -198,7 +205,7 @@ class MySiteTests(unittest.TestCase):
         self.assertEqual(web["DEPOSITAR_PAGE_TITLE"], "Second")
 
     def test_only_the_website_needs_a_changed_title(self):
-        site = {"address": "https://example.org", "title": "First"}
+        site = SITE | {"title": "First"}
         site |= {"filter": "", "types": [], "fields": {}}
         for option in ("--set-literal", "--set-json"):
             with self.subTest(option=option):
