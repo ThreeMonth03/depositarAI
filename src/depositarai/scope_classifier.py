@@ -198,25 +198,11 @@ def _canonical_json(value: Any) -> bytes:
         raise OllamaInputError("request cannot be encoded safely") from None
 
 
-def _header_values(response: HTTPResponse, name: str) -> list[str]:
-    values: list[str] = []
-    for item in response.headers:
-        if (
-            not isinstance(item, tuple)
-            or len(item) != 2
-            or not all(isinstance(part, str) for part in item)
-            or any(character in item[0] + item[1] for character in "\r\n")
-        ):
-            raise OllamaAdapterError("invalid_upstream_response")
-        if item[0].casefold() == name.casefold():
-            values.append(item[1])
-    return values
-
-
 def _validate_response_headers(response: HTTPResponse) -> None:
     if not isinstance(response.headers, tuple):
         raise OllamaAdapterError("invalid_upstream_response")
     header_bytes = 0
+    content_types = []
     for item in response.headers:
         if (
             not isinstance(item, tuple)
@@ -225,11 +211,14 @@ def _validate_response_headers(response: HTTPResponse) -> None:
         ):
             raise OllamaAdapterError("invalid_upstream_response")
         header_bytes += sum(len(part.encode("utf-8")) for part in item) + 4
+        if any(character in item[0] + item[1] for character in "\r\n"):
+            raise OllamaAdapterError("invalid_upstream_response")
+        if item[0].casefold() == "content-type":
+            content_types.append(item[1])
     if header_bytes > 64 * 1024:
         raise OllamaAdapterError("invalid_upstream_response")
     if not response.length_matches():
         raise OllamaAdapterError("invalid_upstream_response")
-    content_types = _header_values(response, "Content-Type")
     if (
         len(content_types) != 1
         or content_types[0].split(";", 1)[0].strip().casefold()
