@@ -17,8 +17,9 @@ settings=(python3 -B -m depositarai.operations.deployment.release.settings)
 arguments=("$@")
 [[ ${1-} != --pull-only ]] || { pull_only=1 && shift; }
 [[ ${1-} != --only-given ]] || { only_given=1 && shift; }
-release=${1:?release name} namespace=${2:?namespace}
-refresh_root=${3?refresh root, or an empty string without a refresh}
+release=${1:?release name} namespace=${2:?namespace} refresh_root=${3-none}
+[[ $refresh_root =~ ^(/|$) ]] ||
+  stop 'Pass the refresh root. Without one, see docs/guide/operations/release.md#without-a-refresh.'
 shift 3
 # The unit of the release has this folder.
 if [[ -n $refresh_root && -z $only_given && -z ${STATE_DIRECTORY-} ]]; then

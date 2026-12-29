@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations.deployment import storage
 from depositarai.operations.deployment.release import start
 from depositarai.operations.shared.paths import repository_root
 
@@ -79,10 +80,13 @@ def run(tmp_path):
         last=(),
         locks=(),
         file="private.yaml",
+        options=None,
         **changes,
     ):
         log.write_text("")
-        options = (*labels, root, "-f", file, *last)
+        if options is None:
+            options = (root, "-f", file, *last)
+        options = (*labels, *options)
         result = subprocess.run(
             ["bash", str(SCRIPT), *arguments, *options],
             env=environment | changes,
@@ -192,6 +196,22 @@ def test_root_releases_from_a_checkout_that_only_root_can_change(
         "depositarAI step=release.refresh outcome=failed"
     )
     assert "step=release.launch" not in result.stderr
+
+
+def test_the_release_measures_the_same_image_disk_as_site(monkeypatch):
+    monkeypatch.delenv("K3S_IMAGE_STORE", raising=False)
+    command = start.unit_command(["shadow", "site", "/refresh"])
+    images = storage._paths(None, {})["images"]
+    assert f"--setenv=K3S_IMAGE_STORE={images}" in command
+
+
+@pytest.mark.parametrize("given", [(), ("-f", "private.yaml")])
+def test_a_missing_refresh_root_leads_to_the_way_without_one(run, given):
+    # make drops the empty argument, so the next option takes its place.
+    result, commands = run(options=given)
+    assert (result.returncode, commands) == (1, ["git rev-parse HEAD"])
+    assert "release.md#without-a-refresh" in result.stderr
+    assert "Result: the site is as it was" in result.stderr
 
 
 def test_launcher_keeps_the_line_from_the_journal(launch):

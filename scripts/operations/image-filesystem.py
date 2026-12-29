@@ -8,8 +8,9 @@ from pathlib import Path
 
 def _usage(path: Path) -> tuple[float, os.statvfs_result]:
     """Include reserved blocks in pressure, as kubelet does."""
-    if not path.is_dir():
-        raise ValueError("image filesystem path must be a directory")
+    # findmnt prints nothing if it finds no disk.
+    if not path.is_absolute() or not path.is_dir():
+        raise ValueError("give the absolute path of a folder")
     fs = os.statvfs(path)
     if fs.f_blocks <= 0 or not 0 <= fs.f_bavail <= fs.f_blocks:
         raise ValueError("invalid image filesystem capacity")

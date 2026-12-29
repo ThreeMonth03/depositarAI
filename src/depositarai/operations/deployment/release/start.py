@@ -5,13 +5,13 @@ runs with it comes from folders that only root can change: a checkout of a
 commit on main, and the tools. The unit goes on if the calling shell ends.
 """
 
-import os
 import subprocess
 import sys
 import time
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 
+from depositarai.operations.deployment import storage
 from depositarai.operations.shared.paths import repository_root
 
 from . import outcome
@@ -35,7 +35,6 @@ def _commit():
 
 def unit_command(arguments: Sequence[str]):
     """Build the systemd command that runs the release."""
-    images = os.environ.get("K3S_IMAGE_STORE", "/var/lib/rancher/k3s")
     program = (SCRIPT.read_text(), "bash", _commit(), REPOSITORY, *arguments)
     return [
         *("sudo", "systemd-run", "--quiet", "--collect", "--wait"),
@@ -44,7 +43,7 @@ def unit_command(arguments: Sequence[str]):
         "--property=StateDirectory=depositarai-release",
         f"--property=RuntimeMaxSec={TIME_LIMIT}",
         f"--setenv=KUBECONFIG={KUBECONFIG}",
-        f"--setenv=K3S_IMAGE_STORE={images}",
+        f"--setenv=K3S_IMAGE_STORE={storage.image_store()}",
         "--setenv=LANG=C.UTF-8",
         *("/bin/bash", "-c"),
         # systemd turns two dollar signs into one.
