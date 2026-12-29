@@ -73,7 +73,7 @@ class ReviewTests(unittest.TestCase):
                     )[:2],
                 )
 
-    def test_explicit_profile_changes_still_require_review(self):
+    def test_profile_changes_count_toward_the_change_limit(self):
         diff = self.diff(
             changed=[
                 {"dataset_id": DATASET_IDS[0], "fields": ["resource_context"]}
@@ -83,8 +83,8 @@ class ReviewTests(unittest.TestCase):
             ("changed", None), refresh_policy.review(diff, 2, 2)[:2]
         )
         self.assertEqual(
-            ("paused", "refresh_profiles_changed"),
-            refresh_policy.review(diff, 2, 2, explicit_profiles=True)[:2],
+            ("paused", "refresh_changed_limit"),
+            refresh_policy.review(diff, 2, 0)[:2],
         )
 
     def test_counts_and_both_limits_include_the_exact_threshold(self):
@@ -117,7 +117,7 @@ class ReviewTests(unittest.TestCase):
         )
         self.assertEqual(
             ("unchanged", None, {"added": 0, "missing": 3, "changed": 0}),
-            refresh_policy.review(report, 0, 0, explicit_profiles=True),
+            refresh_policy.review(report, 0, 0),
         )
 
     def test_every_pause_has_a_next_step(self):
