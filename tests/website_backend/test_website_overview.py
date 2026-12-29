@@ -1091,6 +1091,9 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         for newer in (False, True):
             with self.subTest(order=("queue", "cancel"), newer=newer):
                 session = self.pending(request)
+                session.capture_enabled = True
+                session.overview_trace = (1, 0, "r")
+                trace = Mock()
                 upstream = OverviewUpstream(None)
                 event = OverviewEvent("r", "s", 1)
 
@@ -1105,7 +1108,13 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 async with line.claim("other"):
                     task = asyncio.create_task(
                         queue_overview(
-                            session, 1, upstream, line, problem, event
+                            session,
+                            1,
+                            upstream,
+                            line,
+                            problem,
+                            event,
+                            trace=trace,
                         )
                     )
                     with self.assertRaises(asyncio.CancelledError):
@@ -1113,6 +1122,19 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([], upstream.overviews)
                 self.assertEqual("cancelled", event.outcome)
                 self.assertIs(None if newer else request, session.overview)
+                trace.finish_overview.assert_not_called()
+                if not newer:
+                    done = await queue_overview(
+                        session,
+                        1,
+                        upstream,
+                        line,
+                        problem,
+                        event,
+                        trace=trace,
+                    )
+                    self.assertEqual(200, done.status_code)
+                    trace.finish_overview.assert_called_once()
 
     async def test_cancelled_wait_returns_only_the_current_offer(self):
         for wait in (
