@@ -601,7 +601,8 @@ class WorkerReadinessTests(unittest.TestCase):
         self.query.side_effect = self.retrieve
         with (
             patch.dict(
-                os.environ, {embedding.API_MANIFEST: embedding.C1_MODEL_DIGEST}
+                os.environ,
+                {embedding.API_MANIFEST: embedding.R07_MODEL_DIGEST},
             ),
             self.assertLogs(setup_errors.LOGGER, "WARNING") as log,
             self.assertRaisesRegex(SetupError, "^catalog_embedding_mismatch$"),

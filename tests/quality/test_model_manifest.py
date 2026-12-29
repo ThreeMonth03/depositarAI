@@ -30,7 +30,7 @@ ANSWER = (
 )
 FOUND_FACTS = ("found-facts", fact_question.MODEL, fact_question.MODEL_SHA)
 RERANKER = ("reranker", contract.MODEL_ID, contract.MODEL_SHA256)
-EMBEDDING_DIGESTS = (embedding.MODEL_DIGEST, embedding.C1_MODEL_DIGEST)
+EMBEDDING_DIGESTS = (embedding.MODEL_DIGEST, embedding.R07_MODEL_DIGEST)
 
 
 def _read_yaml(path):
@@ -54,6 +54,15 @@ def _embedding_pin(digest, name=embedding.MODEL):
         {"models": [{"name": name, "digest": digest}]}, digest
     )
     return "embedding", name, digest
+
+
+C1 = "009082b0cb5ee99f639fe3a2d8fe3debc678bef976e8e51b6d4be2b1d973b94b"
+
+
+@pytest.mark.parametrize("digest", [C1, "a" * 64])
+def test_the_search_refuses_a_model_that_the_code_doesnt_name(digest):
+    with pytest.raises(ValueError, match="identity mismatch"):
+        _embedding_pin(digest)
 
 
 def _check_profile(pins, records):
@@ -207,9 +216,9 @@ def test_manifest_inventory(records):
             None,
         ),
         (
-            _embedding_pin(embedding.C1_MODEL_DIGEST),
-            embedding.C1_WEIGHTS_DIGEST,
-            "270m-q8-c1.json",
+            _embedding_pin(embedding.R07_MODEL_DIGEST),
+            embedding.R07_WEIGHTS_DIGEST,
+            "270m-q8-r07.json",
         ),
     ],
 )

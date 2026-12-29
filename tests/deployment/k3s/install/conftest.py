@@ -27,6 +27,7 @@ from .stand_in_machine import (
     RELEASE,
     REVISION,
     Machine,
+    model_folder,
 )
 
 
@@ -68,7 +69,11 @@ def machine(file, tmp_path):
         ),
         patch.object(subprocess, "run", side_effect=machine.run),
         patch.object(commands, "_probe", return_value=""),
-        patch.object(inputs, "import_embedding"),
+        patch.object(
+            inputs,
+            "import_embedding",
+            side_effect=lambda _, folder: model_folder(folder),
+        ),
         patch.object(
             shutil,
             "disk_usage",

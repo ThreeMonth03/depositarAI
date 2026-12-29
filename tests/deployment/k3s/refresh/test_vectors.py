@@ -3,6 +3,7 @@
 import json
 import math
 import os
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import DEFAULT, patch
@@ -35,7 +36,7 @@ from depositarai.operations.deployment.refresh import (
 )
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.serialization import canonical_json
-from depositarai.transport.http import HTTPResponse
+from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.support.private_files import private_text
 
 from .stand_in_site import (
@@ -157,6 +158,28 @@ class VectorSwitchTests(RefreshFixture):
 
 
 class VectorReuseTests(RefreshFixture):
+    def test_a_night_without_the_model_keeps_the_way_back(self):
+        self.rows[0]["notes"] = "changed since the first catalog"
+        self.assertEqual("refreshed", self.run_window()["status"])
+        send = self.send
+
+        def no_models(request, **options):
+            answer = send(request, **options)
+            if request.url.endswith("/api/tags"):
+                return replace(answer, body=b'{"models": []}')
+            return answer
+
+        self.rows[0]["notes"] = "changed the next day"
+        with (
+            patch.object(UrllibTransport, "send", staticmethod(no_models)),
+            self.assertRaisesRegex(ValueError, "embedding identity mismatch"),
+        ):
+            self.run_window(day=16)
+        self.assertEqual("seed", self.state()["previous"]["slot"])
+        code, report = self.run_cli("--use-previous")
+        self.assertEqual((0, "restored"), (code, report["status"]), report)
+        self.assertEqual("seed", self.routed)
+
     def test_recipe_bump_builds_slot_and_reuses_vectors(self):
         serving = self.cfg["seed"]
         self.extent(EXTENT_A)
@@ -422,7 +445,7 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
         previous = state["previous"]
         self.assertNotEqual("seed", previous["slot"])
         self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (
-            embedding.C1_MODEL_DIGEST
+            embedding.R07_MODEL_DIGEST
         )
         with patch.object(
             retirement, "retire", wraps=retirement.retire
@@ -440,7 +463,7 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
 
     def test_model_digest_change_misses_every_document(self):
         self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (
-            embedding.C1_MODEL_DIGEST
+            embedding.R07_MODEL_DIGEST
         )
         self.assert_identity_change_recomputes_all_documents()
 

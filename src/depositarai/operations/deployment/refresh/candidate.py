@@ -12,6 +12,7 @@ from depositarai.operations.catalog import (
     build_index,
     build_inputs,
     verify_projection,
+    writer,
 )
 from depositarai.secrets import read_secret
 
@@ -156,6 +157,12 @@ def build_candidate(
     claim = cfg["cache_claim"]
     spec = candidate_spec(spec, claim, candidate)
     root = Path(cfg["root"])
+    # Ask Ollama for the model first. Without it, this night can't work and
+    # would only delete the way back.
+    model = {"embedding_peer": cluster.peer("filtered-embedding")}
+    writer.slot_embedding(
+        {"service": model, "embedding": cfg["embedding"]}, cluster.deadline
+    )
     progress.stage = "retire_previous"
     retirement.retire(cluster, cfg, state, save, progress)
     remaining(cluster.deadline, 1)

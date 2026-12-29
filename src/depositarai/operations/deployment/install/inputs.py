@@ -12,6 +12,7 @@ from base64 import b64encode
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from functools import partial
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -25,7 +26,10 @@ from depositarai.operations.deployment.certificate_check import RENEW, RENEW_CA
 from depositarai.operations.deployment.release.settings import get, stored
 from depositarai.operations.deployment.storage import VOLUMES
 from depositarai.operations.metadata_sync import cache
-from depositarai.operations.models.preparation import import_embedding
+from depositarai.operations.models.preparation import (
+    embedding_manifest_paths,
+    import_embedding,
+)
 from depositarai.operations.shared.openssl import CERT_BEGIN, expiry
 from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
@@ -79,6 +83,7 @@ SECRETS = {
         "hop/public-edge-hop.key",
     ],
 }
+MODEL_FOLDER = "models/embedding"
 KEY_SALT = "service-key-salt"
 PASSWORDS = (
     "api_key",
@@ -94,6 +99,24 @@ def write(path: Path, text: str):
     with private_io.opened_directory(path.parent) as folder:
         private_io.write_file(
             folder, path.name, text.encode(), replace=True, max_bytes=2**20
+        )
+
+
+def check_model(folder: Path, digest: str):
+    """Refuse a model folder that doesn't have the model of the settings."""
+    model = folder / MODEL_FOLDER
+    if digest == embedding.MODEL_DIGEST and not model.exists():
+        # The installation downloads this one.
+        return
+    paths = [model / p for p in embedding_manifest_paths(embedding.MODEL)]
+    if not all(
+        path.is_file() and sha256(path.read_bytes()).hexdigest() == digest
+        for path in paths
+    ):
+        raise ValueError(
+            f"{model} doesn't have the model that "
+            "identity.embeddingManifest names. Put it there first, or correct "
+            "the setting. See deploy/models/README.md#embedding-model"
         )
 
 
@@ -122,7 +145,7 @@ def make_files(folder: Path):
     words = OPENSEARCH / "dictionary"
     shutil.copytree(words, folder / "dictionary", dirs_exist_ok=True)
     # The folder `models` can have files of the operator beside this model.
-    model, file = folder / "models/embedding", folder / "build/embedding.gguf"
+    model, file = folder / MODEL_FOLDER, folder / "build/embedding.gguf"
     if not model.exists():
         _make(model, _download_embedding, file)
     file.unlink(missing_ok=True)
@@ -360,6 +383,6 @@ def required_install_bytes(
 def bytes_before_images(folder: Path, roles: Mapping[str, Mapping[str, Any]]):
     """Count the models that the installation downloads before the images."""
     size = _answer_bytes(folder, roles)
-    if not (folder / "models/embedding").exists():
+    if not (folder / MODEL_FOLDER).exists():
         size += EMBEDDING_BYTES
     return size

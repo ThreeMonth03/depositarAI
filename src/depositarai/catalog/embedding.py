@@ -20,11 +20,13 @@ MODEL_DIGEST = ORIGINAL_DIGEST
 WEIGHTS_DIGEST = (
     "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
 )
-C1_MODEL_DIGEST = (
-    "009082b0cb5ee99f639fe3a2d8fe3debc678bef976e8e51b6d4be2b1d973b94b"
+# Our own training of this model. A site chooses it with the setting
+# identity.embeddingManifest, and its index must have the same vectors.
+R07_MODEL_DIGEST = (
+    "4069ae9b7c907a15b61f04f33491804583c546d81fd829720114b02ae2a2ad20"
 )
-C1_WEIGHTS_DIGEST = (
-    "6d0616c670b26201d9657267222a52a4abb09bad03f2c83d7e1ee080b84431f9"
+R07_WEIGHTS_DIGEST = (
+    "2751717b7c04c22bc7f67c16aaec05388d71aa3b43f08398e8cf5cb9755c9d6f"
 )
 CATALOG_MANIFEST = "x-depositar-embedding-manifest-sha256"
 API_MANIFEST = "SEARCH_API_EMBEDDING_MANIFEST_SHA256"
@@ -35,6 +37,10 @@ DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
 
 
 CATALOG_MISMATCH = "catalog_embedding_mismatch"
+
+
+def is_known(digest: str):
+    return digest in (MODEL_DIGEST, R07_MODEL_DIGEST)
 
 
 def catalog_manifest(settings: Mapping[str, str]):
@@ -92,7 +98,7 @@ def verify_model(tags: Any, expected: str | None = None):
         expected = MODEL_DIGEST
     models = tags.get("models") if type(tags) is dict else None
     if (
-        expected not in (MODEL_DIGEST, C1_MODEL_DIGEST)
+        not is_known(expected)
         or type(models) is not list
         or [
             item.get("digest")

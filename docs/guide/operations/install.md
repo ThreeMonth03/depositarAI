@@ -262,7 +262,8 @@ python3 scripts/depositarai.py install --check ~/my-site
 ```
 
 Give the folder or its `site.yaml`. The command needs Helm on your path, but no cluster, keys or
-models. It checks the form of each field path. Compare the paths with your CKAN records and check
+models, unless you have [chosen r07](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#use-r07-instead).
+It checks the form of each field path. Compare the paths with your CKAN records and check
 the counts after the download.
 
 The preview shows who can open the site, where questions go and when the catalog changes. It has

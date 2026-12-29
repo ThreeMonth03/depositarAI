@@ -15,6 +15,7 @@ together, read [Follow one search](../guide/reading-the-code.md).
 | `dependencies/` | The versions of all Python packages |
 | `skills/` | A skill with which coding agents search a catalog |
 | `docs/guide/` | The handbook, which is also a website. `docs/theme/` has a few templates for it. |
+| `docs/models/` | How we trained the models of our own, on which data, and how good they are |
 | `docs/development/` | This page, [MAINTAINING](MAINTAINING.md), [HANDBOOK](HANDBOOK.md), [BUILD](BUILD.md), and [our own site](OUR_SITE.md) |
 
 In `src/depositarai/`, a folder imports only from the rows below its own, and not from another

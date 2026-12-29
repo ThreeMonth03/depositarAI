@@ -476,7 +476,7 @@ def test_embedding_without_dimensions_or_prefix_keeps_its_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int | None
 ):
     current = chunks.embedding_identity(
-        {embedding.CATALOG_MANIFEST: embedding.C1_MODEL_DIGEST}
+        {embedding.CATALOG_MANIFEST: embedding.R07_MODEL_DIGEST}
     )
     fields = current._asdict()
     del fields["dimensions"], fields["query_prefix"]
@@ -491,7 +491,7 @@ def test_embedding_without_dimensions_or_prefix_keeps_its_identity(
     assert bundle.embedding_identity == current
 
     assert matches_catalog(
-        bundle.embedding_identity, embedding.C1_MODEL_DIGEST
+        bundle.embedding_identity, embedding.R07_MODEL_DIGEST
     )
     assert not matches_catalog(
         bundle.embedding_identity, embedding.MODEL_DIGEST

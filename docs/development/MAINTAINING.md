@@ -340,8 +340,8 @@ The name and the digests of a model stand in several places. Change them togethe
 1. Add the model to the [list of all models](../../deploy/models/serving-manifest.json), with
    its source, its licence and the country of its developer. Tests compare it with the code.
 2. For the subject check, change the health check in
-   [workloads.yaml](../../deploy/k3s/chart/workloads.yaml) too. For the embedding model, change the
-   name there, and `identity.embeddingManifest` in the values of the site.
+   [workloads.yaml](../../deploy/k3s/chart/workloads.yaml) too. A site chooses its embedding model
+   with `identity.embeddingManifest`.
 3. A new embedding model needs a [new index](../guide/operations/recovery.md#rebuild-from-empty-storage),
    because old and new vectors can't be compared.
 4. A new reranker needs new

@@ -690,6 +690,7 @@ def _check_embedding(
     if values.get("onlyIndex") or not identity.get("bundle"):
         return
     digest = identity["embeddingManifest"]
+    refresh_binding.require_known_model(digest)
     if refresh_root:
         with as_owner(refresh_root):
             active = refresh_binding.served_by_refresh(refresh_root)

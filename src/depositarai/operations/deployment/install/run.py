@@ -103,6 +103,9 @@ def check_site(file: Path, *, preview: bool):
         values["storage"]["folder"],
         "storage.folder must name a folder of this machine",
     )
+    digest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
+    refresh_binding.require_known_model(digest)
+    inputs.check_model(Path(values["storage"]["folder"]), digest)
     # The programs of the night write there, and no other claim gets made.
     for name in ("catalogDownload", "foundFacts"):
         _require(

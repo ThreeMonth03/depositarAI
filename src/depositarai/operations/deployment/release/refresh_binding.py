@@ -13,7 +13,10 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog import embedding
 from depositarai.catalog.build.identity import RECIPE_VERSION
-from depositarai.catalog.codec import matches_catalog
+from depositarai.catalog.codec import (
+    RecordedEmbeddingIdentity,
+    matches_catalog,
+)
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.manifest import read_bundle_files
 from depositarai.catalog.policy import bundle_recipe_version
@@ -54,6 +57,38 @@ def served_by_refresh(
     return active_record(record)
 
 
+def require_known_model(digest: str):
+    """Refuse a model that the search API would refuse when it starts."""
+    _require(
+        embedding.is_known(digest),
+        "identity.embeddingManifest must be "
+        f"{embedding.MODEL_DIGEST} (EmbeddingGemma 2) or "
+        f"{embedding.R07_MODEL_DIGEST} (r07)",
+    )
+
+
+def _mismatch(recorded: RecordedEmbeddingIdentity | None, digest: str):
+    """Tell another model from another version of the program."""
+    built = embedding.ORIGINAL_DIGEST
+    if recorded is not None:
+        built = getattr(recorded, "model_digest", digest)
+    if built == digest:
+        reason = (
+            "another version of the program has built the index. "
+            "Go back to that version, or"
+        )
+    else:
+        reason = (
+            f"the index was built with {built}, but "
+            f"identity.embeddingManifest is {digest}. "
+            "Correct the setting if it is wrong. If it is right,"
+        )
+    return (
+        f"{embedding.CATALOG_MISMATCH}: {reason} make the catalog anew. See "
+        "docs/guide/operations/update-the-site.md#make-the-catalog-anew"
+    )
+
+
 def require_embedding(catalog: Mapping[str, Any], digest: str):
     """Authenticate the source header against the catalog's manifest."""
     try:
@@ -67,8 +102,7 @@ def require_embedding(catalog: Mapping[str, Any], digest: str):
         raise ReleaseError("Check the catalog and its manifest.") from None
     _require(
         matches_catalog(files.embedding_identity, digest),
-        f"{embedding.CATALOG_MISMATCH}. Make the catalog anew. See "
-        "docs/guide/operations/update-the-site.md#make-the-catalog-anew",
+        _mismatch(files.embedding_identity, digest),
     )
 
 
