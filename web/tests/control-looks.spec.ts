@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import {
   ask,
   askForError,
+  openDetails,
   openDownloads,
   openPanel,
   pressEnter,
@@ -25,12 +26,13 @@ const looks = [
   "underlined, square, 16px", // .text-action
   "tinted, round, 16px", // .condition-control
 ];
-/** The open menu is one plain list, and its rows are as wide as the menu. */
-const row = ", square, 16px";
+/** The open menu is one plain list, and its rows are as wide as the menu. A
+ * .text-action that can't be used now has no line either. */
+const plain = ", square, 16px";
 
 // The name of the site and the title of a dataset are headings that happen to
 // be links.
-const NAMES = ".brand-mark, h3 a, h4 a, .result-card *";
+const NAMES = ".brand-mark, h3 a, h4 a";
 
 async function controls(page: Page) {
   return page
@@ -101,6 +103,7 @@ async function controls(page: Page) {
             height: Math.max(height, parseFloat(room.height) || 0),
             look: lookOf(element),
             inMenu: Boolean(element.closest(".export-panel")),
+            unusable: element.matches(":disabled, [aria-disabled='true']"),
           };
         })
         .filter(({ shown }) => shown);
@@ -108,8 +111,10 @@ async function controls(page: Page) {
 }
 
 const strange = (found: Awaited<ReturnType<typeof controls>>) =>
-  found.filter(({ look, inMenu }) =>
-    inMenu ? look !== row : !looks.includes(look),
+  found.filter(({ look, inMenu, unusable }) =>
+    inMenu
+      ? look !== plain
+      : !looks.includes(look) && !(unusable && look === plain),
   );
 
 async function checkLooks(page: Page, state: string) {
@@ -187,6 +192,12 @@ for (const [device, viewport] of Object.entries({
     await openPanel(page, "Search words");
     await list.getByText("About these results").press("Enter");
     await pressEnter(list.locator(".more-results-toggle"));
+    const card = list.locator(".result-card").first();
+    await openDetails(card);
+    await pressEnter(card.getByRole("button", { name: /^Not relevant/ }));
+    await expect(
+      card.getByRole("button", { name: /^Reported/ }),
+    ).toBeDisabled();
     await openDownloads(page);
     await checkLooks(page, "everything open");
     await page.keyboard.press("Escape");

@@ -45,13 +45,6 @@
   scroll-margin-block-start: var(--space-3);
 }
 
-/* A link beside other controls needs an area of 24 px (WCAG 2.5.8). */
-.card-byline a {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--space-6);
-}
-
 .message-text {
   margin: 0;
   white-space: pre-wrap;

@@ -21,8 +21,6 @@
   background: var(--action-hover);
 }
 
-/* The button for the datasets of a count goes away with its extra question. */
-.show-more-results,
 .pill {
   display: inline-flex;
   gap: var(--space-1);
@@ -41,7 +39,6 @@
   text-decoration: none;
 }
 
-.show-more-results:hover:not(:disabled),
 .pill:is(:hover, :active):not(:disabled, [aria-disabled="true"]) {
   background: var(--tint);
 }
