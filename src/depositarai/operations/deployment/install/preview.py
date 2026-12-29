@@ -67,9 +67,10 @@ def _names(values: Mapping[str, Any]):
     page = read_page(values)
     english, chinese = page["name"]["en"], page["name"]["zh"]
     both = english if english == chinese else f"{english} ({chinese})"
-    operator = values["operator"]
+    operator = values.get("operator", {})
     contact = "nobody as the operator"
-    if operator["name"]:
+    # Helm removes a setting that is null.
+    if operator.get("name"):
         contact = f"{operator['name']}, {operator['email']}"
     return [
         f"The page has the title {page['title']}.",

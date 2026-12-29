@@ -1010,6 +1010,16 @@ def test_the_preview_counts_a_model_with_at_least_its_pinned_size(model, size):
     assert 0.7 * size < sum(part["size"] for part in parts) < size
 
 
+@pytest.mark.parametrize("operator", [None, {"name": None, "email": None}])
+def test_preview_works_without_an_operator(machine, file, operator):
+    values = yaml.safe_load(file.read_text())
+    values["operator"] = operator
+    file.write_text(yaml.safe_dump(values))
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert '"Data and privacy" names nobody as the operator.' in out
+
+
 def test_preview_asks_for_the_folder_that_is_missing(
     machine, file, folder, monkeypatch
 ):
