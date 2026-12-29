@@ -386,6 +386,10 @@ def place_relation(
     kind, _, code = (place or "").partition(":")
     if kind not in {"county", "near", "prefer"} or len(code) != 8:
         return None
+    if kind == "near":
+        from depositarai.catalog.regions import current_place_code
+
+        code = current_place_code(code)
     extent = metadata.get("extent", spatial.UNKNOWN)
     if extent["provenance"] == "unknown":
         county = metadata.get("inferred_county")

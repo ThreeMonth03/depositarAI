@@ -14,6 +14,7 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from depositarai.api.retrieval import results
+from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.retrieval.relevance import (
     relevance_cutoff,
     valid_relevance_prefix,
@@ -551,6 +552,16 @@ class RetrievalResultTests(unittest.TestCase):
         self.assertEqual(
             [{"condition": "file_access", "value": "none"}], card["notes"]
         )
+
+    def test_nearby_cards_use_the_same_town_as_the_area_filter(self):
+        key = "near:10019010"
+        rows = {
+            name: {"extent": {"provenance": "geometry", "codes": [code]}}
+            for name, code in (("town", "66000010"), ("nearby", "66000020"))
+        }
+        self.assertEqual(set(rows), code_area_members(rows, key))
+        for expected, row in rows.items():
+            self.assertEqual(expected, results.place_relation(row, key))
 
     def test_only_a_nearby_search_labels_a_neighbour_as_nearby(self):
         code = "63000010"
