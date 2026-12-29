@@ -16,7 +16,6 @@ complexipy --diff "$base" --failed src scripts tests deploy
 # out a name when its file is split.
 long=(
   tests/api/conversation/test_conversation_planner.py
-  tests/api/conversation/test_flow.py
   tests/api/conversation/turn/test_apply.py
   tests/api/conversation/turn/test_ask.py
 )

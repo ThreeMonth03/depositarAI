@@ -236,7 +236,7 @@ After a change of `tools.env`, `prepare-ci-image` is red in every pull request f
 | How a question is read | [How a question is read](reference/questions.md#change-something) | `make test TESTS=tests/api/conversation` |
 | Which results come first | [How results are ordered](reference/results.md#change-something) | `make test TESTS=tests/api/retrieval` |
 | Which fields a card has | [When the format changes](reference/api.md#when-the-format-changes) | `make test TESTS="tests/api/retrieval tests/website_backend"` |
-| The steps of a search or summary | [Follow one search](reading-the-code.md#how-the-search-api-handles-a-message) | `make test TESTS=tests/api/conversation/test_flow.py` |
+| The steps of a search or summary | [Follow one search](reading-the-code.md#how-the-search-api-handles-a-message) | `make test TESTS=tests/api/conversation/flow` |
 | Which other questions a site answers | [Your own agents and tools](operations/your-own-agents.md), without a change in our code | `agents check`, as that page says |
 | How the catalog is built | [The catalog](reference/catalog-build.md) | `make test TESTS=tests/catalog` |
 | What the website server does | `src/depositarai/website_backend/` | `make test TESTS=tests/website_backend` |
