@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from .choices import CHOICES
 from .formats import _ALIASES, EXTENSION_FORMATS, canonical_format
 from .language import ENGLISH_WORDS
+from .licences import LICENCE
 from .names import format_names, language_names
 from .policy import catalog_label
 from .query import HAN
@@ -21,10 +21,9 @@ _BILINGUAL = re.compile(rf"({HAN.pattern}+)\s+([A-Za-z][A-Za-z .&'-]*)")
 _YEAR = re.compile(r"(?:民國\s*)?\d{1,4}\s*(?:年度?)?")
 _LANGUAGES = language_names()
 _FORMAT_NAMES = format_names({*EXTENSION_FORMATS.values(), *_ALIASES.values()})
-_LICENCE = next(choice for choice in CHOICES if choice.name == "licence")
 _LICENCES = {
-    *_LICENCE.value_labels,
-    *(word.lower().replace("-", " ") for word in _LICENCE.words),
+    *LICENCE.value_labels,
+    *(word.lower().replace("-", " ") for word in LICENCE.words),
 }
 
 

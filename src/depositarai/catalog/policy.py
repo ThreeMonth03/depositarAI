@@ -73,6 +73,11 @@ def _contains_link(value: str):
     )
 
 
+def label_order(label: str):
+    """Sort labels by case-folded spelling, then by their original spelling."""
+    return label.casefold(), label
+
+
 def catalog_label(value: Any):
     """Accept complete plain-text catalog filter labels."""
     return (

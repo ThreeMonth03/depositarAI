@@ -13,6 +13,7 @@ from urllib.parse import SplitResult, unquote, urlsplit
 from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.site import SITE
 
+from .policy import label_order
 from .resources import MAX_URL_CHARS
 
 # Per-resource format evidence keeps each source separate: the CKAN-declared
@@ -448,7 +449,7 @@ def format_labels(document: Mapping[str, Any], metadata: Mapping[str, Any]):
     superseded = {extension_format(entry["extensions"]) for entry in readings}
     return sorted(
         (set(labels) - (superseded - shown)) | confirmed,
-        key=lambda label: (label.casefold(), label),
+        key=label_order,
     )
 
 
