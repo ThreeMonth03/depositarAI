@@ -16,6 +16,7 @@ from depositarai.api.conversation.context import TURN_DEADLINE_S
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import (
+    MAX_CITATIONS,
     TRACE_ONLY,
     TurnResponse,
 )
@@ -442,6 +443,30 @@ def test_the_kept_year_breaks_a_tie_between_column_passages(
         reply = ask(question, pick("station"))
         [quote] = reply.quotes
         assert quote.file.name == f"levels {expected}.csv"
+
+
+def test_no_answer_counts_all_files_but_limits_the_links(
+    ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    rows = [
+        entry("dataset-1", i, f"{i}.csv", "CSV", ["station"])
+        for i in range(1, MAX_CITATIONS + 2)
+    ]
+    texts = [(row["context"], row["index_text"]) for row in rows]
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: {PONDS: texts})
+    record = ShownRecord(
+        rank=1, dataset_id=PONDS, title="埤塘調查", file_count=len(rows)
+    )
+    monkeypatch.setattr(
+        file_quotes.catalog_records, "shown_records", lambda *_: [record]
+    )
+    reply = ask(QUESTION, NOTHING)
+    assert reply.reason == "file_contents_unavailable"
+    assert reply.catalog_record_id == PONDS
+    assert f"查過的檔案：{len(rows)} 個" in reply.message
+    assert len(reply.catalog_sources) == MAX_CITATIONS
+    assert reply.quotes is None
 
 
 def test_an_answer_quotes_the_file_word_for_word(
