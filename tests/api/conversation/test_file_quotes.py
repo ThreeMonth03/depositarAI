@@ -41,6 +41,7 @@ from tests.catalog.test_verify_projection import (
 )
 from tests.support.answer_model import answering
 from tests.support.dataset_fixtures import ConversationFixture, in_memory
+from tests.support.enrichment import with_provenance
 
 from .fixtures.records import about_dataset
 
@@ -66,8 +67,8 @@ def entry(
     key = f"{number}" * 8 + "-1111-4111-8111-" + "1" * 12
     columns = content if kind == "CSV" else []
     text = " ".join(columns) or content
-    return {
-        "context": {
+    return with_provenance(
+        {
             "resource_id": key,
             "name": name,
             "format": kind,
@@ -76,15 +77,9 @@ def entry(
             "columns": columns,
             "excerpt": "" if columns else text[:320],
         },
-        "index_text": text,
-        "profile_sha256": "a" * 64,
-        "source_manifest_sha256": "b" * 64,
-        "content_sha256": "c" * 64,
-        "extractor_image_id": "sha256:" + "d" * 64,
-        "extractor_source_sha256": "e" * 64,
-        "acquired_at": 100,
-        "truncated": True,
-    }
+        index_text=text,
+        truncated=True,
+    )
 
 
 @pytest.fixture(scope="module")

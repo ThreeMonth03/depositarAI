@@ -5,6 +5,7 @@ from copy import deepcopy
 from typing import Any
 
 from depositarai.catalog import provenance, resources
+from tests.support.enrichment import with_provenance
 
 
 class ProvenanceTests(unittest.TestCase):
@@ -21,17 +22,11 @@ class ProvenanceTests(unittest.TestCase):
             "columns": ["pH", "eventDate"],
             "excerpt": "",
         }
-        return {
-            "context": context,
-            "index_text": " ".join(context["columns"]),
-            "profile_sha256": "a" * 64,
-            "source_manifest_sha256": "b" * 64,
-            "content_sha256": "c" * 64,
-            "extractor_image_id": "sha256:" + "d" * 64,
-            "extractor_source_sha256": "e" * 64,
-            "acquired_at": 1,
-            "truncated": False,
-        }
+        return with_provenance(
+            context,
+            index_text=" ".join(context["columns"]),
+            acquired_at=1,
+        )
 
     def test_independent_mutable_copies(self):
         original = [self.entry()]

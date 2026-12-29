@@ -52,10 +52,10 @@ from depositarai.catalog.policy import recipe_source_identity
 from depositarai.conditions import index_fields
 from depositarai.conditions.predicates import condition_fields
 from depositarai.conditions.query import classify_parts, supplemental_formats
+from tests.support.enrichment import RESOURCE_UUID, resource_enrichment
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
 UUID_2 = "00000000-0000-4000-8000-000000000002"
-RESOURCE_UUID = "00000000-0000-4000-8000-000000000003"
 
 EXPECTED_FESS_FIELDS = {
     "url",
@@ -137,38 +137,6 @@ def _dataset(
                 "last_modified": "2022-01-02",
             }
         ],
-    }
-
-
-def _resource_enrichment(
-    *,
-    kind: str = "CSV",
-    columns: list[str] | None = None,
-    text: str = "",
-    resource_id: str = RESOURCE_UUID,
-) -> dict[str, Any]:
-    columns = (
-        ["observation_time", "rainfall_mm"] if columns is None else columns
-    )
-    index_text = " ".join(columns) if kind == "CSV" else text
-    return {
-        "context": {
-            "resource_id": resource_id,
-            "name": "measurements.%s" % kind.lower(),
-            "format": kind,
-            "url": "https://data.depositar.io/dataset/dataset-one/resource/"
-            + resource_id,
-            "columns": columns if kind == "CSV" else [],
-            "excerpt": "" if kind == "CSV" else index_text[:320],
-        },
-        "index_text": index_text,
-        "profile_sha256": "a" * 64,
-        "source_manifest_sha256": "b" * 64,
-        "content_sha256": "c" * 64,
-        "extractor_image_id": "sha256:" + "d" * 64,
-        "extractor_source_sha256": "e" * 64,
-        "acquired_at": 1_800_000_000,
-        "truncated": False,
     }
 
 
@@ -1002,7 +970,7 @@ class CatalogBundleTests(unittest.TestCase):
         dataset["tags"] = [
             {"name": "tag%d " % number + "x" * 500} for number in range(128)
         ]
-        entry = _resource_enrichment(
+        entry = resource_enrichment(
             columns=["unique_station_measurement", "rainfall_mm"]
         )
         result = builder.build_bundle(
@@ -1038,7 +1006,7 @@ class CatalogBundleTests(unittest.TestCase):
     def test_pdf_text_is_sanitized_before_indexing_and_public_excerpt(self):
         dataset = _dataset()
         dataset["resources"][0].update(id=RESOURCE_UUID, format="PDF")
-        entry = _resource_enrichment(
+        entry = resource_enrichment(
             kind="PDF",
             text="<p>沿海沉積研究 owner@example.org</p><script>hidden</script>"
             "\u202e " + "研究內容 " * 200,
@@ -1116,7 +1084,7 @@ class CatalogBundleTests(unittest.TestCase):
             tags=[{"name": "水 文"}],
         )
         dataset["resources"][0].update(id=RESOURCE_UUID, name="監 測檔")
-        entry = _resource_enrichment(columns=["水 \t位", "測\u3000站"])
+        entry = resource_enrichment(columns=["水 \t位", "測\u3000站"])
         entry["context"]["name"] = "監 測檔"
         result = builder.build_bundle(
             self.write_jsonl([dataset]),
@@ -1148,10 +1116,10 @@ class CatalogBundleTests(unittest.TestCase):
         dataset["resources"][0]["id"] = RESOURCE_UUID
         source = self.write_jsonl([dataset])
         for selection in (
-            {UUID_2: [_resource_enrichment()]},
-            {UUID_1: [_resource_enrichment(resource_id=UUID_2)]},
-            {UUID_1: [_resource_enrichment(kind="PDF", text="body")]},
-            {UUID_1: [_resource_enrichment()] * 4},
+            {UUID_2: [resource_enrichment()]},
+            {UUID_1: [resource_enrichment(resource_id=UUID_2)]},
+            {UUID_1: [resource_enrichment(kind="PDF", text="body")]},
+            {UUID_1: [resource_enrichment()] * 4},
         ):
             with self.subTest(selection=selection):
                 with self.assertRaises(policy.BundleError):
@@ -1177,8 +1145,8 @@ class CatalogBundleTests(unittest.TestCase):
         dataset["resources"].append({**dataset["resources"][0], "id": UUID_2})
         source = self.write_jsonl([dataset])
         entries = [
-            _resource_enrichment(),
-            _resource_enrichment(resource_id=UUID_2),
+            resource_enrichment(),
+            resource_enrichment(resource_id=UUID_2),
         ]
         first = builder.build_bundle(
             source, self.output, resource_context={UUID_1: entries}
@@ -1204,7 +1172,7 @@ class CatalogBundleTests(unittest.TestCase):
     def test_profile_text_and_column_budgets_are_explicitly_recorded(self):
         dataset = _dataset()
         dataset["resources"][0]["id"] = RESOURCE_UUID
-        entry = _resource_enrichment(
+        entry = resource_enrichment(
             columns=["column%02d" % number + "x" * 120 for number in range(32)]
         )
         result = builder.build_bundle(
@@ -1540,7 +1508,7 @@ class CatalogBundleTests(unittest.TestCase):
         result = builder.build_bundle(
             self.write_jsonl([package]),
             self.output,
-            resource_context={UUID_1: [_resource_enrichment()]},
+            resource_context={UUID_1: [resource_enrichment()]},
         )
         bundle = CatalogBundle.load(
             Path(result["bundle_path"]),
@@ -3011,8 +2979,8 @@ class CatalogBundleTests(unittest.TestCase):
         )
         _, _, corpus = catalog_metadata.normalize_package(package, {})
         entries = [
-            _resource_enrichment(columns=["Ｂ", "A"]),
-            _resource_enrichment(resource_id=UUID_2),
+            resource_enrichment(columns=["Ｂ", "A"]),
+            resource_enrichment(resource_id=UUID_2),
         ]
         before = json.dumps(entries, sort_keys=True)
         cleaned = normalize.resource_enrichment(corpus, entries, {})
@@ -3032,7 +3000,7 @@ class CatalogBundleTests(unittest.TestCase):
         )
         self.assertEqual(json.dumps(entries, sort_keys=True), before)
 
-        malformed = _resource_enrichment(resource_id=UUID_1)
+        malformed = resource_enrichment(resource_id=UUID_1)
         malformed["truncated"] = 1
         malformed["unexpected"] = "must reach closed validation"
         del malformed["context"]["columns"]
@@ -3060,7 +3028,7 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(json.dumps(malformed, sort_keys=True), before)
 
     def test_csv_provenance_must_match_the_file_and_the_public_layout(self):
-        entry = _resource_enrichment()
+        entry = resource_enrichment()
         facts = {
             "encoding": "utf-8",
             "separator": ",",
@@ -3145,7 +3113,7 @@ class CatalogBundleTests(unittest.TestCase):
             resources.append({**resources[0], "id": key})
         _, _, corpus = catalog_metadata.normalize_package(package, {})
         entries = [
-            _resource_enrichment(resource_id=key, columns=["&amp;", "水 位"])
+            resource_enrichment(resource_id=key, columns=["&amp;", "水 位"])
             for key in (UUID_1, UUID_2, RESOURCE_UUID)
         ]
         checked = normalize.resource_enrichment(

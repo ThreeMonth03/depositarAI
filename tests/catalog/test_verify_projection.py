@@ -21,6 +21,7 @@ from depositarai.conditions.query import classify_parts
 from depositarai.operations.catalog import chunks, verify_projection
 from depositarai.serialization import mutable_json
 from tests.metadata_sync.sync_fixture import dataset
+from tests.support.enrichment import with_provenance
 
 INDEX = catalog_index("a" * 64)
 OTHER_INDEX = catalog_index("b" * 64)
@@ -277,17 +278,7 @@ class CatalogResourceProjectionTests(unittest.TestCase):
             "columns": ["station", "temperature"],
             "excerpt": "",
         }
-        entry = {
-            "context": cls.context,
-            "index_text": "station temperature",
-            "profile_sha256": "a" * 64,
-            "source_manifest_sha256": "b" * 64,
-            "content_sha256": "c" * 64,
-            "extractor_image_id": "sha256:" + "d" * 64,
-            "extractor_source_sha256": "e" * 64,
-            "acquired_at": 100,
-            "truncated": False,
-        }
+        entry = with_provenance(cls.context, index_text="station temperature")
         cls.bundle = make_bundle(
             Path(cls.temporary.name),
             count=1,
