@@ -21,7 +21,9 @@ from depositarai.catalog.build.codec import strict_json
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.metadata_sync import storage
-from depositarai.operations.shared.digests import canonical_json_sha256
+from depositarai.operations.shared.digests import (
+    canonical_json_sha256 as digest,
+)
 
 MAX_RESOURCES = 20
 MAX_RECORD_BYTES = 512 * 1024
@@ -66,10 +68,6 @@ def _path_error(fault: PathFault):
     error = ProfileError("document_state_path_invalid")
     error.fault = fault
     return error
-
-
-def digest(value: Any):
-    return canonical_json_sha256(value)
 
 
 def _external_root(path: str | Path):

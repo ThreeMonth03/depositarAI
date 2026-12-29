@@ -16,6 +16,7 @@ from depositarai import private_io
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
 
+key_for = canonical_json_sha256
 MAX_FILE_BYTES = 16 * 1024**2
 MAX_RECORD_BYTES = 8192
 DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -34,10 +35,6 @@ RECORD_KEYS = {
 
 class CacheError(ValueError):
     """A resource cache invariant failed without exposing private paths."""
-
-
-def key_for(identity: Mapping[str, Any]):
-    return canonical_json_sha256(identity)
 
 
 @contextmanager
