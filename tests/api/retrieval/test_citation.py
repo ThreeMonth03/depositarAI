@@ -3,7 +3,6 @@ import dataclasses
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -38,6 +37,7 @@ from tests.support.dataset_fixtures import (
     result,
 )
 from tests.support.language_fixture import language_report
+from tests.support.recall_fixture import BareIndex
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 from tests.support.web_support import plain_search
 
@@ -116,9 +116,8 @@ def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
         backend.retrieve.side_effect = index.retrieve_from_index
 
         def client(bundle, excluded):
-            source = SimpleNamespace(
-                by_id=bundle.by_id, excluded=excluded, exact_urls=()
-            )
+            source = BareIndex()
+            source.by_id, source.excluded = bundle.by_id, excluded
             source.exact_recall = lambda *_: [
                 (key, 1.0)
                 for key, row in bundle.by_id.items()

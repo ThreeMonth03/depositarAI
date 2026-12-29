@@ -42,10 +42,7 @@ from depositarai.api.shared.admission import (
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.catalog import public_keys, withdrawals
 from depositarai.api.shared.catalog_limits import MAX_TOP_K
-from depositarai.api.shared.config import (
-    CONVERSATION_CONTRACT_VERSION,
-    Settings,
-)
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.middleware import (
     ERRORS,
     BoundaryMiddleware,
@@ -86,6 +83,7 @@ from depositarai.serialization import canonical_json
 from depositarai.transport.version import (
     ALTERNATIVES_VERSION,
     CITATION_VERSION,
+    CONVERSATION_CONTRACT_VERSION,
     COUNT_PAGE_VERSION,
     COUNT_SELECTION_VERSION,
     FORMAT_MATCH_VERSION,

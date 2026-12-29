@@ -1,6 +1,5 @@
 """Run the built language fixture through the native query and report."""
 
-import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -95,8 +94,6 @@ def language_report(built, payload):
             ),
         ),
         patch.object(index, "sealed_bundle", return_value=bundle),
-        patch.dict(
-            sys.modules, {"depositarai.api.retrieval.pipeline": pipeline}
-        ),
+        patch.object(index, "pipeline", pipeline),
     ):
         return index.retrieve_from_index(payload, settings)

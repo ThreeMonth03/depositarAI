@@ -14,7 +14,7 @@ from depositarai.api.shared.stage_contract import TurnStages
 from depositarai.api.shared.stages import MAX_STAGE_BYTES, capture_stages
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.operations.shared.paths import repository_root
-from tests.support.recall_fixture import retrieve
+from tests.support.recall_fixture import BareIndex, retrieve
 
 
 class PipelineTests(unittest.TestCase):
@@ -67,7 +67,7 @@ class PipelineTests(unittest.TestCase):
         normal = [("first", 4.0), ("second", 3.0), ("third", 2.0)]
         conditions = {"time": {"start": "2024", "end": "2024"}}
 
-        class Client:
+        class Client(BareIndex):
             exact_urls = ("https://data.depositar.io/dataset/76576",)
 
             def retrieve(self, query, checked, branch, vector):
@@ -96,7 +96,7 @@ class PipelineTests(unittest.TestCase):
     def test_verified_exact_recall_survives_query_embedding_failure(self):
         conditions = {"time": {"start": "2024", "end": "2024"}}
 
-        class Client:
+        class Client(BareIndex):
             exact_urls = ("https://data.depositar.io/dataset/76576",)
 
             def embed(self, queries):
@@ -126,7 +126,7 @@ class PipelineTests(unittest.TestCase):
         vector = "00000000-0000-4000-8000-000000000002"
         calls = []
 
-        class Client:
+        class Client(BareIndex):
             def embed(self, queries):
                 calls.append("embed")
                 return [[1.0] for _ in queries]
@@ -228,7 +228,7 @@ class PipelineTests(unittest.TestCase):
         slots = BoundedSemaphore(1)
         error = BackendTimeout("keyword deadline")
 
-        class Client:
+        class Client(BareIndex):
             def embed(self, queries):
                 entered.set()
                 if not release.wait(2):
@@ -265,7 +265,7 @@ class PipelineTests(unittest.TestCase):
         caller = get_ident()
         calls = []
 
-        class Client:
+        class Client(BareIndex):
             def embed(self, queries):
                 calls.append(("embed", tuple(queries), get_ident()))
                 embedding_started.set()
@@ -289,7 +289,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(("vector", "水質", calls[0][2]), calls[2])
 
     def test_empty_vector_branch_with_eligible_hits_is_degraded(self):
-        class Client:
+        class Client(BareIndex):
             def embed(self, queries):
                 return [[1.0] * 768 for _ in queries]
 
@@ -304,7 +304,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(["water"], [row.id for row in rows])
 
     def test_empty_filtered_results_and_partial_vector_hits_are_normal(self):
-        class Client:
+        class Client(BareIndex):
             def embed(self, queries):
                 return [[1.0] * 768 for _ in queries]
 
@@ -322,7 +322,7 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(bool(rows), not filters)
 
     def test_vector_failure_keeps_keyword_hits_and_records_warning(self):
-        class Client:
+        class Client(BareIndex):
             def embed(self, queries):
                 raise BackendFailure("private embedding failure")
 
@@ -373,7 +373,7 @@ class PipelineTests(unittest.TestCase):
         slots = BoundedSemaphore(1)
         calls = []
 
-        class Client:
+        class Client(BareIndex):
             def embed(self, queries):
                 calls.append("embed")
                 if slow_branch == "embed" and not release.is_set():
@@ -433,7 +433,7 @@ class PipelineTests(unittest.TestCase):
     def test_both_branches_receive_exact_same_conditions_and_fuse(self):
         calls = []
 
-        class Client:
+        class Client(BareIndex):
             def retrieve(self, query, conditions, branch, vector):
                 calls.append((query, conditions, branch, vector))
                 return [("shared", 1), (branch, 0.5)]
@@ -451,7 +451,7 @@ class PipelineTests(unittest.TestCase):
     def test_each_query_text_searches_both_branches_with_its_vector(self):
         calls = []
 
-        class Client:
+        class Client(BareIndex):
             def retrieve(self, query, conditions, branch, vector):
                 calls.append(
                     (query, branch, None if vector is None else vector[0])
@@ -489,7 +489,7 @@ class PipelineTests(unittest.TestCase):
     def test_a_hit_only_one_branch_ranks_late_is_kept_within_twice(self):
         # Each branch returns 20 different hits. Fusion's first 20 hold the
         # best 10 of each, so the keyword branch's 17th needs 40.
-        class Client:
+        class Client(BareIndex):
             def retrieve(self, query, conditions, branch, vector):
                 return [(f"{branch}-{rank}", 1.0) for rank in range(1, 21)]
 
@@ -500,7 +500,7 @@ class PipelineTests(unittest.TestCase):
                 self.assertIs(kept, "lexical-17" in {row.id for row in rows})
 
     def test_late_vector_failure_discards_partial_vector_results(self):
-        class Client:
+        class Client(BareIndex):
             def embed(self, queries):
                 return [[1.0] for _ in queries]
 
@@ -517,7 +517,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual([], found["vector"])
 
     def test_both_empty_produce_empty_results(self):
-        class Client:
+        class Client(BareIndex):
             def retrieve(self, *args):
                 return []
 

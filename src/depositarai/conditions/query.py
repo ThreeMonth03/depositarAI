@@ -11,9 +11,10 @@ from typing import Any, Literal, get_args
 
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.names import one_of, read_names, word_key
-from depositarai.conditions.predicates import FORMATS as INDEX_FORMATS
-from depositarai.conditions.predicates import FormatName as IndexFormatName
-from depositarai.conditions.predicates import (
+
+from .predicates import FORMATS as INDEX_FORMATS
+from .predicates import FormatName as IndexFormatName
+from .predicates import (
     _checked_group,
     _checked_time,
     _classify_parts,

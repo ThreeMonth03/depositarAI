@@ -6,10 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from depositarai.eligibility import CONTAINER_ROOT
 from depositarai.environment import number, number_fault
-from depositarai.transport.version import (
-    CONVERSATION_CONTRACT_VERSION as CONVERSATION_CONTRACT_VERSION,
-)
 
 # The highest value of each number. SEARCH_API_TURN_SLOTS sets turn_slots.
 NUMBERS = {
@@ -61,9 +59,6 @@ class Settings:
 
     @classmethod
     def from_environment(cls):
-        # Imported here so the contract version needs only light modules.
-        from depositarai.eligibility import CONTAINER_ROOT
-
         revision = os.environ.get("SOURCE_REVISION", "development")
         if (
             revision != "development"

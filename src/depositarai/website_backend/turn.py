@@ -35,11 +35,10 @@ from depositarai.api.shared.admission import (
 from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.app_events import OverviewEvent, TurnEvent
 from depositarai.http_server.request_audit import mark_event
-from depositarai.website_backend.upstream import UpstreamError
 
 from .sessions import Session, SessionError
 from .trace import SearchTrace
-from .upstream import OVERVIEW_BUDGET, Upstream, turn_budget
+from .upstream import OVERVIEW_BUDGET, Upstream, UpstreamError, turn_budget
 
 _MAX_SOURCES_PER_ORGANIZATION = 2
 

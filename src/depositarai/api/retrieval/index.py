@@ -81,6 +81,7 @@ from depositarai.transport.http import (
     UrllibTransport,
 )
 
+from . import pipeline
 from .query import (
     catalog_filter,
     drawn_area,
@@ -861,9 +862,7 @@ def retrieve_from_index(
         ids = _supplemental_format_ids(settings)
         client.format_keys = {name: ids[name] for name in added}
     inspect_target(bundle, conditions, area_ids, withdrawn, queries)
-    from .pipeline import retrieve_with_embedding
-
-    fused, branches, vector_fallback = retrieve_with_embedding(
+    fused, branches, vector_fallback = pipeline.retrieve_with_embedding(
         client, queries, conditions, payload["top_k"], probe=probe
     )
     envelope = {

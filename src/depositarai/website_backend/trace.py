@@ -29,14 +29,12 @@ from depositarai.trace.contract import (
     validate_event,
 )
 from depositarai.trace.worker import TraceSink
-from depositarai.website_backend.identity import AccessIdentity
-from depositarai.website_backend.sessions import SessionError
-from depositarai.website_backend.site_notice import ALLOWANCE_KEY_FILE
-from depositarai.website_backend.upstream import TURN_TIMEOUT
 
-from .sessions import Session, Sessions
+from .identity import AccessIdentity
+from .sessions import Session, SessionError, Sessions
 from .settings import WebSettings
-from .upstream import rerank_replay, stage_trace
+from .site_notice import ALLOWANCE_KEY_FILE
+from .upstream import TURN_TIMEOUT, rerank_replay, stage_trace
 
 SEARCH_FIELDS = {
     "request_id",

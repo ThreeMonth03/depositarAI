@@ -16,8 +16,9 @@ from typing import Any
 from depositarai import private_io
 from depositarai.pinned_directories import PinnedDirectories
 from depositarai.private_files import is_private_file
-from depositarai.quality.contract import validate_cases
 from depositarai.serialization import strict_json
+
+from .contract import validate_cases
 
 
 # Remove after 2027-03-31: both quality commands used --manifest.

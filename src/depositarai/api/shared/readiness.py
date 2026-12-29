@@ -7,11 +7,10 @@ import math
 import time
 from collections.abc import Callable
 
-from depositarai.api.shared.admission import FairQueue
-from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.catalog import policy
 
-from .backend import LocalBackend
+from .admission import FairQueue
+from .backend import BackendFailure, BackendTimeout, LocalBackend
 
 CACHE_SECONDS = 30
 BACKEND_SECONDS = 25

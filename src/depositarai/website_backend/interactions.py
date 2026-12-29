@@ -10,10 +10,9 @@ from pydantic import Field
 from depositarai.api.shared.schemas import Feedback, StrictModel
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.http_server.app_events import AppEventSink, InteractionEvent
-from depositarai.website_backend.session_limits import MAX_QUESTIONS
-from depositarai.website_backend.sessions import SessionError
 
-from .sessions import Session, Sessions
+from .session_limits import MAX_QUESTIONS
+from .sessions import Session, SessionError, Sessions
 
 
 class Interaction(StrictModel):
