@@ -156,14 +156,15 @@ def _joined(first: Operand, between: str, last: Operand):
     if not (first.values and last.values):
         return False
     starts = [date_bounds(item.values[0])[0] for item in (first, last)]
-    if starts[0] > starts[1]:
+    expanded = [item.values[0] != item.values[1] for item in (first, last)]
+    # A descending year and quarter can have separate exclusion roles.
+    if starts[0] > starts[1] and not all(expanded):
         # "2015 report on back pain, 2019" does not go back.
         return bool(
             RANGE_LINK.fullmatch(between) or BACK_LINK.fullmatch(between)
         )
     # The civil range reader sees only the year of a quarter or a half-year.
-    halves = any(item.values[0] != item.values[1] for item in (first, last))
-    link = _RANGE_LINK if halves else RANGE_LINK
+    link = _RANGE_LINK if any(expanded) else RANGE_LINK
     return bool(link.fullmatch(between))
 
 

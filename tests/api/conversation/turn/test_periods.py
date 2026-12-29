@@ -88,6 +88,18 @@ def test_shared_year_months_give_the_same_coverage_as_the_search(
     }
 
 
+@pytest.mark.parametrize(
+    ("query", "first", "last"),
+    [
+        ("2020年下半年到2020年上半年", "2020-01", "2020-12"),
+        ("2020 Q4 to 2020 Q2", "2020-04", "2020-12"),
+        ("2020 Q4 - 2020 Q2", "2020-04", "2020-12"),
+    ],
+)
+def test_descending_expanded_periods(query, first, last):
+    check_period(query, query, (first, last))
+
+
 def test_invalid_shared_day_leaves_the_first_date_readable():
     query = "找2020年1月1日至十十日的雨量"
     day = "2020-01-01"
