@@ -1283,6 +1283,66 @@ def test_only_earlier_searches_let_a_message_return_to_one():
             None,
             "朱鷺 夜鷺",
         ),
+        # The planner copied the message, which only names the search.
+        (
+            "回到剛才那個",
+            {"back_to": 1, "topic": "回到剛才那個", "roles": {}},
+            OTTERS,
+            None,
+        ),
+        (
+            "back to otters",
+            {"back_to": 1, "topic": "back to otters", "roles": {}},
+            OTTERS,
+            None,
+        ),
+        (
+            "Back to 濕地, sediment, only CSV",
+            {
+                "back_to": 2,
+                "topic": "Back to 濕地, sediment, only CSV",
+                "roles": {"1": "only"},
+            },
+            WETLANDS,
+            "濕地 sediment",
+        ),
+        # The name of the search in the other language adds nothing.
+        (
+            "back to the otters",
+            {"back_to": 1, "topic": "otters", "roles": {}},
+            OTTERS,
+            None,
+        ),
+        (
+            "back to the otters with GPS",
+            {"back_to": 1, "topic": "GPS", "roles": {}},
+            OTTERS,
+            "水獺 GPS",
+        ),
+        # A replacement is the whole new subject.
+        (
+            "回到水獺那次，但改成石虎",
+            {"kind": "replace", "back_to": 1, "topic": "石虎", "roles": {}},
+            OTTERS,
+            "石虎",
+        ),
+        (
+            "back to 濕地, but salt marshes instead",
+            {
+                "kind": "replace",
+                "back_to": 2,
+                "topic": "salt marshes",
+                "roles": {},
+            },
+            WETLANDS,
+            "salt marshes",
+        ),
+        (
+            "換回水獺",
+            {"kind": "replace", "back_to": 1, "topic": "水獺", "roles": {}},
+            OTTERS,
+            None,
+        ),
     ],
 )
 def test_a_return_brings_back_the_whole_earlier_search(

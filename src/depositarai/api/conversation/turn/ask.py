@@ -67,6 +67,10 @@ REPLACE = "replace"
 _SEARCHES = (*SEARCH_KINDS, REPLACE)
 MAX_SHOWN_RECORDS = 20
 MAX_TITLE_CHARS = 128
+# What stands behind these words names the search to go back to.
+_BACK_TO = re.compile(
+    r"(?:\b(?:back|return)\s+to(?:\s+(?:the|that|my))?|回到?)\s*$", re.I
+)
 _WORD = re.compile(r"[a-z0-9]+|[^\W\d_a-z]")
 _FIELD_NAMES = {
     "time": "period",
@@ -533,7 +537,7 @@ def _decided(
     kind, topic, roles = raw["kind"], raw["topic"], raw["roles"]
     if raw.get("back_to") and kind in (*_SEARCHES, *COUNT_KINDS):
         base = reading.earlier[raw["back_to"] - 1]
-        return _returned(raw, query, base, shown)
+        return _returned(raw, query, base, mentions, shown)
     if kind in COUNT_KINDS:
         return Reply(kind, topic, roles, raw.get("record"))
     # After "Which dataset do you mean?", the winter one is no new search.
@@ -554,17 +558,38 @@ def _decided(
 
 
 def _returned(
-    raw: Mapping[str, Any], query: str, base: SearchState, shown: Titles
+    raw: Mapping[str, Any],
+    query: str,
+    base: SearchState,
+    mentions: Sequence[Mention],
+    shown: Titles,
 ):
     """Go back to an earlier search and add what the message says to it."""
     topic = checked_query(raw["topic"]) if raw["topic"] else None
-    if _is_foreign(topic, query, base.topic, shown):
+    if topic == checked_query(query):
+        # The planner copied the message. Its first clause is the return.
+        own = _own_topic(raw["roles"], query, mentions) or ""
+        topic = " ".join(DATE_CLAUSE.split(with_breaks(own))[1:]).strip()
+    if _is_foreign(topic, query, base.topic, shown) or _names_return(
+        topic, query, base.topic
+    ):
         topic = None
-    topic = _joined(base.topic, topic)
+    added = _joined(base.topic, topic)
+    # The topic of a replacement is the whole new subject.
+    topic = topic if added and raw["kind"] == REPLACE else added
     # A count knows only the subject of that search. More words need a search.
     counts = raw["kind"] in COUNT_KINDS and not topic
     kind = raw["kind"] if counts else "refine"
     return Reply(kind, topic, raw["roles"], base=base)
+
+
+def _names_return(topic: str | None, query: str, subject: str):
+    """Whether "back to the otters" names an earlier search for 水獺."""
+    if not topic or topic.isascii() == subject.isascii():
+        return False
+    return bool(
+        _BACK_TO.search(query.casefold().partition(topic.casefold())[0])
+    )
 
 
 def _question(
