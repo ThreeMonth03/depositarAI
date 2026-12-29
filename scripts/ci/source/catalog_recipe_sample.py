@@ -105,6 +105,8 @@ def _located_samples():
         15: ("Stream works", "起點 24°26'42.7\"N 118°18'52.3\"E"),
         # The place in the file isn't in the county of the title.
         16: ("花蓮縣河川工程", "座標 TWD97 X:305000 Y:2770000"),
+        # The title and the file name two towns of one county.
+        21: ("高雄市左營區護岸工程", "座標 TWD97 X:178000 Y:2500000"),
     }
     rows = {
         number: _dataset(number, _PDF, title=title, notes="")
@@ -192,6 +194,8 @@ def sample(*, version: int):
     )
     closed = _dataset(17, _PDF, title="Siraya villages")
     closed["resources"][0] |= {"url": "", "description": "未公開，意者請洽"}
+    # Another lake has the name in the title.
+    lake = _dataset(22, title="夢幻湖調查", notes="採樣地點：龍崎區。")
     located, texts = _located_samples()
     csv["resources"][0].update(
         size=123, created="2024-01-01", last_modified="2024-02-01"
@@ -228,6 +232,7 @@ def sample(*, version: int):
         *_geometry_samples(),
         *located,
         closed,
+        lake,
     ]
     for number, title in enumerate(("Birds", "Rivers", "Forests"), 18):
         row = _dataset(number, _PDF, title=title)

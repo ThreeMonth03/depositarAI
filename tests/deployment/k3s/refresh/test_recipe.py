@@ -19,6 +19,8 @@ class NewRecipeTests(RefreshFixture):
 
     def prepare_rows(self):
         super().prepare_rows()
+        # Only here does the new recipe change the text for the vectors.
+        self.rows[1] |= {"title": "夢幻湖", "notes": "採樣地點：龍崎區。"}
         self.rows[2]["groups"] = [{"title": "Wetlands"}]
 
     def build_seed(self):
@@ -38,8 +40,8 @@ class NewRecipeTests(RefreshFixture):
         code, result = self.run_cli()
         self.assertEqual((0, "refreshed"), (code, result["status"]))
         self.assertEqual(7, self.bundle.recipe_version)
-        self.assertEqual([], self.embedding_inputs)
-        self.assertEqual(len(self.rows), result["reused_documents"])
+        self.assertEqual(1, len(self.embedding_inputs))
+        self.assertEqual(len(self.rows) - 1, result["reused_documents"])
         active = self.state()["active"]
         index = self.indexes[refresh_preflight.catalog_index_name(active)]
         stored = index.documents[self.rows[2]["id"]]

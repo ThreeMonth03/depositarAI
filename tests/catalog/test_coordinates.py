@@ -215,16 +215,50 @@ def test_what_the_publisher_gives_wins(build):
 
 
 def test_a_named_town_stays_beside_the_points(build):
-    built, bundle = build(
-        (MARK + "178000 2500000", {"title": "高雄市左營區護岸工程"})
-    )
+    # Two bridges in two towns, and the title names one of them.
+    text = "22.59855, 120.29971 22.68000, 120.30000"
+    built, bundle = build((text, {"title": "高雄市左營區護岸工程"}))
     [extent] = _extents(bundle)
     assert extent["provenance"] == "file_coordinates"
-    assert extent["shape"]["coordinates"] == KAOHSIUNG
+    assert extent["shape"]["coordinates"] == (KAOHSIUNG, (120.3, 22.68))
     names = [spatial.area_name(code) for code in extent["codes"]]
     assert sorted(names) == ["高雄市前鎮區", "高雄市左營區"]
     counters = built["manifest"]["normalization_counters"]
     assert counters["extent_file_coordinates"] == 1
+
+
+OTHER_TOWN = (MARK + "178000 2500000", {"title": "高雄市左營區護岸工程"})
+
+
+def test_only_the_county_is_known_if_text_and_file_name_other_towns(build):
+    built, bundle = build(OTHER_TOWN)
+    [document] = bundle.documents
+    key = document["dataset_id"]
+    metadata = bundle.condition_metadata[key]
+    assert metadata["extent"] == spatial.UNKNOWN
+    stored = writer.source_fields(bundle, document, "0" * 64)
+    for place, state in (
+        ("near:64000030", "unknown"),
+        ("near:64000090", "unknown"),
+        ("near:63000020", "unknown"),
+        ("bbox:120.2500000,22.5500000,120.3500000,22.6500000", "unknown"),
+        ("county:64000", "match"),
+        ("county:63000", "outside"),
+    ):
+        inside = evaluate(index.area_filter(place), stored)
+        assert inside is (state == "match"), place
+        hits = frozenset({key} if inside else ())
+        assert index.place_state(key, metadata, hits, place) == state, place
+    counters = built["manifest"]["normalization_counters"]
+    assert counters["refused_extent_other_town"] == 1
+
+
+def test_an_older_catalog_has_both_towns(build, monkeypatch):
+    monkeypatch.setattr(identity, "RECIPE_VERSION", 6)
+    _, bundle = build(OTHER_TOWN)
+    [extent] = _extents(bundle)
+    assert extent["provenance"] == "file_coordinates"
+    assert {"64000030", "64000090"} == set(extent["codes"])
 
 
 @pytest.mark.parametrize(
@@ -250,7 +284,7 @@ def test_a_dataset_keeps_its_town_if_the_points_are_in_doubt(
 
 def test_only_the_points_in_the_named_county_count(build):
     text = MARK + "178000 2500000 305000 2770000"
-    built, bundle = build((text, {"title": "高雄市左營區護岸工程"}))
+    built, bundle = build((text, {"title": "高雄市前鎮區護岸工程"}))
     [extent] = _extents(bundle)
     assert extent["shape"] == {"type": "Point", "coordinates": KAOHSIUNG}
     counters = built["manifest"]["normalization_counters"]

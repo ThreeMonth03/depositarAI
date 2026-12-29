@@ -129,6 +129,13 @@ name of a town is known, the whole town must lie inside. If only a part of it do
 unconfirmed. All other searches for a place, such as 「淡水區附近」, compare towns: those of the
 points, and those that the text names.
 
+Sometimes two of these places disagree:
+
+- The title names only a landmark, and the description says that the place is in another town.
+  Then the description counts, because two lakes can have the same name.
+- The text names a town, and all coordinates in the files are in other towns of the county.
+  Then only the county is sure. For a search for a town, the place is unconfirmed.
+
 Coordinates in a file can be wrong, or belong to something else. So a point only counts if
 it lies in Taiwan, and in the county that the record names. We skip a file that uses TWD67,
 because this older system is about 800 metres off. A dataset with more than 20 points
