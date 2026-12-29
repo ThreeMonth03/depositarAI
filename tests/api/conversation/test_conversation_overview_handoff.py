@@ -17,6 +17,7 @@ from depositarai.api.shared.config import Settings
 from tests.catalog.test_verify_projection import make_bundle
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY, PLAN, in_memory
+from tests.support.private_files import private_text
 
 from .fixtures.records import about_dataset
 from .test_conversation_backend import OurModel
@@ -38,9 +39,7 @@ async def _search(tmp_path, monkeypatch, file):
         },
     )
     (path,) = (tmp_path / "bundles").glob("sha256-*")
-    key = tmp_path / "key"
-    key.write_text(KEY + "\n")
-    key.chmod(0o600)
+    key = private_text(tmp_path / "key", KEY + "\n")
     settings = Settings(
         "a" * 40,
         bundle.manifest_sha256,

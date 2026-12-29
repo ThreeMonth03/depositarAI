@@ -30,6 +30,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
 )
+from tests.support.private_files import private_text
 
 
 def test_unavailable_overview_keeps_reply_and_retry_hint():
@@ -341,9 +342,7 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        key = Path(temporary.name) / "key"
-        key.write_text(KEY + "\n")
-        key.chmod(0o600)
+        key = private_text(Path(temporary.name) / "key", KEY + "\n")
         self.settings = Settings("a" * 40, "b" * 64, Path("/catalog"), key)
         self.backend = ConversationFixture()
         self.app = create_app(self.settings, self.backend)
@@ -898,9 +897,7 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        key = Path(temporary.name) / "key"
-        key.write_text(KEY + "\n")
-        key.chmod(0o600)
+        key = private_text(Path(temporary.name) / "key", KEY + "\n")
         self.settings = Settings(
             "a" * 40, "b" * 64, Path("/catalog"), key, True, 20
         )

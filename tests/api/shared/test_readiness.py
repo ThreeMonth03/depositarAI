@@ -28,6 +28,7 @@ from depositarai.transport.http import HTTPResponse
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import KEY, formats, in_memory, report
 from tests.support.language_fixture import language_bundle
+from tests.support.private_files import private_text
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 
@@ -777,9 +778,9 @@ class ConversationStartupTests(unittest.TestCase):
         self.addCleanup(catalog.clear)
         built = language_bundle()
         self.addCleanup(built.close)
-        key_file = built.path.parent.parent / "api-key"
-        key_file.write_text(KEY + "\n")
-        key_file.chmod(0o600)
+        key_file = private_text(
+            built.path.parent.parent / "api-key", KEY + "\n"
+        )
         self.settings = Settings(
             "a" * 40, built.manifest_sha256, built.path, key_file
         )

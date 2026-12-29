@@ -57,6 +57,7 @@ from tests.support.dataset_fixtures import (
     in_memory,
 )
 from tests.support.overview_fixtures import dataset, draft
+from tests.support.private_files import private_text
 from tests.support.web_support import (
     ORIGIN,
     SETTINGS,
@@ -179,9 +180,7 @@ class LandUseFixture(ScoredFixture):
 class OverviewRoundTripTests(unittest.TestCase):
     def test_late_planner_and_plain_search_share_the_website_end(self):
         temporary = self.enterContext(tempfile.TemporaryDirectory())
-        key = Path(temporary) / "key"
-        key.write_text(KEY + "\n")
-        key.chmod(0o600)
+        key = private_text(Path(temporary) / "key", KEY + "\n")
         backend = ConversationFixture()
         settings = replace(backend.retrieval_settings, key_file=key)
         engine = ConversationEngine(settings, backend)
@@ -280,9 +279,7 @@ class OverviewRoundTripTests(unittest.TestCase):
                 response.headers.pop(OVERVIEW_COUNTS_HEADER, None)
 
         with tempfile.TemporaryDirectory() as temporary:
-            key = Path(temporary) / "key"
-            key.write_text(KEY + "\n")
-            key.chmod(0o600)
+            key = private_text(Path(temporary) / "key", KEY + "\n")
             settings = Settings(
                 "b" * 40, "b" * 64, key.parent, key, rerank_enabled=True
             )

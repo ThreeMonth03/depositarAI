@@ -86,6 +86,7 @@ from depositarai.website_backend.turn import queue_overview
 from depositarai.website_backend.upstream import UpstreamError
 from depositarai.website_backend.visitor_data import Operator
 from tests.support import dataset_fixtures
+from tests.support.private_files import private_text
 from tests.support.session_cache_fixture import GenerationCacheFixture
 from tests.support.web_support import (
     ORIGIN,
@@ -1825,9 +1826,7 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
                     session_store(replace(configured, **{missing: None}))
 
     def settings(self, root):
-        key = root / "edge-key"
-        key.write_text("d" * 64)
-        key.chmod(0o600)
+        key = private_text(root / "edge-key", "d" * 64)
         password = root / "password"
         password.write_text("f" * 64)
         password.chmod(0o600)

@@ -24,6 +24,7 @@ from depositarai.website_backend.upstream import Upstream
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import IDS, KEY
 from tests.support.overview_fixtures import draft
+from tests.support.private_files import private_text
 from tests.support.web_support import ORIGIN, SETTINGS
 from tests.website_backend.test_website_overview import LandUseFixture
 
@@ -120,9 +121,7 @@ class OverviewLanguageRoundTripTests(unittest.TestCase):
 
     def round_trip(self, query, locale, *, english):
         with TemporaryDirectory() as temporary:
-            key = Path(temporary) / "key"
-            key.write_text(KEY + "\n")
-            key.chmod(0o600)
+            key = private_text(Path(temporary) / "key", KEY + "\n")
             settings = Settings(
                 "b" * 40, "b" * 64, key.parent, key, rerank_enabled=True
             )

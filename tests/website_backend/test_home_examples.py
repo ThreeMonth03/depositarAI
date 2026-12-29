@@ -25,6 +25,7 @@ from tests.support.dataset_fixtures import (
     in_memory,
     report,
 )
+from tests.support.private_files import private_text
 
 ROOT = repository_root()
 
@@ -276,9 +277,7 @@ def test_example_count_names_the_words_it_counted(
     assert session.previous_search({"op": "repeat"})["count_selection"] == (
         reply.count_selection
     )
-    key = tmp_path / "key"
-    key.write_text("a" * 64)
-    key.chmod(0o600)
+    key = private_text(tmp_path / "key", "a" * 64)
     public = browser_turn(
         {
             "version": 1,

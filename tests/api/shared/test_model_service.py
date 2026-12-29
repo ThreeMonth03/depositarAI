@@ -45,6 +45,7 @@ from depositarai.transport.http import HTTPRequest, HTTPResponse
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import ConversationFixture
 from tests.support.loopback import serve_loopback
+from tests.support.private_files import private_text
 
 SECRET = "planted-planted"
 # Seconds. A busy machine needs a part of them to reach the stand-in.
@@ -215,9 +216,7 @@ class ServiceCase(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.keys = Path(temporary.name)
         for role in ("scope", "answer"):
-            key = self.keys / f"{role}_model_key"
-            key.write_text(SECRET + "\n")
-            key.chmod(0o600)
+            private_text(self.keys / f"{role}_model_key", SECRET + "\n")
         self.enterContext(patch.object(model_service, "KEYS", self.keys))
         self.enterContext(
             patch(

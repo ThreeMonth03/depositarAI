@@ -32,6 +32,7 @@ from tests.support.described_datasets import (
     LONG,
     DescribedDatasets,
 )
+from tests.support.private_files import private_text
 from tests.support.web_support import SETTINGS
 
 CSS = Path(__file__).resolve().parents[2] / "web/src/dataset-page.css"
@@ -71,9 +72,7 @@ def entries(html):
 @pytest.fixture
 def site(tmp_path, monkeypatch):
     """Connect the website with an API that has the invented catalog."""
-    key = tmp_path / "key"
-    key.write_text(KEY)
-    key.chmod(0o600)
+    key = private_text(tmp_path / "key", KEY)
     withdrawn = tmp_path / eligibility.FILE_NAME
     withdrawn.write_bytes(eligibility.encode(0, {}))
     with closing(DescribedDatasets(eligibility_root=tmp_path)) as catalog:

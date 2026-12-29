@@ -111,6 +111,7 @@ from tests.support.dataset_fixtures import (
 )
 from tests.support.orders import orders
 from tests.support.overview_fixtures import conditions, document, draft
+from tests.support.private_files import private_text
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 from tests.trace.fixtures import NOTICE_VERSION
 from tests.trace.fixtures import event as trace_event
@@ -1449,9 +1450,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             return await original(operation, payload, timeout)
 
         backend.call = translated
-        key = directory / "key"
-        key.write_text(KEY + "\n")
-        key.chmod(0o600)
+        key = private_text(directory / "key", KEY + "\n")
         api = create_api(
             Settings(
                 "b" * 40,
@@ -1555,9 +1554,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
     def test_near_limit_twenty_cards_keep_search_and_omit_replay(self):
         with tempfile.TemporaryDirectory() as directory:
-            key = Path(directory) / "key"
-            key.write_text(KEY + "\n")
-            key.chmod(0o600)
+            key = private_text(Path(directory) / "key", KEY + "\n")
             source = LargeReplayBackend()
             source.plan["roles"] = {"2024": "include", "CSV": "include"}
             api = create_api(
@@ -1585,9 +1582,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self,
     ):
         with tempfile.TemporaryDirectory() as directory:
-            key = Path(directory) / "key"
-            key.write_text(KEY + "\n")
-            key.chmod(0o600)
+            key = private_text(Path(directory) / "key", KEY + "\n")
             settings = replace(self.settings, key_file=key)
             source = LargeReplayBackend()
             source.plan["roles"] = {"2024": "include", "CSV": "include"}
@@ -1728,9 +1723,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def _stage_website(
         self, directory, *, backend=None, max_turns=1, sessions=None
     ):
-        key = directory / "key"
-        key.write_text(KEY + "\n")
-        key.chmod(0o600)
+        key = private_text(directory / "key", KEY + "\n")
         settings = replace(
             self.settings,
             key_file=key,
@@ -2485,9 +2478,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
     ):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        key = Path(temporary.name) / "edge-key"
-        key.write_text("d" * 64)
-        key.chmod(0o600)
+        key = private_text(Path(temporary.name) / "edge-key", "d" * 64)
         notice_root = Path(temporary.name)
         store = store or AllowanceStoreFixture()
         root = notice_root / "traces"
