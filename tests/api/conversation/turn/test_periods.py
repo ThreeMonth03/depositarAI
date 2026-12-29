@@ -2,11 +2,13 @@
 
 import pytest
 
+from depositarai.api.conversation.catalog_records import Resource
 from depositarai.api.conversation.dates.calendar import calendar_text
 from depositarai.api.conversation.dates.civil_dates import (
     stated_civil_periods,
     stated_date_literals,
 )
+from depositarai.api.conversation.execute.periods import _resource_interval
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import (
@@ -98,6 +100,35 @@ def test_shared_year_months_give_the_same_coverage_as_the_search(
 )
 def test_descending_expanded_periods(query, first, last):
     check_period(query, query, (first, last))
+
+
+@pytest.mark.parametrize(
+    ("query", "first", "last"),
+    [
+        ("2019 Q4 to 2020 Q1", "2019-10", "2020-03"),
+        ("2020年上半年至2021年下半年", "2020-01", "2021-12"),
+        ("2020 Q4 to 2020 Q2", "2020-04", "2020-12"),
+        ("2020年下半年到2020年上半年", "2020-01", "2020-12"),
+    ],
+)
+def test_file_coverage_joins_expanded_periods(query, first, last):
+    check_period(query, query, (first, last))
+    row = Resource(
+        name="rain.csv",
+        format="CSV",
+        link=None,
+        has_file_url=False,
+        description=f"涵蓋期間：{query}",
+        created="",
+        modified="",
+        size=None,
+        version_date=None,
+        version_tag=None,
+        family="rain",
+    )
+    interval, source, _ = _resource_interval(row)
+    assert source == "description"
+    assert interval.compile() == (date_bounds(first)[0], date_bounds(last)[1])
 
 
 def test_invalid_shared_day_leaves_the_first_date_readable():

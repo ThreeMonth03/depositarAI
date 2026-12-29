@@ -637,11 +637,13 @@ def _period_bounds(
     query: str,
     first: re.Match[str],
     last: re.Match[str],
-    years: Mapping[tuple[int, int], int],
+    dates: Mapping[tuple[int, int], tuple[int, int]],
 ):
-    if first.span() in years and last.span() in years:
-        _, (low, _) = _civil_period(query, first, years[first.span()])
-        _, (_, high) = _civil_period(query, last, years[last.span()])
+    if first.span() in dates and last.span() in dates:
+        low, first_end = dates[first.span()]
+        last_start, high = dates[last.span()]
+        if high < low:
+            return last_start, first_end
         return low, high
     start = _range_endpoint(query, first, last)
     end = _range_endpoint(query, last, first)
@@ -652,25 +654,30 @@ def _period_bounds(
 
 def stated_civil_periods(query: str):
     """Read explicit civil dates and periods as ordinal bounds."""
-    dates = stated_years(query)
-    years = {match.span(): year for match, year in dates}
-    periods, endpoints = set(), set()
-    for first, last in _range_pairs(query):
+    years = stated_years(query)
+    dates = {}
+    ends = {}
+    for match, year in years:
         try:
-            bounds = _period_bounds(query, first, last, years)
+            span, bounds = _civil_period(query, match, year)
+        except ValueError:
+            continue
+        dates[match.span()] = bounds
+        ends[match.span()] = span[1]
+
+    periods, endpoints = set(), set()
+    for first, last in _linked_date_pairs(query, _RANGE_LINK, ends):
+        try:
+            bounds = _period_bounds(query, first, last, dates)
         except ValueError:
             continue
         if bounds is not None:
             periods.add(bounds)
             endpoints.update((first.span(), last.span()))
-    for match, year in dates:
-        if match.span() in endpoints:
-            continue
-        try:
-            bounds = _civil_period(query, match, year)[1]
+    for match, year in years:
+        if match.span() in dates and match.span() not in endpoints:
+            bounds = dates[match.span()]
             periods.add(_shared_month_range(query, match, year) or bounds)
-        except ValueError:
-            continue
     return periods
 
 
@@ -725,10 +732,15 @@ def _range_pairs(query: str):
     return _linked_date_pairs(query, _RANGE_LINK)
 
 
-def _linked_date_pairs(query: str, connector: re.Pattern[str]):
+def _linked_date_pairs(
+    query: str,
+    connector: re.Pattern[str],
+    ends: Mapping[tuple[int, int], int] | None = None,
+):
     matches = _date_matches(query)
     for first, second in zip(matches, matches[1:]):
-        if connector.fullmatch(query, first.end(), second.start()):
+        end = ends.get(first.span(), first.end()) if ends else first.end()
+        if connector.fullmatch(query, end, second.start()):
             yield first, second
 
 
