@@ -5,11 +5,15 @@ Description=Let AI look for missing entries of depositarAI descriptions
 Type=oneshot
 WorkingDirectory=/absolute/pinned/operator-source
 ExecStart=/usr/bin/python3.13 -I -B /absolute/pinned/operator-source/scripts/depositarai.py find-facts /absolute/private/k3s-refresh.json
+# This runs after each end, also after an error, a stop or a kill.
+ExecStopPost=/usr/bin/python3.13 -I -B /absolute/pinned/operator-source/scripts/depositarai.py find-facts --restore /absolute/private/k3s-refresh.json
 Nice=19
 CPUAffinity=12 13 14 15
 # The program ends after two hours, but not in the middle of a question or
 # of the pause before it.
 TimeoutStartSec=140min
+# --restore normally needs less than a minute, but it can try again.
+TimeoutStopSec=5min
 UMask=0077
 NoNewPrivileges=yes
 StandardOutput=journal

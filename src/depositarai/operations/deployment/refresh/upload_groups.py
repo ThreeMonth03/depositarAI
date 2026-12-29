@@ -13,7 +13,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
 from datetime import datetime, timedelta
 from pathlib import Path
-from subprocess import SubprocessError
 from typing import Any
 
 from depositarai.catalog.bundle import CatalogBundle
@@ -23,8 +22,7 @@ from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.serialization import strict_json
 from depositarai.site import SITE
 
-from .file_problems import READ_ERRORS
-from .find_facts import GAP_SECONDS, connect, is_loaded, site_api
+from .find_facts import ERRORS, GAP_SECONDS, connect, is_loaded, site_api
 
 MIN_DATASETS = 3
 PERIOD = timedelta(days=30)
@@ -117,7 +115,7 @@ def _ask(config: Mapping[str, Any], questions: Iterable[Mapping[str, Any]]):
                 if reply["status"] == "ok":
                     answer = json.loads(reply["visible_output"])
                     labels[-1] = _LABELS[answer["verdict"]]
-    except (*READ_ERRORS, SubprocessError):
+    except ERRORS:
         return labels, "the Pod answer-model doesn't answer"
     return labels, ""
 

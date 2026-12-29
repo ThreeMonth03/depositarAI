@@ -132,7 +132,8 @@ soon as you see that it was off.** Leave it on until the first five of these are
    Leave the page on, and come back here for step 5.
 5. Compare [`site`](../operations.md) with the last good version. The [check of the
    refresh](nightly-refresh.md#check-it-without-running-it) passes.
-6. Take the page off, and search at once. If there are no results, show it again. [The
+6. Take the page off, and search at once. This can take longer than usual, because the first
+   search loads the local answer model. If there are no results, show the page again. [The
    check](alarms.md#read-both-checks) of the machine in front must say `ok`.
 
 If you had turned off the timer of the refresh, turn it on now. If you took the site lease, give it

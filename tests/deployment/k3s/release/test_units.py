@@ -123,6 +123,10 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             code = release.main()
         return code, out.getvalue().splitlines(), err.getvalue(), ctl
 
+    def way_back(self):
+        *command, config = self.argv[units.FIND_FACTS]
+        return [*command, "--restore", config]
+
     def unit_properties(self, name):
         hour, limit = {
             "refresh": (START, "1h 16min"),
@@ -141,6 +145,12 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             ),
             "WorkingDirectory": str(self.checkout),
             "TimeoutStartUSec": limit,
+            "ExecStopPost": (
+                f"{{ path={sys.executable} ; "
+                f"argv[]={' '.join(self.way_back())} ; "
+                "ignore_errors=no }"
+            ),
+            "TimeoutStopUSec": "5min",
             "TimersCalendar": (
                 f"{{ OnCalendar=*-*-* {hour} UTC ; next_elapse=n/a }}"
             ),
@@ -162,6 +172,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         if tool == "busctl":
             unit = args[1].rpartition("/")[2]
             argv = self.live_argv[unit.replace("_2d", "-").replace("_2e", ".")]
+            argv = self.way_back() if args[3] == "ExecStopPost" else argv
             return json.dumps(
                 {"data": [[sys.executable, argv, False]]}
             ).encode()
@@ -488,6 +499,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             (units.SERVICE, "TimeoutStartUSec", "35min"),
             (units.SERVICE, "ExecStart", "{ path=/wrong ; argv[]=/wrong }"),
             (units.VISIBILITY, "WorkingDirectory", "/previous"),
+            (units.FIND_FACTS, "TimeoutStopUSec", "1min 30s"),
+            (units.FIND_FACTS, "ExecStopPost", "{ path=/x ; argv[]=/x }"),
             (
                 units.TIMER,
                 "TimersCalendar",

@@ -5,6 +5,7 @@ import json
 from contextlib import redirect_stdout
 from functools import partial
 from hashlib import sha256
+from http.client import IncompleteRead
 from pathlib import Path
 from subprocess import TimeoutExpired
 from types import SimpleNamespace
@@ -314,7 +315,7 @@ class UploadGroups(CatalogFixture):
             *uploads(4, 5, 6, notes="http://a.b"),
             *uploads(7, 8, 9, notes="http://c.d"),
         )
-        for error in (TimeoutError(), OSError()):
+        for error in (TimeoutError(), OSError(), IncompleteRead(b"")):
             with self.subTest(error):
                 self.replies = [error]
                 lines = self.listed(1)
