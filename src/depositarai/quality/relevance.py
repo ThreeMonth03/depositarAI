@@ -2,7 +2,7 @@
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.reranker.contract import (
@@ -96,27 +96,93 @@ def ranked_ids(identifiers: Sequence[DatasetId]) -> list[DatasetId]:
     return list(dict.fromkeys(identifiers))
 
 
+class ShownCards(NamedTuple):
+    """What the page shows of a list before anybody opens anything."""
+
+    # The dataset on whose card each one is found, or None if it is folded.
+    found_on: dict[str, str | None]
+    # Without a strong card, the whole list is open and says so.
+    strong: bool
+
+    @property
+    def visible(self) -> set[str]:
+        return {key for key, card in self.found_on.items() if key == card}
+
+
+def shown_cards(result: Mapping[str, Any]) -> ShownCards:
+    """Follow result-sections.ts and result-list.tsx of the website."""
+    search = result["search"]
+    cards = search["cards"]
+    count = search.get("relevant_count")
+    compared = result.get("comparison_visible_count")
+    if (count is not None and search.get("rerank_status") != "applied") or any(
+        type(number) is not int or not least <= number <= len(cards)
+        for number, least in ((count, 0), (compared, 1))
+        if number is not None
+    ):
+        raise ValueError("invalid count of strong cards")
+    limit = len(cards) if count is None else max(count, compared or 0)
+    # Quality plans have no place. The page folds unconfirmed conditions.
+    strong = [
+        card
+        for card in cards[:limit]
+        if card.get("condition_status") in ("match", "not_checked")
+    ]
+    first: dict[str, str] = {}
+    for card in strong or cards:
+        first.setdefault(_copy_group(card), card["dataset_id"])
+    return ShownCards(
+        {card["dataset_id"]: first.get(_copy_group(card)) for card in cards},
+        bool(strong),
+    )
+
+
+def _shown(
+    result: Any, identifiers: Sequence[str | None], issues: list[str]
+) -> ShownCards | None:
+    if identifiers and None not in identifiers:
+        try:
+            return shown_cards(result)
+        except ValueError:
+            issues.append("shown_cards_invalid")
+    return None
+
+
+def _copy_group(card: Mapping[str, Any]) -> str:
+    presentation = card.get("presentation") or {}
+    group = type(presentation) is dict and (
+        presentation.get("duplicate_key") or "card " + card["dataset_id"]
+    )
+    if type(group) is not str:
+        raise ValueError("invalid card presentation")
+    return group
+
+
 def _relevance_counts(
     identifiers: Sequence[str | None],
     judgments: Mapping[str, str],
-    relevant_count: int | None,
+    shown: ShownCards | None,
 ):
     verdicts = [
         judgments.get(key, "unreviewed") if key is not None else "unreviewed"
         for key in ranked_ids(identifiers)
     ]
-    if relevant_count is not None:
-        relevant_count = len(ranked_ids(identifiers[:relevant_count]))
     counts = Counter(verdicts)
     top5 = verdicts[:5]
     judged = counts["relevant"] + counts["irrelevant"]
+    missed = wrong = None
+    if shown is not None and judged:
+        relevant = {
+            key for key in shown.found_on if judgments.get(key) == "relevant"
+        }
+        # Copies are one find, so a relevant card stands for all of them.
+        missed = sum(shown.found_on[key] not in relevant for key in relevant)
+        wrong = shown.strong * sum(
+            judgments.get(key) == "irrelevant" for key in shown.visible
+        )
     return {
-        "false_negative_count": verdicts[relevant_count:].count("relevant")
-        if relevant_count is not None and judged
-        else None,
-        "false_positive_count": verdicts[:relevant_count].count("irrelevant")
-        if relevant_count is not None and judged
-        else None,
+        "false_negative_count": missed,
+        "false_positive_count": wrong,
         "judged_count": judged,
         **unresolved_counts(counts),
         "unreviewed_count": counts["unreviewed"],
@@ -140,18 +206,6 @@ def _relevance_conditions(rows: Sequence[Mapping[str, Any]], card_count: int):
     }
 
 
-def relevance_prefix(search: Mapping[str, Any], card_count: int) -> int | None:
-    """Return the number of strong cards when the capture supplies it."""
-    count = search.get("relevant_count")
-    if (
-        search.get("rerank_status") == "applied"
-        and type(count) is int
-        and 0 <= count <= card_count
-    ):
-        return count
-    return None
-
-
 def evaluate_replay_and_relevance(
     turn: Mapping[str, Any],
     report: dict[str, Any],
@@ -173,12 +227,12 @@ def evaluate_replay_and_relevance(
         _record_replay_coverage(search, report, identifiers, reply)
         return
     judgments = review_judgments(turn, report.get("catalog_manifest_sha256"))
-    relevant_count = relevance_prefix(search, len(cards))
     replay = _replay_status(
         search, report, identifiers, bundle, stages=reply.get("stages")
     )
+    shown = _shown(result, identifiers, report["issues"])
     _record_relevance(
-        report, case, replay, identifiers, judgments or {}, relevant_count
+        report, case, replay, identifiers, judgments or {}, shown
     )
 
 
@@ -219,13 +273,13 @@ def _record_relevance(
     replay: Mapping[str, Any],
     identifiers: Sequence[str | None],
     judgments: Mapping[str, str],
-    relevant_count: int | None,
+    shown: ShownCards | None,
 ):
-    metrics = _relevance_counts(identifiers, judgments, relevant_count)
+    metrics = _relevance_counts(identifiers, judgments, shown)
     issues = report["issues"]
     if replay["status"] == "not_measured":
         issues.append("reranker_replay_not_measured")
-    if relevant_count is None or not metrics["judged_count"]:
+    if not metrics["judged_count"]:
         issues.append("relevance_labels_not_measured")
     reviewed = (
         bool(identifiers)

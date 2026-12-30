@@ -1,9 +1,57 @@
 """Check how the evaluator scores cards against a relevance review."""
 
+import pytest
+
+from depositarai.quality.relevance import shown_cards
 from tests.quality.fixtures import ReviewFixture
 from tests.support.dataset_fixtures import (
     IDS,
 )
+
+# A card is m (match) or u (unconfirmed), and a second letter names the copies
+# of one dataset. The page shows each card itself, on another one, or not.
+OPENED = (
+    ("m", None, None, "0", True),
+    ("m1 m", None, None, "0 1", True),
+    ("m m m", 2, None, "0 1 -", True),
+    ("m m m", 1, 3, "0 1 2", True),
+    ("m m m", 2, 1, "0 1 -", True),
+    ("u m m", None, None, "- 1 2", True),
+    ("ma m ma", None, None, "0 1 0", True),
+    ("ma m ma", 2, None, "0 1 0", True),
+    ("ua ma", 2, None, "1 1", True),
+    ("m ma ma", 1, None, "0 - -", True),
+    ("m ma ma", 0, None, "0 1 1", False),
+    ("u ua ma", 2, None, "0 1 1", False),
+)
+
+
+@pytest.mark.parametrize(
+    ("cards", "relevant", "compared", "found_on", "strong"), OPENED
+)
+def test_the_report_opens_the_cards_that_the_page_opens(
+    cards, relevant, compared, found_on, strong
+):
+    listed = [
+        {
+            "dataset_id": str(index),
+            "condition_status": {"m": "match", "u": "unknown"}[card[0]],
+            "presentation": {"duplicate_key": card[1:]} if card[1:] else None,
+        }
+        for index, card in enumerate(cards.split())
+    ]
+    search = {
+        "cards": listed,
+        "relevant_count": relevant,
+        "rerank_status": "applied",
+    }
+    shown = shown_cards(
+        {"search": search, "comparison_visible_count": compared}
+    )
+    assert [card or "-" for card in shown.found_on.values()] == (
+        found_on.split()
+    )
+    assert shown.strong is strong
 
 
 class RelevanceQualityTests(ReviewFixture):
@@ -113,6 +161,51 @@ class RelevanceQualityTests(ReviewFixture):
         self.assertEqual("failed", degraded["status"])
         self.assertIn("relevance_first_card_mismatch", last["issues"])
         self.assertIn("relevance_top_five_below_minimum", last["issues"])
+
+    def test_a_relevant_card_stands_for_its_relevant_copy(self):
+        for verdict, missed in (("relevant", 0), ("irrelevant", 1)):
+            value, search = self.assessed_turn(
+                "land-use-shp-zoning", [verdict, "relevant"], 2
+            )
+            for card in search["cards"]:
+                card["presentation"] = {"duplicate_key": "a" * 64}
+            _, row = self.evaluate_turn(value)
+            self.assertEqual(missed, row["relevance"]["false_negative_count"])
+
+    def test_an_open_list_misses_nothing(self):
+        # All cards are strong without a cutoff, and none is with 0.
+        for count, wrong in ((None, 1), (0, 0)):
+            value, _ = self.assessed_turn(
+                "land-use-shp-zoning", ["irrelevant", "relevant"], count
+            )
+            _, row = self.evaluate_turn(value)
+            self.assertEqual(wrong, row["relevance"]["false_positive_count"])
+            self.assertEqual(0, row["relevance"]["false_negative_count"])
+
+    def test_a_bad_field_is_an_issue_of_its_turn(self):
+        for owner, field, bad in (
+            ("result", "comparison_visible_count", 0),
+            ("search", "relevant_count", 3),
+            ("card", "presentation", [3]),
+            ("card", "condition_status", [3]),
+        ):
+            value, search = self.assessed_turn(
+                "land-use-shp-zoning", ["relevant", "relevant"], 2
+            )
+            owners = {
+                "result": value["response"]["result"],
+                "search": search,
+                "card": search["cards"][0],
+            }
+            owners[owner][field] = bad
+            _, row = self.evaluate_turn(value)
+            self.assertIn(
+                "condition_label_mismatch"
+                if field == "condition_status"
+                else "shown_cards_invalid",
+                row["issues"],
+            )
+            self.assertEqual(2, row["relevance"]["judged_count"])
 
     def test_duplicate_cards_get_one_hit(self):
         value, _ = self.assessed_turn(

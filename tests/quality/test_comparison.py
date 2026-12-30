@@ -420,7 +420,7 @@ class ComparisonTests(unittest.TestCase):
         )
         self.assertTrue(report["visible_loss"])
 
-    def test_unconfirmed_conditions_fold_even_a_high_scoring_card(self):
+    def test_a_list_without_a_confirmed_card_stands_open(self):
         row = turn(
             {"start": "2024", "end": "2024"},
             source=condition_document(formats=["CSV"]),
@@ -435,7 +435,7 @@ class ComparisonTests(unittest.TestCase):
         }
         before = capture(row)
         strong = compare(before, before, plan_for(before))["strong_matches"]
-        self.assertEqual(1, strong["baseline"]["false_negative"])
+        self.assertEqual(0, strong["baseline"]["false_negative"])
         self.assertEqual([], strong["changed"])
 
     def test_folding_the_only_hit_overrides_a_ranking_tie(self):
@@ -496,6 +496,15 @@ class ComparisonTests(unittest.TestCase):
             0, report["strong_matches"]["candidate"]["false_negative"]
         )
 
+    def test_the_only_hit_is_lost_after_rank_ten_without_a_cutoff(self):
+        ids = [f"pond-{i}" for i in range(11)]
+        pool = dict.fromkeys(ids, "irrelevant")
+        pool[ids[-1]] = "relevant"
+        report = paired(ids, ids[:-1], pool)
+        self.assertEqual(0, report["difference"])
+        self.assertTrue(report["visible_loss"])
+        self.assertEqual("loss", report["verdict"])
+
     def test_zero_count_and_duplicates_use_the_actual_prefix(self):
         ids = ["moss", "moss", "reed"]
         pool = {"moss": "irrelevant", "reed": "relevant"}
@@ -504,8 +513,8 @@ class ComparisonTests(unittest.TestCase):
         plan = plan_for(before)
         self.assertEqual("loss", compare(before, after, plan)["verdict"])
         empty = capture(survey(ids, None, scores=[-11, -11, -12]))
-        self.assertEqual("loss", compare(before, empty, plan)["verdict"])
-        self.assertEqual("tie", compare(empty, after, plan)["verdict"])
+        # Without a strong card, the page opens the whole list.
+        self.assertEqual("tie", compare(before, empty, plan)["verdict"])
 
     def test_same_capture_then_swap_the_hit_down_one_or_more_places(self):
         ids = ["reed", "moss", "fern", "pond"]
@@ -644,8 +653,9 @@ class ComparisonTests(unittest.TestCase):
                 )
         after["cases"].reverse()
         report = compare(before, after, plan_for(before))
+        # The first conversation gains two hits and loses its last one.
         self.assertEqual(
-            (1, 1, 1), tuple(report[key] for key in ("wins", "losses", "ties"))
+            (0, 2, 1), tuple(report[key] for key in ("wins", "losses", "ties"))
         )
         self.assertAlmostEqual(1 / 3, report["cases"][0]["difference"])
         self.assertAlmostEqual(-2 / 9, report["difference"])

@@ -9,7 +9,6 @@ from random import Random
 from statistics import fmean
 from typing import Any
 
-from depositarai.api.retrieval.card_fields import separate_copies
 from depositarai.api.retrieval.relevance import relevance_cutoff
 
 from .contract import (
@@ -20,7 +19,7 @@ from .contract import (
     unresolved_counts,
     validate_cases,
 )
-from .relevance import ranked_ids, relevance_prefix
+from .relevance import ShownCards, ranked_ids, shown_cards
 from .topic import text_count
 from .turn_check import check_turn
 
@@ -75,7 +74,7 @@ def _check_questions(
 class Ranking:
     cards: list[str]
     judgments: dict[str, str]
-    visible: set[str]
+    shown: ShownCards
     reviewed: bool
     stages: Mapping[str, Any]
     cutoff: float | None
@@ -86,27 +85,6 @@ class Ranking:
         return ranked_ids(self.cards)[:10]
 
 
-def _visible(result: Mapping[str, Any], count: int | None) -> set[str]:
-    """Follow the page's primary section before any controls are opened."""
-    search = result["search"]
-    cards = search["cards"]
-    expanded = result.get("comparison_visible_count")
-    if expanded is not None and (
-        type(expanded) is not int or not 1 <= expanded <= len(cards)
-    ):
-        raise ValueError("invalid comparison_visible_count")
-    limit = len(cards) if count is None else max(count, expanded or 0)
-    # The quality contract excludes place filters. Checked cards with
-    # unknown conditions go behind the button before copies are grouped.
-    primary = (
-        (index, card.get("presentation"))
-        for index, card in enumerate(cards[:limit])
-        if card["condition_status"] in {"match", "not_checked"}
-    )
-    representatives, _ = separate_copies(primary, set())
-    return {cards[index]["dataset_id"] for index in representatives}
-
-
 def _ranking(turn: Mapping[str, Any], report: Mapping[str, Any]) -> Ranking:
     judgments = review_judgments(turn, report["catalog_manifest_sha256"])
     if judgments is None:
@@ -114,17 +92,14 @@ def _ranking(turn: Mapping[str, Any], report: Mapping[str, Any]) -> Ranking:
     cards: list[str] = [card["dataset_id"] for card in report["cards"]]
     result = turn["response"]["result"]
     search = result["search"]
-    count = relevance_prefix(search, len(cards))
-    if count is None and search.get("relevant_count") is not None:
-        raise ValueError("invalid relevant_count")
     return Ranking(
         cards,
         judgments,
-        _visible(result, count),
+        shown_cards(result),
         reviewed=turn.get("relevance_review") is not None,
         stages=turn["response"].get("stages") or {},
         cutoff=search.get("rerank_relevance_cutoff"),
-        count=count,
+        count=search.get("relevant_count"),
     )
 
 
@@ -230,9 +205,7 @@ class Score:
 def _visibility(
     before: Ranking, after: Ranking, relevant: set[str], unknown: set[str]
 ) -> tuple[bool | None, set[str]]:
-    if before.count is None and after.count is None:
-        return False, set()
-    old, new = before.visible, after.visible
+    old, new = before.shown.visible, after.shown.visible
     # A shared card cannot be the last hit lost.
     if new & relevant or not (old - new) & (relevant | unknown):
         return False, set()
@@ -254,17 +227,17 @@ def _strong_outcomes(
         }
     relevant = pool.relevant
 
-    def outcome(visible: set[str]) -> str:
-        if relevant and not visible & relevant:
+    def outcome(shown: ShownCards) -> str:
+        if relevant and not shown.visible & relevant:
             return "false_negative"
-        if not relevant and visible:
+        if not relevant and shown.strong:
             return "false_positive"
         return "correct"
 
     return {
         "judgment": "has_relevant" if relevant else "no_relevant",
-        "baseline_strong": outcome(before.visible),
-        "candidate_strong": outcome(after.visible),
+        "baseline_strong": outcome(before.shown),
+        "candidate_strong": outcome(after.shown),
     }
 
 
@@ -402,7 +375,7 @@ def _recall_loss(stages: Mapping[str, Any], key: str):
 
 
 def _first_loss(ranking: Ranking, key: str):
-    if key in ranking.visible:
+    if key in ranking.shown.visible:
         return "shown"
     if key in ranking.cards:
         if (
