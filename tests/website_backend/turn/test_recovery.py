@@ -47,6 +47,17 @@ class WebHTTPTests(TurnFixture):
         self.assertEqual(saved.json(), recovered.json())
         self.assertEqual(2, len(self.upstream.calls))
 
+    def test_two_attempts_share_a_lookup_only_at_the_same_version(self):
+        self.turn()
+        for second, status in (("1:", 204), ("2:", 422), ("v2:1:", 422)):
+            pair = f"1:{'a' * 32},{second}{'b' * 32}"
+            with self.subTest(second=second):
+                lookup = self.client.get(
+                    "/api/session",
+                    headers={**self.headers, "X-Search-Turn": pair},
+                )
+                self.assertEqual(status, lookup.status_code)
+
     def test_recovery_cannot_label_an_old_reply_with_a_new_version(self):
         self.use_conversation_engine()
         self.headers["X-Search-Turn"] = "v2:0:" + "a" * 32

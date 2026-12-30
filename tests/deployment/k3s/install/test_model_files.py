@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 import unittest
+from hashlib import sha256
 
 import pytest
 import yaml
@@ -156,6 +157,16 @@ def test_a_missing_embedding_needs_room_on_an_existing_site(folder):
     )
     (folder / inputs.MODEL_FOLDER).mkdir(parents=True)
     assert not inputs.required_install_bytes(folder, roles, first=False)
+
+
+def test_a_link_to_the_right_file_is_no_model_file(tmp_path):
+    weights = tmp_path / "weights"
+    weights.write_bytes(b"data")
+    link = tmp_path / "link"
+    link.symlink_to(weights)
+    expected = sha256(b"data").hexdigest()
+    assert models._matches(weights, expected)
+    assert not models._matches(link, expected)
 
 
 def test_an_empty_or_partial_answer_store_still_needs_space(folder):

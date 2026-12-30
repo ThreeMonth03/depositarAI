@@ -193,6 +193,8 @@ def test_preview_includes_default_requests_for_local_models(
     code, out, err = invoke(refresh_config, "--check")
     assert (code, err) == (0, "")
     assert "7000 mCPU, 56064 MiB" in out
+    assert "74 GB free" in out
+    assert "the reranker on card 1" in out
     assert "9100 mCPU, 58624 MiB" in out
 
 

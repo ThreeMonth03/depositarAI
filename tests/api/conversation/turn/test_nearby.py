@@ -2,6 +2,7 @@
 
 import pytest
 
+from depositarai.api.conversation.places.matching import resolve_area
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mention_parts import numbered
 from depositarai.api.conversation.turn.mentions import read_mentions
@@ -146,6 +147,16 @@ def test_a_city_or_district_is_no_search_word(query, subject, area, copied):
     assert result.notices == ()
 
 
+def test_an_unreadable_coordinate_does_not_select_the_whole_city():
+    area, omission, _ = resolve_area("coordinates 200, 300 in Taipei City")
+    assert area is None and omission
+
+
+def test_not_near_excludes_both_cities():
+    mentions = read_mentions("rain not near Taipei City or Tainan City")
+    assert [item.cue for item in mentions] == ["exclude", "exclude"]
+
+
 @both_replies
 @pytest.mark.parametrize("role", ["include", "near"])
 @pytest.mark.parametrize(
@@ -180,6 +191,7 @@ def test_near_a_coordinate_uses_its_district(place, role, copied):
         ),
         ("24, 121", ["near 24"]),
         ("24.1, 121", ["near 24"]),
+        ("24, 121.5", ["near 24"]),
     ],
 )
 def test_two_points_or_whole_numbers_are_no_area(places, names):

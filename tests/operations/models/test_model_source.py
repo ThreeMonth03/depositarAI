@@ -243,7 +243,8 @@ class SearchModelSourceTests(unittest.TestCase):
                 self.shared.chmod(mode)
                 with self.shared_metadata(gid=gid):
                     with self.assertRaisesRegex(
-                        model_source.ModelSourceError, "ancestor_unsafe"
+                        model_source.ModelSourceError,
+                        "ancestor_unsafe.*chmod go-w",
                     ):
                         self.read()
 

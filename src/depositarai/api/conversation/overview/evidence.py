@@ -22,6 +22,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.catalog import regions, resources, spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.formats import canonical_format, format_labels
+from depositarai.catalog.public_values import between_contacts
 from depositarai.catalog.search_terms import (
     catalog_comparison_key,
     column_search_terms,
@@ -73,11 +74,15 @@ class Preview(dict[str, Any]):
         columns = [
             clean_publisher_label(column) for column in resource["columns"]
         ]
+        # The card has the same gaps, and they leave the rest its room.
+        excerpt = "...".join(
+            between_contacts(clean_publisher_text(resource["excerpt"]))
+        )
         super().__init__(
             name=clean_publisher_label(resource["name"], MAX_FILE_NAME_CHARS),
             format=resource["format"],
             columns=columns[:16],
-            excerpt=clean_publisher_text(resource["excerpt"], 200),
+            excerpt=cut_text(excerpt, 200),
         )
         self.more_columns = columns[16:]
         self.resource_id: str | None = resource.get("resource_id") or None
