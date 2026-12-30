@@ -106,11 +106,12 @@ class RedisSessions(Sessions):
     ) -> Any:
         try:
             return await self.redis.execute_command(*command)
-        except (RedisTimeoutError, RedisConnectionError):
-            raise _UncertainCommandError(
-                503, "session_store_unavailable"
-            ) from None
         except RedisError as error:
+            mark_event("redis_health")
+            if isinstance(error, (RedisTimeoutError, RedisConnectionError)):
+                raise _UncertainCommandError(
+                    503, "session_store_unavailable"
+                ) from None
             code = (
                 rejected_code
                 if isinstance(error, ResponseError)

@@ -319,6 +319,20 @@ class GenerateTests(GenerateCase):
         result = overview.generate(self.payload(), planner, self.settings)
         self.assertEqual("unavailable", result["status"])
 
+    def test_a_stopped_summary_logs_no_provider_text(self):
+        model = OurModel("PRIVATE", "unexpected PRIVATE")
+        with (
+            patch.dict(os.environ, SEARCH_API_ANSWER_ADDRESS=ADDRESS),
+            patch.object(
+                model_transport, "UrllibTransport", return_value=model
+            ),
+            self.assertLogs("depositarai.api.shared.model_replies") as logs,
+        ):
+            reply = overview.generate(self.payload(), settings=self.settings)
+        self.assertEqual("unavailable", reply["status"])
+        self.assertIn("invalid_output", logs.output[0])
+        self.assertNotIn("PRIVATE", logs.output[0])
+
     def test_a_complete_summary_at_the_limit_is_unavailable(self):
         text = json.dumps({"datasets": [draft(1, "收錄水溫")]})
         model = OurModel(text, "length")

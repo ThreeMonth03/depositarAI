@@ -218,6 +218,23 @@ def test_a_hosted_plan_can_fill_the_whole_reply(reason):
     assert json.loads(result["reply"]) == json.loads(PLAN_TEXT)
 
 
+def test_a_filtered_plan_reports_its_failure(caplog):
+    model = OurModel("PRIVATE", "content_filter")
+    service = model_transport.ModelService(ADDRESS, "test")
+    with patch.object(
+        model_transport.ModelService, "from_environment", return_value=service
+    ):
+        reply = dispatch(
+            "conversation_plan",
+            planner_request("氣候", SearchState(), (), {}).model_dump(),
+            model,
+        )
+    assert reply == {"error": "planner_incomplete"}
+    assert "model_reply_failed" in caplog.text
+    assert "content_filter" in caplog.text
+    assert "PRIVATE" not in caplog.text
+
+
 def test_a_hosted_refusal_does_not_unpack_a_partial_answer():
     service = model_transport.ModelService(ADDRESS, "test")
     content = '{"reply":' + PLAN_TEXT + "}"

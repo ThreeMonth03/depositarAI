@@ -111,6 +111,18 @@ _FAILURES = {
 }
 
 
+def _failure(
+    stage: ModelStage, result: Mapping[str, Any], outcome: ReplyOutcome | None
+):
+    if outcome is None:
+        # A paid service can stop for a reason of its own.
+        stopped = result.get("status") == "incomplete"
+        return "invalid_output" if stopped else None
+    if stage == "conversation_plan" and outcome == "complete_at_limit":
+        return None
+    return _FAILURES.get(outcome)
+
+
 def record_model_call(
     stage: ModelStage,
     result: Mapping[str, Any],
@@ -122,12 +134,15 @@ def record_model_call(
     outcome = _reply_outcome(result, schema)
     if outcome and (slots := current_model_slots.get()) is not None:
         slots.record_reply(stage, outcome)
-    reason = _FAILURES.get(outcome) if outcome else None
-    if stage == "conversation_plan" and outcome == "complete_at_limit":
-        reason = None
-    if reason:
+    if reason := _failure(stage, result, outcome):
+        # Only this word is known. Another one could hold anything.
+        filtered = result.get("done_reason") == "content_filter"
         log_diagnostic(
-            LOGGER, "model_reply_failed", stage=stage, reason=reason
+            LOGGER,
+            "model_reply_failed",
+            stage=stage,
+            reason=reason,
+            **({"stop": "content_filter"} if filtered else {}),
         )
     trace = current_trace.get()
     if trace is None or not trace.metrics:

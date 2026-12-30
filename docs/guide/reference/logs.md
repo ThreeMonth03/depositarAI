@@ -43,7 +43,7 @@ program that wrote it.
 | `quota` | On `web`, the conversation reached its turn limit. At `public-entry`, check the visitor, network and site quotas. Their default window is one hour. |
 | `session_capacity` | The store refused a new search or an extension for lack of space. |
 | `cancel` | The visitor left before the reply. |
-| `redis_health` | The store of the conversations was checked or isn't reachable. |
+| `redis_health` | The store of the conversations was checked, or it refused a command or gave no answer. The command can still have worked, and the search can still have an answer. |
 | `upstream_503` | The website server received a 503 from the search API without an `X-Request-ID` header. |
 | `challenge` | The entry asked whether the visitor has a pass. |
 
@@ -77,10 +77,10 @@ under `warnings`, `stage` and `cause`.
 | `conversation_translation_failed` | The site went on with the words as they were typed, in a search, a count or the files of a dataset. |
 | `retrieval_degraded` | With `vector` as the `stage`, the search by meaning failed, so only the words counted. The embedding model or the index gave no usable answer in time, or had no place left. With `rerank`, the reranker failed, so the two searches chose the order. |
 | `conversation_file_quotes_failed` | A step in the files of a dataset failed. If `stage` is `rerank` or `translate`, the words of the question chose the passages. Otherwise the answer came without quotes. |
-| `conversation_agent_failed`, `conversation_tool_failed` | [Your own agent](../operations/your-own-agents.md) or its tool failed. |
+| `conversation_agent_failed`, `conversation_tool_failed` | [Your own agent](../operations/your-own-agents.md) or its tool failed. A tool also fails if it takes too long (`TimeoutError`, `ThreadTimeoutError`) or if all its threads are busy (`ThreadsBusyError`). |
 | `conversation_agent_batch_interrupted` | The time of the question ran out while an agent used its tools. `completed` names those that had finished. |
 | `overview_failed` | There was no AI summary. |
-| `model_reply_failed` | A model's reply was empty (`empty_stop`), the site rejected it at the token limit (`length_stop`) or it had the wrong form (`invalid_output`). The site may have asked again. |
+| `model_reply_failed` | A model's reply was empty (`empty_stop`), the site rejected it at the token limit (`length_stop`) or it had the wrong form or stopped too early (`invalid_output`). With `content_filter` as `stop`, the filter of a paid service stopped it. The site may have asked again. |
 
 `kind` is the type of the error in Python. `BackendTimeout` means that a model or the index took too
 long.
@@ -224,6 +224,12 @@ the requested form.
   didn't run or the API didn't send counts. An empty object means the
   check had no drafts. If a dataset is withdrawn after the check, the
   counts stay but the site sends no sentences.
+- `shared_search_failed` says that the website server couldn't write or delete a
+  [shared search](#shared-searches). `step` says what it tried: `event` and `gaps` write a message
+  or a note that one is missing, `seal` closes a record, `prune` removes the old ones, and `delete`
+  the one of a visitor who stopped sharing. `kind` is the type of the error in Python. After the
+  first line, only failed deletions get another one until a write works again. Look at the folder
+  and its disk.
 - `app_event_drops` counts lost events. A search never waits for its log line. If too
   many wait to be written, the next ones are lost.
 

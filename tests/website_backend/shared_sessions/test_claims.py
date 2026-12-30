@@ -160,6 +160,36 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             scope={"state": {"owner": None}},
         )
 
+    async def test_failed_snapshot_write_is_audited_on_a_successful_turn(
+        self,
+    ):
+        self.store.redis.execute_command = lose_reply(
+            self.command, redis_scripts.SAVE_SNAPSHOT, after=False
+        )
+
+        async def app(scope, receive, send):
+            reply = await self.turn(Upstream(), "first", attempt="a" * 32)
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": reply.status_code,
+                    "headers": [],
+                }
+            )
+
+        audit = RequestAudit(app, {}, lambda _: self.fail("recovered"))
+        with self.assertLogs("depositar.abuse", "INFO") as logs:
+            await audit(
+                {"type": "http", "path": "/api/turn"}, None, mock.AsyncMock()
+            )
+        events = [json.loads(row.getMessage()) for row in logs.records]
+        self.assertEqual(
+            ["redis_health", "request"], [row["event"] for row in events]
+        )
+        self.assertEqual(200, events[0]["status"])
+        self.assertIsNone(self.claim)
+        self.assertIsNone(self.snapshot)
+
     async def test_lost_snapshot_read_does_not_hide_a_committed_reply(self):
         upstream = Upstream()
         attempt = "a" * 32
