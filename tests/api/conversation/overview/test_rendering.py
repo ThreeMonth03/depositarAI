@@ -18,6 +18,21 @@ from tests.support.overview_fixtures import (
 )
 
 
+@pytest.mark.parametrize(
+    "query",
+    ["rain 2019–2021", "民國109年的雨量", "雨量 2019至2021年", "約2020年"],
+)
+def test_the_summary_names_a_file_year_within_the_requested_period(query):
+    result = text(
+        "records rain",
+        True,
+        query,
+        coverage={"start": "2015", "end": "2016"},
+        file_years=[2018, 2020, 2022],
+    )
+    assert "file names say 2020)" in result
+
+
 def test_three_separate_file_years_stay_separate():
     result = text("收錄雨量", file_years=[2018, 2020, 2023])
     assert "2018、2020、2023" in result
