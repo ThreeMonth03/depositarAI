@@ -255,6 +255,9 @@ class _Form:
     def read(cls, text: str):
         words = column_words(text)
         phrase = " ".join(map(literal_text, words))
+        # 砷 can be a whole name. Within one, a single character says little.
+        if HAN.fullmatch(phrase):
+            return cls(phrase, {phrase})
         return cls(phrase, column_terms(words) - _STOPWORDS)
 
     def strongest(self, names: Sequence["_Form | None"]):
