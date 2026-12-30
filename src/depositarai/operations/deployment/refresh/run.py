@@ -167,7 +167,7 @@ def run(
             return {"status": "failed", "reason": "refresh_disabled"}
         progress.stage = "verify_active"
         state, first = read_state(cluster, cfg, fd)
-        if manual:
+        if schedule is None:  # A manual operation has no window.
             if first:
                 return {"status": "failed", "reason": "no_previous_catalog"}
             return _manual(
@@ -179,8 +179,6 @@ def run(
                 rollback=rollback,
                 restore=restore,
             )
-        if schedule is None:
-            raise ValueError("k3s_refresh_verification_failed")
         deadline = started + (schedule.promote_end - now).total_seconds()
         require_clear_journal(state)
         _admit(cluster, cfg, state, save, progress, schedule)
