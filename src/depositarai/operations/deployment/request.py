@@ -51,6 +51,7 @@ _REASONS = frozenset(
         "topic from elsewhere",
         "refused beside titles",
         "unusable count",
+        "asked for a subject",
         "query length",
         "query characters",
         "query invisible characters",

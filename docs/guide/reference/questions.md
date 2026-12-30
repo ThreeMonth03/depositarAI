@@ -352,6 +352,9 @@ The site can ask the answer model once more:
   「公園」 (parks), the model may take 「有遊戲場的」 (with a playground) for a condition. But a
   program finds the conditions, and it has found none. If the second reply changes nothing
   either, as after 「謝謝」 (thanks), the search stays, and a notice says so.
+- **It would ask you for a subject, although your first message has words of its own.** The check
+  before the search must have found that you ask for data. If the second reply has no topic
+  either, the page asks. After 「你好」 (hello), it asks at once.
 
 Only a message that passed the judge reaches the planner. If the subject check had refused it
 and the planner fails, nothing is searched. After `data` from the answer model, the page asks to

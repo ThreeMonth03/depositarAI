@@ -230,6 +230,47 @@ class PlanningBoundaryTests(PlanningCase):
                 self.assertTrue(value.state.browse)
                 self.assertEqual(["CSV"], value.state.formats.include)
 
+    def test_a_question_about_data_is_not_asked_back_at_once(self):
+        self.backend.opinion = {"asks_for": "data"}
+        back = {"kind": "clarify"}
+        search = {"kind": "new_search", "topic": "吊橋 鋼索檢查表"}
+        for second, status, topic in (
+            (search, "ok", search["topic"]),
+            (back, "clarification_required", ""),
+            (BackendTimeout(), "clarification_required", ""),
+        ):
+            with self.subTest(second=second):
+                value = self.scripted_turn(
+                    "修吊橋那年的鋼索檢查表在哪裡",
+                    back,
+                    second,
+                    first_search=True,
+                )
+                self.assertEqual(status, value.status)
+                self.assertEqual(topic, value.state.topic)
+                self.assertEqual(
+                    [None, "possible_search"],
+                    [
+                        sent["second_try"]
+                        for sent in planner_requests(self.backend)
+                    ],
+                )
+
+    def test_nothing_to_look_for_is_asked_back_at_once(self):
+        for asks_for, query, first_search in (
+            ("nothing", "Hello", True),
+            ("nothing", "謝謝", True),
+            ("data", "I want data", True),
+            ("data", "幫我找資料", True),
+            ("data", "那個嗯嗯", False),
+        ):
+            self.backend.opinion = {"asks_for": asks_for}
+            with self.subTest(query):
+                value = self.scripted_turn(
+                    query, {"kind": "clarify"}, first_search=first_search
+                )
+                self.assertEqual("clarification_required", value.status)
+
     def test_without_time_for_a_second_question_the_first_plan_counts(self):
         with patch.object(planning, "_left", return_value=0):
             value = self.scripted_turn(

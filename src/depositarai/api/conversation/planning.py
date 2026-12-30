@@ -90,6 +90,7 @@ class PlannerRetry(StrEnum):
     FOREIGN_TOPIC = "topic from elsewhere"
     REFUSED_WITH_TITLES = "refused beside titles"
     UNUSABLE_COUNT = "unusable count"
+    ASKED_BACK = "asked for a subject"
 
 
 @dataclass(frozen=True)
@@ -104,7 +105,7 @@ class _Try:
 
 
 def _retry_options(doubt: str, titles: dict[int, str], state: SearchState):
-    if doubt == PlannerRetry.POSSIBLE_SEARCH:
+    if doubt in {PlannerRetry.POSSIBLE_SEARCH, PlannerRetry.ASKED_BACK}:
         return _Try(titles, note="possible_search")
     if doubt == PlannerRetry.NO_TOPIC:
         return _Try(titles, note="no_topic")
@@ -391,7 +392,13 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             turn.request, judged.read, reply
         ):
             return reply, PlannerRetry.UNUSABLE_COUNT
-        return reply, _doubt(reply, asked, query, state, mentions)
+        doubt = _doubt(reply, asked, query, state, mentions)
+        if doubt or reply.kind != "clarify" or state.has_search:
+            return reply, doubt
+        # The planner can overlook the subject of a long first message.
+        wants_data = turn.verdicts.get("second_opinion") == "data"
+        overlooked = wants_data and may_name_subject(query, mentions)
+        return reply, PlannerRetry.ASKED_BACK if overlooked else ""
 
 
 class AnswerAboutDataset(MessagePiece[Question, TurnRequest]):
