@@ -13,7 +13,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { getLocale, getMessages, setLocale } from "../src/locale";
-import { gaps, gapSentence } from "../src/result-conditions";
+import { gaps, gapSentence, yearsInFilter } from "../src/result-conditions";
 import { privateAccess } from "./access-fixture";
 import { ask, openDetails } from "./ask";
 import { sendAccess } from "./fixture-replies";
@@ -201,6 +201,63 @@ test("a period the title names is marked as coming from the title", async ({
     "只有標題寫了年份，不能確定有沒有 2025 年 5 月的資料。",
     "標示的時間不夠精確，不能確定有沒有 2025 年 5 月的資料。",
   ]);
+});
+
+test("only years in the period of the question explain an undated card", async ({
+  page,
+}) => {
+  const card = datasetCard(
+    "rain",
+    "Rain",
+    { start: null, end: null, status: "absent" },
+    ["CSV"],
+    "unknown",
+  );
+  card.presentation = { filename_years: [2018, 2020, 2022] };
+  for (const [start, end, years] of [
+    ["2019", "2019", []],
+    ["2020-05", "2021", [2020]],
+    ["2020", null, [2020, 2022]],
+    [null, "2019", [2018]],
+  ] as const)
+    expect(yearsInFilter(card, overlap(start, end, []))).toEqual(years);
+
+  const query = "找2020年雨量";
+  const unknown = { ...card, condition_parts: { time: "unknown" as const } };
+  await mockTurns(page, {
+    [query]: {
+      state: {
+        topic: "雨量",
+        time: { start: "2020", end: "2020" },
+        formats: null,
+      },
+      search: {
+        applied_conditions: overlap("2020", "2020", []),
+        cards: [
+          unknown,
+          {
+            ...unknown,
+            ...{ dataset_id: "snow", url: card.url.replace("rain", "snow") },
+            presentation: { filename_years: [2008] },
+          },
+        ],
+      },
+    },
+  });
+  await page.goto("/");
+  await ask(page, query);
+  const cards = page.locator(".results").last().locator(".result-card");
+  const missing = "資料沒有標示時間，不能確定有沒有 2020 年的資料。";
+  await expect(cards.nth(0).locator(".unknown")).toHaveText([
+    missing,
+    "檔名提到 2020 年。",
+  ]);
+  await expect(cards.nth(1).locator(".unknown")).toHaveText([missing]);
+  // The details still list all of them.
+  for (const [index, years] of ["2018、2020、2022", "2008"].entries()) {
+    await openDetails(cards.nth(index));
+    await expect(cards.nth(index).locator("dd").first()).toHaveText(years);
+  }
 });
 
 test("the reason for an unconfirmed period in both languages", async () => {

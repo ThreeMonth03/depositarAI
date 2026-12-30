@@ -38,7 +38,12 @@ import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { OutsideLink } from "./new-tab";
 import type { AppliedConditions } from "./result-conditions";
-import { coverageLabel, gapSentence, unknownFields } from "./result-conditions";
+import {
+  coverageLabel,
+  gapSentence,
+  unknownFields,
+  yearsInFilter,
+} from "./result-conditions";
 import { keepInPlace } from "./search-position";
 
 type SourceField = OverviewSentence["field"];
@@ -481,9 +486,9 @@ function Unconfirmed({
   const reasons = fields.map((field) => gapSentence(card, field, applied));
   if (!reasons.length && card.condition_status === "unknown")
     reasons.push(m.incompleteMetadata);
-  const years = card.presentation?.filename_years;
+  const years = yearsInFilter(card, applied);
   const undated = card.temporal_coverage.status === "absent";
-  if (undated && years?.length && fields.includes("time"))
+  if (undated && years.length && fields.includes("time"))
     reasons.push(m.namesMention(years.join(m.listSeparator)));
   return reasons.map((reason) => (
     <p className="card-note unknown" key={reason}>
