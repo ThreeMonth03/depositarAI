@@ -63,3 +63,18 @@ def test_inspect_distinguishes_same_named_files(catalog, tmp_path, capsys):
     assert "Daily readings" in shown and "Monthly" in shown
     assert "size 0" in shown and changed in shown
     assert phone not in shown
+
+
+def test_the_declared_format_stays_beside_the_recognized_one(
+    catalog, tmp_path
+):
+    files = [file("daily", "text/csv"), file("table", None)]
+    contents = [("CSV", '["date"]', True, None, "id-0001", "table")]
+    write(tmp_path, package(1, resources=files), contents=contents)
+    [item] = catalog["search_datasets"](format="CSV")["items"]
+    detail = catalog["inspect_dataset"](item["ref"])
+    for found in (item, detail):
+        assert [(f["format"], f["formats"]) for f in found["files"]] == [
+            ("text/csv", ["CSV"]),
+            (None, ["CSV"]),
+        ]

@@ -30,7 +30,8 @@ BROKEN = "Check the catalog and download it again."
 REF = "Use a ref from search_datasets."
 YEAR = "Use a year such as 2024 for 民國113年, or a range such as 2020–2024."
 FILES = """
-SELECT f.dataset_id, f.name, f.link, coalesce({known}, f.format) AS format,
+SELECT f.dataset_id, f.name, f.link, f.format,
+       coalesce({known}, f.format) AS recognized,
        {formats} AS formats, {formats_complete} AS formats_complete,
        c.kind, c.columns, {complete} AS header_complete, c.text,
        f.description, f.size, f.raw
@@ -227,11 +228,11 @@ def hits(terms, **fields):
 
 
 def read_formats(file):
+    recognized = file.pop("recognized") or file["kind"]
     if file["formats"] is not None:
         return json.loads(file["formats"]), bool(file["formats_complete"])
     # In an older copy, only the declared format counts.
-    declared = [file["format"]] if file["format"] else []
-    return declared, bool(declared)
+    return ([recognized], True) if recognized else ([], False)
 
 
 def read_files(db, query):
@@ -245,7 +246,6 @@ def read_files(db, query):
         for key in ("description", "size", "last_modified"):
             if file.get(key) in (None, ""):
                 file.pop(key, None)
-        file["format"] = file["format"] or file["kind"]
         file["formats"], file["formats_complete"] = read_formats(file)
         file["columns_seen"] = json.loads(file.pop("columns") or "[]")
         file["column_collisions"] = collisions(file["columns_seen"])
