@@ -34,6 +34,11 @@ DOCKER_JOBS = [
 ]
 IN_IMAGE = docker_suites("unittest")
 PASSING = "def test_probe(): pass\n"
+UNITTEST = """\
+import unittest
+class ProbeTests(unittest.TestCase):
+    def test_probe(self): pass
+"""
 DOCKER = "\n".join(("import pytest", "@pytest.mark.docker({})", PASSING))
 COMMIT = """\
 import subprocess
@@ -66,7 +71,12 @@ FILES = {
         for number, job in enumerate(DOCKER_JOBS)
     },
     # jobs.toml names this module as a unittest suite of the API image.
-    "tests/deployment/images/test_api_start.py": (None, PASSING),
+    "tests/deployment/images/test_api_start.py": (None, UNITTEST),
+    # This folder is one too, but unittest finds no plain function in it.
+    "tests/website_backend/shared_sessions/real_redis/test_plain.py": (
+        "core-host",
+        PASSING,
+    ),
 }
 
 
@@ -254,7 +264,7 @@ def test_every_test_file_belongs_to_one_job(checkout):
         for path in (ROOT / "tests").rglob("test_*.py")
     }
     for relative in files:
-        write_test(checkout, relative)
+        write_test(checkout, relative, UNITTEST)
         write_test(checkout, f"{relative.rpartition('/')[0]}/__init__.py", "")
     selected = Counter()
     for job in FOLDER_JOBS:
