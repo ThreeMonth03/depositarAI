@@ -612,7 +612,7 @@ def test_the_copy_says_how_often_a_field_has_a_value(folder, snapshot, capsys):
     for row in rows[:5]:
         row["subject"] = {"en": ["street lights"]}
     for row in rows:
-        row["notes"] = ""
+        row["notes"] = "<p></p>"
     fields = {"keywords": "subject.en", "remarks": "subjects.en"}
     site = replace(SITE, fields=fields)
     snapshot.use([site.translate(row) for row in rows])
@@ -620,10 +620,10 @@ def test_the_copy_says_how_often_a_field_has_a_value(folder, snapshot, capsys):
         catalog.download(folder, REVISION, MODEL_DIGEST)
     _, *lines = capsys.readouterr().out.splitlines()
     assert lines == [
-        "WARNING: 0 of 12 datasets have a value at `notes`. "
+        "WARNING: 0 of 12 datasets have a usable value at `notes`. "
         "Is this path right?",
-        "keywords: 5 of 12 datasets have a value.",
-        "WARNING: 0 of 12 datasets have a value at `subjects.en`. "
+        "keywords: 5 of 12 datasets have a usable value.",
+        "WARNING: 0 of 12 datasets have a usable value at `subjects.en`. "
         "Is this path right?",
         "keywords: 0 of 12 lost a value.",
         "remarks: 0 of 12 lost a value.",
@@ -704,8 +704,8 @@ def test_only_a_majority_of_lost_titles_stops_install(
         copy_site(rows, fields)
     assert not (folder / catalog.RECORD).exists()
     out = capsys.readouterr().out
-    assert "title: 2 of 3" in out and "dataset-1" in out
-    assert "notes: 2 of 3" in out and "dataset-2" in out
+    assert "title: 2 of 3" in out and "/dataset/" + rows[0]["id"] in out
+    assert "notes: 2 of 3" in out and "/dataset/" + rows[1]["id"] in out
     assert "資料說明" not in out
     fields["title"] = ["title_translated.en", "title"]
     assert copy_site(rows, fields)["documents"] == 3
@@ -717,7 +717,7 @@ def test_half_or_already_missing_is_not_a_majority(copy_site, capsys):
     assert copy_site(rows, {"title": "title_translated.en"})["documents"] == 2
     out = capsys.readouterr().out
     assert "WARNING" in out and "title: 1 of 2" in out
-    assert "dataset-1" in out and "dataset-2" not in out
+    assert rows[0]["id"] in out and rows[1]["id"] not in out
 
 
 @pytest.mark.parametrize("count", [100_000, 100_001])

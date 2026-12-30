@@ -207,7 +207,7 @@ def install(file: Path, support: Support, *, rotate: str = ""):
     if models.ignores_summary(values["models"]):
         print(preview.IGNORED_SUMMARY)
     support.step = "install.prepare"
-    _use_site(values.get("site") or "")
+    settings.restart_with_site(values.get("site"))
     folder = Path(values["storage"]["folder"])
     refresh = values["refresh"]
     enabled = refresh["enabled"]
@@ -427,14 +427,6 @@ def _check_source(folder: Path, journal_fd: int | None, manifest: str):
         refresh_binding.require_embedding(active, manifest)
     elif record:
         refresh_binding.require_embedding(record, manifest)
-
-
-def _use_site(site: str | Mapping[str, Any]):
-    site = catalog_source(site)
-    if site != os.environ.get("DEPOSITAR_SITE", ""):
-        # The modules read the site when they load, so this starts again.
-        os.environ["DEPOSITAR_SITE"] = site
-        os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
 
 
 def _prepare(

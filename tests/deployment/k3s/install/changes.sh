@@ -77,8 +77,8 @@ library() { # A site can have any name, for example the one of a library.
 another_name() {
   library
   # One path of the settings is right, and one leads to nothing.
-  grep -E '^remarks: ([0-9]+) of \1 datasets have a value\.$' "$HOME/another_name.log"
-  grep -E '^WARNING: 0 of [0-9]+ datasets have a value at .wrong\.path' "$HOME/another_name.log"
+  grep -E '^remarks: ([0-9]+) of \1 datasets have a usable value\.$' "$HOME/another_name.log"
+  grep -E '^WARNING: 0 of [0-9]+ datasets have a usable value at .wrong\.path' "$HOME/another_name.log"
   search
   night
   # A new version leaves the visitors with the catalog of the night.

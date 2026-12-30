@@ -6,6 +6,7 @@ import ssl
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from depositarai.catalog import metadata
@@ -18,6 +19,9 @@ from .errors import MetadataSourceError
 
 ENDPOINT = SITE.address + "/api/3/action/package_search"
 REQUEST_TIMEOUT_SECONDS = 60
+# CKAN itself has no rule for this field, so some sites write one language as
+# plain text. It is then read as if site.fields had the line for it.
+_LANGUAGE = replace(SITE, fields={"language": "language"})
 
 
 def page_request(after_id: str | None, rows: int, *, only_id: bool = False):
@@ -55,6 +59,8 @@ def public_record(record: Any, losses: dict[str, set[str]] | None = None):
         return record
     original = metadata.public_package(record)
     mapped = SITE.translate(original)
+    if isinstance(mapped.get("language"), str):
+        mapped = _LANGUAGE.translate(mapped)
     if losses is not None and isinstance(identifier := record.get("id"), str):
         lost = {
             field
@@ -101,10 +107,10 @@ def _fetch_result(request: urllib.request.Request, deadline: float):
             "CKAN certificate verification failed",
             code="source_tls_certificate",
         ) from None
-    return _decode_page(raw)
+    return decode_page(raw)
 
 
-def _decode_page(raw: bytearray):
+def decode_page(raw: bytes | bytearray):
     try:
         payload = strict_json(bytes(raw))
     except ValueError:

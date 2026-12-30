@@ -58,6 +58,20 @@ class CollectTests(unittest.TestCase):
                 self.assertEqual("source_page_invalid", caught.exception.code)
                 self.assertEqual([(None, 1, 10)], self.calls)
 
+    def test_a_language_as_text_is_read_like_a_named_field(self):
+        texts = ("eng", '["eng", "fra"]', " ")
+        items = [dataset(n, language=text) for n, text in enumerate(texts)]
+        pages = [{"count": 3, "results": items}, {"count": 0, "results": []}]
+        named = replace(BUILT_IN, fields={"language": "language"})
+        for site in (BUILT_IN, named):
+            with self.subTest(site=site), patch.object(ckan, "SITE", site):
+                records, check = self.collect(pages, rows=3)
+                self.assertNotIn("refused_records", check)
+                self.assertEqual(
+                    [["eng"], ["eng", "fra"], []],
+                    [record["language"] for record in records],
+                )
+
     def test_only_active_files_supply_mapped_fields(self):
         site = replace(
             BUILT_IN,
@@ -219,7 +233,7 @@ class CollectTests(unittest.TestCase):
             dataset(private=None),
             dataset(state="deleted"),
             dataset(state="draft"),
-            dataset(private=True, language="eng"),
+            dataset(private=True, language=5),
         ):
             # The size of a record doesn't hide that it isn't public.
             for limit in (policy.MAX_LINE_BYTES, 1):
@@ -235,7 +249,7 @@ class CollectTests(unittest.TestCase):
 
     def collect_with_bad(self, bad, total):
         items = [
-            dataset(number, **({"language": "eng"} if number <= bad else {}))
+            dataset(number, **({"language": 5} if number <= bad else {}))
             for number in range(1, total + 1)
         ]
         pages = [
@@ -292,7 +306,7 @@ class CollectTests(unittest.TestCase):
     def test_records_that_are_too_large_count_as_bad_too(self):
         small = [dataset(number) for number in range(1, 5)]
         large = [dataset(n, unindexed="x" * 99) for n in range(5, 8)]
-        odd = [dataset(n, language="eng") for n in range(8, 11)]
+        odd = [dataset(n, language=5) for n in range(8, 11)]
         limit = len(compact_json(small[0])) + 50
         with (
             patch.object(policy, "MAX_LINE_BYTES", limit),
@@ -348,7 +362,7 @@ class CollectTests(unittest.TestCase):
             spatial, "_intersecting_townships", side_effect=AssertionError
         ):
             records, _ = self.collect(pages)
-            scan_pair._stored_record(item)
+            scan_pair.stored_record(item)
         self.assertEqual([item], records)
 
     def collect_large(self, large):
