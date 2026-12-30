@@ -6,9 +6,15 @@ import { sendTurn } from "../src/api/turn";
 import { useConversation } from "../src/search/conversation";
 import { resultLimit } from "../src/search/result-limits";
 import type { ResumedSearch } from "../src/search/resume-after-reload";
-import { activeAlert, newSession, pauseClock } from "./access-fixture";
+import {
+  activeAlert,
+  anonymousAccess,
+  newSession,
+  pauseClock,
+} from "./access-fixture";
 import { composerReady, submit } from "./ask";
 import { results } from "./english-fixture";
+import { serveAccess } from "./fixture-replies";
 import { reconnect } from "./late-reply";
 
 const submission = {
@@ -179,6 +185,41 @@ test("after a lost answer, the page has the searches of the site", () => {
     expect(resultLimit(messages)).toBe(topK);
   }
 });
+
+for (const when of ["before", "during"] as const)
+  test(`a question that arrives ${when} its retry has one answer`, async ({
+    page,
+  }) => {
+    let posts = 0;
+    let arrive = () => Promise.resolve();
+    await pauseClock(page);
+    await serveAccess(page, anonymousAccess);
+    await page.route("**/api/turn", async (route) => {
+      if (++posts > 1) {
+        await arrive();
+        return route.continue();
+      }
+      const request = route.request();
+      const headers = await request.allHeaders();
+      arrive = async () => {
+        const late = await page.request.fetch(request, { headers });
+        expect(late.status()).toBe(200);
+      };
+      return route.abort("connectionreset");
+    });
+    await page.goto("/");
+    await submit(page, "氣候資料");
+    await reconnect(page, 625);
+    await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
+    if (when === "before") await arrive();
+    await page.getByRole("button", { name: "重試這次搜尋" }).click();
+    if (when === "during") await reconnect(page, 625);
+    await expect(page.locator(".results")).toHaveCount(1);
+    await composerReady(page);
+    await expect(activeAlert(page)).toHaveCount(0);
+    // Each question counts for a guest.
+    expect(posts).toBe(when === "before" ? 1 : 2);
+  });
 
 test("a visitor can go back to the search whose answer got lost", async ({
   page,

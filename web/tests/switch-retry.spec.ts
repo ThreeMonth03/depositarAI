@@ -832,6 +832,7 @@ test("a guest goes on in the same search after a question never arrived", async 
     await composerReady(page);
     await expect(input(page)).toHaveValue("");
     expect(exchanges.splice(0)).toEqual([
+      lost[1],
       expect.stringMatching(`^POST ${version}:[a-f0-9]{32}$`),
     ]);
     isLost = true;

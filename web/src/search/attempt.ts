@@ -9,6 +9,7 @@ import type {
   TurnSubmission,
 } from "../api/turn";
 import { newTurnAttempt } from "../api/turn";
+import limits from "../generated/limits";
 import type { SearchMessage } from "./messages";
 import { questionForSearch } from "./question-texts";
 import { resultLimit } from "./result-limits";
@@ -24,6 +25,8 @@ type RetryQuery = {
   submission?: TurnSubmission;
   freshSession?: boolean;
   confirmedFailure?: boolean;
+  /** The question never arrived. It can still be on its way. */
+  isLost?: boolean;
 };
 
 export type NewAttempt = Omit<RetryQuery, "freshSession" | "submission"> & {
@@ -67,6 +70,12 @@ export function newAttempt(
   };
 }
 
+function earlierAttempts({ submission, isLost }: RetryQuery) {
+  if (!submission || !isLost) return submission?.earlier;
+  const { attempt, earlier = [] } = submission;
+  return [attempt, ...earlier].slice(0, limits.lookupAttempts - 1);
+}
+
 export function newSubmission(
   { text, edit, searchAnyway, agent, topK, retry }: Attempt,
   version: number,
@@ -86,6 +95,7 @@ export function newSubmission(
       version,
     }),
     attempt: newTurnAttempt(),
+    earlier: retry && earlierAttempts(retry),
   };
 }
 
@@ -153,8 +163,13 @@ export function retryFor(
   lookup?: Extract<TurnReconciliation, { uncommitted: string }>,
 ): Retry | undefined {
   if (isRefusedAsWritten(err)) return undefined;
-  const failed = lookup?.uncommitted === "failed" || confirmedFailure(err);
-  const query = { ...retryOf(attempt), confirmedFailure: failed };
+  const outcome = lookup?.uncommitted;
+  const failed = outcome === "failed" || confirmedFailure(err);
+  const query = {
+    ...retryOf(attempt),
+    confirmedFailure: failed,
+    isLost: outcome === "not_admitted",
+  };
   const retry: Retry = {
     query,
     busy: busyRetryAfter(err) !== null,

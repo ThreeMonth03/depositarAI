@@ -68,6 +68,8 @@ export type TurnSubmission = (
   attempt: string;
   /** The website has no place left to protect it. */
   unprotected?: boolean;
+  /** Attempts of this question that got lost, and can still arrive. */
+  earlier?: string[];
 };
 
 type TurnResponse = {
@@ -420,8 +422,8 @@ function turnLookup(
   submission: TurnSubmission,
   protectedAttempt: boolean,
 ): TurnLookup {
-  const { version, attempt, top_k: topK } = submission;
-  return { version, ids: [attempt], topK, protectedAttempt };
+  const { version, attempt, earlier = [], top_k: topK } = submission;
+  return { version, ids: [attempt, ...earlier], topK, protectedAttempt };
 }
 
 /** A stopped or reloaded turn can only read its reply. */
@@ -433,16 +435,16 @@ export function readTurnReply(
 ) {
   return awaitReply(
     (timeout) =>
-      lookupTurn(
-        token,
-        version,
-        ids,
-        timeout,
-        !!protectedAttempt && ids.length === 1,
-        signal,
-      ),
+      lookupTurn(token, version, ids, timeout, !!protectedAttempt, signal),
     { isCurrent, signal },
   );
+}
+
+/** Each question counts. So first see whether the lost one has an answer. */
+async function lateReply(reconcile: ReconcileTurn, signal?: AbortSignal) {
+  const late = await reconcile(TURN_LOOKUP_TIMEOUT_MS).catch(() => null);
+  signal?.throwIfAborted();
+  return late && !("uncommitted" in late) ? late : null;
 }
 
 /**
@@ -459,7 +461,7 @@ export async function sendTurn(
   mayResend = true,
   beforePost?: (lookup: TurnLookup) => void,
 ): Promise<TurnReconciliation | null> {
-  const { attempt: firstAttempt, unprotected, ...fields } = submission;
+  const { attempt: firstAttempt, unprotected, earlier, ...fields } = submission;
   const body = { ...fields, locale: getLocale() };
   const waiting = { isCurrent, onWait, signal };
   let attempt = firstAttempt;
@@ -501,6 +503,11 @@ export async function sendTurn(
       };
     return checked;
   };
+  if (earlier) {
+    lookup = { ...lookup, ids: earlier };
+    const late = await lateReply(reconcile, signal);
+    if (late) return late;
+  }
   try {
     let first = true;
     return await retryWhileBusy(
