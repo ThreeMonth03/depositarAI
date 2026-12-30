@@ -377,8 +377,9 @@ export async function tryOrders(options: Options) {
 
     function lookFor(question: Question) {
       const { words, state } = question;
-      const behind = main().querySelector(".switch-question span");
-      const slots = [box().value, behind?.textContent].filter(
+      const pill = main().querySelector(".switch-question");
+      const behind = pill?.textContent.split(": ")[1];
+      const slots = [box().value, behind].filter(
         (text) => text === words,
       ).length;
       const isPosted = requests.some(

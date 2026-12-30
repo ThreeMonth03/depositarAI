@@ -267,8 +267,11 @@ export function SearchBox({
               fillQuery(search.swap());
             }}
           >
-            {alternate.isDraft ? m.editDraft : m.editPreviousQuestion}
-            <span>{alternate.text}</span>
+            <span>
+              {(alternate.isDraft ? m.editDraft : m.editPreviousQuestion)(
+                alternate.text,
+              )}
+            </span>
           </button>
         )}
         <SearchComposer

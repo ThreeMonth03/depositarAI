@@ -426,7 +426,7 @@ test("a confirmed upstream failure preserves the current search and manual retry
   await expect(page.locator(".search-progress")).toHaveCount(0);
   await expect(input(page)).toHaveValue("限 2024 年");
   await expect(
-    page.getByRole("button", { name: /編輯上一個問題/ }),
+    page.getByRole("button", { name: /修改上一個問題/ }),
   ).toHaveCount(0);
   expect(attempts).toEqual([attempts[0], attempts[0]]);
   expect(lookups).toBe(0);
