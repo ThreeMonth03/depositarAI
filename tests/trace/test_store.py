@@ -193,6 +193,20 @@ class StoreTests(unittest.TestCase):
             turn | {"overview": update["overview_update"]}, stored
         )
 
+    def test_an_unrelated_overview_cannot_damage_a_sealed_search(self):
+        turn = event()
+        self.store.append(turn)
+        self.assertTrue(self.store.seal(IDENTIFIER))
+        before = self.store.export(IDENTIFIER)
+        update = overview_update(turn)
+        update["overview_update"]["dataset_ids"] = [
+            "12345678-1234-1234-1234-123456789abc"
+        ]
+        self.assertEqual(
+            "projection_invalid", self.store.attach_overview(update)
+        )
+        self.assertEqual(before, self.store.export(IDENTIFIER))
+
     def test_late_overview_keeps_the_search_incomplete_until_resealed(self):
         turn = event()
         update = overview_update(turn)

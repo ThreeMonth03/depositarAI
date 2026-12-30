@@ -291,7 +291,11 @@ class TraceStore:
         if not _accepts_overview(event, update):
             return "incomplete"
         event["overview"] = update["overview_update"]
-        raw = private_io.canonical(event)
+        # The update alone cannot check the selection against the cards.
+        try:
+            raw = private_io.canonical(validate_event(event))
+        except ValidationError:
+            return "projection_invalid"
         if len(raw) > self.limits.max_event_bytes:
             return "oversize"
         capacity = self._capacity(
