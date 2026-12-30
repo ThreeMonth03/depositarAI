@@ -2,14 +2,19 @@
 
 from dataclasses import replace
 from itertools import permutations
+from types import SimpleNamespace
 
 import pytest
 
+from depositarai.api.conversation.cues import matched_comparison_entities
 from depositarai.api.conversation.dates.calendar_masking import (
     with_breaks,
     without_quantities,
 )
 from depositarai.api.conversation.dates.civil_dates import stated_years
+from depositarai.api.conversation.execute.answer import (
+    _comparison_visible_count,
+)
 from depositarai.api.conversation.places.matching import _near_place
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.condition_names import lifted_fields
@@ -19,10 +24,12 @@ from depositarai.api.conversation.turn.file_polarity import (
 )
 from depositarai.api.conversation.turn.mention_parts import (
     Found,
+    Mention,
     unread,
 )
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import allowed_roles
+from depositarai.api.conversation.turn.topic_text import times_named
 from depositarai.api.conversation.turn.wording import subject_refusals
 from depositarai.api.conversation.wire.types import SearchState
 from tests.api.conversation.fixtures.mentions import CLOCK, read
@@ -587,6 +594,20 @@ def test_not_only_refuses_nothing(query, cues):
 def test_which_subjects_a_question_refuses(query, names):
     found = [query[slice(*span)] for span, _ in subject_refusals(query)]
     assert [name.strip() for name in found] == names
+
+
+def test_shared_short_names_cannot_identify_either_station():
+    names = ("東湖站", "東湖測站")
+    assert not matched_comparison_entities(names, "東湖")
+    assert matched_comparison_entities(names, "東湖測站") == {"東湖測站"}
+    cards = [SimpleNamespace(title=name) for name in names]
+    search = SimpleNamespace(cards=cards, relevant_count=1)
+    assert _comparison_visible_count("東湖站和東湖測站誰較高？", search) == 2
+
+
+def test_repeated_names_count_once_per_occurrence():
+    assert times_named("English", "English lessons in English") == 2
+    assert not Mention("formats", "CSV", ("CSV",)).bare
 
 
 def test_a_quoted_title_beside_a_refused_place_ends_nothing():

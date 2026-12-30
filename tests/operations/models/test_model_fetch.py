@@ -77,6 +77,26 @@ class ModelFetchTests(unittest.TestCase):
     def descriptor(self, data):
         return {"digest": "sha256:" + self.digest(data), "size": len(data)}
 
+    def test_embedding_needs_a_local_source_before_import(self):
+        command = [
+            "prepare-search-models",
+            "fetch",
+            "--model-set",
+            "embedding",
+            "--destination",
+            str(self.stage),
+        ]
+        with (
+            patch.object(sys, "argv", command),
+            patch.object(cli, "import_embedding") as load,
+            redirect_stderr(io.StringIO()) as error,
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            cli.main()
+        self.assertEqual(2, stopped.exception.code)
+        self.assertIn("--source", error.getvalue())
+        load.assert_not_called()
+
     def test_a_wrong_path_gets_one_line_with_its_option(self):
         good, empty = str(self.stage), self.root / "empty"
         empty.mkdir(mode=0o700)

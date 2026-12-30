@@ -356,6 +356,7 @@ class PublisherTextTests(unittest.TestCase):
 
     def test_labelled_contacts_and_exclaimed_notices_are_removed(self):
         for text, expected in (
+            ("Rivers! Notice: Closed. Rainfall.", "Rivers! Rainfall."),
             ("The phone number is 0223456789.", "The phone number is ."),
             ("Call 202.555-0147.", "Call ."),
             ("電話號碼 (02) 2345.6789。", "電話號碼 。"),

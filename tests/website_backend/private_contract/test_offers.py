@@ -109,6 +109,80 @@ def test_tight_reply_keeps_cards_and_selected_labels_before_alternatives():
         assert _sent(reply, ALTERNATIVES_VERSION) == full
 
 
+def test_a_short_reply_keeps_the_selected_facet_without_alternatives():
+    reply = _with_alternatives()
+    full = _sent(reply, ALTERNATIVES_VERSION)
+    del full["search"]["alternatives"]
+    with patch(
+        "depositarai.api.conversation.reply_size.turn_response_budget",
+        return_value=len(JSONRenderer().render(full)) - 1,
+    ):
+        sent = _sent(reply, ALTERNATIVES_VERSION)
+    assert sent["search"]["facets"] == {
+        "file_access": [{"selected": 0, "count": 1}]
+    }
+    assert "alternatives" not in sent["search"]
+
+
+def test_alternatives_alone_must_fit_the_reply():
+    data = _with_alternatives().model_dump()
+    data["search"]["facets"] = {}
+    reply = TurnResponse.model_validate(data)
+    with patch(
+        "depositarai.api.conversation.reply_size.turn_response_budget",
+        return_value=1,
+    ):
+        assert (
+            "alternatives" not in _sent(reply, ALTERNATIVES_VERSION)["search"]
+        )
+
+
+def test_a_reply_at_the_limit_keeps_its_alternatives():
+    reply = _with_alternatives()
+    full = _sent(reply, ALTERNATIVES_VERSION)
+    with patch(
+        "depositarai.api.conversation.reply_size.turn_response_budget",
+        return_value=len(JSONRenderer().render(full)),
+    ):
+        assert _sent(reply, ALTERNATIVES_VERSION) == full
+
+
+def test_selected_facets_alone_must_fit_the_reply():
+    data = _with_alternatives().model_dump()
+    del data["search"]["alternatives"]
+    reply = TurnResponse.model_validate(data)
+    full = _sent(reply, ALTERNATIVES_VERSION)
+    with patch(
+        "depositarai.api.conversation.reply_size.turn_response_budget",
+        return_value=len(JSONRenderer().render(full)) - 1,
+    ):
+        sent = _sent(reply, ALTERNATIVES_VERSION)
+    assert sent["search"]["facets"] == {
+        "file_access": [{"selected": 0, "count": 1}]
+    }
+
+
+def test_a_fifth_notice_cannot_enter_a_reply():
+    data = _with_alternatives().model_dump()
+    data["notices"] = ["Notice"] * 5
+    with pytest.raises(ValidationError, match="notices"):
+        TurnResponse.model_validate(data)
+
+
+def test_three_cards_can_still_offer_a_filter_to_remove():
+    data = _with_alternatives().model_dump()
+    search = data["search"]
+    card = search["cards"][0]
+    for rank in (2, 3):
+        identifier = f"00000000-0000-4000-8000-{rank:012d}"
+        search["cards"].append(
+            {**card, "rank": rank, "dataset_id": identifier}
+        )
+    search["candidate_count"] = 3
+    reply = TurnResponse.model_validate(data)
+    assert reply.search.filter_suggestions
+
+
 @pytest.mark.parametrize(
     "labels", [["available"], ["on_request", "on_request"], [" "], ["x"] * 32]
 )

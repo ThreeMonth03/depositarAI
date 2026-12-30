@@ -5,6 +5,7 @@ import re
 import pytest
 
 from depositarai.api.conversation.turn.apply import apply_roles
+from depositarai.api.conversation.turn.mention_parts import conditions_of
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import allowed_roles
 from depositarai.api.conversation.wire.types import SearchState
@@ -425,6 +426,16 @@ def test_a_place_beside_a_title_with_its_name_gets_a_number(query, places):
     assert [(item.text, item.cue) for item in rest] == places
     for item in rest:
         assert item.span[0] == query.rindex(item.text)
+
+
+def test_an_unassigned_name_is_no_filter_even_beside_a_refusal():
+    found = read_mentions(
+        "Moon Lab history, not from Moon Lab", publisher_labels=["Moon Lab"]
+    )
+    assert conditions_of(found, {"2": "exclude"}) == (
+        (found[1],),
+        {"1": "exclude"},
+    )
 
 
 def test_an_alternative_with_its_own_refusal_is_no_wish():

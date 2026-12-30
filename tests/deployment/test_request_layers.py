@@ -267,7 +267,27 @@ def test_gateway_uses_separate_listeners_and_limits_for_each_phase():
     assert "listen 127.0.0.1:8080;" in website
     assert "listen 8081 ssl;" in website
     assert "limit_conn origin_total 48;" in configs["origin"]
+    assert (
+        "proxy_ssl_verify on;\n            proxy_pass https://$office_edge;"
+        in (configs["origin"])
+    )
+    gateway = json.loads(configs["gateway"])
+    assert gateway["apisix"]["node_listen"][0]["port"] == 9080
+    listener = gateway["nginx_config"]["http_configuration_snippet"]
+    assert "ssl_verify_client on;" in listener
+    assert "if ($ssl_client_serial != AA)" in listener
+    entry = configs["entry"]
+    audit = entry.split("geo $realip_remote_addr $entry_audit_peer {")[1]
+    assert "203.0.113.0/25 1;" in audit.split("}", 1)[0]
+    assert (
+        "set $entry_open '/etc/depositar-public-entry-mode/current/open';"
+        in entry
+    )
     routes = json.loads(configs["routes"].removesuffix("#END\n"))["routes"]
+    home = next(route for route in routes if route["uri"] == "/")
+    assert "X-Depositar-Edge-Key" in str(home["plugins"])
+    turn = next(route for route in routes if route["uri"] == "/api/turn")
+    assert "X-Depositar-Edge-Key" not in str(turn["plugins"])
     for route in routes:
         limits = route["upstream"]["timeout"]
         assert limits["connect"] == 3

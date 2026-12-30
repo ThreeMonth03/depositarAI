@@ -148,6 +148,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         packed = write.await_args.args[3]
         with mock.patch.object(store, "_call", return_value=packed):
             self.assertEqual(saved, await store._read_snapshot("key", claim))
+        assert "catalog_record_id" not in json.loads(zlib.decompress(packed))
 
     async def test_a_damaged_snapshot_is_no_saved_reply(self):
         store = RedisSessions("fixture", "fixture")

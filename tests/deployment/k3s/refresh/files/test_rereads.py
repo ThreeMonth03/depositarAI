@@ -29,6 +29,19 @@ from .stand_in_reader import (
 class RereadTests(PendingExtractionFixture):
     document_count, least = 12, pending_extraction.LEAST
 
+    def test_a_successful_retry_starts_the_count_of_lost_catalogs(self):
+        pdf = file_entry(1)
+        self.add_files(pdf)
+        self.answer = Mock(side_effect=TimeoutError)
+        self.night(15)
+        self.answer = lambda raw: report_of(raw, "Rainfall")
+        self.night(16)
+        entry = self.tried()[pdf["id"]]
+        self.assertEqual(
+            ("read", 2, 1),
+            (entry["status"], entry["attempts"], entry["tries"]),
+        )
+
     def test_tentative_csv_gets_one_bounded_reread_and_a_better_line(self):
         table = file_entry(1, format="CSV")
         self.add_files(table)

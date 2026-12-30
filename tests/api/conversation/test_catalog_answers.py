@@ -4,11 +4,13 @@ from depositarai.api.conversation import catalog_answers, catalog_records
 from depositarai.api.conversation.catalog_answers import render_answer
 from depositarai.api.conversation.catalog_records import Resource
 from depositarai.api.conversation.execute.periods import (
+    _series_key,
     adjacent_request,
     adjacent_resources,
 )
 from depositarai.api.conversation.file_versions import filename_version
 from depositarai.api.retrieval.schemas import ResourceLink
+from depositarai.api.shared.dates import Interval
 from depositarai.catalog.resources import resource_url
 from depositarai.catalog.search_terms import search_terms
 from tests.support.dataset_fixtures import (
@@ -20,6 +22,14 @@ from .fixtures.records import selection
 
 
 class ResourceMatchingTests(unittest.TestCase):
+    def test_four_letters_identify_a_monthly_series(self):
+        period = Interval(start="2020-01", end="2020-01", role="record_period")
+        record = {"title": "Rain 2020-01", "publisher": "Lab"}
+        self.assertIsNotNone(_series_key(record, period))
+        self.assertIsNone(
+            _series_key({**record, "title": "Air 2020-01"}, period)
+        )
+
     def test_where_to_look_uses_the_visitors_spelling(self):
         row = Resource(
             "臺北空氣品質",

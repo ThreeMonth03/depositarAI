@@ -303,7 +303,13 @@ class BusyOverviewTests(PendingOverviewFixture):
         upstream.overview_error = asyncio.CancelledError()
         session = self.pending(request)
         event = OverviewEvent("r", "s", 1)
+        trace = Mock()
         with self.assertRaises(asyncio.CancelledError):
-            await self.summarize(session, upstream, FairQueue(1), event)
+            await self.summarize(
+                session, upstream, FairQueue(1), event, trace=trace
+            )
+        trace.finish_overview.assert_called_once_with(
+            session, None, request, None
+        )
         self.assertEqual("cancelled", event.fields(False)["outcome"])
         self.assertIsNone(session.overview)

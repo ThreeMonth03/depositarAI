@@ -125,6 +125,10 @@ class ReviewTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 result = refresh_policy.next_step({"reason": reason})
                 self.assertTrue(result.get("next_step"))
+        result = refresh_policy.next_step(
+            {"error_code": "k3s_refresh_start_invalid"}
+        )
+        self.assertIn("refresh.start", result["next_step"])
 
     def test_a_warning_requires_ten_losses_and_one_percent(self):
         for count, shared, warn in (

@@ -16,6 +16,7 @@ from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
+    FOUND_FACTS_VERSION,
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
@@ -51,6 +52,11 @@ def test_private_contract_is_frozen():
         " to freeze the new file. Remove files for unsupported numbers."
     )
     assert actual == expected, message
+    for version in SUPPORTED_CONTRACTS:
+        item = _read(version)["$defs"].get("CheckedItem", {})
+        assert ("found" in item.get("properties", {})) == (
+            version >= FOUND_FACTS_VERSION
+        )
     current = CONVERSATION_CONTRACT_VERSION
     changes = list(_changes(_read(current), reader_schema()))
     assert not changes, f"Contract {current}: {', '.join(changes)}. {message}"

@@ -512,6 +512,11 @@ def test_an_image_alone_is_no_result():
 def test_a_failed_call_keeps_its_error_even_with_rows():
     with pytest.raises(ToolError):
         read_result({"isError": True, "structuredContent": ROWS})
+    reply = {"isError": True, "structuredContent": {"reason": "水位"}}
+    with pytest.raises(ToolError, match="水位"):
+        read_result({**reply, "content": [{"text": "  "}]})
+    with pytest.raises(ToolError, match="^offline$"):
+        read_result({**reply, "content": [{"text": "offline"}]})
 
 
 def test_a_tool_needs_its_service():

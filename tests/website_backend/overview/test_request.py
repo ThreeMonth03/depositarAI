@@ -19,6 +19,8 @@ def test_a_follow_up_sends_the_applied_area_with_the_topic():
     search.applied_conditions = Conditions(place="near:65000100")
     request = overview_request(search, "水質", "淡水區附近").model_dump()
     assert request["query"] == "水質"
+    assert request["submitted_query"] == "淡水區附近"
+    assert overview_request(search, "水質", "水質").submitted_query is None
     assert request["place"] == "near:65000100"
 
 

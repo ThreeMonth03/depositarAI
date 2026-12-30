@@ -9,6 +9,7 @@ from depositarai.api.conversation.dates.civil_dates import (
     stated_date_literals,
 )
 from depositarai.api.conversation.execute.periods import _resource_interval
+from depositarai.api.conversation.places.matching import read_area
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import (
@@ -113,6 +114,18 @@ def test_an_earlier_month_without_a_year_is_in_the_next_one(
 )
 def test_an_english_winter_has_its_months_in_order(query):
     check_period(query, query, ("2020-12", "2021-02"))
+
+
+def test_the_same_month_does_not_cross_a_year():
+    query = "March to March 2021"
+    check_period(query, query, ("2021-03", "2021-03"))
+    assert calendar_text("March 2021").exact == "2021-03"
+    with pytest.raises(ValueError):
+        calendar_text("a" * 512 + " March 2021")
+
+
+def test_a_thirteenth_month_cannot_start_a_range():
+    assert stated_civil_periods("2020年13到2月") == {date_bounds("2020")[:2]}
 
 
 @pytest.mark.parametrize(
@@ -245,6 +258,8 @@ def test_a_date_of_publication_leaves_the_covered_year_alone():
 
 
 def test_nearest_owns_only_its_own_recency_word():
+    _, spans, _, _ = read_area("「淡水區最近的氣象測站」")
+    assert not spans
     query = "淡水區最近的氣象測站"
     (place,) = read_mentions(query)
     assert (place.field, place.text, place.cue) == (

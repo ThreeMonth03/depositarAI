@@ -165,8 +165,11 @@ class SearchQualityTests(SearchFixture):
 
     def test_malformed_source_format_container_is_not_valid_metadata(self):
         value = turn({"start": "2024", "end": "2024"})
-        value["source_metadata"][IDS[0]]["resource_formats"] = "CSV"
-        self.assertIn("source_metadata_invalid", self.check(value)["issues"])
+        for formats_ in ("CSV", ["CSV"] * 257):
+            value["source_metadata"][IDS[0]]["resource_formats"] = formats_
+            self.assertIn(
+                "source_metadata_invalid", self.check(value)["issues"]
+            )
 
 
 class QualityBoundaryTests(unittest.TestCase):

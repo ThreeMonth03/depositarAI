@@ -6,6 +6,8 @@ import time
 from dataclasses import replace
 from unittest.mock import patch
 
+import pytest
+
 from depositarai.api.conversation import translation
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute.search import TRANSLATION_DEADLINE_S
@@ -22,6 +24,11 @@ from tests.api.conversation.fixtures.catalog_counts import (
     answer,
 )
 from tests.support.answer_model import answering
+
+
+def test_a_string_is_not_a_list_of_translations():
+    with pytest.raises(translation.TranslationReplyError):
+        translation.checked_english({"topic_en": "rain"})
 
 
 class CatalogQuestions(CatalogCase):

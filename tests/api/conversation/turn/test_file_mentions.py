@@ -2,6 +2,7 @@
 
 import pytest
 
+from depositarai.api.conversation.format_wording import omitted_file_formats
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import allowed_roles
 from depositarai.api.conversation.wire.types import SearchState
@@ -194,6 +195,10 @@ def test_reads_file_values_and_their_wording(query, expected):
 def test_all_but_a_file_asks_for_that_file(query):
     [(_, _, _, cue)] = read(query)
     assert cue == "refused_twice"
+
+
+def test_a_later_clause_can_name_an_unsupported_format():
+    assert omitted_file_formats("雨量，限XLSM") == ["XLSM"]
 
 
 def test_two_extensions_before_but_belong_together():

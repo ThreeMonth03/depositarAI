@@ -12,6 +12,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.admission import ConcurrencyLimit
 from depositarai.http_server.request_audit import RequestAudit
@@ -210,6 +211,36 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(sent.data["result"], found.data["result"])
         self.assertEqual(1, len(upstream.calls))
+
+    async def test_a_reply_is_read_only_under_its_own_search_key(self):
+        self.other.redis.execute_command = mock.AsyncMock(return_value=None)
+        self.assertIsNone(await self.other._read_snapshot("search", "reply"))
+        self.other.redis.execute_command.assert_awaited_once_with(
+            "GET", "search:reply:reply"
+        )
+
+    async def test_a_count_needs_the_same_catalog_before_and_after(self):
+        upstream = Upstream()
+        upstream.turn = mock.AsyncMock(
+            return_value=TurnResponse(
+                status="ok",
+                reason="catalog_count",
+                message="1 dataset",
+                state=SearchState(),
+                revision="b" * 40,
+            )
+        )
+        snapshot = ("b" * 64, "c" * 64)
+        upstream.catalog_snapshot = mock.AsyncMock(return_value=snapshot)
+        attempt = "a" * 32
+        await self.turn(upstream, "first", attempt=attempt)
+        saved = await self.other._read_snapshot("key", attempt)
+        self.assertEqual(snapshot, saved.count_snapshot)
+        self.assertEqual(2, upstream.catalog_snapshot.await_count)
+
+    async def test_a_turn_without_an_attempt_still_runs(self):
+        response = await self.turn(Upstream(), "first")
+        self.assertEqual(200, response.status_code)
 
     async def test_a_reply_that_nobody_can_read_is_not_gone(self):
         upstream = Upstream()

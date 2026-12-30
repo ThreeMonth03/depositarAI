@@ -7,6 +7,7 @@ from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.stage_contract import (
     OverviewCandidate,
     OverviewStage,
+    PlanningTrace,
 )
 from depositarai.reranker import contract
 from depositarai.trace.contract import validate_event
@@ -34,6 +35,10 @@ class OverviewProjectionTests(unittest.TestCase):
 
 
 class EventTests(unittest.TestCase):
+    def test_a_step_that_never_ran_has_no_trace_field(self):
+        trace = PlanningTrace.model_validate({"Read": ["text"]})
+        self.assertEqual({"Read": ["text"]}, trace.model_dump())
+
     def test_private_fields_and_false_completeness_are_rejected(self):
         for change in (
             {"timestamp": "2026-11-12T00:00:00"},
