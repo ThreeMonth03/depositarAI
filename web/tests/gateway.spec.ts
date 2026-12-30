@@ -261,7 +261,7 @@ test("social preview metadata and image are available without JavaScript", async
     expect(response?.status()).toBe(200);
     const metadata = {
       "og:title": "depositar AI",
-      "og:description": "從一句話開始，透過搜尋與追問探索資料集。",
+      "og:description": "用一句話尋找公開的研究資料集，也可以接著提問。",
       "og:locale": "zh_TW",
       "og:locale:alternate": "en_US",
       "og:type": "website",

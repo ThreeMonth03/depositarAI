@@ -288,7 +288,7 @@ for (const locale of ["zh-TW", "en"] as const) {
     const count =
       locale === "en"
         ? "Search complete. 10 good matches."
-        : "搜尋完成，10 筆相關資料。";
+        : "搜尋完成，10 筆相關資料集。";
     await expect(announcement).toHaveText(count);
     await page.route("**/api/turn", (route) =>
       reply(route, results({ cards: sampleCards(20), relevant_count: 10 })),
@@ -298,7 +298,7 @@ for (const locale of ["zh-TW", "en"] as const) {
     await expect(announcement).toHaveText(
       locale === "en"
         ? "Loaded more results. Search complete. 10 good matches."
-        : "已載入更多結果。 搜尋完成，10 筆相關資料。",
+        : "已載入更多結果。 搜尋完成，10 筆相關資料集。",
     );
     await expect(page.locator(".more-results-toggle")).toHaveAccessibleName(
       locale === "en" ? "Show more" : "看更多",
@@ -422,7 +422,7 @@ test("a failed stopped edit can be tried again", async ({ page }) => {
   );
   await list.getByRole("button", { name: labels.en.load }).click();
   await page.getByRole("button", { name: "Stop waiting" }).click();
-  await page.getByRole("button", { name: "Check for results" }).click();
+  await page.getByRole("button", { name: "Check for a reply" }).click();
   const notice = page.locator(".state-notice");
   // A button has no question that the visitor could send again.
   await expect(notice.locator("p")).toHaveText(
@@ -651,7 +651,7 @@ for (const action of ["running", "stopped", "missed"])
     if (action !== "running")
       await page.getByRole("button", { name: "Stop waiting" }).click();
     if (action === "missed") {
-      await page.getByRole("button", { name: "Check for results" }).click();
+      await page.getByRole("button", { name: "Check for a reply" }).click();
       await expect(activeAlert(page)).toContainText("didn’t get");
     }
     hasArrived = true;

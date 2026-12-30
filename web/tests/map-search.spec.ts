@@ -290,7 +290,7 @@ test("the keyboard can preview the visible area and hear the counts", async ({
   });
   await expect(visible).toBeEnabled();
   await panel(page)
-    .getByRole("button", { name: "世界", exact: true })
+    .getByRole("button", { name: "顯示世界", exact: true })
     .press("Enter");
   await visible.press("Enter");
   await expect(panel(page).getByRole("alert")).toHaveText(
@@ -299,7 +299,7 @@ test("the keyboard can preview the visible area and hear the counts", async ({
   await expect(visible).toBeFocused();
   await expect(apply(page)).toBeDisabled();
   await panel(page)
-    .getByRole("button", { name: "臺灣", exact: true })
+    .getByRole("button", { name: "顯示臺灣", exact: true })
     .press("Enter");
   await map(page).press("+");
   await map(page).press("ArrowRight");

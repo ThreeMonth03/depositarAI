@@ -117,7 +117,7 @@ async function visitStates(
     await inspect("loading");
     turn.release();
     await turn.remove();
-    await expect(page.locator(".result-total")).toContainText("2 筆相關資料");
+    await expect(page.locator(".result-total")).toContainText("2 筆相關資料集");
     await inspect("results");
 
     await page.getByRole("button", { name: "看更多", exact: true }).click();
@@ -141,7 +141,7 @@ async function visitStates(
   await summary(page)
     .getByRole("button", { name: "有幫助", exact: true })
     .click();
-  await expect(summary(page).getByText("謝謝回饋")).toBeVisible();
+  await expect(summary(page).getByText("感謝你的回饋")).toBeVisible();
   await inspect("feedback");
 
   const more = page.locator(".filter-disclosure");
@@ -329,7 +329,7 @@ test("a focused result is clear of the composer at high zoom", async ({
   const card = page.locator(".result-card").first();
   await openDetails(card);
   // It says so as soon as the site has the report.
-  const button = card.getByRole("button", { name: /這筆不相關|已回報/ });
+  const button = card.getByRole("button", { name: /回報不相關|已回報/ });
   await link.focus();
   await button.evaluate((element) => element.scrollIntoView({ block: "end" }));
   await expect(composer).toHaveCSS("position", "static");
@@ -525,7 +525,7 @@ test("new results, condition omissions and errors update live semantics once per
   await summary(page)
     .getByRole("button", { name: "有幫助", exact: true })
     .click();
-  await expect(summary(page).getByRole("status")).toHaveText("謝謝回饋");
+  await expect(summary(page).getByRole("status")).toHaveText("感謝你的回饋");
   await ask(page, omittedAreaQuery);
   await expect(
     page.getByRole("heading", { name: /^搜尋結果/ }).last(),
@@ -540,7 +540,7 @@ test("new results, condition omissions and errors update live semantics once per
   await expect(alert.getByRole("button")).toHaveCount(0);
   expect(await readChanges.jsonValue()).toEqual({
     turns: [
-      "搜尋完成，2 筆相關資料。",
+      "搜尋完成，2 筆相關資料集。",
       expect.stringMatching(/^搜尋完成，.+未套用：附近。$/),
       "已有新的回覆。",
     ],

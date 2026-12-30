@@ -58,11 +58,11 @@ test("the hint follows the newest visible first card", () => {
     text: "",
     result: results({ cards }),
   };
-  const hint = "Which columns does the first dataset have?";
+  const hint = "e.g. Which columns does dataset 1 have?";
   const view = selectTurns([first]);
   expect(followUpPlaceholder(view, m)).toBe(hint);
   expect(followUpPlaceholder(view, zhTW("", ""))).toBe(
-    "第一筆資料有哪些欄位？",
+    "例如：第一筆資料集有哪些欄位？",
   );
 
   const changed = { ...first, id: "2", result: results() };
@@ -477,7 +477,7 @@ test("the hint fits an empty box and a late reply keeps the draft", async ({
   await page.addStyleTag({ content: "html { font-size: 200%; }" });
   const box = page.getByRole("textbox", { name: "Search or ask a follow-up" });
   await submitWithEnter(page, "Water quality");
-  const hint = "Which columns does the first dataset have?";
+  const hint = "e.g. Which columns does dataset 1 have?";
   await expect(box).toHaveAttribute("placeholder", hint);
   await expect(box).toHaveValue("");
   const size = () =>

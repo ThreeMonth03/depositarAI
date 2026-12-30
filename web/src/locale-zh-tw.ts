@@ -12,7 +12,7 @@ import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
 type ResultSuffix = (count: number) => string;
 
-const restoreSearch = "回到這次搜尋";
+const restoreSearch = "回到這個搜尋";
 const undoChange = "復原";
 const retrySearch = "重試這次搜尋";
 
@@ -113,10 +113,10 @@ const zhTW = (site: string, siteTitle: string) => ({
   overviewLoading: "正在整理相關資料的重點…",
   overviewWarning: "可能有誤，請核對原始資料",
   overviewNote: "由 AI 撰寫，可能有誤，請核對原始資料。",
-  overviewExpand: "完整摘要",
+  overviewExpand: "看完整摘要",
   overviewCollapse: "收合摘要",
   overviewRequest: "產生 AI 摘要",
-  whereToLook: "從這些檔案找起",
+  whereToLook: "可能含有答案的檔案",
   overviewRetry: "再試一次",
   overviewRetryNow: "現在可以重新產生 AI 摘要了。",
   overviewRetrying: "正在重新產生 AI 摘要。",
@@ -202,7 +202,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   resultsNotPrinted: (count: number) => `另有 ${String(count)} 筆結果未列印。`,
   keywordSearchNotice: "這次只比對了你輸入的詞，結果可能不完整。",
   partFailed: "這次搜尋有一部分沒有完成。",
-  missingDataset: "這裡少了你要的資料集嗎？",
+  missingDataset: "來信回報缺少的資料集",
   missingDatasetSubject: "搜尋找不到的資料集",
   catalogVersion: (version: string) => `資料集目錄版本：${version}`,
   searchReference: (code: string) =>
@@ -210,16 +210,16 @@ const zhTW = (site: string, siteTitle: string) => ({
   loadMoreResults: "看更多結果",
   periods: "時間軸",
   periodsMissing: (count: number) => `${String(count)} 筆沒有明確的日期`,
-  insufficientVisibleEvidence: "顯示的資料都缺少足夠資訊。",
+  insufficientVisibleEvidence: "顯示的資料集都缺少足夠的資訊。",
   overviewReady: "AI 摘要已就緒。",
   resultCountGeneral: (() => "筆結果") as ResultSuffix,
-  resultCountRelevant: (() => "筆相關資料") as ResultSuffix,
+  resultCountRelevant: (() => "筆相關資料集") as ResultSuffix,
   resultCountConfirmed: (() => "筆符合條件") as ResultSuffix,
   noCloseMatch: (count: number) =>
-    `沒有完全符合的，這 ${String(count)} 筆比較接近`,
+    `沒有完全符合的資料集，以下 ${String(count)} 筆較為接近`,
   fartherMatch: (count: number) =>
     `這 ${String(count)} 筆符合篩選條件，但和主題的關係較遠。`,
-  closestCount: (count: number) => `${String(count)} 筆比較接近`,
+  closestCount: (count: number) => `${String(count)} 筆較為接近`,
   uncertainEmpty: (count?: number) =>
     `沒有確認符合條件的資料集，但${count ? `有 ${String(count)} 筆` : "有些資料集"}可能符合。`,
   noFilteredResults: "這組條件沒有找到資料。",
@@ -236,7 +236,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   traceWithdrawalUnconfirmed: "目前無法確認是否已撤回。請重試撤回後再搜尋。",
   turnLimit: `這次搜尋已達 ${String(limits.searchQuestions)} 次提問的上限，請開始新搜尋。`,
   stoppedSent: "已停止等待。你的問題可能已送達伺服器。",
-  checkReply: "查看搜尋結果",
+  checkReply: "查看是否已有回覆",
   stoppedUnsent: "已停止等待。",
   previousSearchExpired: "先前的搜尋已到期，可以重新送出保留的問題。",
   previousSearchExpiredEmpty: "先前的搜尋已到期，可以直接輸入新的問題。",
@@ -365,7 +365,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchExamples: [
     "颱風路徑",
     "2024 年臺北市的河川水質，只要 CSV",
-    "有幾筆水質資料？",
+    "有幾筆水質資料集？",
   ],
   newSearch: "＋ 新搜尋",
   explorePrefix: "探索 ",
@@ -413,7 +413,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   turnClarification: "補充搜尋條件",
   turnReply: "回覆",
   followUpPlaceholder: "繼續追問…",
-  firstColumnsQuestion: "第一筆資料有哪些欄位？",
+  firstColumnsQuestion: "例如：第一筆資料集有哪些欄位？",
   editPreviousQuestion: "編輯上一個問題",
   editDraft: "編輯草稿",
   searchPlaceholder: "想找什麼資料？",
@@ -422,12 +422,12 @@ const zhTW = (site: string, siteTitle: string) => ({
   skipSearch: "跳到搜尋框",
   composerSubmit: "送出搜尋",
   exploreNewTab: `探索 ${site}（另開新視窗）`,
-  conversationRegion: "本次搜尋對話",
+  conversationRegion: "這次搜尋的對話",
   searchExamplesRegion: "搜尋範例",
   languageTarget: "English",
   languageSwitch: "切換為英文",
   languageLoadFailed: "無法載入英文介面，請再試一次。",
-  siteDescription: `${siteTitle}：從一句話開始，透過搜尋與追問探索資料集。`,
+  siteDescription: `${siteTitle}：用一句話尋找公開的研究資料集，也可以接著提問。`,
   cancel: "取消",
   close: "關閉",
   accessChecking: "正在確認使用狀態…",
@@ -435,19 +435,19 @@ const zhTW = (site: string, siteTitle: string) => ({
   verificationWillSend: "重新驗證後，會自動送出你的問題。",
   accessNotSent: "輸入框裡的問題還沒送出。",
   accessUnavailable: "目前無法連線到搜尋服務，請稍後再試。",
-  accessRecheck: "重新確認",
+  accessRecheck: "再試一次",
   verifying: "正在驗證瀏覽器…",
   verificationDraftUnavailable: "無法暫存這次的查詢，驗證後請重新輸入。",
   verificationContinue: "繼續驗證",
   verificationConditionsUnchanged: "條件維持原樣，剛才的變更沒有套用。",
   verificationInterrupted: "請重新完成瀏覽器驗證，才能開始新搜尋。",
   verificationFailed:
-    "無法完成瀏覽器驗證。請確認瀏覽器允許 cookie 與 JavaScript，再重新驗證。",
+    "無法完成瀏覽器驗證。請確認瀏覽器允許 Cookie 與 JavaScript，再重新驗證。",
   verificationRetry: "重新驗證",
   siteNotice: "網站公告",
   noticeScheduled: "預定維護",
   noticeDegraded: "部分功能暫停",
-  noticeMore: "更多",
+  noticeMore: "看更多",
   noticeLess: "收合",
   noticeDismiss: "關閉公告",
   reconnectHint: "正在確認這次搜尋，請稍候。",
@@ -464,11 +464,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   retryNow: `現在可以按「${retrySearch}」。`,
   feedbackRetry: "回饋未送出，請再試一次。",
   feedbackHelpful: "有幫助",
-  feedbackNotHelpful: "沒幫助",
+  feedbackNotHelpful: "沒有幫助",
   feedbackQuestion: "這樣有幫助嗎？",
-  feedbackThanks: "謝謝回饋",
+  feedbackThanks: "感謝你的回饋",
   feedbackReported: "已回報",
-  feedbackIrrelevant: "這筆不相關",
+  feedbackIrrelevant: "回報不相關",
 });
 
 export type Messages = ReturnType<typeof zhTW>;

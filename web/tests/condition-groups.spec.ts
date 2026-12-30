@@ -349,7 +349,7 @@ for (const locale of ["zh-TW", "en"] as const)
         const ranks = results.locator(".card-rank:visible");
         await expect(ranks).toHaveText(["1."]);
         await expect(results.locator(".result-total")).toContainText(
-          en ? "1 good match" : "1 筆相關資料",
+          en ? "1 good match" : "1 筆相關資料集",
         );
         await expect(results.locator(".result-context")).toContainText(
           en
@@ -371,11 +371,11 @@ for (const locale of ["zh-TW", "en"] as const)
         await expect(sections.getByRole("heading", { level: 3 })).toHaveText(
           en
             ? [
-                "Conditions not confirmed",
-                "Not clear whether they cover this area",
+                "Datasets with unconfirmed filters",
+                "Datasets with an unconfirmed place",
                 "May be related",
               ]
-            : ["條件無法確認", "無法確認是否涵蓋這個範圍", "可能相關"],
+            : ["條件待確認的資料集", "地區待確認的資料集", "可能相關"],
         );
         // Each card says itself what is missing.
         await expect(sections.locator(":scope > p")).toHaveCount(0);
@@ -409,7 +409,7 @@ for (const locale of ["zh-TW", "en"] as const)
           .analyze();
         expect(violations).toEqual([]);
         const duplicate = weak.getByText(
-          en ? "1 duplicate dataset" : "另有 1 筆相同資料",
+          en ? "1 duplicate dataset" : "另有 1 筆相同的資料集",
         );
         await duplicate.press("Enter");
         await expect(weak.locator(".card-rank:visible")).toHaveText([
@@ -431,7 +431,7 @@ for (const locale of ["zh-TW", "en"] as const)
           const report = () => page.waitForRequest("**/api/interactions");
           const [feedback] = await Promise.all([
             report(),
-            weakCard.getByRole("button", { name: "這筆不相關" }).click(),
+            weakCard.getByRole("button", { name: "回報不相關" }).click(),
           ]);
           expect(feedback.postDataJSON()).toMatchObject({
             action: "not_relevant",
@@ -677,10 +677,10 @@ test("says plainly when nothing can be confirmed, and why", async ({
   await about.click();
   await expect(reason(page)).toBeVisible();
   await expect(reason(page)).toContainText(
-    "比對的 20 筆資料都缺少足夠資訊。待確認：涵蓋 2035 年。原因：資料沒有標示時間。",
+    "比對的 20 筆資料集都缺少足夠的資訊。待確認：涵蓋 2035 年。原因：資料沒有標示時間。",
   );
   await expect(latest(page).locator(".result-total")).toHaveText(
-    "沒有完全符合的，這 2 筆比較接近",
+    "沒有完全符合的資料集，以下 2 筆較為接近",
   );
   await expect(latest(page).locator(".result-card:visible")).toHaveCount(2);
   // The notice comes before the results it explains.
@@ -692,11 +692,11 @@ test("says plainly when nothing can be confirmed, and why", async ({
 
   await ask(page, "shown");
   await expect(latest(page).locator(".result-total")).toHaveText(
-    "沒有完全符合的，這 1 筆比較接近",
+    "沒有完全符合的資料集，以下 1 筆較為接近",
   );
   await about.click();
   await expect(reason(page)).toContainText(
-    "顯示的資料都缺少足夠資訊。待確認：至少列有 CSV",
+    "顯示的資料集都缺少足夠的資訊。待確認：至少列有 CSV",
   );
   await expect(reason(page)).not.toContainText("比對的");
 });
@@ -750,7 +750,7 @@ test("unconfirmed cards below the relevance band are shown when nothing is close
   await page.goto("/");
   await ask(page, "none");
   await expect(latest(page).locator(".result-total")).toHaveText(
-    "沒有完全符合的，這 4 筆比較接近",
+    "沒有完全符合的資料集，以下 4 筆較為接近",
   );
   await expect(latest(page).getByText("關於這次結果")).toBeVisible();
   const ranks = latest(page).locator(".result-card:visible .card-rank");
@@ -855,7 +855,7 @@ test("a plain search under load displays the notice and groups nothing", async (
   await page.goto("/");
   await ask(page, "filtered");
   await expect(latest(page).locator(".result-total")).toHaveText(
-    "沒有完全符合的，這 1 筆比較接近",
+    "沒有完全符合的資料集，以下 1 筆較為接近",
   );
 
   await ask(page, "busy");

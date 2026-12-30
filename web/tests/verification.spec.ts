@@ -345,10 +345,10 @@ test("a second challenge offers same-tab verification and the automatic cooldown
   await expect(retry).toBeVisible();
   await expect(input(page)).toBeEnabled();
   await expect(activeAlert(page)).toContainText(
-    "無法完成瀏覽器驗證。請確認瀏覽器允許 cookie 與 JavaScript，再重新驗證。",
+    "無法完成瀏覽器驗證。請確認瀏覽器允許 Cookie 與 JavaScript，再重新驗證。",
   );
   await expect(
-    page.getByRole("button", { name: "重新確認", exact: true }),
+    page.getByRole("button", { name: "再試一次", exact: true }),
   ).toHaveCount(0);
   expect(visits).toEqual(["/verify"]);
   for (const [device, viewport] of [
@@ -611,7 +611,7 @@ test("retrying a failed verification preserves the edited draft for manual submi
   await page.getByRole("link", { name: "回到搜尋" }).click();
   await expect(input(page)).toHaveValue(query);
   await expect(activeAlert(page)).toContainText(
-    "請確認瀏覽器允許 cookie 與 JavaScript",
+    "請確認瀏覽器允許 Cookie 與 JavaScript",
   );
   expect(visits).toEqual(["/verify"]);
   expect(turns).toEqual([]);

@@ -31,8 +31,8 @@ export const filters: typeof chinese = {
       : `None of the ${String(count)} datasets have enough information to confirm a match.`,
   needConfirmation: (label) => ` Needs confirmation: ${label}.`,
   conditionReason: (label) => ` Reason: ${label}.`,
-  conditionsNotConfirmed: "Conditions not confirmed",
-  areaNotConfirmed: "Not clear whether they cover this area",
+  conditionsNotConfirmed: "Datasets with unconfirmed filters",
+  areaNotConfirmed: "Datasets with an unconfirmed place",
   calendarDate: (value) => {
     const [year, month, ...days] = value.split("-");
     const [day = "1"] = days;
@@ -112,8 +112,7 @@ export const filters: typeof chinese = {
   anyCoverage: "Any coverage dates",
   startYear: "Start year",
   endYear: "End year",
-  anyStartYear: "Any start year",
-  anyEndYear: "Any end year",
+  anyYear: "Any",
   includeFilter: "Include",
   excludeFilter: "Exclude",
   matchFormats: "Match",

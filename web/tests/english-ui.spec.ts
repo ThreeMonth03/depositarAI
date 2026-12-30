@@ -36,7 +36,7 @@ const toolbar = (page: Page) =>
 const latest = (page: Page) => page.locator(".results").last();
 const coordinateGroup = (page: Page) =>
   page.getByRole("group", {
-    name: "Enter area coordinates (decimal degrees)",
+    name: "Longitude and latitude of the area (such as 121.5)",
   });
 const coordinatePreview = (page: Page) =>
   coordinateGroup(page).getByRole("button", { name: "Preview coordinates" });

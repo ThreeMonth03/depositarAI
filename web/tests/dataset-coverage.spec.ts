@@ -648,7 +648,7 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
   await expect(first.getByRole("link", { name: "早期測站資料" })).toHaveCount(
     0,
   );
-  await first.getByText("另有 2 筆相同資料").click();
+  await first.getByText("另有 2 筆相同的資料集").click();
   await expect(cards.filter({ visible: true })).toHaveCount(4);
   await expect(first.locator(":scope > .card-heading .card-rank")).toHaveText(
     "2.",

@@ -50,7 +50,7 @@ const copy = {
 const found = "Search complete. 2 good matches.";
 for (const [locale, expected] of [
   ["en", `${found} Not applied: spreadsheets.`],
-  ["zh-TW", "搜尋完成，2 筆相關資料。 未套用：試算表。"],
+  ["zh-TW", "搜尋完成，2 筆相關資料集。 未套用：試算表。"],
 ]) {
   test(`announces a dropped filter with the count (${locale})`, async ({
     page,

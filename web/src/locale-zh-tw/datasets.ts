@@ -91,7 +91,7 @@ export const datasets = {
   yearsInNames: "檔名年份",
   namesMention: (years: string) => `檔名提到 ${years} 年`,
   inferred: (text: string) => `${text}（推測）`,
-  duplicates: (count: number) => `另有 ${String(count)} 筆相同資料`,
+  duplicates: (count: number) => `另有 ${String(count)} 筆相同的資料集`,
   openFileSource: "查看檔案來源",
   viewDataset: "查看資料集",
   untitledDataset: "未命名資料集",

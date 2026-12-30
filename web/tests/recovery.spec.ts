@@ -83,7 +83,7 @@ for (const code of ["session_required", "unavailable"])
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: "送出搜尋" })).toBeDisabled();
     expect(calls).toEqual(["/api/access"]);
-    await page.getByRole("button", { name: "重新確認" }).click();
+    await page.getByRole("button", { name: "再試一次" }).click();
     await composerReady(page);
     expect(calls).toEqual(["/api/access", "/api/access"]);
   });
@@ -836,7 +836,7 @@ test("a 204 without proof offers another read, never another POST", async ({
   await expect(activeAlert(page)).toContainText(
     "無法確認網站是否已回覆上一個問題",
   );
-  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  const check = page.getByRole("button", { name: "查看是否已有回覆" });
   await check.click();
   await expect(activeAlert(page)).toHaveText("正在確認這次搜尋，請稍候。");
   const link = page.locator('.state-notice a[href="/catalog"]');

@@ -88,19 +88,19 @@ for (const [size, viewport] of Object.entries({
       name: "這樣有幫助嗎？",
     });
     const irrelevant = card.getByRole("button", {
-      name: "這筆不相關",
+      name: "回報不相關",
     });
     const helpful = feedback.getByRole("button", {
       name: "有幫助",
       exact: true,
     });
-    const notHelpful = feedback.getByRole("button", { name: "沒幫助" });
-    await expect(feedback).toHaveText("有幫助沒幫助");
+    const notHelpful = feedback.getByRole("button", { name: "沒有幫助" });
+    await expect(feedback).toHaveText("有幫助沒有幫助");
     await expect(
       overview.locator(".overview-footer > .answer-feedback"),
     ).toBeVisible();
     await openDetails(card);
-    await expect(irrelevant).toHaveText("這筆不相關");
+    await expect(irrelevant).toHaveText("回報不相關");
     await expectNoClipping(page);
     await answer.screenshot({
       path: `test-results/ui-preview/feedback-${size}.png`,
@@ -121,7 +121,7 @@ for (const [size, viewport] of Object.entries({
     await expect(selected).toHaveCSS("outline-width", "2px");
     await expect(selected).toHaveAttribute("aria-pressed", "true");
     await expect(selected.locator('[aria-hidden="true"]')).toHaveText("✓");
-    await expect(feedback.getByRole("status")).toHaveText("謝謝回饋");
+    await expect(feedback.getByRole("status")).toHaveText("感謝你的回饋");
     await expect(selected).toBeDisabled();
     await selected.press("Space");
     await expect(other).toBeEnabled();
@@ -181,7 +181,7 @@ for (const [size, viewport] of Object.entries({
     await ask(page, "改用 CSV");
     const previous = page.locator(".message.assistant").first();
     await previous.locator(".previous-results > summary").first().click();
-    await expect(previous.getByText("謝謝回饋")).toBeVisible();
+    await expect(previous.getByText("感謝你的回饋")).toBeVisible();
     const earlier = previous.locator(".result-card").first();
     await openDetails(earlier);
     await expect(
@@ -325,7 +325,7 @@ test("a missing dataset draft includes the version alone", async ({ page }) => {
   await page.goto("/?lang=en");
   await search(page, "private words & body=secret");
   const link = page.locator(".results").getByRole("link", {
-    name: "Is a dataset missing here?",
+    name: "Email us about a missing dataset",
   });
   await expect(link).toBeVisible();
   const draft = new URL((await link.getAttribute("href"))!);

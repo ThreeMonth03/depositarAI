@@ -114,10 +114,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   overviewLoading: "Summarizing relevant datasets…",
   overviewWarning: "Can be wrong. Check the original data.",
   overviewNote: "Written by AI. It may be wrong. Check the sources.",
-  overviewExpand: "Full summary",
+  overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
   overviewRequest: "Generate AI summary",
-  whereToLook: "Where to look",
+  whereToLook: "Files that may have the answer",
   overviewRetry: "Try again",
   overviewRetryNow: "You can try the AI summary again now.",
   overviewRetrying: "Writing the AI summary again.",
@@ -216,7 +216,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   keywordSearchNotice:
     "Only the words you typed were compared. Some results may be missing.",
   partFailed: "Part of this search didn’t work.",
-  missingDataset: "Is a dataset missing here?",
+  missingDataset: "Email us about a missing dataset",
   missingDatasetSubject: "A dataset that the search doesn’t find",
   catalogVersion: (version: string) => `Catalog version: ${version}`,
   searchReference: (code: string) =>
@@ -267,7 +267,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "We couldn’t confirm that sharing stopped. Try again before searching.",
   turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,
   stoppedSent: "Stopped waiting. Your question may have reached the server.",
-  checkReply: "Check for results",
+  checkReply: "Check for a reply",
   stoppedUnsent: "Stopped waiting.",
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
@@ -476,7 +476,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   turnClarification: "Refine your search",
   turnReply: "Reply",
   followUpPlaceholder: "Ask a follow-up…",
-  firstColumnsQuestion: "Which columns does the first dataset have?",
+  firstColumnsQuestion: "e.g. Which columns does dataset 1 have?",
   editPreviousQuestion: "Edit previous question",
   editDraft: "Edit draft",
   searchPlaceholder: "What data are you looking for?",
@@ -490,7 +490,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   languageTarget: "中文",
   languageSwitch: "Switch to Chinese, 中文",
   languageLoadFailed: "Couldn’t load Chinese. Try again.",
-  siteDescription: `Explore ${site} datasets by asking a question and following up.`,
+  siteDescription: `Find public research datasets on ${site} with one sentence, and ask follow-up questions.`,
   cancel: "Cancel",
   close: "Close",
   accessChecking: "Checking access…",
@@ -499,7 +499,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   accessNotSent: "The question in the box wasn’t sent.",
   accessUnavailable:
     "The search service can’t be reached right now. Please try again later.",
-  accessRecheck: "Check again",
+  accessRecheck: "Try again",
   verifying: "Verifying your browser…",
   verificationDraftUnavailable:
     "We couldn’t save your search. Please enter it again after verification.",
@@ -512,6 +512,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   siteNotice: "Site announcement",
   noticeScheduled: "Scheduled maintenance",
   noticeDegraded: "Some features are off",
+  // On a phone, a longer name takes a line from the text beside it.
   noticeMore: "More",
   noticeLess: "Less",
   noticeDismiss: "Close announcement",

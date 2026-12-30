@@ -207,7 +207,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await previewFixture(page);
     await page.goto("/");
     await submit(page, descriptionQuery);
-    await expect(page.locator(".result-total")).toContainText("2 筆相關資料");
+    await expect(page.locator(".result-total")).toContainText("2 筆相關資料集");
     await page.getByRole("button", { name: "看更多", exact: true }).click();
     const toggles = page.getByRole("button", { name: /^詳細資料：/ });
     await expect(toggles).toHaveCount(5);
@@ -1083,7 +1083,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       await more.click();
       await expect(page.locator(".result-total").last()).toContainText(
-        "12 筆相關資料",
+        "12 筆相關資料集",
       );
       await expect(
         page.getByText("已載入更多結果", { exact: true }),
@@ -1170,7 +1170,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const results = page.locator(".results").last();
       await expect(overview(page).getByRole("link")).toHaveText(["[1]", "[2]"]);
       await expect(results.locator(".result-total")).toContainText(
-        "2 筆相關資料",
+        "2 筆相關資料集",
       );
       await expect(results.locator(".result-card:visible")).toHaveCount(2);
       await expect(

@@ -340,12 +340,12 @@ for (const stop of [true, false]) {
     if (stop) {
       await page.getByRole("button", { name: "停止等待" }).click();
       await expect(
-        page.getByRole("button", { name: "重新確認" }),
+        page.getByRole("button", { name: "再試一次" }),
       ).toBeEnabled();
       await page.clock.runFor(2000);
       await requests.expectStarted(1);
       expect(checks).toBe(1);
-      await page.getByRole("button", { name: "重新確認" }).click();
+      await page.getByRole("button", { name: "再試一次" }).click();
       await expect(box).toHaveValue("河川水質");
       await expect(
         page.getByRole("button", { name: "送出搜尋" }),

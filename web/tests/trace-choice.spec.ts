@@ -401,7 +401,7 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
     await expect(page.locator(".previous-results")).toHaveCount(1);
     await expect(
       page.getByRole("button", {
-        name: /^回到這次搜尋/,
+        name: /^回到這個搜尋/,
       }),
     ).toHaveCount(0);
     await composerReady(page);

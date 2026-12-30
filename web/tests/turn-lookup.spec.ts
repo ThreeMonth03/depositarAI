@@ -356,7 +356,7 @@ test("a visitor can stop a retry and still get the first answer", async ({
   await isHeld.promise;
   await page.getByRole("button", { name: "停止等待" }).click();
   await expect(activeAlert(page)).toContainText("已停止等待");
-  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  const check = page.getByRole("button", { name: "查看是否已有回覆" });
   await check.click();
   // The next retry asks for the lost question alone. No other was sent.
   await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
@@ -425,7 +425,7 @@ async function loadLatest(page: Page, version: number) {
   await expect(activeAlert(page)).toContainText("這次搜尋的內容已經變更");
   await page.getByRole("button", { name: "再試一次" }).click();
   await composerReady(page);
-  const back = page.getByRole("button", { name: "回到這次搜尋" });
+  const back = page.getByRole("button", { name: "回到這個搜尋" });
   await expect(back.first()).toBeVisible();
   await page.unroute("**/api/turn");
   const next = page.waitForRequest("**/api/turn");
@@ -517,13 +517,13 @@ test("a visitor can go back to the search whose answer got lost", async ({
   await reconnect(page, 625);
   await expect(activeAlert(page)).toContainText("無法確認網站是否已回覆");
   await expect(page.getByRole("textbox")).toBeEnabled();
-  await page.getByRole("button", { name: "查看搜尋結果" }).click();
+  await page.getByRole("button", { name: "查看是否已有回覆" }).click();
   const answers = page.locator(".message.assistant");
   await expect(answers).toHaveCount(3);
   await expect(answers.nth(1)).toContainText("先前的搜尋");
   await expect(answers.nth(2)).toContainText("網站沒有保留");
   await composerReady(page);
-  await answers.nth(1).getByRole("button", { name: "回到這次搜尋" }).click();
+  await answers.nth(1).getByRole("button", { name: "回到這個搜尋" }).click();
   await expect(answers).toHaveCount(4);
   await expect(answers.nth(3).locator(".results")).toBeVisible();
 });

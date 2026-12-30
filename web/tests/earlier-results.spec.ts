@@ -929,7 +929,7 @@ test("a stopped conflict loads the latest search with both drafts", async ({
   await advance(page).fill("More stations");
   await page.getByRole("button", { name: "Stop waiting" }).click();
   version = 3;
-  const check = page.getByRole("button", { name: "Check for results" });
+  const check = page.getByRole("button", { name: "Check for a reply" });
   await check.click();
   await expect(retry(page)).toBeVisible();
   await expect(check).toHaveCount(0);

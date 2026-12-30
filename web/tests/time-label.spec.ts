@@ -73,7 +73,7 @@ test("restore names and returns the period of the chosen search", async ({
   await ask(page, "改查2024年3月");
   await expect(retained(page)).toContainText("2024 年 3 月");
   const restore = page.getByRole("button", {
-    name: "回到這次搜尋（第 1 次）：河川水質 · 2024 年 · CSV",
+    name: "回到這個搜尋（第 1 次）：河川水質 · 2024 年 · CSV",
     exact: true,
   });
   const sent = page.waitForRequest("**/api/turn");
@@ -84,7 +84,7 @@ test("restore names and returns the period of the chosen search", async ({
   });
   await expect(retained(page)).toHaveText("目前保留：河川水質 · 2024 年 · CSV");
   await expect(page.locator(".restore-search").last()).toHaveAccessibleName(
-    "回到這次搜尋（第 2 次）：河川水質 · 2024 年 3 月 · CSV",
+    "回到這個搜尋（第 2 次）：河川水質 · 2024 年 3 月 · CSV",
   );
 });
 

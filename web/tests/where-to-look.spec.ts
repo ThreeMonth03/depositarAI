@@ -39,7 +39,7 @@ for (const [lang, first, other, followup, title, column, button] of [
     "What was the average water temperature in Taipei in 2020?",
     "Find bird surveys",
     "Calculate the average water temperature in 2021",
-    "Where to look",
+    "Files that may have the answer",
     "Column 20",
     "Generate AI summary",
   ],
@@ -48,7 +48,7 @@ for (const [lang, first, other, followup, title, column, button] of [
     "2020 年台北的平均水溫是多少？",
     "找鳥類調查資料",
     "幫我計算 2021 年的平均水溫",
-    "從這些檔案找起",
+    "可能含有答案的檔案",
     "第 20 欄",
     "產生 AI 摘要",
   ],
@@ -163,7 +163,7 @@ test("a file without a name still has words to click", async ({ page }) => {
   await page.goto("/?lang=en");
   await ask(page, "What was the average water temperature in Taipei?");
   const links = page
-    .getByRole("region", { name: "Where to look" })
+    .getByRole("region", { name: "Files that may have the answer" })
     .getByRole("link");
   await expect(links.first()).toHaveAccessibleName("View source file");
   await expect(links.nth(1)).toHaveAccessibleName("water-1.csv");
@@ -186,8 +186,8 @@ test("no matching header leaves only the manual summary offer", async ({
   await expect(
     page.getByRole("button", { name: "Generate AI summary" }),
   ).toBeVisible();
-  await expect(page.getByRole("region", { name: "Where to look" })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole("region", { name: "Files that may have the answer" }),
+  ).toHaveCount(0);
   await expect(page.locator(".result-card:visible")).toHaveCount(4);
 });

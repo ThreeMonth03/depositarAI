@@ -28,11 +28,11 @@ export const filters = {
   searchedAsText: (text: string) => `${text}（只作文字搜尋）`,
   lunarQuery: (text: string) => `農曆日期只作文字搜尋：${text}`,
   noConditionEvidence: (count: number) =>
-    `比對的 ${String(count)} 筆資料都缺少足夠資訊。`,
+    `比對的 ${String(count)} 筆資料集都缺少足夠的資訊。`,
   needConfirmation: (label: string) => `待確認：${label}。`,
   conditionReason: (label: string) => `原因：${label}。`,
-  conditionsNotConfirmed: "條件無法確認",
-  areaNotConfirmed: "無法確認是否涵蓋這個範圍",
+  conditionsNotConfirmed: "條件待確認的資料集",
+  areaNotConfirmed: "地區待確認的資料集",
   calendarDate: (value: string) => {
     const [year, month, day] = value.split("-");
     return `${year} 年${month ? ` ${String(Number(month))} 月` : ""}${day ? ` ${String(Number(day))} 日` : ""}`;
@@ -93,8 +93,7 @@ export const filters = {
   anyCoverage: "不限資料涵蓋時間",
   startYear: "起始年份",
   endYear: "結束年份",
-  anyStartYear: "不限起年",
-  anyEndYear: "不限迄年",
+  anyYear: "不限",
   includeFilter: "包含",
   excludeFilter: "排除",
   matchFormats: "符合方式",

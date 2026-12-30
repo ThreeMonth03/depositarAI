@@ -31,10 +31,10 @@ test("says that nothing fits closely and shows all that comes close", async ({
   await page.goto("/");
   await ask(page, "火星探測影像");
   await expect(results(page).locator(".result-total")).toContainText(
-    "沒有完全符合的，這 5 筆比較接近",
+    "沒有完全符合的資料集，以下 5 筆較為接近",
   );
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "搜尋已完成。沒有完全符合的，這 5 筆比較接近",
+    "搜尋已完成。沒有完全符合的資料集，以下 5 筆較為接近",
   );
   await expect(results(page).locator(".result-card")).toHaveCount(5);
   await expect(results(page).locator(".result-card:visible")).toHaveCount(5);
@@ -83,8 +83,8 @@ for (const [locale, intro, one, two] of [
   [
     "zh-TW",
     "搜尋已完成。",
-    "沒有完全符合的，這 1 筆比較接近",
-    "沒有完全符合的，這 2 筆比較接近",
+    "沒有完全符合的資料集，以下 1 筆較為接近",
+    "沒有完全符合的資料集，以下 2 筆較為接近",
   ],
 ] as const) {
   test(`a single uncertain card and two weak ones stay in view (${locale})`, async ({
@@ -132,7 +132,7 @@ test("collapses weaker results after the relevant ones and labels them when show
   await ask(page, "颱風路徑");
   await expect(lastAnswer(page).locator(".message-text")).toHaveCount(0);
   await expect(results(page).locator(".result-total")).toHaveText(
-    "2 筆相關資料",
+    "2 筆相關資料集",
   );
   const visible = results(page).locator(".result-card:visible");
   await expect(visible).toHaveCount(2);

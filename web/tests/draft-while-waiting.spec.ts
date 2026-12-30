@@ -180,7 +180,7 @@ const states: Record<string, State> = {
       await page.goto("/?lang=en");
     },
     says: `The search service can’t be reached right now. Please try again later. ${notSent}`,
-    button: "Check again",
+    button: "Try again",
     repair: (site) => (site.access = undefined),
     version: 0,
   },
@@ -190,7 +190,7 @@ const states: Record<string, State> = {
       await page.goto("/?lang=en");
     },
     says: `Please try again later. ${notSent}`,
-    button: "Check again",
+    button: "Try again",
     repair: (site) => (site.access = undefined),
     version: 0,
   },
@@ -247,7 +247,7 @@ const states: Record<string, State> = {
     },
     says: `We don’t know whether your previous question was answered. ${notSent}`,
     asks: "answer",
-    button: "Check for results",
+    button: "Check for a reply",
     repair(site) {
       site.lookUp = (route) => sendAnswer(route, 1);
       site.turn = undefined;
@@ -744,7 +744,7 @@ test("on a phone, a long question doesn’t cover the notice, and nothing moves 
     await box.press("Enter");
     await expect(line).toContainText(notSent);
     await expect(line).toBeInViewport({ ratio: 1 });
-    const check = page.getByRole("button", { name: "Check for results" });
+    const check = page.getByRole("button", { name: "Check for a reply" });
     await expect(check).toBeEnabled();
     await expectAboveBox(page, check);
     await expectAboveBox(page, keepQuestion(page));

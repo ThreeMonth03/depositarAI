@@ -1,7 +1,7 @@
 import type { datasets as chinese } from "../locale-zh-tw/datasets";
 
 export const datasets: typeof chinese = {
-  csvExcerpt: "CSV field preview",
+  csvExcerpt: "CSV column preview",
   fileExcerpt: "Excerpt",
   wholeExcerpt: "Show the whole excerpt",
   sourceField: {

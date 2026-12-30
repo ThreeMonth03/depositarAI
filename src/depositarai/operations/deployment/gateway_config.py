@@ -124,8 +124,9 @@ def _english(filters: dict[str, str], page: Mapping[str, Any]):
     filters['<span lang="zh-TW">前往原始的資料集目錄</span>'] = ""
     filters["<p>這個網站需要 JavaScript，請在瀏覽器開啟後重新載入。</p>"] = ""
     site = page["name"]["en"]
-    filters["從一句話開始，透過搜尋與追問探索資料集。"] = html_value(
-        f"Explore {site} datasets by asking a question and following up."
+    filters["用一句話尋找公開的研究資料集，也可以接著提問。"] = html_value(
+        f"Find public research datasets on {site} with one sentence, "
+        "and ask follow-up questions."
     )
 
 
@@ -174,7 +175,7 @@ def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
             f"Contact: {page['contact']}" if page["contact"] else ""
         )
     if description := page.get("description"):
-        old = "從一句話開始，透過搜尋與追問探索資料集。"
+        old = "用一句話尋找公開的研究資料集，也可以接著提問。"
         filters[old] = html_value(
             description["en" if language == "en" else "zh"]
         )

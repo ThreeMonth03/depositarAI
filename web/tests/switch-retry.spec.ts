@@ -869,7 +869,7 @@ test("a stopped search shows its answer later and empties the box", async ({
   });
   await sent.promise;
   await page.getByRole("button", { name: "停止等待" }).click();
-  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  const check = page.getByRole("button", { name: "查看是否已有回覆" });
   await expect(input(page)).toHaveValue("氣候資料");
   release.resolve();
   await committed.promise;
@@ -896,7 +896,7 @@ test("a stopped conflict without history offers the latest search", async ({
   });
   await posted.promise;
   await page.getByRole("button", { name: "停止等待" }).click();
-  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  const check = page.getByRole("button", { name: "查看是否已有回覆" });
   await check.click();
   await expect(check).toHaveCount(0);
   await expect(page.getByRole("button", { name: "再試一次" })).toBeVisible();
@@ -937,7 +937,7 @@ for (const outcome of outcomes) {
     await post.promise;
     await input(page).fill("只看去年");
     await page.getByRole("button", { name: "停止等待" }).click();
-    const check = page.getByRole("button", { name: "查看搜尋結果" });
+    const check = page.getByRole("button", { name: "查看是否已有回覆" });
     await expect(check).toBeEnabled();
     expect(exchanges).toHaveLength(1);
     await check.click();

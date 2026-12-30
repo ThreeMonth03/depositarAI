@@ -372,7 +372,7 @@ function YearEditor({ state, tools, props }: PickerProps) {
             disabled={disabled}
             onChange={(event) => setStart(event.target.value)}
           >
-            <option value="">{m.anyStartYear}</option>
+            <option value="">{m.anyYear}</option>
             {options(first, (bound) => ordered(bound, end))}
           </select>
         </label>
@@ -383,7 +383,7 @@ function YearEditor({ state, tools, props }: PickerProps) {
             disabled={disabled}
             onChange={(event) => setEnd(event.target.value)}
           >
-            <option value="">{m.anyEndYear}</option>
+            <option value="">{m.anyYear}</option>
             {options(last, (bound) => ordered(start, bound))}
           </select>
         </label>
