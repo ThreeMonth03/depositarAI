@@ -88,7 +88,8 @@ def _relevance_summary(reports: Sequence[Mapping[str, Any]]):
             row["review_status"] == "complete" for row in metrics
         ),
         "replay_available_turn_count": sum(
-            row["reranker_replay"]["status"] == "available" for row in metrics
+            row.get("reranker_replay", {}).get("status") == "available"
+            for row in metrics
         ),
         **{
             key: sum(row.get(key) or 0 for row in metrics)

@@ -2,8 +2,9 @@
 
 import pytest
 
+from depositarai.quality import evaluator
 from depositarai.quality.relevance import shown_cards
-from tests.quality.fixtures import ReviewFixture
+from tests.quality.fixtures import ReviewFixture, capture, non_search, turn
 from tests.support.dataset_fixtures import (
     IDS,
 )
@@ -181,6 +182,39 @@ class RelevanceQualityTests(ReviewFixture):
             _, row = self.evaluate_turn(value)
             self.assertEqual(wrong, row["relevance"]["false_positive_count"])
             self.assertEqual(0, row["relevance"]["false_negative_count"])
+
+    def test_a_review_counts_without_a_relevance_case(self):
+        value, _ = self.assessed_turn(
+            "land-use-shp-zoning", ["irrelevant", "relevant"], 1
+        )
+        del value["expected"]["relevance_case"]
+        report, row = self.evaluate_turn(value)
+        self.assertEqual(["relevance_label_mismatch"], row["issues"])
+        summary = report["relevance_summary"]
+        self.assertEqual(2, summary["judged_count"])
+        self.assertEqual(1, summary["false_positive_count"])
+        self.assertEqual(1, summary["false_negative_count"])
+
+    def test_a_review_of_no_cards_changes_nothing(self):
+        refused = non_search("rejected", "off_topic")
+        failed, empty = turn(None), turn(None)
+        failed["response"].pop("result")
+        search = empty["response"]["result"]["search"]
+        search.update(cards=[], candidate_count=0)
+        search["condition_counts"]["not_checked"] = 0
+        empty["source_metadata"] = {}
+        for value, status in (
+            (refused, "passed"),
+            (failed, "failed"),
+            (empty, "passed"),
+        ):
+            before = evaluator.evaluate(capture(value))
+            self.assertEqual(status, before["status"])
+            value["relevance_review"] = {
+                "catalog_manifest_sha256": "b" * 64,
+                "judgments": {},
+            }
+            self.assertEqual(before, evaluator.evaluate(capture(value)))
 
     def test_a_bad_field_is_an_issue_of_its_turn(self):
         for owner, field, bad in (

@@ -42,6 +42,8 @@ def _replay_status(
         missing = _replay_input_issues(
             replay, identifiers, report, bundle, stages=stages
         )
+    if missing:
+        report["issues"].append("reranker_replay_not_measured")
     return {
         "status": "not_measured" if missing else "available",
         "missing": missing,
@@ -223,17 +225,24 @@ def evaluate_replay_and_relevance(
         for card in cards
     ]
     identifiers = [key if type(key) is str else None for key in identifiers]
+    about: dict[str, Any] = {}
     if case is None:
         _record_replay_coverage(search, report, identifiers, reply)
-        return
+        # Without a checked card, a review has nothing to score.
+        if turn.get("relevance_review") is None or not report["cards"]:
+            return
+    else:
+        replay = _replay_status(
+            search, report, identifiers, bundle, stages=reply.get("stages")
+        )
+        about = {"category": case["category"], "reranker_replay": replay}
     judgments = review_judgments(turn, report.get("catalog_manifest_sha256"))
-    replay = _replay_status(
-        search, report, identifiers, bundle, stages=reply.get("stages")
-    )
     shown = _shown(result, identifiers, report["issues"])
-    _record_relevance(
-        report, case, replay, identifiers, judgments or {}, shown
-    )
+    _record_relevance(report, about, identifiers, judgments or {}, shown)
+    if case is not None and "top_five" in case:
+        report["issues"].extend(
+            _top_five_issues(case["top_five"], report["relevance"]["top5"])
+        )
 
 
 def _record_replay_coverage(
@@ -269,16 +278,13 @@ def _record_replay_coverage(
 
 def _record_relevance(
     report: dict[str, Any],
-    case: Mapping[str, Any],
-    replay: Mapping[str, Any],
+    about: Mapping[str, Any],
     identifiers: Sequence[str | None],
     judgments: Mapping[str, str],
     shown: ShownCards | None,
 ):
     metrics = _relevance_counts(identifiers, judgments, shown)
     issues = report["issues"]
-    if replay["status"] == "not_measured":
-        issues.append("reranker_replay_not_measured")
     if not metrics["judged_count"]:
         issues.append("relevance_labels_not_measured")
     reviewed = (
@@ -290,16 +296,13 @@ def _record_relevance(
         issues.append("relevance_review_incomplete")
     if metrics["false_negative_count"] or metrics["false_positive_count"]:
         issues.append("relevance_label_mismatch")
-    if "top_five" in case:
-        issues.extend(_top_five_issues(case["top_five"], metrics["top5"]))
     report["relevance"] = {
-        "category": case["category"],
+        **about,
         "review_status": "complete" if reviewed else "incomplete",
         **metrics,
         "condition_counts": _relevance_conditions(
             report["cards"], len(identifiers)
         ),
-        "reranker_replay": replay,
     }
 
 

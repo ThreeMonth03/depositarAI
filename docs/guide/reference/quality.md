@@ -182,12 +182,13 @@ for data at all.
 
 If models judged and no person did, say so wherever you show the numbers.
 
-The report of a shared search also takes judgments, as `relevance_review` in the
-capture. It then counts relevant cards that the page would hide
-(`false_negative_count`), and others that it would show as strong
-(`false_positive_count`). A copy of a relevant card isn't hidden. The record of a
-shared search doesn't say which cards were folded as copies, so the reports count
-them as shown. It also leaves out `comparison_visible_count`.
+The report of one capture also takes judgments, as `relevance_review` of a message. It then counts
+relevant cards that the page would hide (`false_negative_count`), and others that it would show as
+strong (`false_positive_count`). The page shows one card for all copies. If that card is relevant, its
+relevant copies don't count as hidden. If a card has no judgment, the report is `incomplete`.
+
+The record of a shared search doesn't say which cards were folded as copies, so the reports count them
+as shown. It also leaves out `comparison_visible_count`.
 
 ## How we decide on a change
 
