@@ -262,7 +262,8 @@ class _Replay:
         }
         if isinstance(decision, Question):
             return {**row, "kind": "record_question", "record": decision.rank}
-        if isinstance(decision, NoPlan):
+        # Some edits go on without the planner, which then decided nothing.
+        if isinstance(decision, NoPlan) or context.failure_codes:
             return {**row, "kind": "unavailable"}
         if not isinstance(decision, PlannerDecision):
             return {**row, "kind": "unsafe"}

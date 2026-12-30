@@ -79,6 +79,8 @@ def score(row: dict[str, Any], expected: Expected):
     calls = row["calls"]
     checks = {
         "timeout": all(call["status"] != "timeout" for call in calls),
+        "failed": row["kind"] != "unavailable"
+        and all(call["status"] != "failed" for call in calls),
         "action": row["kind"] == expected.kind,
         "count_scope": (
             SearchState.model_validate(scope) if scope is not None else None

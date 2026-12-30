@@ -126,8 +126,8 @@ class Planner:
         if isinstance(reply, BaseException):
             raise reply
         return {
-            "status": "ok",
-            "visible_output": model_reply(reply, schema),
+            "status": "incomplete" if reply is None else "ok",
+            "visible_output": model_reply(reply or {}, schema),
             "model_http_ms": 3,
         }
 
@@ -190,6 +190,24 @@ def test_bad_planner_loses_winter_and_guesses_a_record(tmp_path, capsys):
     assert rows[4]["request"]["failures"] == ["filters", "notices"]
     assert rows[9]["change"]["failures"] == ["record"]
     assert rows[-1]["groups_passed"] == 33
+
+
+@pytest.mark.parametrize(
+    ("replies", "usable"),
+    [
+        ([ValueError("model HTTP failure")], False),
+        ([None, None], False),
+        ([{}, {}], False),
+        ([None, {"kind": "refine", "roles": {"1": "include"}}], True),
+    ],
+)
+def test_a_trial_needs_a_usable_reply_of_the_planner(replies, usable):
+    """The program can make this edit without the planner."""
+    trial = groups()["zh-TW"][2].trials[0]
+    row = replay(Planner(replies), trial.turn, production=True)
+    failures = planner_trials.score(row, trial.expected).failures
+    assert ("failed" in failures) is not usable
+    assert usable is (not failures)
 
 
 def test_a_count_with_a_missing_filter_fails_even_if_the_page_stays():
