@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from dataclasses import replace
 
 import pytest
 
@@ -93,6 +94,25 @@ def test_an_extra_cannot_restore_a_deleted_file(tmp_path):
     assert rows(output, "SELECT file_count FROM datasets") == [(0,)]
     assert rows(output, "SELECT id FROM files") == []
     assert rows(output, "SELECT text FROM file_contents") == []
+
+
+def test_an_extra_cannot_refill_a_missing_mapped_field(tmp_path, monkeypatch):
+    site = replace(export.SITE, fields={"notes": "extras.abstract"})
+    monkeypatch.setattr(export, "SITE", site)
+    record = site.translate(
+        package(
+            1,
+            extras=[
+                {"key": "notes", "value": "Old description"},
+                {"key": "theme", "value": "Water"},
+            ],
+        )
+    )
+    output = write(tmp_path, record)
+    assert rows(
+        output,
+        "SELECT description, json_extract(raw, '$.theme') FROM datasets",
+    ) == [("", "Water")]
 
 
 ODD_VALUES = [None, {"en": "Water"}, ["x"], 7, 10**30, True, "\ud800"]

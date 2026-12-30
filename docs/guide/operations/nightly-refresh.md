@@ -697,4 +697,5 @@ contents of files:
 PYTHONPATH=src python3.13 -m depositarai.catalog.export records.jsonl --site https://ckan.example.org
 ```
 
-In such a file, the program compares only the declared dates and formats.
+In such a file, the program compares only the declared dates and formats. For your own site, take the
+file of the refresh, because this command doesn't know the `site.fields` of your settings.
