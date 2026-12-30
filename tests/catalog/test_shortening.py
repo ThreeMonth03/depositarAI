@@ -21,6 +21,13 @@ from depositarai.catalog.shortening import cut_text
         ("詳見[Map](https://example.test/rain)", 6, "詳見"),
         ("[121.5,25.0],[121.6,25.1]", 18, "[121.5,25.0]"),
         ("https://example.test/rain", 23, "https://example.test/"),
+        # A number keeps its groups, also with wide digits.
+        ("共１２．５公尺", 4, "共"),
+        ("共１２，３４５筆", 3, "共"),
+        ("共１２，３４５筆", 4, "共"),
+        ("共12，345筆", 4, "共"),
+        ("rain,12,345 rows", 8, "rain"),
+        ("12,345 rows", 3, "12,"),
         # A single word has nothing before it.
         ("Riverbank", 5, "River"),
         (" Riverbank", 6, " River"),

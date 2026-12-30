@@ -9,6 +9,10 @@ _GOES_ON = re.compile(f"[{_JOINED}]")
 _BEFORE = re.compile(f".*[^{_JOINED}]", re.DOTALL)
 # The same within a text without blanks, such as a list of coordinates.
 _BEFORE_PART = re.compile(r".*\w[^\w.-]", re.DOTALL)
+# The rest of a number, which can have a sign between its digits, also a wide
+# one, and the text before such a number.
+_SAME_NUMBER = re.compile(r"(?<=\d)[.,．，]?\d|(?<=\d[.,．，])\d")
+_BEFORE_NUMBER = re.compile(r".*[^\d.,．，]", re.DOTALL)
 
 
 def cut_text(text: str, length: int) -> str:
@@ -21,5 +25,8 @@ def cut_text(text: str, length: int) -> str:
     start = text[:length]
     if _GOES_ON.match(text, length):
         before = _BEFORE.match(start) or _BEFORE_PART.match(start)
+        start = before[0] if before else start
+    if _SAME_NUMBER.match(text, len(start)):
+        before = _BEFORE_NUMBER.match(start)
         start = before[0] if before else start
     return start.rstrip() or text[:length]
