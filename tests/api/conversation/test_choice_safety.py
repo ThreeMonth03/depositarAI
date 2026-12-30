@@ -77,6 +77,7 @@ def test_the_table_makes_only_the_known_statements():
         "common",
         "unknown_if_missing",
         "value_labels",
+        "catalog_labels",
         "on_card",
         "ask_publisher",
         "gaps",

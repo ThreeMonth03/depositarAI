@@ -382,6 +382,15 @@ export function unknownLabel(fields: ConditionField[]): string {
   return names.length > 0 ? m.checkConditions(names) : m.someConditionsUnknown;
 }
 
+/** The years in file names that lie within the period of the filter. */
+export function yearsInFilter(card: Card, applied: AppliedConditions) {
+  const { start, end } = applied?.time ?? {};
+  const first = Number(start?.slice(0, 4) ?? 0);
+  const last = Number(end?.slice(0, 4) ?? 9999);
+  const years = card.presentation?.filename_years ?? [];
+  return years.filter((year) => first <= year && year <= last);
+}
+
 /** The years that only file names give, beside a period without them. */
 function yearsOutsidePeriod(card: Card) {
   const years = card.presentation?.filename_years;

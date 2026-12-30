@@ -57,7 +57,7 @@ def test_message_describes_the_search_in_words():
 @pytest.mark.parametrize("choice", CHOICES, ids=lambda one: one.name)
 def test_the_planner_sees_a_filter_but_no_words_of_the_catalog(choice):
     """Only a value that the table of the conditions names is sent."""
-    title = "We measure rivers. 我們每天測量河水。"
+    title = next(iter(choice.catalog_labels), "We measure rivers. 測量河水。")
     named = [*choice.value_labels][:1]
     label = f"dataset {choice.label.en.lower()}"
     for group, sent in (

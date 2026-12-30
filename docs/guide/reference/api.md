@@ -279,6 +279,8 @@ filters. They aren't on the cards, because the filter still leaves them out.
   the stated period. These years are unconfirmed. Without a stated period the
   card can list other file years too.
 - `snippet_truncated: true` marks an excerpt cut by the server.
+- `excerpt` in `resource_context` is the start of a PDF. It has `...` in place of a contact, and
+  at its end if the catalog doesn't keep the rest.
 - `licence` is `{"id": "cc-by"}` for a licence that [choices.py] names, `{"text": "…"}` with
   the words of the publisher for another one, and `null` if the catalog has none.
 - `time_relation` describes a confirmed overlap when the dates allow it.

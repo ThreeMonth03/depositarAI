@@ -55,6 +55,8 @@ class Choice:
     unknown_if_missing: bool = False
     # The names of values that the page doesn't show as they are.
     value_labels: Mapping[str, Text] = field(default_factory=dict)
+    # More of these names. The planner isn't told such a value of a filter.
+    catalog_labels: Mapping[str, Text] = field(default_factory=dict)
     # What a result says if it has this value. For other values, it is silent.
     on_card: Mapping[str, Text] = field(default_factory=dict)
     # Then the result also links to the page of the publisher.
@@ -76,6 +78,11 @@ class Choice:
     # What a question can do with a value. A notice names the rest, which the
     # visitor can still choose from the list on the page.
     from_question: tuple[str, ...] = ("include", "exclude")
+
+    @property
+    def all_labels(self) -> dict[str, Text]:
+        """Name the values as people read them."""
+        return {**self.value_labels, **self.catalog_labels}
 
     def declared_labels(self, source: Mapping[str, Any]) -> set[str]:
         """Keep only labels the source actually published as plain text."""
@@ -134,9 +141,33 @@ _FILE_ACCESS_LABELS = {
     "none": Text("沒有提供檔案", "No files provided"),
 }
 
+# The codes of depositar. Another site shows its own words.
+_DATA_TYPE_LABELS = {
+    "archive": Text("壓縮檔", "Archive"),
+    "code": Text("程式碼", "Code"),
+    "config": Text("設定檔", "Configuration"),
+    "database": Text("資料庫", "Database"),
+    "doc": Text("文件", "Document"),
+    "graphic": Text("圖形", "Graphic"),
+    "image": Text("影像", "Image"),
+    "multimedia": Text("多媒體", "Multimedia"),
+    "network": Text("網路資料", "Network data"),
+    "other": Text("其他", "Other"),
+    "raw": Text("原始資料", "Raw data"),
+    "science": Text("科學資料", "Scientific data"),
+    "software": Text("軟體", "Software"),
+    "structured": Text("結構化資料", "Structured data"),
+    "text": Text("文字", "Text"),
+}
+
 CHOICES = (
     Choice("publisher", Text("發布者", "Publisher"), "organization.title"),
-    Choice("data_type", Text("資料類型", "Data type"), "data_type"),
+    Choice(
+        "data_type",
+        Text("資料類型", "Data type"),
+        "data_type",
+        catalog_labels=_DATA_TYPE_LABELS,
+    ),
     Choice(
         "language",
         Text("語言", "Language"),
@@ -152,6 +183,14 @@ CHOICES = (
             "nan": Text("閩南語", "Southern Min"),
             "nut": Text("儂語", "Nung"),
             "lha": Text("拉哈語", "Laha"),
+        },
+        catalog_labels={
+            "deu": Text("德文", "German"),
+            "ind": Text("印尼文", "Indonesian"),
+            "jpn": Text("日文", "Japanese"),
+            "nld": Text("荷蘭文", "Dutch"),
+            "spa": Text("西班牙文", "Spanish"),
+            "vie": Text("越南文", "Vietnamese"),
         },
     ),
     Choice(

@@ -10,7 +10,23 @@ export default {
     },
     "valueLabels": {
       "publisher": {},
-      "data_type": {},
+      "data_type": {
+        "archive": "壓縮檔",
+        "code": "程式碼",
+        "config": "設定檔",
+        "database": "資料庫",
+        "doc": "文件",
+        "graphic": "圖形",
+        "image": "影像",
+        "multimedia": "多媒體",
+        "network": "網路資料",
+        "other": "其他",
+        "raw": "原始資料",
+        "science": "科學資料",
+        "software": "軟體",
+        "structured": "結構化資料",
+        "text": "文字"
+      },
       "language": {
         "zho": "中文",
         "eng": "英文",
@@ -18,7 +34,13 @@ export default {
         "cmn": "華語",
         "nan": "閩南語",
         "nut": "儂語",
-        "lha": "拉哈語"
+        "lha": "拉哈語",
+        "deu": "德文",
+        "ind": "印尼文",
+        "jpn": "日文",
+        "nld": "荷蘭文",
+        "spa": "西班牙文",
+        "vie": "越南文"
       },
       "licence": {
         "open": "開放（可商用）",
@@ -63,7 +85,23 @@ export default {
     },
     "valueLabels": {
       "publisher": {},
-      "data_type": {},
+      "data_type": {
+        "archive": "Archive",
+        "code": "Code",
+        "config": "Configuration",
+        "database": "Database",
+        "doc": "Document",
+        "graphic": "Graphic",
+        "image": "Image",
+        "multimedia": "Multimedia",
+        "network": "Network data",
+        "other": "Other",
+        "raw": "Raw data",
+        "science": "Scientific data",
+        "software": "Software",
+        "structured": "Structured data",
+        "text": "Text"
+      },
       "language": {
         "zho": "Chinese",
         "eng": "English",
@@ -71,7 +109,13 @@ export default {
         "cmn": "Mandarin",
         "nan": "Southern Min",
         "nut": "Nung",
-        "lha": "Laha"
+        "lha": "Laha",
+        "deu": "German",
+        "ind": "Indonesian",
+        "jpn": "Japanese",
+        "nld": "Dutch",
+        "spa": "Spanish",
+        "vie": "Vietnamese"
       },
       "licence": {
         "open": "Open (commercial use allowed)",

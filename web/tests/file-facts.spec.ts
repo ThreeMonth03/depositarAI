@@ -2,7 +2,7 @@ import type { Locator } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
-import { addedFormat, otherYears } from "../src/card-facts";
+import { addedFormat, otherYears, quotedFiles } from "../src/card-facts";
 import { layoutNote } from "../src/csv-preview-text";
 import type {
   CsvLayout,
@@ -100,6 +100,94 @@ test("years in file names only stand beside a period that lacks them", () => {
         presentation: { filename_years },
       }),
     ).toEqual(shown);
+});
+
+test("a card names the file of an excerpt only if the text is the same", () => {
+  const text = "Rainfall 12 mm.";
+  for (const [excerpt, same] of [
+    [text, true],
+    ["Rainfall  12\u3000mm.\uf0b7", true],
+    ["Rainfall 1.2 mm.", false],
+    ["Rainfall 12 mm", false],
+    ["Rainfall -12 mm.", false],
+    ["", false],
+  ] as const) {
+    const file = { ...csv, format: "PDF" as const, columns: [], excerpt };
+    const found = quotedFiles({
+      ...sampleCards(1)[0],
+      presentation: { summary: { source: "archived_extract", text } },
+      resource_context: [file],
+    });
+    expect(found, excerpt).toEqual(same ? [file] : []);
+  }
+});
+
+test("an excerpt in place of the description stands only there", async ({
+  page,
+}) => {
+  const pdf = (name: string, number: string, excerpt: string) => ({
+    ...csv,
+    name,
+    resource_id: id.replaceAll("1", number),
+    url: csv.url.replaceAll("1", number),
+    format: "PDF" as const,
+    columns: [],
+    excerpt,
+  });
+  const long = "Water samples of 12 rivers. ".repeat(11) + "Phone...";
+  const other = long.replace("12", "1.2");
+  const card: Card = {
+    ...sampleCards(1)[0],
+    snippet: "",
+    presentation: { summary: { source: "archived_extract", text: long } },
+    resource_context: [
+      pdf("other.pdf", "2", other),
+      // The copy has one blank here, and no sign.
+      pdf("report.pdf", "3", long.replace("Phone", " \uf0b7Phone")),
+      pdf("the same.pdf", "4", long),
+    ],
+  };
+  await fixture(page, (route) =>
+    reply(route, results({ cards: [card], relevant_count: 1 })),
+  );
+  await page.route("**/api/overview", (route) =>
+    sendOverview(route, {
+      version: 1,
+      overview: {
+        status: "ok",
+        sentences: [
+          {
+            text: "Samples.",
+            sources: [1],
+            field: "excerpt" as const,
+            resource_id: id.replaceAll("1", "4"),
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/?lang=en");
+  await search(page);
+  const shown = page.locator(".result-card");
+  const text = shown.locator(".card-text p");
+  await expect(text).toHaveText(`From report.pdf: ${long}`);
+  await expect(text).not.toHaveAttribute("data-source-field");
+
+  // The closed card cuts the text, so the citation opens it and marks it.
+  await page.locator(".overview-cite").click();
+  await expect(shown.locator(":scope > .card-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(shown.locator("[data-source-field]")).toHaveText(
+    `From report.pdf: ${long}`,
+  );
+  await expect(text).toBeInViewport();
+  await expect(shown.locator(".resource-context")).toHaveText([
+    `other.pdfExcerpt: ${other}Show the whole excerpt▾`,
+    "report.pdf",
+    "the same.pdf",
+  ]);
 });
 
 test("a long excerpt shows three lines, and a cited one all of them", async ({

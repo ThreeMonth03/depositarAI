@@ -18,6 +18,7 @@ import {
   lacksFiles,
   otherYears,
   processingSteps,
+  quotedFiles,
 } from "./card-facts";
 import { CsvPreview } from "./csv-preview";
 import { getLocale, useMessages } from "./locale";
@@ -73,28 +74,20 @@ function AreaFact({
   );
 }
 
-// The catalog stores at most 320 Unicode code points of PDF text.
-function fileExcerpt(text: string) {
-  if (Array.from(text).length !== 320 || /(?:…|\.\.\.)\s*$/.test(text))
-    return text;
-  return text.replace(/(?<=\s)[a-zA-Z0-9]{1,32}$/, "").trimEnd() + "…";
-}
-
-function FilePreview({
-  file,
-  descriptions,
-}: {
-  file: ResourceContext;
-  descriptions: NonNullable<Card["presentation"]>["file_descriptions"];
-}) {
+function FilePreview({ file, card }: { file: ResourceContext; card: Card }) {
   const m = useMessages();
   const column = useSourceField("column", file.resource_id);
   const excerpt = useSourceField("excerpt", file.resource_id);
-  return file.format === "CSV" ? (
-    <CsvPreview file={file} descriptions={descriptions} source={column} />
-  ) : (
+  const descriptions = card.presentation?.file_descriptions;
+  if (file.format === "CSV")
+    return (
+      <CsvPreview file={file} descriptions={descriptions} source={column} />
+    );
+  // Its excerpt already stands at the top of the card.
+  if (quotedFiles(card).includes(file)) return null;
+  return (
     <ShortText lines={3} button={m.wholeExcerpt} source={excerpt}>
-      {m.labelled(m.fileExcerpt, fileExcerpt(file.excerpt))}
+      {m.labelled(m.fileExcerpt, file.excerpt)}
     </ShortText>
   );
 }
@@ -121,12 +114,7 @@ function CardFile({
         />
         {format && <span className="file-format">{format}</span>}
       </div>
-      {preview && (
-        <FilePreview
-          file={preview}
-          descriptions={card.presentation?.file_descriptions}
-        />
-      )}
+      {preview && <FilePreview file={preview} card={card} />}
     </div>
   );
 }

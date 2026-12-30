@@ -143,6 +143,7 @@ export const datasets: typeof chinese = {
     resource_description: "From the resource description: ",
     archived_extract: "From file contents: ",
   },
+  quotedFrom: (name) => `From ${name}: `,
   namesOfFiles: "Files: ",
   fromFile: (name) => `About ${name}: `,
 };

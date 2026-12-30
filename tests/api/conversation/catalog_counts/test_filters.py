@@ -99,6 +99,29 @@ class CatalogQuestions(CatalogCase):
                 reply = self.ask(query, roles={"1": "include"})
                 self.assertIn(expected, answer(reply))
 
+    def test_a_count_names_a_language_and_a_data_type_as_a_card_does(self):
+        self._titles(["water"] * 5)
+        for row in self.rows:
+            row.update(language=["jpn"], data_type=["doc"])
+        state = SearchState(
+            topic="water",
+            language={"include": ["jpn"]},
+            data_type={"include": ["doc"], "exclude": ["Survey"]},
+        )
+        for query, shown in (
+            (
+                "其中有幾筆 CSV？",
+                "資料類型 文件，資料類型不含 Survey，語言 日文",
+            ),
+            (
+                "How many of these have CSV?",
+                "Data type Document, Data type not Survey, Language Japanese",
+            ),
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, roles={"1": "include"}, state=state)
+                self.assertIn(shown, answer(reply))
+
     def test_dataset_classifiers_do_not_become_a_subject(self):
         for query in (
             "有幾個資料集是CSV？",

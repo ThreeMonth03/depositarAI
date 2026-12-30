@@ -95,6 +95,7 @@ none of them needs a change. The other fields of an entry are optional:
 | `source` | The field in CKAN. If it is empty, only the step gives a value. |
 | `common` | The button is always in the row. All others are behind **More**, until a search uses them. |
 | `value_labels` | What people read in place of a value |
+| `catalog_labels` | The same, for values that the answer model isn't told if a filter has them |
 | `on_card` | What a result says if it has this value, such as "No files provided." |
 | `ask_publisher` | For these values, the result also has a link to the page of the publisher. |
 | `words` | What people write for a value. The answer model still decides whether a search should include it. |

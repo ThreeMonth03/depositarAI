@@ -593,9 +593,8 @@ def _group_basis(
     choice: Choice | None = None,
 ):
     def display(value: str):
-        if choice and value in choice.value_labels:
-            return choice.value_labels[value][lang]
-        return value
+        name = choice.all_labels.get(value) if choice else None
+        return name[lang] if name else value
 
     joiner = (" 和 ", " and ")[lang] if group.mode == "all" else " / "
     included = joiner.join(map(display, group.include))

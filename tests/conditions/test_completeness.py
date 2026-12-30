@@ -129,11 +129,17 @@ CASES = {
         "stated",
         "Rain " + "a" * 111 + "…",
     ),
-    "punctuation": (
-        {"notes": "Rain " + "a" * 115 + "."},
+    "number in Chinese": (
+        {"notes": "水" * 58 + "123.4567公尺"},
         "notes",
         "stated",
-        "Rain " + "a" * 115 + "…",
+        "水" * 58 + "…",
+    ),
+    "link": (
+        {"notes": "水" * 50 + "[Map](https://example.test/river)"},
+        "notes",
+        "stated",
+        "水" * 50 + "…",
     ),
     "space before punctuation": (
         {"notes": "a" * 119 + " !"},
@@ -375,6 +381,15 @@ CASES = {
         "stated",
         "mist, rain, snow, wind",
     ),
+    "keyword shared with tags": (
+        {
+            "tags": [{"name": "rain"}, {"name": "mist"}],
+            "keywords": ["rain", "snow", "wind"],
+        },
+        "tags",
+        "stated",
+        "mist, rain, snow, wind",
+    ),
     "five": (
         {"keywords": ["rain", "mist", "wind", "snow", "hail"]},
         "tags",
@@ -399,6 +414,12 @@ CASES = {
         "read",
         "Chinese",
         "text",
+    ),
+    "languages of the table": (
+        {"language": ["jpn", "nld", "ind", "vie", "deu", "spa"]},
+        "language",
+        "stated",
+        "German, Indonesian, Japanese, Dutch and 2 more",
     ),
     "unknown language": (
         {"language": ["tlh"]},
@@ -523,6 +544,8 @@ def test_points_and_what_is_missing(checks):
     assert checks["wrong date"]["score"] == 0
     assert "time" in checks["wrong date"]["missing"]
     assert checks["period"]["items"]["time"].words.zh == "2021-02 到 2023-05"
+    languages = checks["languages of the table"]["items"]["language"]
+    assert languages.words.zh == "德文、印尼文、日文、荷蘭文等 6 個"
 
 
 def test_the_second_file_can_give_a_place(catalog):

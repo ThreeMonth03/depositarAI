@@ -21,6 +21,7 @@ from depositarai.catalog.resources import (
     is_dataset_url,
     publisher_url,
 )
+from depositarai.catalog.shortening import cut_text
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.conditions.predicates import condition_fields
 from depositarai.serialization import mutable_json
@@ -34,7 +35,12 @@ from .card_fields import (
     validate_temporal_coverage,
 )
 from .card_presentation import card_presentation
-from .card_text import add_row_descriptions, first_format_match, link_labels
+from .card_text import (
+    add_row_descriptions,
+    first_format_match,
+    link_labels,
+    shown_excerpt,
+)
 from .file_years import card_time, period_links
 
 if TYPE_CHECKING:
@@ -305,10 +311,8 @@ def card_snippet(notes: str, title: str = "") -> dict[str, str | bool]:
         if title and text.rstrip(".。") == title.rstrip(".。"):
             text = ""
         return {"snippet": text}
-    cut = text[: MAX_SNIPPET_CHARS - 1]
-    if re.fullmatch(r"[^\W_]{2}", text[len(cut) - 1 : len(cut) + 1]):
-        cut = re.sub(r"(?<=\s)[^\W_]{1,32}$", "", cut)
-    return {"snippet": cut.rstrip() + "…", "snippet_truncated": True}
+    cut = cut_text(text, MAX_SNIPPET_CHARS - 1)
+    return {"snippet": cut + "…", "snippet_truncated": True}
 
 
 def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
@@ -327,6 +331,8 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         **_inferred_language(row),
         "resource_context": card_resources(row["resource_context"]),
     }
+    for file in card["resource_context"]:
+        file["excerpt"] = shown_excerpt(file["excerpt"])
     if languages := row.get("language"):
         card["language"] = list(languages)
     if citation := row.get("citation"):

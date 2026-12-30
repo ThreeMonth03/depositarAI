@@ -44,7 +44,7 @@ def choice_texts(locale):
         "valueLabels": {
             choice.name: {
                 value: getattr(label, locale)
-                for value, label in choice.value_labels.items()
+                for value, label in choice.all_labels.items()
             }
             for choice in CHOICES
         },
