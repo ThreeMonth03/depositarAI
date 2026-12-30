@@ -164,17 +164,17 @@ def numbered(mentions: Sequence[Mention]) -> dict[str, Mention]:
 def conditions_of(
     mentions: Sequence[Mention], roles: Mapping[str, str]
 ) -> tuple[tuple[Mention, ...], dict[str, str]]:
-    """Leave out the bare names that the planner doesn't use as conditions.
+    """Leave out the bare names that are only words of the message.
 
-    Then they are only words of the message, as if no catalog had them. A name
-    that the search keeps has no role, because the wording settles it.
+    Without a role, a bare name is no condition yet, unless the message keeps
+    it: that wording needs no role. An unsure name stays, so a notice tells
+    that it is no filter.
     """
     kept = [
         (item, roles.get(key))
         for key, item in numbered(mentions).items()
         if not item.bare
-        or roles.get(key, "keep" if item.cue == "keep" else "unsure")
-        not in {"topic", "unsure"}
+        or roles.get(key, "keep" if item.cue == "keep" else "topic") != "topic"
     ]
     items = tuple(item for item, _ in kept)
     given = zip(numbered(items), (role for _, role in kept), strict=True)

@@ -121,7 +121,7 @@ class ConversationHTTPTests(PlannerHTTPCase):
                 self.assertEqual("unavailable", value["status"])
 
     def test_a_refinement_without_a_change_is_asked_about_once_more(self):
-        """No phrase has a number, so 冬天 can't be a condition."""
+        """The reply uses no phrase, so 冬天 can only belong to the topic."""
         nothing = {"kind": "refine", "topic": None}
         copied = {"kind": "refine", "topic": CENSUS}
         broken = {"error": "planner_incomplete"}

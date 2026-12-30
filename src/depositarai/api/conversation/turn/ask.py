@@ -126,6 +126,15 @@ class Reply:
     # What the roles number, without the names that are only words.
     mentions: tuple[Mention, ...] = field(default=(), compare=False)
 
+    @property
+    def conditions(self) -> list[Mention]:
+        """Leave out the unsure names. They can still be the subject."""
+        return [
+            item
+            for key, item in numbered(self.mentions).items()
+            if not (item.bare and self.roles.get(key) == "unsure")
+        ]
+
 
 @dataclass(frozen=True)
 class Before:
@@ -347,7 +356,9 @@ def read_reply(
     )
     if not matches_schema(raw, schema):
         raise ValueError("the reply does not match the schema")
-    raw["roles"] = _with_names_as_words(raw, query, mentions)
+    raw["roles"] = _with_names_as_words(
+        raw, query, mentions, reading.own_topic
+    )
     mentions, raw["roles"] = conditions_of(mentions, raw["roles"])
     reply = _decided(raw, query, state, mentions, shown, reading)
     reply = replace(reply, mentions=mentions)
@@ -359,22 +370,30 @@ def read_reply(
 
 
 def _with_names_as_words(
-    raw: Mapping[str, Any], query: str, mentions: tuple[Mention, ...]
+    raw: Mapping[str, Any],
+    query: str,
+    mentions: tuple[Mention, ...],
+    own_topic: bool,
 ) -> dict[str, str]:
-    """Believe the topic of a plan before its wish for a catalog name.
+    """Believe the topic of a plan before its role for a bare name.
 
     In history of Moon Lab, the name is part of the subject. A message that
-    has only conditions has no subject, so its topic just repeats them.
+    has only conditions has no subject, so its topic just repeats them. If the
+    message itself becomes the topic, an unsure name is one of its words.
     """
-    topic, roles = raw["topic"], raw["roles"]
-    if not topic or only_conditions(query, mentions):
-        return roles
+    topic, roles = raw["topic"] or "", raw["roles"]
+    doubtful = {"unsure"}
+    if not only_conditions(query, mentions):
+        doubtful |= {"include", "also", "only"}
     return roles | {
         key: "topic"
         for key, item in numbered(mentions).items()
-        if (item.bare or item.field == "licence")
-        and roles.get(key) in {"include", "also", "only"}
-        and named_in(item.text, topic)
+        if item.bare
+        and roles.get(key) in doubtful
+        and (
+            named_in(item.text, topic)
+            or (own_topic and roles[key] == "unsure")
+        )
     }
 
 

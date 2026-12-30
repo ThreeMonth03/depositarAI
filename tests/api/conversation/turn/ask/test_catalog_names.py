@@ -4,14 +4,14 @@ import json
 
 import pytest
 
-from depositarai.api.conversation.turn.ask import read_reply
+from depositarai.api.conversation.turn.ask import Reading, read_reply
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState
 
 PUBLISHERS = ("Moon Lab", "East Lab", "Water", "海星研究所", "甲院")
 
 
-def conditions(query, topic, role="include", **filters):
+def conditions(query, topic, role="include", own_topic=False, **filters):
     """Read a plan that gives this role to every name of the message."""
     state = SearchState.model_validate(filters)
     found = read_mentions(query, publisher_labels=PUBLISHERS)
@@ -20,7 +20,8 @@ def conditions(query, topic, role="include", **filters):
         for number, item in enumerate(found, 1)
     }
     raw = json.dumps({"topic": topic, "kind": "new_search", "roles": roles})
-    reply = read_reply(raw, query, state, found, {})
+    reading = Reading(own_topic=own_topic)
+    reply = read_reply(raw, query, state, found, {}, reading)
     names = [item.text for item in reply.mentions]
     return dict(zip(names, reply.roles.values(), strict=True))
 
@@ -68,11 +69,36 @@ def test_the_topic_of_a_plan_decides_about_a_name(query, topic, expected):
     assert conditions(query, topic) == expected
 
 
-def test_a_licence_in_the_topic_is_a_subject():
-    assert conditions("what CC BY means", "what CC BY means") == {
-        "CC BY": "topic"
+def test_a_licence_keeps_its_role_if_the_topic_repeats_it():
+    """No bare name offers it, so its role is no guess about a word."""
+    query = "可以商用的水質資料"
+    for topic in (query, "水質"):
+        assert conditions(query, topic) == {"可以商用": "include"}
+        assert conditions(query, topic, "topic") == {"可以商用": "topic"}
+
+
+@pytest.mark.parametrize(
+    ("query", "topic", "expected"),
+    [
+        ("history of Moon Lab", "history of Moon Lab", {}),
+        ("Moon Lab", "Moon Lab", {}),
+        # No topic has the name, so a notice must tell that nothing uses it.
+        ("tides by Moon Lab", "tides", {"Moon Lab": "unsure"}),
+        ("tides by Moon Lab", None, {"Moon Lab": "unsure"}),
+        ("Moon Lab", None, {"Moon Lab": "unsure"}),
+    ],
+)
+def test_an_unsure_name_is_a_word_only_in_the_topic(query, topic, expected):
+    assert conditions(query, topic, "unsure") == expected
+
+
+def test_an_unsure_name_stays_in_a_topic_that_is_the_message():
+    query = "tides by Moon Lab"
+    for topic in ("glaciers", None):
+        assert conditions(query, topic, "unsure", own_topic=True) == {}
+    assert conditions(query, "tides", own_topic=True) == {
+        "Moon Lab": "include"
     }
-    assert conditions("tides, CC BY", "tides") == {"CC BY": "include"}
 
 
 @pytest.mark.parametrize(

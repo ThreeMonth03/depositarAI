@@ -544,7 +544,7 @@
         "schema": "no_conditions",
         "keep": ["topic", "time", "formats"],
         "body_sha256":
-          "becaa42afa1b0b6429a551f8a7b27404033add1188fc0d5df9db71c33ae8172c",
+          "7cfccb85b5de56b286843f8b36ad9d2fd6d2e5e83952f1cc378e9e4dc1ee6428",
         "reply": {"topic": null, "kind": "refine", "roles": {}}
       }
     ]

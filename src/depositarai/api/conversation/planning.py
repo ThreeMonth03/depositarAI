@@ -133,7 +133,11 @@ def _doubt(
     lists_all = reply.kind == "new_search" and not state.has_search
     if not reply.topic and (
         asked.note == "no_topic"
-        or (lists_all and mentions and may_name_subject(query, reply.mentions))
+        or (
+            lists_all
+            and mentions
+            and may_name_subject(query, reply.conditions)
+        )
     ):
         return PlannerRetry.NO_TOPIC
     if reply.reread:
@@ -144,7 +148,7 @@ def _doubt(
     # The second question asked only for a topic. 謝謝 has none.
     if asked.note == "unchanged" and reply.kind not in SEARCH_KINDS:
         return PlannerRetry.NO_CHANGE
-    changes = reply.kind != "refine" or reply.topic or reply.mentions
+    changes = reply.kind != "refine" or reply.topic or reply.conditions
     changes = changes or reply.base or reply.left_out
     if not changes and says_more(query, state.topic, ()):
         return PlannerRetry.NO_CHANGE
@@ -257,7 +261,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         about_files = (
             reply.kind == "refine"
             and records
-            and not value.read.condition_mentions
+            and not reply.conditions
             and cues.asks_file_contents(request.query)
         )
         rank = cues.stated_rank(request.query) if records else None
@@ -290,7 +294,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             turn.log_failure("conversation_unplanned", cause=str(error))
             known = read.condition_mentions[:MAX_MENTIONS]
             roles = plain_roles(turn.request.query, known, read.state)
-            return read, Reply("refine", roles=roles)
+            return read, Reply("refine", roles=roles, mentions=known)
         read = read.with_mentions(turn.request.query, reply.mentions)
         return read, _as_edit(reply, read.state, read.edits_only)
 

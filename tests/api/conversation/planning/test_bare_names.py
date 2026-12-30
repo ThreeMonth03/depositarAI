@@ -28,6 +28,24 @@ class BareNameTests(PlannerHTTPCase):
             self.assertNotIn("language", state)
             self.assertEqual([], value["notices"])
 
+    def test_a_name_that_nothing_uses_gets_a_notice(self):
+        for query, reply, calls in (
+            ("那冰川呢，中文的", {"topic": "冰川"}, 1),
+            # The name can be the subject, so the planner reads it again.
+            ("中文還是英文", {}, 2),
+        ):
+            roles = {
+                name: "unsure" for name in ("中文", "英文") if name in query
+            }
+            plan = {"kind": "refine", "roles": roles, **reply}
+            value, asked = self.planned_turn(
+                query, *[plan] * calls, state=TAINAN
+            )
+            self.assertEqual(calls, len(asked))
+            self.assertNotIn("language", value["state"])
+            self.assertEqual("county:67000", value["state"]["place"])
+            self.assertIn("中文", "".join(value["notices"]))
+
     def test_a_name_in_the_old_subject_can_become_a_filter(self):
         value, _ = self.planned_turn(
             "中文的教材",
@@ -64,12 +82,13 @@ class BareNameTests(PlannerHTTPCase):
 
     def test_a_question_about_files_still_reaches_the_files(self):
         failure = BackendFailure("no file here")
-        plan = {"kind": "refine", "roles": {"英文": "topic"}}
-        with patch.object(
-            planning, "answer_record_question", side_effect=failure
-        ) as answer:
-            self.planned_turn("這些檔案裡有英文欄位嗎", plan, plan)
-        answer.assert_called_once()
+        for role in ("topic", "unsure"):
+            plan = {"kind": "refine", "roles": {"英文": role}}
+            with patch.object(
+                planning, "answer_record_question", side_effect=failure
+            ) as answer:
+                self.planned_turn("這些檔案裡有英文欄位嗎", plan, plan)
+            answer.assert_called_once()
 
     def test_a_language_that_is_wanted_becomes_a_filter(self):
         value, _ = self.planned_turn(

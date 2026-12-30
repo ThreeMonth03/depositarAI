@@ -219,9 +219,10 @@ Every change of the code must keep these rules:
 5. **A name alone is only an offer.** The full name of a publisher and the name of a language
    get a number wherever they stand, as in “tides by Bay Lab” or 「氣溫，英文版」 (temperatures,
    in English). They can also be the subject, as in “history of Bay Lab”. Only the planner can
-   tell. If it doesn't call the name a condition, the turn goes on as if the name had no number,
-   and no notice names it. The same happens if the planner calls the name a condition but also
-   writes it in its topic, unless the message has nothing but conditions. A place, a year or a
+   tell. If it calls the name part of the topic, the turn goes on as if the name had no number,
+   and no notice names it. The same happens if the planner writes the name in its topic but calls
+   it a condition, unless the message has nothing but conditions. If the planner is unsure and its
+   topic doesn't have the name, a notice says that the name is no filter. A place, a year or a
    format wins if it explains the words as well.
 
 ## A question about a dataset
