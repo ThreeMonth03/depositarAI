@@ -799,6 +799,9 @@ for (const sent of [false, true]) {
       }
       await expect(box).toBeFocused();
       await expect(box).toHaveValue(question);
+      // The notice says it already.
+      const stopped = page.locator(".message.user .transcript-action");
+      await expect(stopped).toHaveCount(0);
       const next = page.waitForRequest("**/api/turn");
       await box.press("Enter");
       expect((await next).postDataJSON()).toMatchObject({
@@ -806,6 +809,7 @@ for (const sent of [false, true]) {
         version: 0,
       });
       await expect(page.locator(".result-card")).toHaveCount(5);
+      await expect(stopped).toHaveText(sent ? [] : ["Stopped waiting"]);
       expect(posts.filter((path) => path === "/api/turn")).toHaveLength(
         sent ? 2 : 1,
       );

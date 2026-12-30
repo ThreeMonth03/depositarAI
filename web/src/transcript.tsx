@@ -366,7 +366,8 @@ function TurnBody({
           onEdit={editConditions}
         />
       )}
-      {source.stopped && (
+      {/* The notice says it for the newest question. */}
+      {source.stopped && !current && (
         <p className="transcript-action">{m.stoppedWaiting}</p>
       )}
       {inDistress(source.result) ? (
