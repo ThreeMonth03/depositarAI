@@ -277,8 +277,14 @@ their own.
 You need this after a change to `site.address`, `site.filter`, `site.types`
 or `site.fields`, if the index is damaged, or if
 [the refresh asks for it](nightly-refresh.md#when-the-index-must-be-built-again). These commands
-stop the refresh, remove the programs and the index, copy the metadata, and compute all vectors
-again. Nobody can search until they have ended. [Set the names](install.md#set-the-names) first:
+stop the refresh, remove the programs, erase the index and the catalogs in `$REFRESH_ROOT`, copy the
+metadata, and compute all vectors again. Nobody can search until they have ended.
+
+If the index gets a new disk of its own, first mount this at `$REFRESH_ROOT/index`, give the folder
+to your account, and see with `findmnt --target "$REFRESH_ROOT/index"` that it is on the new disk.
+
+Nothing brings the erased files back. So [set the names](install.md#set-the-names), and [see that
+they are right](#see-that-the-names-are-right). Then run:
 
 ```sh
 systemctl --user stop 'depositarai-k3s-*' &&

@@ -225,7 +225,7 @@ class RunbookTests(unittest.TestCase):
             ("recovery.md", "Rebuild from empty storage"),
             ("recovery.zh-TW.md", "從零重建"),
         ):
-            recipe = commands_under(page, heading)
+            recipe = commands_under(page, heading, block=2)
             for state in ("existing", "absent", "failed"):
                 with self.subTest(page=page, state=state):
                     self.check_rebuild(recipe, state)

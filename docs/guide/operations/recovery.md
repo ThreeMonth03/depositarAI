@@ -13,7 +13,7 @@ read its part in [Alarms](alarms.md) first. Otherwise, find your case:
 | A disk is full, or Redis doesn't start. | [Full storage](#full-storage) |
 | A graphics card fails. | [Use another model until you replace it](models.md#a-graphics-card-fails-or-is-replaced) |
 | The index is damaged. | [Build it again](#the-index-is-gone-or-damaged) |
-| The disk is gone. | [See what you lose](#what-cant-come-back), and then [start from nothing](#rebuild-from-empty-storage) |
+| The machine or its disk is gone. | [See what you lose](#what-cant-come-back), and then [start from nothing](#rebuild-from-empty-storage) |
 | A certificate has ended. | [Renew it](certificates.md#renew-a-certificate) |
 
 ## Before you repair something
@@ -399,7 +399,7 @@ does that, but it takes [some hours](install.md#tested). When a disk is gone, yo
 | --- | --- |
 | Models, images, code | Nothing is lost. They come from the internet again. Only models of your own need a copy on another machine. |
 | Catalog and index | Nothing is lost. The site reads the source again and computes everything. |
-| Datasets that you took out by hand | They come back into the search, if they are still public at the source. So keep a list. |
+| Datasets that you took out by hand | They come back into the search, if they are still public at the source. So [save the list](withdraw-a-dataset.md#save-the-list) after each of them. |
 | Open conversations and quotas | Visitors start again, with the full quota. |
 | Searches that visitors shared | They are gone. |
 | Logs and numbers of the monitoring | They are gone, for up to 13 months back. |
@@ -409,36 +409,60 @@ does that, but it takes [some hours](install.md#tested). When a disk is gone, yo
 
 ### What to keep elsewhere
 
-Save the settings and assets, private keys and list of manual withdrawals off the host.
-Keep the last good commit, Helm revision, image and model digests, API selector and Pod
-labels, read-only user ConfigMap and volume assignments with them.
+[Keep on another machine](install.md#keep-on-another-machine) says when and how you copy the
+settings and the list of withdrawn datasets. Save the private keys and the settings of the
+monitoring off the host too. Keep the last good commit, Helm revision, image and model digests, API
+selector and Pod labels, read-only user ConfigMap and volume assignments with them.
+
+Two things aren't in `site.yaml`, so note them after each change:
+
+- **The entry and the summaries:** `python3 scripts/depositarai.py site` shows their state after
+  `Public entry` and `Summary`.
+- **The machine in front:** its settings are in `nginx.conf` in [its
+  folder](machine-in-front.md#change-the-settings-of-the-machine-in-front).
 
 Copy `refresh.json` after every night and after every refresh command you run by hand.
 Even a failed switch can leave a new mark when the site goes back to the same catalog.
 Keep `refresh-settings.json` with the copy, and the [list of
-withdrawals](withdraw-a-dataset.md#prepare-the-list).
+withdrawals](withdraw-a-dataset.md#save-the-list).
 
 If a copy stops with `No space left on device`, it isn't complete. Keep the older one, make room where
 the copies are, and copy again. The list and the record are small, so save them first.
 
 ## The index is gone or damaged
 
-If `install` made the site, [make the catalog anew](update-the-site.md#make-the-catalog-anew).
-Otherwise, [start from nothing](#rebuild-from-empty-storage). Until the index is ready, nobody can
-search.
+- **Only the index is lost,** and `install` made the site: [make the catalog
+  anew](update-the-site.md#make-the-catalog-anew). The settings, the keys and the list of withdrawn
+  datasets stay.
+- **The folder of the site or the whole machine is lost,** or the site isn't from `install`: [start
+  from nothing](#rebuild-from-empty-storage).
+
+Until the index is ready, nobody can search.
 
 ## Rebuild from empty storage
 
-This makes the whole site again in a new folder. You need your backup and time for the vectors.
-[What you need](install.md#what-you-need) for an installation says how long they take.
+This makes the whole site again, from an empty machine or in a new folder on the old one. You need
+[what you kept on another machine](install.md#keep-on-another-machine), and time for the vectors.
+[What you need](install.md#what-you-need) says how long they take.
 
-1. If the [machine in front](machine-in-front.md) still runs, show its [maintenance
-   page](release.md#show-the-maintenance-page). It stays on until the end.
-2. If the machine or its disk is new, [prepare the machine](install.md#prepare-the-machine).
-   If k3s still runs, do [the other steps before a repair](#before-you-repair-something) instead, and
-   look at the volumes with `kubectl get persistentvolumes`. **Go on only if** those of the site have
-   the policy `Retain`, because their data then stays on the disk. Now remove the old site, and make
-   a new folder. The names are those that `install` gives. If yours differ, write your own:
+1. If the [machine in front](machine-in-front.md) still runs, [show its maintenance
+   page](open-to-visitors.md#shut-visitors-out-at-once). It stays on until step 6.
+2. **On a new machine,** [prepare it](install.md#prepare-the-machine) as on the first day. After
+   [the commands for the code](install.md#get-the-code-and-the-tools), and before you install
+   Kubernetes, switch to the version of your copy. Set `backup` to the path of your folder
+   `my-site-before.…` first:
+
+    ```sh
+    cd ~/depositarAI &&
+      git switch --detach "$(cat "${backup:?}/commit")" &&
+      bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
+    ```
+
+    **If k3s still runs,** do [the other steps before a repair](#before-you-repair-something)
+    instead, [save the list](withdraw-a-dataset.md#save-the-list) of withdrawn datasets, and look at
+    the volumes with `kubectl get persistentvolumes`. **Go on only if** those of the site have the
+    policy `Retain`, because their data then stays on the disk. Now remove the old site, and make a
+    new folder. The names are those that `install` gives. If yours differ, write your own:
 
     ```sh
     helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --ignore-not-found &&
@@ -459,18 +483,28 @@ This makes the whole site again in a new folder. You need your backup and time f
     over nevertheless. If `cache_claim` in the [settings of the
     refresh](nightly-refresh.md#the-settings) isn't `cache`, delete this claim and its volume too.
 
-3. Restore your settings and assets from backup. `storage.folder` is the new folder. If the site runs our
-   own models, put [their
+3. Put the folder `site` of your copy back as `~/my-site`, and write the new folder into
+   `storage.folder`. If the site runs our own models, put [their
    files](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md) into the
    folder `models` in it.
-4. [Set the names](install.md#set-the-names) with the new folder, and [start the
-   installation](install.md#start-the-installation). A new cluster has no Secrets, so first [store
-   the model key](install.md#store-the-key) again, and take the public entry out of the settings.
-   After the installation, [turn the entry on](open-to-visitors.md#turn-on-the-entry) as for a new
-   site.
-5. The refresh runs again, now as your account and in the new folder. If another account ran it
-   before, its timers must stay off.
-6. Take the datasets of your list [out of the search](withdraw-a-dataset.md) again.
-7. Check that [old data is deleted](visitor-data.md#set-up-the-deletion), because the volumes are
-   new.
-8. Take the page off, and search at once. If there are no results, show it again.
+
+    **On a new machine,** [prepare the cards](models.md#use-your-own-card-for-the-reranker) if models
+    run on them. If the site has visitors, write `publicEntry: {enabled: false}` for now, and take
+    out `entry`, `logCleanupConfirmed`, `countryCollector`, `rawQuestionEvents` and `sharedSearches`.
+
+4. [Set the names](install.md#set-the-names) with the new folder. On a new machine, write the key of
+   the model service into `~/model-key.txt` again, and [store it](install.md#store-the-key). Then
+   [start the installation](install.md#start-the-installation). The refresh now runs as your
+   account. If another account ran it before, its timers must stay off.
+5. [Put the list of withdrawn datasets back](withdraw-a-dataset.md#put-the-list-back). Without a
+   copy, [take out](withdraw-a-dataset.md) each of them by hand. Then [ask the source once
+   more](#ask-the-source-again). **Go on only if** this prints `checked`. Now [open the
+   site](install.md#open-the-site) on the machine itself, and search.
+6. **For visitors on a new machine,** go through [Open the site to visitors](open-to-visitors.md)
+   from the start, with your settings from before. The logs, the certificates of the listener
+   and the monitoring need all of these steps again, so allow several days. Before you [let a few
+   visitors in](open-to-visitors.md#let-a-few-visitors-in), set the entry and the summaries [as they
+   were](alarms.md#close-or-limit-the-entry), because a new site begins with the usual quotas.
+
+    **If k3s still ran,** check that [old data is deleted](visitor-data.md#set-up-the-deletion),
+    because the volumes are new, and [finish the repair](#when-you-are-done).
