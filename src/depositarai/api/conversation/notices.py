@@ -41,7 +41,7 @@ def _english_area(key: str):
         return "map selection"
     if kind == "radius":
         lon, lat, radius = map(float, value.split(","))
-        label = f"within {radius:g} km of {lon:g}, {lat:g}"
+        label = f"within {radius:g} km of {lon:.10g}, {lat:.10g}"
         limited = radius == spatial.MAX_RADIUS_KM
         return f"{label} (the search limit)" if limited else label
     if kind in {"near", "region"}:

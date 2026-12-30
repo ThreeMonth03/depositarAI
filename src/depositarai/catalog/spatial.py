@@ -563,7 +563,7 @@ def area_definition(key: str) -> tuple[str, Any]:
         lon, lat, radius = map(float, value.split(","))
         if key != coordinate_area(lon, lat, radius):
             raise ValueError("invalid Taiwan radius")
-        label = f"座標 {lon:g}, {lat:g} 周圍 {radius:g} 公里"
+        label = f"座標 {lon:.10g}, {lat:.10g} 周圍 {radius:g} 公里"
         if radius == MAX_RADIUS_KM:
             label += f"（搜尋上限為 {MAX_RADIUS_KM} 公里）"
         return label, _circle(lon, lat, radius)
