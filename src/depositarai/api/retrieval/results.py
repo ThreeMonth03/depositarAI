@@ -15,6 +15,7 @@ from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.formats import format_labels
 from depositarai.catalog.licences import card_licence
 from depositarai.catalog.policy import INFERRED_LANGUAGES, SHA256_RE
+from depositarai.catalog.public_values import link_labels
 from depositarai.catalog.query import normalize_query
 from depositarai.catalog.resources import (
     card_resources,
@@ -38,7 +39,6 @@ from .card_presentation import card_presentation
 from .card_text import (
     add_row_descriptions,
     first_format_match,
-    link_labels,
     shown_excerpt,
 )
 from .file_years import card_time, period_links

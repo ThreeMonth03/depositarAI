@@ -5,7 +5,7 @@ import unicodedata
 from bisect import bisect_left, bisect_right
 from itertools import accumulate
 
-from depositarai.api.retrieval.card_text import link_labels
+from depositarai.catalog.public_values import link_labels
 from depositarai.catalog.shortening import cut_text
 
 # Fold full-width forms for matching while preserving retained characters.

@@ -139,7 +139,19 @@ CASES = {
         {"notes": "水" * 50 + "[Map](https://example.test/river)"},
         "notes",
         "stated",
-        "水" * 50 + "…",
+        "水" * 50 + "Map",
+    ),
+    "link label across a line": (
+        {"notes": "水" * 55 + " [River stations](https://example.test/map)"},
+        "notes",
+        "stated",
+        "水" * 55 + " River…",
+    ),
+    "short link": (
+        {"process_step": "See [map](https://example.test/river)."},
+        "process",
+        "stated",
+        "See map.",
     ),
     "space before punctuation": (
         {"notes": "a" * 119 + " !"},

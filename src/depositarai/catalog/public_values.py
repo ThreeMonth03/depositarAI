@@ -79,6 +79,49 @@ _JOINED = "[\u0620-\u06dc\u06ee-\u06ff\u0750-\u077f\u08a0-\u08e1\u0900-\u0dff]"
 _KEPT = re.compile(rf"(\n|(?<={_JOINED})[\u200c\u200d](?={_JOINED}))")
 
 
+# A title can follow an angle-bracketed address. In a bare address keep
+# balanced parentheses together, and never retry a run of ordinary text.
+_DESTINATION = (
+    r"\((?:<[^<>\n]++>(?:[ \t]++[^()\n]++)?"
+    r"|(?:[^()<>\n]++|\([^()\n]*+\))++)\)"
+)
+_MARKDOWN_LINK = re.compile(
+    rf"(?<!\\)(?P<image>!?)\[(?:!\[(?P<alt>[^\[\]\n]*+)\]{_DESTINATION}"
+    rf"|(?P<label>[^\[\]\n]*+))\](?P<target>{_DESTINATION})"
+)
+_STRONG = re.compile(r"(\*\*|__)([^*_]{1,256})\1")
+
+
+# A bare note such as [試辦](未核定:2025) has no sign of an address.
+_ADDRESS = re.compile(r"[/.#?]\w|\([a-z][a-z0-9+.-]*:\w", re.IGNORECASE)
+
+
+def _link_label(match: re.Match[str]) -> str:
+    if not _ADDRESS.search(match["target"]):
+        return match[0]
+    alt = match["alt"]
+    label = (alt if alt is not None else match["label"]).strip()
+    if not label:
+        return " " if match["image"] or alt is not None else match[0]
+    if strong := _STRONG.fullmatch(label):
+        label = strong[2]
+    # Keep neighbouring Latin words and contact details apart.
+    before = match.string[max(0, match.start() - 1) : match.start()]
+    after = match.string[match.end() : match.end() + 1]
+    if before.isascii() and before.isalnum() and label[0].isascii():
+        label = " " + label
+    if label[-1].isascii() and (
+        after in {"+", "["} or after.isascii() and after.isalnum()
+    ):
+        label += " "
+    return label
+
+
+def link_labels(text: str) -> str:
+    """Keep the labels of complete Markdown links in a reading copy."""
+    return _MARKDOWN_LINK.sub(_link_label, text)
+
+
 def _before_contact(entry: str):
     has_label = _LABEL.search(entry)
     for sign in _CONTACT.finditer(entry):
