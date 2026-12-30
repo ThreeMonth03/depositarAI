@@ -651,16 +651,27 @@ def _basis(
     return ("，", ", ")[lang].join(dict.fromkeys(parts))
 
 
+_COUNT_FIELDS = (
+    "time",
+    "formats",
+    "extensions",
+    "place",
+    *CATALOG_FIELDS,
+)
+
+
 def _visible_scope(scope: SearchState, within: SearchState | None):
     """An intersection can open only if every filter fits on the page."""
     if within is None:
         return scope
-    fields = ("time", "formats", "extensions", "place", *CATALOG_FIELDS)
     if any(
-        getattr(scope, field) and getattr(within, field) for field in fields
+        getattr(scope, field) and getattr(within, field)
+        for field in _COUNT_FIELDS
     ):
         return None
-    inherited = within.model_dump(exclude_none=True, include=set(fields))
+    inherited = within.model_dump(
+        exclude_none=True, include=set(_COUNT_FIELDS)
+    )
     if within.place:
         inherited.update(within.model_dump(include=set(PLACE_FIELDS)))
     try:
@@ -820,7 +831,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
 
 def _added_fields(scope: SearchState, saved: CountSelection | None):
     fields: list[CountField] = list(saved.added_fields) if saved else []
-    for name in ("time", "formats", "extensions", "place", *CATALOG_FIELDS):
+    for name in _COUNT_FIELDS:
         field = cast(CountField, name)
         if getattr(scope, field) and field not in fields:
             fields.append(field)
