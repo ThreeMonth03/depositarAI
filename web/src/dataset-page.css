@@ -151,6 +151,17 @@ h2 + p {
   border-style: dashed;
 }
 
+/* High-contrast colours would leave "given" and "read" the same empty circle. */
+@media (forced-colors: active) {
+  .strip i,
+  .mark {
+    --accent: CanvasText;
+    --unconfirmed: CanvasText;
+    --line-strong: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+
 .group {
   margin-block-start: var(--space-8);
 }
