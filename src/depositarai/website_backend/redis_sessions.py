@@ -360,7 +360,12 @@ class RedisSessions(Sessions):
                 or len(data) > MAX_SNAPSHOT_JSON_BYTES
             ):
                 return None
-            return SavedReply.model_validate(strict_json(data))
+            value = strict_json(data)
+            pair = isinstance(value, dict) and value.get("count_snapshot")
+            if isinstance(pair, list):
+                # JSON has only lists.
+                value["count_snapshot"] = tuple(pair)
+            return SavedReply.model_validate(value)
         except (SessionError, ValueError, RecursionError, zlib.error):
             return None
 
