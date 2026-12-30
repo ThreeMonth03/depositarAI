@@ -204,6 +204,7 @@ def test_only_a_model_that_the_search_accepts(machine, file, digest, flags):
         "identity.embeddingManifest must be",
         embedding.MODEL_DIGEST,
         embedding.R07_MODEL_DIGEST,
+        "update-the-site.md#make-the-catalog-anew",
     ):
         assert part in err
 
