@@ -223,7 +223,7 @@ class CollectTests(unittest.TestCase):
             self.collect([{"count": 2, "results": items}], rows=2)
         self.assertEqual("source_record_invalid", caught.exception.code)
 
-    def test_no_id_or_a_record_that_is_not_public_stops_the_download(self):
+    def test_a_broken_record_or_one_that_is_not_public_stops_all(self):
         for item in (
             None,
             {},
@@ -234,6 +234,8 @@ class CollectTests(unittest.TestCase):
             dataset(state="deleted"),
             dataset(state="draft"),
             dataset(private=True, language=5),
+            dataset(name=None),
+            dataset(type=""),
         ):
             # The size of a record doesn't hide that it isn't public.
             for limit in (policy.MAX_LINE_BYTES, 1):

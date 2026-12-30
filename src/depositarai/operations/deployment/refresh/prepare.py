@@ -22,6 +22,7 @@ from depositarai.operations.deployment.release import capacity
 from depositarai.operations.metadata_sync import (
     options,
     profiles,
+    scan_pair,
     sync,
 )
 from depositarai.operations.metadata_sync.storage import (
@@ -160,6 +161,7 @@ def prepare_catalog(
     save()
     cache = Path(cfg["root"]) / "cache"
     progress.stage = "sync_source"
+    reconciliation = scan_pair.Reconciliation()
     with reader.reading(cluster, cfg, active) as read_files:
         report = sync.sync(
             CatalogTarget(cache, RECIPE_VERSION, current),
@@ -170,12 +172,14 @@ def prepare_catalog(
             settings=options.SyncPolicy(
                 force=True, retry_source=True, outer_deadline=cluster.deadline
             ),
+            reconciliation=reconciliation,
         )
     progress.files = report["resource_profiles"].get("files")
     progress.lost_entries = report["diff"].get("lost_entries")
     checks = report["source_count_checks"]
     [*_, last] = checks
     progress.oversized_record_ids = last.get("oversized_record_ids")
+    progress.refused_record_ids = last.get("refused_record_ids")
     remaining(cluster.deadline, 1)
     result = difference.review(
         cluster,
@@ -183,7 +187,7 @@ def prepare_catalog(
         spec,
         report["diff"],
         bundle,
-        oversized=progress.oversized_record_ids or (),
+        skipped=reconciliation.skipped,
     )
     if rejected(state, report.get("bundle_id", active["bundle_id"])):
         return {"status": "paused", "reason": "catalog_rejected"}

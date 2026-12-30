@@ -196,7 +196,7 @@ and how you add a field of your own or let visitors choose by it.
 | `source_tls_certificate` | This machine doesn't trust the certificate of the source. Often the server doesn't send the whole chain. A browser hides this, so ask the administrator. For a CA of your own, name a file with its certificate in the variable `SSL_CERT_FILE`. |
 | `source_page_missing`, `source_incomplete` | The source sent an incomplete page. Try again later. |
 | `source_count_changed`, `source_content_changed` | Somebody changed datasets during the download. Try again. |
-| `source_record_invalid` | Too many records can't be read, or one isn't public or has no ID. `refused_reasons` in `source_count_checks` counts the reasons. |
+| `source_record_invalid` | Too many records can't be read, or one isn't public or has no ID, name or type. `refused_reasons` in `source_count_checks` counts the reasons. |
 | Other `source_…` codes | The source answered in another way than before. Find out what changed there. |
 | `clock_…` | The clock of this machine is wrong or jumped. |
 | `io_failure` | This machine couldn't write or read a file. Look at the space on the disk and at the owner of the folder. |

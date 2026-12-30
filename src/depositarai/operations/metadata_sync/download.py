@@ -69,13 +69,19 @@ def _download_error_code(error: Exception):
 class Download:
     """Acquire both scans from the beginning on each attempt."""
 
-    def __init__(self, deadline: float, *, retry: bool):
+    def __init__(
+        self,
+        deadline: float,
+        *,
+        retry: bool,
+        reconciliation: scan_pair.Reconciliation | None = None,
+    ):
         self.deadline = deadline
         self.retry = retry
         self.retry_reasons: list[dict[str, Any]] = []
         self.count_checks: list[dict[str, Any]] | None = None
         self.http_status: int | None = None
-        self.reconciliation = scan_pair.Reconciliation()
+        self.reconciliation = reconciliation or scan_pair.Reconciliation()
 
     def acquire(self, fetch: scan.PageFetch | None):
         while True:

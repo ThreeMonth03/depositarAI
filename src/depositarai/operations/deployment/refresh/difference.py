@@ -12,7 +12,7 @@ import argparse
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Set
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -249,7 +249,7 @@ def review(
     diff: Mapping[str, Any],
     before: CatalogBundle,
     *,
-    oversized: Sequence[str] = (),
+    skipped: Set[str] = frozenset(),
 ):
     """Compare what changed at the source with the limits."""
     root = config["root"]
@@ -272,8 +272,9 @@ def review(
         refresh_policy.DEFAULT_MAX_CHANGED,
         waived=approved | gone,
     )
-    # Both scans saw these IDs but the records exceeded the catalog limit.
-    unconfirmed = missing - gone - set(oversized)
+    # Both scans saw the skipped records at the source, so they aren't gone.
+    # They still count toward the limit above.
+    unconfirmed = missing - gone - skipped
     if status == "changed" and unconfirmed:
         confirmed, complete = _confirmed_missing(
             unconfirmed, cluster.deadline, approved

@@ -37,12 +37,18 @@ PROFILE_SOURCE_FIELDS = (
 
 
 class Reconciliation:
-    """Keep direct lookup decisions across attempts of one download."""
+    """Keep direct lookup decisions across attempts of one download.
+
+    Afterwards, it also says what the accepted scans lost, by dataset ID.
+    """
 
     def __init__(self):
         self.unconfirmed: set[str] = set()
         self.confirmed: list[str] = []
         self.losses: dict[str, set[str]] = {}
+        # Public records that the catalog can't take. The report names only
+        # the first ones.
+        self.skipped: frozenset[str] = frozenset()
 
 
 def is_timestamp(value: Any):
@@ -234,6 +240,7 @@ def stable_download(
     reconciliation.losses = {
         row["id"]: losses[row["id"]] for row in records if row["id"] in losses
     }
+    reconciliation.skipped = frozenset(second_skipped)
     return records, checks
 
 

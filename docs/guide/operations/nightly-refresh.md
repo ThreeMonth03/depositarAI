@@ -129,7 +129,7 @@ serving slot in place.
 | `catalog_rejected` | Somebody went back to the catalog of the night before. | When the source is right again, [let the refresh run](recovery.md#leave-a-wrong-catalog). |
 | `refresh_baseline_missing` | The refresh could not compare the new catalog with the one that answers searches. | Run [`site`](../operations.md) and check the catalog named by `active` in `refresh.json`. Restore that copy before retrying. If the record is missing, [repair it](recovery.md#the-record-is-lost-or-old). If you have no copy, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `refresh_recipe_changed` | The rules for building the previous catalog are older or unknown. The refresh needs your approval to delete it. | If you no longer want to go back, [accept it](#accept-a-large-change). |
-| `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
+| `refresh_missing_limit` | More than 20 datasets are gone, or the [catalog can't take their records](#when-the-index-must-be-built-again). Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
 | `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
 | `refresh_unconfirmed_missing` | The refresh couldn't confirm that every missing dataset is gone, for example because the source still calls one public. | See whether the source works. The refresh tries again the next night. If the datasets may leave the search, [accept the difference](#accept-a-large-change). |
 | `refresh_count_anomaly` | There are more than twice as many datasets as before. | See whether the source is right. If so, [build the index again](#when-the-index-must-be-built-again). |
@@ -558,9 +558,11 @@ that make the search text. Then the site needs a new first catalog, and nobody c
 while you [make it anew](update-the-site.md#make-the-catalog-anew). If your site isn't from
 `install`, [rebuild it from empty storage](recovery.md#rebuild-from-empty-storage) instead.
 
-A record of more than 1 MiB doesn't get into the catalog. The result names up to 20 of them in
-`oversized_record_ids`. If more than 5 records can't be used, and more than 2 % of all, the refresh
-fails.
+The refresh leaves a dataset out if the catalog can't take its record, for example with more than
+128 keywords, and goes on with the others. The result names up to 20 of these datasets in
+`refused_record_ids`, and in `oversized_record_ids` if the record has more than 1 MiB. Those that
+were in the last catalog count toward the limit of `refresh_missing_limit`. If more than 5 records
+can't be used, and more than 2 % of all, the refresh fails.
 
 ## Turn it on or off
 
