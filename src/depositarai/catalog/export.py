@@ -128,6 +128,7 @@ def entries(value: Any):
 _FILTERED = (
     *("isopen", "license_id", "license_title"),
     *("language", "data_type", "organization"),
+    *("start_time", "end_time"),
 )
 
 

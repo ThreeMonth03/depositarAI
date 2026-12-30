@@ -140,6 +140,18 @@ def test_an_extra_named_like_a_filter_keeps_its_value(tmp_path, name):
     assert record.get(name) != "River Office"
 
 
+def test_an_extra_cannot_give_a_period(tmp_path):
+    dates = {"start_time": "2020", "end_time": "2024"}
+    extras = [{"key": k, "value": v} for k, v in dates.items()]
+    output = write(tmp_path, package(1, extras=extras))
+    assert rows(
+        output,
+        'SELECT start, "end", start_year, end_year,'
+        " json_extract(raw, '$.extra_start_time'),"
+        " json_extract(raw, '$.extra_end_time') FROM datasets",
+    ) == [(None, None, None, None, "2020", "2024")]
+
+
 ODD_VALUES = [None, {"en": "Water"}, ["x"], 7, 10**30, True, "\ud800"]
 
 
