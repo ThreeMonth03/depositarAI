@@ -233,6 +233,91 @@ def test_fallback_and_commit(query, phrase, first, last):
     check_period(query, phrase, (first, last))
 
 
+def searched(query):
+    mentions, state = read_mentions(query, CLOCK), SearchState()
+    roles = plain_roles(query, mentions, state)
+    return apply_roles(state, mentions, roles, query, "new_search").state
+
+
+@pytest.mark.parametrize(
+    ("phrase", "first", "last"),
+    [
+        ("去年底", "2023", "2023"),
+        ("今年初", "2024", "2024"),
+        ("前年末", "2022", "2022"),
+        ("大前年底", "2021", "2021"),
+        ("去年年底", "2023", "2023"),
+        ("2019年底", "2019", "2019"),
+        ("108年年初", "2019", "2019"),
+        ("上個月底", "2024-01", "2024-01"),
+        ("2019年3月初", "2019-03", "2019-03"),
+        ("2018年底到去年初", "2018", "2023"),
+        ("去年底到現在", "2023-01-01", "2024-02-29"),
+    ],
+)
+@pytest.mark.parametrize("sentence", ["{}的雨量", "雨量{}", "{} 雨量"])
+def test_the_edge_of_a_period_is_searched_as_the_whole_period(
+    sentence, phrase, first, last
+):
+    query = sentence.format(phrase)
+    check_period(query, phrase, (first, last))
+    assert searched(query).topic == "雨量"
+
+
+@pytest.mark.parametrize(
+    ("query", "start", "end"),
+    [
+        ("去年底以前的雨量", None, "2023"),
+        ("2019年底前的雨量", None, "2019"),
+        ("2019年底以後的雨量", "2019", None),
+        ("從2019年初開始的雨量", "2019", None),
+    ],
+)
+def test_the_edge_of_a_year_can_open_a_period(query, start, end):
+    state = searched(query)
+    assert (state.time.start, state.time.end) == (start, end)
+    assert state.topic == "雨量"
+
+
+@pytest.mark.parametrize(
+    ("query", "start", "end"),
+    [
+        ("去年底到今年初前的雨量", "2023", "2024"),
+        ("2018到2020年底前的雨量", "2018", "2020"),
+        ("2018年底至民國109年底後的雨量", "2018", "2020"),
+        ("2018年到2020年3月底前的雨量", "2018", "2020-03"),
+        ("2018年底到2020年底以前的雨量", "2018", "2020"),
+    ],
+)
+def test_the_edge_of_the_last_year_keeps_the_start_of_a_range(
+    query, start, end
+):
+    state = searched(query)
+    assert (state.time.start, state.time.end) == (start, end)
+
+
+@pytest.mark.parametrize(
+    "title", ["「2019年底到2020年初」", "《2019年底》", "“2019年底”"]
+)
+@pytest.mark.parametrize("sentence", ["{}", "找標題有{}的資料"])
+def test_the_edge_of_a_year_in_a_title_is_no_filter(sentence, title):
+    query = sentence.format(title)
+    before = SearchState(topic="珊瑚礁", time={"start": "2018", "end": "2018"})
+    mentions = read_mentions(query, CLOCK, "2018")
+    roles = plain_roles(query, mentions, before)
+    state = apply_roles(before, mentions, roles, query, "refine").state
+    assert state.time == before.time
+    assert not searched(query).time
+
+
+@pytest.mark.parametrize("subject", ["底泥調查", "底棲生物", "初級生產力"])
+@pytest.mark.parametrize("year", ["去年", "2019年"])
+def test_a_subject_keeps_its_first_character_behind_a_year(year, subject):
+    state = searched(year + subject)
+    assert state.time
+    assert state.topic == subject
+
+
 @pytest.mark.parametrize(
     ("query", "phrase", "first", "last"),
     [
