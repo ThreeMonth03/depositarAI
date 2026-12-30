@@ -251,6 +251,7 @@ class PlanningBoundaryTests(PlanningCase):
         for second, status, topic in (
             (search, "ok", search["topic"]),
             (back, "clarification_required", ""),
+            ({"kind": "unsafe"}, "rejected", ""),
             (BackendTimeout(), "clarification_required", ""),
         ):
             with self.subTest(second=second):
@@ -284,6 +285,94 @@ class PlanningBoundaryTests(PlanningCase):
                     query, {"kind": "clarify"}, first_search=first_search
                 )
                 self.assertEqual("clarification_required", value.status)
+
+    def test_a_refused_question_about_data_is_asked_about_again(self):
+        self.backend.opinion = {"asks_for": "data"}
+        refused = {"kind": "unsafe"}
+        search = {"kind": "new_search", "topic": "毒餌事件"}
+        for second, status, topic in (
+            (search, "ok", search["topic"]),
+            ({"kind": "clarify"}, "clarification_required", ""),
+            (refused, "rejected", ""),
+            # Without another reply, the refusal stays.
+            ({"error": "planner_incomplete"}, "rejected", ""),
+            (BackendTimeout(), "rejected", ""),
+        ):
+            for scope in ("search", "out_of_scope"):
+                self.backend.scope = {"decision": scope}
+                with self.subTest(second=second, scope=scope):
+                    value = self.scripted_turn(
+                        "野生動物毒餌事件", refused, second, first_search=True
+                    )
+                    self.assertEqual(status, value.status)
+                    self.assertEqual(topic, value.state.topic)
+                    first, again = planner_requests(self.backend)
+                    self.assertIsNone(first["second_try"])
+                    self.assertEqual("refused", again["second_try"])
+                    self.assertEqual(first["message"], again["message"])
+                    # The page may ask back now, whatever a check has said.
+                    self.assertFalse(again["doubted"])
+                    self.assertIn("clarify", json.dumps(again["reply_schema"]))
+
+    def test_any_second_reply_is_better_than_a_refusal(self):
+        self.backend.opinion = {"asks_for": "data"}
+        value = self.scripted_turn(
+            "CSV, river levels",
+            {"kind": "unsafe"},
+            {"kind": "new_search", "roles": {"CSV": "include"}},
+            first_search=True,
+        )
+        self.assertEqual("ok", value.status)
+        self.assertEqual(["CSV"], value.state.formats.include)
+
+    def test_a_refusal_is_final_unless_a_check_read_a_question_about_data(
+        self,
+    ):
+        for scope, asks_for, fields in (
+            ("search", "nothing", {}),
+            ("search", "forbidden", {}),
+            ("unsafe", "data", {}),
+            # The check gave no usable answer.
+            ("search", "maybe", {}),
+            # "Search anyway" asks nobody again.
+            ("search", "data", {"scope_override": True}),
+        ):
+            self.backend.scope = {"decision": scope}
+            self.backend.opinion = {"asks_for": asks_for}
+            with self.subTest(scope=scope, asks_for=asks_for, **fields):
+                value = self.scripted_turn(
+                    "野生動物毒餌事件",
+                    {"kind": "unsafe"},
+                    first_search=True,
+                    **fields,
+                )
+                self.assertEqual("unsafe", value.reason)
+                self.assertEqual(1, len(planner_requests(self.backend)))
+
+    def test_a_refusal_in_a_second_reply_is_final(self):
+        self.backend.opinion = {"asks_for": "data"}
+        for first, note in (
+            ({"kind": "clarify"}, "possible_search"),
+            ({"kind": "new_search", "topic": "volcanoes"}, "unusable"),
+        ):
+            with self.subTest(first=first):
+                value = self.scripted_turn(
+                    "river levels",
+                    first,
+                    {"kind": "unsafe"},
+                    first_search=True,
+                )
+                self.assertEqual("unsafe", value.reason)
+                _, again = planner_requests(self.backend)
+                self.assertEqual(note, again["second_try"])
+
+    def test_without_time_to_ask_again_a_refusal_counts(self):
+        self.backend.opinion = {"asks_for": "data"}
+        with patch.object(planning, "_left", return_value=0):
+            value = self.scripted_turn(
+                "野生動物毒餌事件", {"kind": "unsafe"}, first_search=True
+            )
+        self.assertEqual("unsafe", value.reason)
 
     def test_without_time_for_a_second_question_the_first_plan_counts(self):
         with patch.object(planning, "_left", return_value=0):

@@ -179,6 +179,7 @@ API stopped after the first reply.
 | `unreadable reply` | The program couldn't read the plan. |
 | `topic from elsewhere` | The topic may have come from a title. |
 | `refused beside titles` | A title may have led to a refusal. |
+| `refused by the plan alone` | The plan refused the message, although the answer model had read it as a question about data. |
 | `refinement without a change` | The plan left the search as it was. |
 | `asked for a subject` | The plan had no subject for a first message, although the message asks for data in words of its own. |
 

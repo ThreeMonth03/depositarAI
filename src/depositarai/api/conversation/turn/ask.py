@@ -704,7 +704,10 @@ class PlannerRequest(StrictModel):
     which_list: bool = False
     # Tell the model why it must plan again so it can revise its reply.
     second_try: (
-        Literal["unusable", "unchanged", "no_topic", "possible_search"] | None
+        Literal[
+            "unusable", "unchanged", "no_topic", "possible_search", "refused"
+        ]
+        | None
     ) = None
 
 

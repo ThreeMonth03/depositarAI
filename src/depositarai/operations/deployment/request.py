@@ -53,6 +53,7 @@ _REASONS = frozenset(
         "refused beside titles",
         "unusable count",
         "asked for a subject",
+        "refused by the plan alone",
         "query length",
         "query characters",
         "query invisible characters",

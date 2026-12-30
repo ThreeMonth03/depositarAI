@@ -46,6 +46,9 @@ OURS = {
     "plan again, possible_search": (
         "4a5d4ecda61445990bb15e6b3621c1c0d5ff8ad58899ce1311304cec2d865a2f"
     ),
+    "plan again, refused": (
+        "397f5a0615a541bba8968a299edd3abc9306c317b1cacdd41b8f7e3ed0b8c0bd"
+    ),
     "which list": (
         "52029f4e124918eb2316d7ccf06c1ca923b50c4a2b5aba076e6af6cc78ceed20"
     ),
