@@ -51,6 +51,38 @@ test("anonymous mode lets guests search without any login or logout link", async
   expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
 });
 
+test("a guest clicks for each question after the protected ones run out", async ({
+  page,
+}) => {
+  const attempts: string[] = [];
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/access") return sendAccess(route, anonymousAccess);
+    if (path === "/api/session") return route.fulfill({ json: newSession });
+    const attempt = route.request().headers()["x-search-turn"];
+    attempts.push(attempt);
+    return attempt.startsWith("v2:")
+      ? route.fulfill({
+          status: 409,
+          json: { error: { code: "attempt_capacity" } },
+        })
+      : route.fulfill({ json: rejectedReply });
+  });
+  await page.goto("/");
+  await submitRivers(page);
+  await expect(activeAlert(page)).toContainText(
+    "自動重試已結束。你可以自己再試一次。",
+  );
+  // The entry counts each one that the page sends.
+  expect(attempts).toEqual([expect.stringMatching(/^v2:0:/)]);
+  await page.getByRole("button", { name: "重試這次搜尋" }).click();
+  await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
+  expect(attempts).toEqual([
+    expect.stringMatching(/^v2:0:/),
+    expect.stringMatching(/^0:/),
+  ]);
+});
+
 for (const [code, retryAfter, message] of [
   [
     "guest_quota_exceeded",
@@ -580,10 +612,10 @@ test("a contract mismatch asks for time to update the site", () => {
   );
 });
 
-test("an unavailable session store requires a new search", () => {
+test("an unavailable session store keeps the search", () => {
   const error = new ApiError(503, "session_store_unavailable");
   expect(classifySearchError(error, anonymousAccess, true).recovery).toBe(
-    "reset",
+    "retry",
   );
 });
 

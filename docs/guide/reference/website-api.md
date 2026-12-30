@@ -83,12 +83,13 @@ which is `v2:0:` and 32 random characters from 0–9 and a–f. The 0 is the `ve
 | The reply of the search | The turn ended. The site keeps the reply for up to ten minutes, at most until the search expires. |
 | `{"status": "committed", "version": 1}` | It has ended. The reply expired, a dataset was withdrawn, or the catalog or withdrawal list changed since a count. Go on with this `version`. |
 | `{"status": "failed"}` with `trace` | It has started and failed. |
-| 204 without a body | It never started. |
+| 204 without a body | It never started. Without `v2:`, it can also have failed. |
 | 429 `busy` | It is still running. Ask again. |
 | 409 `session_changed` | The conversation has gone on with another search. |
 
-On a public site, the page only looks up a lost reply. The visitor decides whether to send the
-search again.
+After a 503 `session_store_unavailable`, the page asks too, because the store can fail before the
+search or after it. On a public site, the page never sends a question again by itself, because each
+one counts for the visitor.
 
 A 429 `busy` from `POST /api/turn` counts once the subject check has started. If the
 reply has `X-Depositar-Turn-Charged: 1`, wait for the visitor to retry. Three automatic

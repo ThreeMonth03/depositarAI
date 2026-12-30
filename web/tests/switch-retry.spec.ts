@@ -545,6 +545,7 @@ async function searchAsGuest(
     return lookup(route);
   });
   await page.route("**/api/turn", (route) => {
+    expect(route.request().headers()["x-search-turn"]).toMatch(/^v2:/);
     exchanges.push(`POST ${identity(route.request()).attempt}`);
     return reply(route);
   });

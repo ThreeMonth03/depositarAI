@@ -362,6 +362,32 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("attempt_failed", duplicate.data["error"]["code"])
         self.assertEqual(1, len(upstream.calls))
 
+    async def test_a_question_that_met_a_failed_store_can_be_sent_again(self):
+        """The page asks first, and gets the proof that nothing ran."""
+        attempt = "a" * 32
+        for script in (redis_scripts.READ_TURN, redis_scripts.CLAIM):
+            with self.subTest(script=script):
+                self.raw = _encode(Session(0), shared=True)
+                self.ledger = None
+                self.store.redis.execute_command = lose_reply(
+                    self.command, script, after=False
+                )
+                upstream = Upstream()
+                refused = await self.turn(upstream, "first", attempt=attempt)
+                self.assertEqual(503, refused.status_code)
+                self.assertEqual(
+                    "session_store_unavailable", refused.data["error"]["code"]
+                )
+                proof = await session_status(
+                    self.lookup(attempt), self.other, self.trace, upstream
+                )
+                self.assertEqual(
+                    "not_admitted", proof.headers["X-Search-Turn-Status"]
+                )
+                again = await self.turn(upstream, "first", attempt=attempt)
+                self.assertEqual(200, again.status_code)
+                self.assertEqual(1, len(upstream.calls))
+
     async def test_lost_claim_releases_only_the_lease(self):
         attempt = "a" * 32
         for error in (RedisTimeoutError, RedisConnectionError):

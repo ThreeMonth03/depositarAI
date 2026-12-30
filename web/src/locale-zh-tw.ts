@@ -273,8 +273,6 @@ const zhTW = (site: string, siteTitle: string) => ({
   invalidQuery: "無法讀取這個問題，請修改後再試。",
   invisibleCharacters:
     "你的問題含有看不見的字元，可能是貼上文字時帶進來的。請直接輸入問題，再試一次。",
-  sessionStoreUnavailable:
-    "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。",
   followUpUnavailable: "無法更新這次搜尋，畫面上仍是先前的結果。",
   searchUnavailable: "暫時無法完成搜尋，請稍後再試。",
   unreadableReply: "無法讀取回覆，請開始新搜尋。",

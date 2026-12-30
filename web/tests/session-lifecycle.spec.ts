@@ -830,10 +830,10 @@ for (const cause of [
     await expect(
       page.getByText(
         storeUnavailable
-          ? "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。"
+          ? "無法確認網站是否已回覆這個問題。"
           : "本次搜尋已到期，請開始新搜尋。",
       ),
-    ).toBeVisible({ timeout: 12_000 });
+    ).toBeVisible({ timeout: 17_000 });
     await expect(input).toBeDisabled();
     await expect(page.locator(".message")).toHaveCount(3);
     await expect(page.locator(".result-card:visible")).toHaveCount(1);

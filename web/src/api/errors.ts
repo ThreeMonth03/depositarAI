@@ -189,8 +189,6 @@ function invalidRequestPolicy(error: ApiError) {
 
 function unavailablePolicy(error: ApiError, hasResults: boolean) {
   if (isPublicEntryMaintenance(error)) return retry(maintenanceMessage(error));
-  if (error.code === "session_store_unavailable")
-    return reset((m) => m.sessionStoreUnavailable);
   return retry((m) =>
     hasResults ? m.followUpUnavailable : m.searchUnavailable,
   );
