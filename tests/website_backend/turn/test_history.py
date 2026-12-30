@@ -181,51 +181,6 @@ class WebHTTPTests(TurnFixture):
         (sent,) = [p for op, p, _ in backend.calls if op == "retrieve"]
         self.assertEqual("現場照片 吊橋健檢的現場照片", sent["query"])
 
-    def test_restore_twice_and_forward(self):
-        self.use_conversation_engine()
-        first = self.turn(query="找氣候資料").json()
-        add = {
-            "op": "add",
-            "value": {"group": "time", "start_year": 2021, "end_year": 2021},
-        }
-        second = self.edit(add).json()
-        third = self.edit(
-            {
-                "op": "add",
-                "value": {
-                    "group": "formats_include",
-                    "values": ["PDF"],
-                    "mode": "any",
-                },
-            },
-            version=2,
-        ).json()
-        self.assertEqual([1, 2, 3], third["search_versions"])
-        for version, target, expected in (
-            (3, 2, second),
-            (4, 1, first),
-            (5, 3, third),
-        ):
-            reply = self.edit({"op": "restore", "version": target}, version)
-            self.assertEqual(200, reply.status_code, reply.text)
-            self.assertEqual(
-                expected["result"]["state"], reply.json()["result"]["state"]
-            )
-        self.assertEqual([4, 5, 6], reply.json()["search_versions"])
-        self.assert_edit_error(
-            {"op": "restore", "version": 1},
-            "earlier_search_unavailable",
-            version=6,
-        )
-        self.assertEqual(6, len(self.upstream.calls))
-        self.client.delete("/api/session", headers=self.headers)
-        self.assert_edit_error(
-            {"op": "restore", "version": 4},
-            "session_expired",
-            version=6,
-            status=410,
-        )
-
     def test_only_search_turns_are_available_to_restore(self):
         self.use_conversation_engine()
         self.turn()

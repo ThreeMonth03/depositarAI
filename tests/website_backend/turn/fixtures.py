@@ -69,14 +69,16 @@ class TurnFixture(unittest.TestCase):
         self.assertEqual(status, response.status_code, response.text)
         self.assertEqual(code, response.json()["error"]["code"])
 
-    def use_conversation_engine(self, **settings: Any):
+    def use_conversation_engine(
+        self, backend: ConversationFixture | None = None, **settings: Any
+    ):
         clock = patch(
             "depositarai.website_backend.turn.utc_now",
             return_value="2026-09-18T00:00:00Z",
         )
         clock.start()
         self.addCleanup(clock.stop)
-        backend = ConversationFixture()
+        backend = backend or ConversationFixture()
         engine = ConversationEngine(
             Settings(
                 "a" * 40,
