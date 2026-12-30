@@ -40,7 +40,6 @@ from .execute.browse import (
     CountScan,
     CountSummary,
     CountTopic,
-    count_catalog,
     scan_count,
 )
 from .execute.ranking_text import quoted_phrases
@@ -788,11 +787,22 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         basis = _basis(states, subject, lang)
         visible = _visible_scope(scope, within)
         summary = CountSummary(reply.kind, lang, basis)
-        answer, confirmed, scan = await self._scan(
-            turn, scope, within, subject, summary, visible
+        list_matches = (
+            visible is not None
+            and turn.count_pages
+            and "list_matches" in self.connected
         )
-        if not confirmed or visible is None:
-            return answer + translation_note(failed, lang), None, None
+        scan = await asyncio.to_thread(
+            scan_count,
+            turn.settings,
+            scope,
+            subject,
+            summary,
+            within=within,
+            limit=turn.request.top_k if list_matches else 0,
+        )
+        if not scan.confirmed or visible is None:
+            return scan.answer + translation_note(failed, lang), None, None
         selection = CountSelection(
             scope=visible if visible.topic else as_browse(visible),
             forms=list(subject.forms),
@@ -804,41 +814,8 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             translation_failed=failed,
             added_fields=_added_fields(scope, count.saved),
         )
-        return answer + translation_note(failed, lang), selection, scan
-
-    async def _scan(
-        self,
-        turn: TurnContext[TurnRequest],
-        scope: SearchState,
-        within: SearchState | None,
-        subject: CountTopic,
-        summary: CountSummary,
-        visible: SearchState | None,
-    ):
-        if (
-            visible is not None
-            and turn.count_pages
-            and "list_matches" in self.connected
-        ):
-            scan = await asyncio.to_thread(
-                scan_count,
-                turn.settings,
-                scope,
-                subject,
-                summary,
-                within=within,
-                limit=turn.request.top_k,
-            )
-            return scan.answer, scan.confirmed, scan
-        answer, confirmed = await asyncio.to_thread(
-            count_catalog,
-            turn.settings,
-            scope,
-            subject,
-            *summary,
-            within=within,
-        )
-        return answer, confirmed, None
+        answer = scan.answer + translation_note(failed, lang)
+        return answer, selection, scan if list_matches else None
 
 
 def _added_fields(scope: SearchState, saved: CountSelection | None):
