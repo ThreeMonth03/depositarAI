@@ -58,17 +58,23 @@ class _Watched(dict[str, Any]):
         return super().get(key, default)
 
 
+def _by_its_key(entry: Any) -> Any:
+    """Read an entry of a list such as `extras` by the name in its key."""
+    if not isinstance(entry, dict) or not {"key", "value"} <= entry.keys():
+        return entry
+    name = str(entry["key"])
+    # Each entry of `extras` can have these names itself.
+    own = name in {"key", "value", "id", "state"}
+    return {} if own else {name: entry["value"]}
+
+
 def _filled(part: Mapping[str, Any], prefix: str = "") -> Iterator[str]:
     """Yield each path to a value that somebody can write in site.fields."""
-    if {"key", "value"} <= part.keys():
-        name = str(part["key"])
-        # Each entry of `extras` can have these names itself.
-        own = name in {"key", "value", "id", "state"}
-        part = {} if own else {name: part["value"]}
     for name, value in part.items():
         if "." in name:
             continue
-        for item in value if isinstance(value, list) else [value]:
+        items = map(_by_its_key, value) if isinstance(value, list) else [value]
+        for item in items:
             if isinstance(item, dict):
                 yield from _filled(item, f"{prefix}{name}.")
             elif has_value(item):

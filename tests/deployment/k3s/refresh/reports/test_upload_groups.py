@@ -224,6 +224,7 @@ class UploadGroups(CatalogFixture):
             ((first, first), []),
             ((first, first, last), [[1, 2, 3]]),
             ((first, first, late), []),
+            (("9999-12-31",) * 3, [[1, 2, 3]]),
             ((first, "soon", last), []),
             ((last, first + "+08:00", first), [[2, 3, 1]]),
             ((first, first, first, late, late, late), [[1, 2, 3], [4, 5, 6]]),

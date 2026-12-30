@@ -1,15 +1,19 @@
 """Check the commands and page sizes documented in the catalog skill."""
 
 import gzip
+import io
 import json
+import os
 import re
+import runpy
 import shlex
+import subprocess
 import sys
 from email.message import Message
 
 import pytest
 
-from tests.support.catalog_export import SKILL
+from tests.support.catalog_export import SKILL, package, write
 from tests.support.handbook import commands_under
 
 from .fixtures import PROGRAM, QUERY, SITE, Response, serve
@@ -89,3 +93,25 @@ def test_the_skill_page_sizes(catalog):
     assert len(search(limit=10)["items"]) == 9
     with pytest.raises(ValueError, match="limit"):
         search(limit=11)
+
+
+@pytest.mark.parametrize("code_page", ["cp1252", "cp950"])
+@pytest.mark.parametrize("option", ["--terms=河川", "--json", "--help"])
+def test_a_pipe_on_windows_gets_every_character(tmp_path, code_page, option):
+    write(tmp_path, package(1, title="河川 – Río Café"))
+    output = subprocess.check_output(
+        [sys.executable, PROGRAM, "search", option],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONIOENCODING": code_page},
+        timeout=30,
+    ).decode("utf-8")
+    assert ("民國" if option == "--help" else "河川 – Río Café") in output
+
+
+def test_a_window_instead_of_a_stream_gets_the_output(catalog, monkeypatch):
+    # IDLE replaces the output with an object that has no encoding to set.
+    window = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", window)
+    monkeypatch.setattr(sys, "argv", [PROGRAM.name, "search"])
+    runpy.run_path(str(PROGRAM), run_name="__main__")
+    assert "河川" in window.getvalue()

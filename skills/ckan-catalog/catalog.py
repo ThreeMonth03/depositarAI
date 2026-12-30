@@ -30,9 +30,11 @@ BROKEN = "Check the catalog and download it again."
 REF = "Use a ref from search_datasets."
 YEAR = "Use a year such as 2024 for 民國113年, or a range such as 2020–2024."
 FILES = """
-SELECT f.dataset_id, f.name, f.link, {format} AS format, {formats} AS formats,
-       {formats_complete} AS formats_complete, c.kind, c.columns,
-       {complete} AS header_complete, c.text, f.description, f.size, f.raw
+SELECT f.dataset_id, f.name, f.link, f.format,
+       coalesce({known}, f.format) AS recognized,
+       {formats} AS formats, {formats_complete} AS formats_complete,
+       c.kind, c.columns, {complete} AS header_complete, c.text,
+       f.description, f.size, f.raw
 FROM files f LEFT JOIN file_contents c
 ON f.dataset_id = c.dataset_id AND f.id = c.file_id
 ORDER BY f.dataset_id, f.id
@@ -40,7 +42,7 @@ ORDER BY f.dataset_id, f.id
 DATASETS = """
 SELECT id, title, link, organization AS publisher, license AS licence,
        start, "end", start_year, end_year, {file_years} AS file_years,
-       description, raw
+       {filter_labels} AS filter_labels, description, raw
 FROM datasets ORDER BY id
 """
 LABELS = "SELECT dataset_id, kind, value FROM labels"
@@ -49,14 +51,8 @@ COLUMN_MODES = ("columns_any", "columns_all")
 COUNTS = "Matches {matched} Uncertain {uncertain}"
 EVIDENCE = ("title", "labels", "description", "name", "columns", "pdf")
 SUMMARY = (
-    "ref",
-    "id",
-    "title",
-    "link",
-    "publisher",
-    "period",
-    "years",
-    "licence",
+    *("ref", "id", "title", "link"),
+    *("publisher", "period", "years", "licence"),
 )
 
 
@@ -91,10 +87,11 @@ def queries(site):
     older = site.get("schema_version", 1) == 1
     names = ("formats", "formats_complete", "file_years")
     facts = {n: n if "filter_facts" in site else "NULL" for n in names}
+    # The first version of these facts had no labels.
+    first = site.get("filter_facts", 1) == 1
+    facts["filter_labels"] = "NULL" if first else "filter_labels"
     files = FILES.format(
-        format="coalesce(c.kind, f.format)"
-        if older
-        else "coalesce(f.canonical_format, f.format)",
+        known="c.kind" if older else "f.canonical_format",
         complete="NULL" if older else "c.header_complete",
         **facts,
     )
@@ -218,7 +215,7 @@ def column_name(value):
     """Leave out what the site changes in a name, such as HTML and spaces."""
     text = unicodedata.normalize("NFKC", html.unescape(html.unescape(value)))
     text = "".join(re.sub(r"</?[A-Za-z!][^>]*>?", "", text).split())
-    return "".join(filter(str.isprintable, text)).casefold()
+    return search_name("".join(filter(str.isprintable, text)))
 
 
 def hits(terms, **fields):
@@ -231,11 +228,11 @@ def hits(terms, **fields):
 
 
 def read_formats(file):
+    recognized = file.pop("recognized") or file["kind"]
     if file["formats"] is not None:
         return json.loads(file["formats"]), bool(file["formats_complete"])
     # In an older copy, only the declared format counts.
-    declared = [file["format"]] if file["format"] else []
-    return declared, bool(declared)
+    return ([recognized], True) if recognized else ([], False)
 
 
 def read_files(db, query):
@@ -244,13 +241,11 @@ def read_files(db, query):
     for row in db.execute(query):
         file = dict(row)
         record = json.loads(file.pop("raw") or "{}")
-        file["last_modified"] = (
-            record.get("last_modified") if isinstance(record, dict) else None
-        )
+        if isinstance(record, dict):
+            file["last_modified"] = record.get("last_modified")
         for key in ("description", "size", "last_modified"):
-            if file[key] in (None, ""):
-                del file[key]
-        file["format"] = file["format"] or file["kind"]
+            if file.get(key) in (None, ""):
+                file.pop(key, None)
         file["formats"], file["formats_complete"] = read_formats(file)
         file["columns_seen"] = json.loads(file.pop("columns") or "[]")
         file["column_collisions"] = collisions(file["columns_seen"])
@@ -287,13 +282,30 @@ def read_catalog():
                 if not labels[key][name] and record.get(name):
                     labels[key][name].append(record[name])
             item["labels"] = dict(labels[key])
+            checked = json.loads(item["filter_labels"] or "null")
+            item["filter_labels"] = checked or labels_of_record(item)
             items.append(item)
-        ids = {label(item["license_id"]) for item in items}
-        for item in items:
-            # A title that is the ID of another licence finds nothing.
-            title = {label(item["licence"])} - ids
-            item["licences"] = title | {label(item["license_id"])}
+        if site.get("filter_facts", 1) == 1:
+            add_licence_titles(items)
         return site, snapshot, items
+
+
+def labels_of_record(item):
+    """Give an older copy what the filters of the site would compare."""
+    licence = [item["license_id"], "open" if item["isopen"] else None]
+    own = {"publisher": [item["publisher"]], "licence": licence}
+    labels = {**item["labels"], **own}
+    return {name: [v for v in labels.get(name, ()) if v] for name in FIELDS}
+
+
+def add_licence_titles(items):
+    """Let a filter of an older copy also find a licence by its title."""
+    licences = [item["filter_labels"]["licence"] for item in items]
+    ids = {""}.union(*(map(label, values) for values in licences))
+    for item, values in zip(items, licences):
+        # A title that is the ID of another licence finds nothing.
+        if values and label(item["licence"]) not in ids:
+            values.append(item["licence"])
 
 
 def server_reader():
@@ -362,12 +374,7 @@ def inspect_dataset(ref, read=read_catalog, *, allow_id=False):
             allow_id and written_id(item["id"]) == written_id(ref)
         ):
             item = dict(item, built=site.get("built"))
-            del item["licences"]
-            item["unknown"] = [
-                k
-                for k in FIELDS
-                if not item.get(k) and not item["labels"].get(k)
-            ]
+            item["unknown"] = [k for k in FIELDS if not compared(item, k)]
             if None in item["years"] or item["years"][0] > item["years"][1]:
                 item["unknown"].append("dates_missing")
             item["files"] = [
@@ -408,12 +415,11 @@ def overlap(wanted, item):
 
 def compared(item, key):
     """Return the names by which a filter finds the dataset."""
-    if key == "licence":
+    names = {label(value) for value in item["filter_labels"][key]}
+    if key == "licence" and not item["isopen"]:
         # Only CKAN's flag says that a licence is open, never its name.
-        names = item["licences"] - {"", "open"}
-        return names | {"open"} if item["isopen"] else names
-    values = [item[key]] if key in item else item["labels"].get(key, [])
-    return {label(v) for v in values} - {""}
+        names.discard("open")
+    return names - {""}
 
 
 def dataset_filters(item, query):
@@ -684,17 +690,17 @@ def overview(read=read_catalog, /, **filters):
     site, _, rows = read()
     matches, uncertain = matching(rows, query)
     chosen = [row for row, _ in matches]
-    labels = [row["labels"] for row in chosen]
+    labels = [row["filter_labels"] for row in chosen]
     result = {
         "built": site.get("built"),
         "address": site.get("address"),
         "datasets": len(chosen),
         "files": sum(len(row["files"]) for row in chosen),
         "uncertain": len(uncertain),
-        "data_types": frequencies(v.get("data_type", []) for v in labels),
-        "publishers": frequencies([row["publisher"]] for row in chosen),
+        "data_types": frequencies(names["data_type"] for names in labels),
+        "publishers": frequencies(names["publisher"] for names in labels),
         "topics": frequencies(
-            (v.get("keywords", []) for v in labels), search_name
+            (row["labels"].get("keywords", []) for row in chosen), search_name
         ),
         "formats": frequencies(
             (fmt for f in row["files"] for fmt in f["formats"])
@@ -705,16 +711,6 @@ def overview(read=read_catalog, /, **filters):
     return with_age(result)
 
 
-OVERVIEW = (
-    "datasets",
-    "files",
-    "uncertain",
-    "data_types",
-    "publishers",
-    "topics",
-    "formats",
-    "decades",
-)
 STRING = {"type": "string"}
 WORDS = {"type": "array", "items": STRING, "minItems": 1}
 INTEGER = {"type": "integer"}
@@ -725,7 +721,9 @@ IN_ONE_FILE = (
 )
 FILTERS = {
     **dict.fromkeys((*FIELDS, "format"), STRING),
-    "licence": dict(STRING, description="A dataset without one is uncertain."),
+    "licence": dict(
+        STRING, description="An ID such as cc-by. Uncertain without one."
+    ),
     "publisher": dict(
         STRING, description="A dataset without one doesn't match."
     ),
@@ -828,12 +826,9 @@ def respond(method, params, read=read_catalog):
     if method in ("initialize", "server/discover"):
         version = "2026-07-28"
         if method == "initialize":
-            requested = params.get("protocolVersion")
-            version = (
-                requested
-                if requested in SESSION_VERSIONS
-                else SESSION_VERSIONS[0]
-            )
+            version = SESSION_VERSIONS[0]
+            if params.get("protocolVersion") in SESSION_VERSIONS:
+                version = params["protocolVersion"]
         hello = {"protocolVersion": version, "serverInfo": info}
         return dict(hello, capabilities={"tools": {}})
     if method == "tools/list":
@@ -873,20 +868,26 @@ def mcp():
         print(json.dumps(reply), flush=True)
 
 
+def print_line(*values):
+    """Print texts of the catalog. A control character becomes a blank."""
+    line = " ".join(map(str, values))
+    print(re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", line))
+
+
 def print_fields(indent, values, fields):
     for field in fields:
         if values.get(field) not in (None, "", [], {}):
-            print(indent, field, values[field])
+            print_line(indent, field, values[field])
 
 
 def print_item(item):
-    print(item["ref"], item["title"], item["link"])
-    print("ID", item["id"])
+    print_line(item["ref"], item["title"], item["link"])
+    print_line("ID", item["id"])
     period = " – ".join(str(v or "?") for v in item["period"])
     if from_title(item):
         period = "{} – {} (from the title)".format(*item["years"])
-    print("Publisher", item["publisher"] or "?", "Period", period)
-    print("Licence", item["licence"] or "?")
+    print_line("Publisher", item["publisher"] or "?", "Period", period)
+    print_line("Licence", item["licence"] or "?")
     print_fields(" ", item, ("unknown", "hits"))
     for file in item["files"]:
         print_file(file)
@@ -894,7 +895,7 @@ def print_item(item):
 
 def print_file(file):
     formats = "/".join(file["formats"]) or file["format"]
-    print(" ", file["name"], formats, file["link"])
+    print_line(" ", file["name"], formats, file["link"])
     print_fields("  ", file, ("description", "size", "last_modified"))
     for group in file["column_collisions"]:
         print("  Saved names", *group, "match. Check the original header.")
@@ -923,10 +924,11 @@ def human(result):
 
 def print_overview(result):
     print("Catalog", result["built"])
-    counts = [f"{k.title()} {result[k]}" for k in OVERVIEW[:3]]
-    print(*counts)
-    for name in OVERVIEW[3:]:
-        group = result[name]
+    totals = ("datasets", "files", "uncertain")
+    print(*(f"{name.title()} {result[name]}" for name in totals))
+    for name, group in result.items():
+        if not isinstance(group, dict):
+            continue
         values = ", ".join(f"{value!r} {n}" for value, n in group["top"])
         print(name.replace("_", " ").capitalize() + ":", values or "none")
         print("  Without", group["missing"], "Further values", group["other"])
@@ -988,6 +990,9 @@ def run_command(args):
 
 
 if __name__ == "__main__":
+    # A pipe on Windows gets an older code page. IDLE has its own window.
+    with suppress(AttributeError):
+        sys.stdout.reconfigure(encoding="utf-8")
     try:
         main()
     except (OSError, sqlite3.Error, ValueError) as error:

@@ -17,6 +17,7 @@ from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog import export
+from depositarai.catalog.choices import CKAN_CHOICES
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.catalog.metadata import ordered_resources
 from depositarai.conditions.predicates import (
@@ -127,6 +128,7 @@ def filter_facts(metadata: Mapping[str, Any]):
         (start, end),
         fields["file_years_outside_coverage"],
         [resource_formats(entry) for entry in metadata["resource_evidence"]],
+        {choice.name: choice.values(metadata) for choice in CKAN_CHOICES},
         from_title=fields["time_source"] == "title",
     )
 

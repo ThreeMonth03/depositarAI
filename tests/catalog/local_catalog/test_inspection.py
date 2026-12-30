@@ -63,3 +63,43 @@ def test_inspect_distinguishes_same_named_files(catalog, tmp_path, capsys):
     assert "Daily readings" in shown and "Monthly" in shown
     assert "size 0" in shown and changed in shown
     assert phone not in shown
+
+
+def test_the_declared_format_stays_beside_the_recognized_one(
+    catalog, tmp_path
+):
+    files = [file("daily", "text/csv"), file("table", None)]
+    contents = [("CSV", '["date"]', True, None, "id-0001", "table")]
+    write(tmp_path, package(1, resources=files), contents=contents)
+    [item] = catalog["search_datasets"](format="CSV")["items"]
+    detail = catalog["inspect_dataset"](item["ref"])
+    for found in (item, detail):
+        assert [(f["format"], f["formats"]) for f in found["files"]] == [
+            ("text/csv", ["CSV"]),
+            (None, ["CSV"]),
+        ]
+
+
+def test_the_terminal_shows_control_characters_as_blanks(
+    catalog, tmp_path, capsys
+):
+    odd = "A\x1b[2J\rB\nC\x9bD\x7f水"
+    record = package(
+        1,
+        title=odd,
+        organization={"title": odd},
+        license_id="local",
+        license_title=odd,
+        start_time=odd,
+        resources=[{**file(odd), "description": odd, "last_modified": odd}],
+    )
+    write(tmp_path, record)
+    result = catalog["search_datasets"]()
+    [item] = result["items"]
+    detail = catalog["inspect_dataset"](item["ref"])
+    assert item["title"] == detail["files"][0]["description"] == odd
+    catalog["human"](result)
+    catalog["human"](detail)
+    shown = capsys.readouterr().out
+    assert all(line.isprintable() for line in shown.split("\n"))
+    assert shown.count("A [2J B C D 水") == 14
