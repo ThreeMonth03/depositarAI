@@ -180,6 +180,10 @@ class PlanningBoundaryTests(PlanningCase):
                 "river levels",
                 {"kind": "clarify"},
             ),
+            planning.PlannerRetry.REFUSED_ALONE: (
+                "river levels",
+                {"kind": "unsafe"},
+            ),
         }
         self.backend.opinion = {"asks_for": "data"}
         self.assertEqual(set(planning.PlannerRetry), cases.keys())
@@ -195,6 +199,7 @@ class PlanningBoundaryTests(PlanningCase):
                         planning.PlannerRetry.NO_TOPIC,
                         planning.PlannerRetry.UNUSABLE_COUNT,
                         planning.PlannerRetry.ASKED_BACK,
+                        planning.PlannerRetry.REFUSED_ALONE,
                     },
                 )
                 self.assertEqual(reason, calls.retry_reason)

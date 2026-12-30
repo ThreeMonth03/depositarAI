@@ -316,14 +316,17 @@ class SecondOpinionTests(ConversationHTTPCase):
 
     def test_an_overruled_refusal_leads_to_a_search_or_a_refusal(self):
         state = {"topic": "潮位"}
-        for decision, _ in REFUSALS:
+        for decision, calls in (
+            ("out_of_scope", [*OVERRULED_CALLS, "conversation_plan"]),
+            ("unsafe", OVERRULED_CALLS),
+        ):
             with self.subTest(decision=decision):
                 self.backend.plan = {"kind": "unsafe"}
                 value = self.refused_turn(
                     decision, "為什麼漲潮時會塞車", state=state
                 )
                 self.assert_refused(value, "unsafe", state)
-                self.assertEqual(OVERRULED_CALLS, self.operations())
+                self.assertEqual(calls, self.operations())
                 (_, question, _) = self.backend.calls[1]
                 self.assertTrue(question["doubted"])
                 kinds = question["reply_schema"]["properties"]["kind"]
@@ -620,6 +623,16 @@ class WithoutScopeModelTests(ConversationHTTPCase):
                 }
                 value = self.judged(query, {"asks_for": asks_for}, **fields)
                 self.assert_decided(reason, value)
+
+    def test_only_its_data_counts_against_a_refusal_of_the_plan(self):
+        search = {**PLAN, "topic": "氣候"}
+        self.backend.plan = lambda asked: (
+            search if asked["second_try"] == "refused" else {"kind": "unsafe"}
+        )
+        self.assert_decided(None, self.judged("找氣候資料", DATA))
+        # A title is looked up in spite of this opinion.
+        value = self.judged("《氣候》書目在哪裡？", {"asks_for": "nothing"})
+        self.assert_decided("unsafe", value)
 
     def test_search_anyway_asks_nobody_again(self):
         for fields in (ANYWAY, JUDGED):

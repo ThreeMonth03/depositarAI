@@ -264,7 +264,7 @@ loki.process "quality_metrics" {
     }
 
     stage.match {
-      selector = "{retry=~\"place and period without a subject|filters without a topic|unreadable reply|refinement without a change|topic from elsewhere|refused beside titles|unusable count|asked for a subject\"}"
+      selector = "{retry=~\"place and period without a subject|filters without a topic|unreadable reply|refinement without a change|topic from elsewhere|refused beside titles|unusable count|asked for a subject|refused by the plan alone\"}"
 
       stage.label_keep {
         values = ["retry"]

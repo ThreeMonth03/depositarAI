@@ -338,7 +338,8 @@ refusal stands, nothing is searched, and the page says so and asks for a subject
 
 If the subject check allows a search, only `distress` stops it here. Without an answer in
 time, the subject check decides alone. The planner reads the message next, and can still refuse it
-as `unsafe` or ask for a subject.
+as `unsafe` or ask for a subject. After `data`, one such refusal
+[may not be enough](#without-a-usable-answer).
 
 A site can [do without this small model][use answer]. Then `nothing` and `forbidden` refuse,
 and without an answer in time, the page asks the visitor to try again. Some messages are
@@ -384,6 +385,9 @@ The site can ask the answer model once more:
 - **It would ask you for a subject, although your first message has words of its own.** The check
   before the search must have found that you ask for data. If the second reply has no topic
   either, the page asks. After 「你好」 (hello), it asks at once.
+- **It refuses your message, although it has read it as a question about data in the check.** If it
+  refuses again, that counts. The first refusal stands after any other answer in the check, or none,
+  as after *Search anyway*. It also stands if the subject check found the message unsafe.
 
 Only a message that passed the judge reaches the planner. If the subject check had refused it
 and the planner fails, nothing is searched. After `data` from the answer model, the page asks to

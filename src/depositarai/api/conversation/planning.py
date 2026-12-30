@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
@@ -91,6 +92,7 @@ class PlannerRetry(StrEnum):
     REFUSED_WITH_TITLES = "refused beside titles"
     UNUSABLE_COUNT = "unusable count"
     ASKED_BACK = "asked for a subject"
+    REFUSED_ALONE = "refused by the plan alone"
 
 
 @dataclass(frozen=True)
@@ -107,6 +109,8 @@ class _Try:
 def _retry_options(doubt: str, titles: dict[int, str], state: SearchState):
     if doubt in {PlannerRetry.POSSIBLE_SEARCH, PlannerRetry.ASKED_BACK}:
         return _Try(titles, note="possible_search")
+    if doubt == PlannerRetry.REFUSED_ALONE:
+        return _Try(titles, note="refused")
     if doubt == PlannerRetry.NO_TOPIC:
         return _Try(titles, note="no_topic")
     if doubt == PlannerRetry.NO_CHANGE:
@@ -155,6 +159,29 @@ def _doubt(
     changes = changes or reply.base or reply.left_out or reply.lifts
     if not changes and says_more(query, state.topic, ()):
         return PlannerRetry.NO_CHANGE
+    return ""
+
+
+def _against_check(
+    turn: TurnContext[TurnRequest],
+    reply: Reply,
+    asked: _Try,
+    mentions: Sequence[Mention],
+):
+    """Doubt a reply without a search if a check read a question about data.
+
+    With another opinion or none, nobody contradicts the planner.
+    """
+    if turn.verdicts.get("second_opinion") != "data":
+        return ""
+    if reply.kind == "unsafe":
+        # A second refusal is final, and so is one that the other check shares.
+        final = asked.note or turn.verdicts.get("scope_verdict") == "unsafe"
+        return "" if final else PlannerRetry.REFUSED_ALONE
+    asks_back = reply.kind == "clarify" and not turn.request.state.has_search
+    # The planner can overlook the subject of a long first message.
+    if asks_back and may_name_subject(turn.request.query, mentions):
+        return PlannerRetry.ASKED_BACK
     return ""
 
 
@@ -331,7 +358,9 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
                 if not spare:
                     raise
                 return spare
-            if reply and (not doubt or doubt == PlannerRetry.POSSIBLE_SEARCH):
+            settled = not doubt or doubt == PlannerRetry.POSSIBLE_SEARCH
+            # Any reply is better than the refusal before it.
+            if reply and (settled or retry.note == "refused"):
                 return reply
             spare = spare or _spare(reply, doubt, retry)
         if spare:
@@ -349,7 +378,8 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         state, mentions = judged.read.state, judged.read.condition_mentions
         request = turn.request
         query, earlier = request.query, request.earlier_searches
-        if asked.search_only:
+        # A message that is no longer refused may lack a subject.
+        if asked.search_only or asked.note == "refused":
             judged = judged._replace(allowed_kinds=KINDS)
         question = planner_request(
             query,
@@ -393,12 +423,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         ):
             return reply, PlannerRetry.UNUSABLE_COUNT
         doubt = _doubt(reply, asked, query, state, mentions)
-        if doubt or reply.kind != "clarify" or state.has_search:
-            return reply, doubt
-        # The planner can overlook the subject of a long first message.
-        wants_data = turn.verdicts.get("second_opinion") == "data"
-        overlooked = wants_data and may_name_subject(query, mentions)
-        return reply, PlannerRetry.ASKED_BACK if overlooked else ""
+        return reply, doubt or _against_check(turn, reply, asked, mentions)
 
 
 class AnswerAboutDataset(MessagePiece[Question, TurnRequest]):
