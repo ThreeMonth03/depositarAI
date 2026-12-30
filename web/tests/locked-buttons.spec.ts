@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-import { sendingState } from "../src/search/sending";
+import {
+  canPress,
+  queuedQuestion,
+  saysInAccess,
+  sendingState,
+} from "../src/search/sending";
 import { openPanel, searchEnded } from "./ask";
 import {
   advance,
@@ -99,22 +104,69 @@ test("the button that sends a filter names the reason in each state", async ({
   await searchEnded(page, 2);
 });
 
+const ready = {
+  isTurn: false,
+  isLoading: false,
+  isLookingUp: false,
+  isConfirming: false,
+  access: { status: "ready", verification: null },
+  reset: undefined,
+  messages: [],
+  trace: { isWithdrawing: false, isBlocked: false },
+} as const;
+
 test("a saved search that waits for the end of maintenance names the notice about it", () => {
-  const state = (status: "maintenance" | "ready") =>
-    sendingState({
-      isTurn: false,
-      isLoading: false,
-      isLookingUp: false,
-      isConfirming: false,
-      access: { status, verification: null },
-      reload: { token: "session", expiresAt: 0 },
-      reset: undefined,
-      messages: [],
-      trace: { isWithdrawing: false, isBlocked: false },
+  const reload = { token: "session", expiresAt: 0 };
+  for (const [status, reason] of [
+    ["maintenance", "access-text"],
+    ["ready", "notice-text"],
+  ] as const) {
+    const access = { status, verification: null };
+    expect(sendingState({ ...ready, access, reload })).toEqual({
+      sending: "load",
+      reason,
     });
-  expect(state("maintenance")).toEqual({
-    sending: "load",
-    reason: "access-text",
-  });
-  expect(state("ready")).toEqual({ sending: "load", reason: "notice-text" });
+  }
+});
+
+test("a check of the browser needs a click only if it doesn’t begin by itself", () => {
+  for (const [phase, sending] of [
+    ["automatic", "busy"],
+    ["leaving", "busy"],
+    ["required", "verify"],
+  ] as const) {
+    const verification = { phase, interrupted: false, condition: false };
+    const access = { status: "verify", verification } as const;
+    expect(sendingState({ ...ready, access })).toEqual({
+      sending,
+      reason: "access-text",
+    });
+  }
+});
+
+test("a list from before a reload stays until the visitor decides, too", () => {
+  const savedSearch = { version: 1, state: results().state };
+  const list = { id: "1", role: "assistant", text: "", savedSearch } as const;
+  const ended = { ...ready, reset: {}, messages: [list] };
+  expect(sendingState(ended).sending).toBe("choose");
+});
+
+test("a question goes out later only if the page has said so", () => {
+  const question = "Lake levels";
+  expect(queuedQuestion({ question, goesOut: true })).toBe(question);
+  expect(queuedQuestion({ question, goesOut: false })).toBeUndefined();
+});
+
+test("the arrow does nothing while a question waits for the site", () => {
+  const access = { status: "checking", verification: null } as const;
+  const { sending } = sendingState({ ...ready, access });
+  expect(sending).toBe("queued");
+  expect(canPress(sending)).toBe(false);
+});
+
+test("the notice about a check says that a question wasn’t sent, also after “New search”", () => {
+  // The new search forgets the question of the check, and the check stays.
+  const access = { status: "verify", verification: null } as const;
+  const { sending } = sendingState({ ...ready, access });
+  expect(saysInAccess({ sending, access })).toBe(true);
 });
