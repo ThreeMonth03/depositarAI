@@ -76,7 +76,10 @@ def test_prompt_is_short_and_defines_every_value():
     defined = set(re.findall(r"^- (\w+):", prompt, re.M))
     roles = {role for values in ROLES.values() for role in values}
     kinds = {*KINDS, REPLACE, *COUNT_KINDS}
-    assert kinds | roles | {*LIMIT_ROLES} <= defined
+    assert kinds | roles <= defined
+    # "remove" is a role, too, so the text about limits explains its own.
+    limits = re.findall(r"^- (\w+):", LIMITS, re.M)
+    assert sorted(limits) == sorted(LIMIT_ROLES)
 
 
 @pytest.mark.parametrize("example", list(prompt_examples()))

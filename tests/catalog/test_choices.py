@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -42,6 +43,14 @@ def test_the_types_name_every_choice():
         for name in CATALOG_FIELDS
         for side in ("include", "exclude")
     )
+
+
+@pytest.mark.parametrize("choice", CHOICES, ids=lambda choice: choice.name)
+def test_each_label_is_in_the_language_of_its_readers(choice: Choice):
+    """A name such as CC BY is the same for all of them."""
+    for text in (choice.label, *choice.all_labels.values()):
+        assert not re.search("[一-龥]", text.en)
+        assert text.zh == text.en or re.search("[一-龥]", text.zh)
 
 
 @pytest.fixture

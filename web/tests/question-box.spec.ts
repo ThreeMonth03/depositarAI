@@ -1,8 +1,10 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { getMessages, joinSentences, localize } from "../src/locale";
 import type { Question } from "../src/search/question-texts";
 import { previousQuestion, unsentText } from "../src/search/question-texts";
+import { turnLimit } from "../src/search/session-notices";
 import {
   anonymousAccess,
   expireWhenDue,
@@ -314,6 +316,15 @@ for (const draft of ["", "Lakes"])
     await expect(keepQuestion(page)).toHaveCount(draft ? 1 : 0);
     gate.resolve();
   });
+
+test("the limit of a search stands behind the notice about its last answer", () => {
+  const m = getMessages();
+  const last = { ...newSession, version: newSession.max_turns };
+  const notice = { message: m.replyRecovered, tone: "info" } as const;
+  expect(localize(turnLimit(last, notice)!.message)).toBe(
+    joinSentences(m.replyRecovered, m.turnLimit),
+  );
+});
 
 test("a last answer without its text leaves the question to keep", async ({
   page,

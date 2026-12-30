@@ -3,7 +3,13 @@ import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
 import { ApiError } from "../src/api/errors";
-import { newAttempt, retryFor } from "../src/search/attempt";
+import limits from "../src/generated/limits";
+import {
+  newAttempt,
+  newSubmission,
+  retryFor,
+  returnsToBox,
+} from "../src/search/attempt";
 import { repeatResult, selectTurns } from "../src/search/turn-views";
 import { activeAlert, pauseClock, privateAccess } from "./access-fixture";
 import {
@@ -90,6 +96,31 @@ test("a gateway failure without a code cannot confirm a failed turn", () => {
   expect(retryFor([], attempt, unknown)?.query.confirmedFailure).toBe(false);
   const refused = new ApiError(503, "upstream_unavailable");
   expect(retryFor([], attempt, refused)?.query.confirmedFailure).toBe(true);
+});
+
+test("a question that can’t go out again as it is returns to the box", () => {
+  for (const [error, returns] of [
+    [new Error("lost"), true],
+    [new ApiError(503, "public_entry_maintenance"), true],
+    [new ApiError(422, "invisible_characters"), true],
+    [new ApiError(503, "upstream_unavailable"), false],
+  ] as const)
+    expect(returnsToBox(error)).toBe(returns);
+});
+
+test("a retry asks about no more lost questions than the site takes", () => {
+  const lost = ["a", "b", "c", "d", "e"].map((id) => id.repeat(32));
+  const retry = { text: "water", topK: 10, lost };
+  const attempt = {
+    ...newAttempt("water", [], { retry }),
+    id: null,
+    traceGeneration: 0,
+    session: null,
+  };
+  // The question that goes out now is one of them.
+  expect(newSubmission(attempt, 1, "UTC").earlier).toEqual(
+    lost.slice(0, limits.lookupAttempts - 1),
+  );
 });
 
 test("stopping a repeat leaves the earlier summary quiet", () => {

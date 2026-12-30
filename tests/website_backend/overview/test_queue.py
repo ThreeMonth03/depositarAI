@@ -37,6 +37,8 @@ class BusyOverviewTests(PendingOverviewFixture):
         first = await self.summarize(session, upstream, line, latest=latest)
         self.assertEqual(503, first.status_code)
         self.assertEqual("unavailable", first.data["error"]["code"])
+        # The page waits these seconds before the next try.
+        self.assertEqual("2", first.headers["Retry-After"])
         self.assertEqual([], upstream.overviews)
         retry = await self.summarize(session, upstream, line)
         self.assertEqual(200, retry.status_code)

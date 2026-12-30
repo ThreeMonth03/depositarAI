@@ -238,6 +238,13 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot, saved.count_snapshot)
         self.assertEqual(2, upstream.catalog_snapshot.await_count)
 
+    async def test_only_a_count_reads_the_catalog_twice(self):
+        upstream = Upstream()
+        snapshot = mock.AsyncMock(return_value=("b" * 64, "c" * 64))
+        upstream.catalog_snapshot = snapshot
+        await self.turn(upstream, "first", attempt="a" * 32)
+        snapshot.assert_awaited_once()
+
     async def test_a_turn_without_an_attempt_still_runs(self):
         response = await self.turn(Upstream(), "first")
         self.assertEqual(200, response.status_code)

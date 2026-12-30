@@ -8,7 +8,7 @@ _JOINED = "!-~\u00c0-\u036f\u1e00-\u1eff\u2010-\u2019"
 _GOES_ON = re.compile(f"[{_JOINED}]")
 _BEFORE = re.compile(f".*[^{_JOINED}]", re.DOTALL)
 # The same within a text without blanks, such as a list of coordinates.
-_BEFORE_PART = re.compile(r".*\w[^\w.-]", re.DOTALL)
+_BEFORE_PART = re.compile(r".*\w[^\w.-]")
 # The rest of a number, which can have a sign between its digits, also a wide
 # one, and the text before such a number.
 _SAME_NUMBER = re.compile(r"(?<=\d)[.,．，]?\d|(?<=\d[.,．，])\d")
