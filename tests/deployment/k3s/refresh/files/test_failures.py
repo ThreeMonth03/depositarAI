@@ -24,7 +24,7 @@ from depositarai.operations.deployment.refresh import (
 from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
-from depositarai.operations.documents import pending_extraction
+from depositarai.operations.documents import file_turns, pending_extraction
 from depositarai.operations.metadata_sync import transport
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from tests.support.private_files import private_text
@@ -571,6 +571,56 @@ class NextNightTests(PendingExtractionFixture):
         result, _ = self.night(17)
         self.assertEqual(1, result["files"]["read"])
         self.assertEqual(1, len(self.texts()))
+
+    def test_the_new_text_of_an_old_file_can_miss_a_catalog(self):
+        file = file_entry(1)
+        self.add_files(file)
+        with patch.object(file_turns, "READER_VERSION", 1):
+            self.night()
+        self.answer = lambda raw: report_of(raw, "A newer and longer text")
+        with patch.object(candidate, "stage", side_effect=ValueError):
+            result, _ = self.night(16)
+        self.assertEqual("failed", result["status"])
+        self.assertEqual(1, result["files"]["read"])
+        # After a lost catalog, one night goes without files.
+        self.night(17)
+        result, _ = self.night(18)
+        self.assertEqual(1, result["files"]["reread"])
+        self.assertEqual({file["id"]: "A newer and longer text"}, self.texts())
+        self.night(19)
+        self.assertEqual([], self.requests)
+
+    def test_a_replaced_file_never_shows_its_old_text_again(self):
+        report, scan = file_entry(1), file_entry(2)
+        self.add_files(report, scan)
+        with patch.object(file_turns, "READER_VERSION", 1):
+            self.night(1)
+        self.assertEqual({report["id"], scan["id"]}, self.texts().keys())
+        for file in (report, scan):
+            self.contents[file["url"]] = MetadataSourceError("timeout")
+        self.night(2)
+        self.night(3)
+        self.contents |= {report["url"]: b"new report", scan["url"]: b"scan"}
+
+        def answer(raw):
+            if raw == b"scan":
+                return report_of(raw, status="empty_text")
+            return report_of(raw, "Another text")
+
+        self.answer = answer
+        with patch.object(candidate, "stage", side_effect=ValueError):
+            self.night(10)
+            self.night(11)
+            self.contents[report["url"]] = MetadataSourceError("timeout")
+            result, _ = self.night(12)
+        self.assertEqual("failed", result["status"])
+        self.night(13)
+        self.assertEqual({}, self.texts())
+        self.contents[report["url"]] = b"new report"
+        self.night(19)
+        self.assertEqual({report["id"]: "Another text"}, self.texts())
+        self.night(20)
+        self.assertEqual([], self.requests)
 
     def test_a_scan_is_asked_for_once_and_a_failed_file_three_times(self):
         scan, broken, stopped = map(file_entry, (1, 2, 3))

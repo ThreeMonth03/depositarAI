@@ -114,7 +114,13 @@ def _priority(
             return None
         if tried.get("status") in {"empty", "unreadable", "unknown_columns"}:
             return True
-    elif text is not None and tried.get("status") != "failed":
+    elif (
+        text is not None
+        and tried.get("status") != "failed"
+        # A night can fail after it has read a file. Then the site still
+        # has the text from before. Older lists don't name the text.
+        and tried.get("profile_sha256") in (None, text.get("profile_sha256"))
+    ):
         return None
     if not _is_due(tried, today):
         return None

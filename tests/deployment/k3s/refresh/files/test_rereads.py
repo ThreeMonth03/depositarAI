@@ -423,7 +423,12 @@ def test_reader_five_revisits_uncertain_csv_layouts(
             "columns": ["site", "score"],
             "csv_layout": {"certain": certain},
         }
-    texts = {"dataset-0": [{"context": context, "index_text": "A" * 60}]}
+    text = {
+        "context": context,
+        "index_text": "A" * 60,
+        "profile_sha256": "a" * 64,
+    }
+    texts = {"dataset-0": [text]}
     due = file_turns.waiting(
         entries([file]), texts, {file["id"]: tried}, date(2026, 12, 15)
     )
