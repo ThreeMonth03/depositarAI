@@ -96,6 +96,28 @@ def test_shared_year_months_give_the_same_coverage_as_the_search(
 @pytest.mark.parametrize(
     ("query", "first", "last"),
     [
+        ("2020年12月到2月", "2020-12", "2021-02"),
+        ("2020年12到2月", "2020-12", "2021-02"),
+        ("民國109年12月25日至1月5日", "2020-12-25", "2021-01-05"),
+    ],
+)
+def test_an_earlier_month_without_a_year_is_in_the_next_one(
+    query, first, last
+):
+    check_period(query, query, (first, last))
+    check_file_period(query, first, last)
+
+
+@pytest.mark.parametrize(
+    "query", ["December 2020 to February", "December to February 2021"]
+)
+def test_an_english_winter_has_its_months_in_order(query):
+    check_period(query, query, ("2020-12", "2021-02"))
+
+
+@pytest.mark.parametrize(
+    ("query", "first", "last"),
+    [
         ("2020年下半年到2020年上半年", "2020-01", "2020-12"),
         ("2020 Q4 to 2020 Q2", "2020-04", "2020-12"),
         ("2020 Q4 - 2020 Q2", "2020-04", "2020-12"),
