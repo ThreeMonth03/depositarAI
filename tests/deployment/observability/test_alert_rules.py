@@ -119,6 +119,17 @@ class AlertRuleTests(RenderedChart):
             reset = [5, 0, 1]
             self.assertEqual(reset[-1] - min(reset), 1)
 
+    def test_two_failed_checks_of_a_card_are_always_seen(self):
+        result = render("--set", "scrapeSearchApi=true")
+        data = chart_files(list(kubernetes_yaml.objects(result.stdout)))
+        config = yaml.safe_load(data["prometheus.yaml"])["global"]
+        group = yaml.safe_load(data["model-alerts.yaml"])["groups"][0]
+        # The alarm lasts from the second check until the next good one.
+        self.assertLess(
+            int(group["interval"].removesuffix("s")),
+            int(config["scrape_interval"].removesuffix("s")),
+        )
+
     @unittest.skipUnless(shutil.which("promtool"), "local promtool required")
     def test_model_alarms(self):
         result = render("--set", "scrapeSearchApi=true")

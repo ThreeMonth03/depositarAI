@@ -3,7 +3,8 @@ groups:
   - orgId: 1
     name: depositar-models
     folder: DepositarAI
-    interval: 20s
+    # Less than the scrape interval, or two failed checks can pass unseen.
+    interval: 10s
     rules:
       - uid: depositar-model-stalled
         title: Model call overdue or completion uncertain
