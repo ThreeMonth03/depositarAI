@@ -87,8 +87,8 @@ sha256sum "$REFRESH_ROOT"/cache/bundles/*/bundle-manifest.json | grep "$manifest
 | Exit code | Meaning |
 | ---: | --- |
 | 0 | All is right (`passed`), or the plan is well formed (`plan_valid`). |
-| 1 | Something is wrong (`failed`), or something couldn't be checked (`incomplete`). The command that reads a [shared search](logs.md#read-a-record) ends with 0 for `incomplete`. |
-| 2 | The files can't be read, or the capture names another catalog than `--bundle` (`invalid_input`). |
+| 1 | Something is wrong (`failed`), or something couldn't be checked (`incomplete`). The command that reads a [shared search](logs.md#read-a-record) writes this word as `quality`, and ends with 0 for `incomplete`. |
+| 2 | The files can't be read, or the capture names another catalog than `--bundle` (`invalid_input`, or `trace_operation_failed` for a shared search). |
 
 The report compares the conditions after each message, the period and formats of each
 card with the catalog, and the counts, order and warnings with each other. It can't say
@@ -151,11 +151,11 @@ folds away the weaker cards, those with unconfirmed conditions, and all copies a
 group. If no card is strong, the page says so and shows the whole list, except for the copies. These
 cards count as shown, but not as strong.
 
-For these counts, judge all cards of both lists, also the folded ones and those after the tenth. If you
-know a relevant dataset that neither list has, add it to `relevance_review`. If nothing fits a
-question, give a review with empty `judgments`, even if both lists are empty. A question with a missing
-or undecided judgment counts as `unknown`. The list `changed` has the questions in which the two
-versions differ, with the outcome of each.
+For these counts, judge all cards of both lists, also the folded ones and those after the tenth. If
+you know a relevant dataset that neither list has, add it to `relevance_review`. If nothing fits a
+question, give a review with empty `judgments`, even if both lists are empty. A question with a
+missing or undecided judgment counts as `unknown`. The list `changed` has the questions that only
+one version gets right by these two counts, not those where only the order is different.
 
 The two counts don't change the verdict about the ranking. But if the new version folds away the last
 relevant card that was visible, or no longer finds it, `visible_loss` is true, and the comparison
@@ -184,8 +184,9 @@ If models judged and no person did, say so wherever you show the numbers.
 
 The report of one capture also takes judgments, as `relevance_review` of a message. It then counts
 relevant cards that the page would hide (`false_negative_count`), and others that it would show as
-strong (`false_positive_count`). The page shows one card for all copies. If that card is relevant, its
-relevant copies don't count as hidden. If a card has no judgment, the report is `incomplete`.
+strong (`false_positive_count`). The page shows one card for all copies. If that card is relevant,
+its relevant copies don't count as hidden. If a card has no judgment there, the report is
+`incomplete`, or `failed` if something is wrong.
 
 The record of a shared search doesn't say which cards were folded as copies, so the reports count them
 as shown. It also leaves out `comparison_visible_count`.

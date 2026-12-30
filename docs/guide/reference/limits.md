@@ -62,9 +62,9 @@ copy of the web page. The test then names each copy that you have to change your
 
 **A longer question needs more than a change of this file.** The reranker takes 512 characters too
 (`reranker/contract.py`). The model for the [subject check](questions.md#when-a-message-is-refused)
-has room for about 519 Chinese characters, and a longer message ends with `unavailable`
-(`SCOPE_NUM_CTX` in `model_policy.py`). A request has room for about 1,300 of them (4 KiB in
-`website_backend/boundary.py`, in each nginx and in APISIX, which counts the quotas).
+has room for any 512 characters, but for few more, and a longer message ends with `unavailable`
+(`SCOPE_NUM_CTX` in `model_policy.py`). A request has room for about 1,300 Chinese characters (4 KiB
+in `website_backend/boundary.py`, in each nginx and in APISIX, which counts the quotas).
 
 | Limit | Value | Name in `limits.json` |
 | --- | --- | --- |

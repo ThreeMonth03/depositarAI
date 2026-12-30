@@ -405,7 +405,7 @@ calls, and `--pause 60` waits a minute between two questions.
 
 | Model | Calls for each search |
 |---|---|
-| Answer model | 4. One more if the search quotes files, or two if it also translates the question for them. One more if the first plan can't be used or changes nothing |
+| Answer model | 4. One more if the search quotes files, or two if it also translates the question for them. One more if the first plan can't be used, changes nothing or only asks for a subject |
 | Subject check | 1, or 2 before it refuses a question. None with `use: answer`. |
 | Model for the summary, if you set one | 1. The answer model then needs one less. |
 

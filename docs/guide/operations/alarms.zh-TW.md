@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 36cfc468c123 -->
+<!-- English: 4b2b5c1df5a3 -->

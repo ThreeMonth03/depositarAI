@@ -54,19 +54,20 @@ the two files.
 2. Search for the words that you saw:
 
     ```sh
-    git grep '"Not relevant"' web
+    git grep 'Not relevant' web
     ```
 
     ```text
     web/src/locale-en.ts:  feedbackIrrelevant: "Not relevant",
     web/tests/card-details.spec.ts:      "Not relevant",
     web/tests/card-details.spec.ts:    "Not relevant",
+    web/tests/control-looks.spec.ts:    await pressEnter(card.getByRole("button", { name: /^Not relevant/ }));
     web/tests/english-ui.spec.ts:          first.getByRole("button", { name: "Not relevant" }),
     web/tests/english-ui.spec.ts:        ).toHaveText("Not relevant");
     web/tests/feedback.spec.ts:  await card.getByRole("button", { name: "Not relevant" }).click();
     ```
 
-    The first line has the name of the text, `feedbackIrrelevant`. The others are in three test
+    The first line has the name of the text, `feedbackIrrelevant`. The others are in four test
     files that expect these words.
 
 3. Search for the name. This finds the text in both languages, and the place in the code
@@ -78,11 +79,11 @@ the two files.
 
     ```text
     web/src/locale-en.ts:  feedbackIrrelevant: "Not relevant",
-    web/src/locale-zh-tw.ts:  feedbackIrrelevant: "這筆不相關",
+    web/src/locale-zh-tw.ts:  feedbackIrrelevant: "回報不相關",
     web/src/search-feedback.tsx:        {sent ? messages.feedbackReported : messages.feedbackIrrelevant}
     ```
 
-4. Change the text in `web/src/locale-en.ts`, for example to "This isn't relevant".
+4. Change the text in `web/src/locale-en.ts`, for example to "Report as not relevant".
    Both languages must say the same, and here the Chinese text is already right. If it weren't, you
    would change it in `web/src/locale-zh-tw.ts`.
 5. Change the words in the test files in the same way.
@@ -98,7 +99,8 @@ the two files.
 Run the test files that step 2 found:
 
 ```sh
-make test TESTS="web/tests/card-details.spec.ts web/tests/english-ui.spec.ts web/tests/feedback.spec.ts"
+make test TESTS="web/tests/card-details.spec.ts web/tests/control-looks.spec.ts \
+  web/tests/english-ui.spec.ts web/tests/feedback.spec.ts"
 ```
 
 The first run downloads the container image and the packages, which takes some minutes.
