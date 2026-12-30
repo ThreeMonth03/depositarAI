@@ -132,27 +132,106 @@ test("trying a search again requires a filter decision", async ({ page }) => {
   expect(turns[1]).toMatchObject({ edit: { op: "repeat" } });
 });
 
-test("an empty chip edit still needs a decision", async ({ page }) => {
-  await fixture(page, (route) => reply(route));
+test("a filter without a choice is removed, but not before Apply", async ({
+  page,
+}) => {
+  const edits: unknown[] = [];
+  await fixture(page, (route) => {
+    edits.push(route.request().postDataJSON().edit);
+    return reply(route);
+  });
   await page.goto("/?lang=en");
   await search(page);
   const bar = page.getByRole("group", { name: "Edit search filters" });
-  await bar.getByRole("button", { name: "Edit filter: CSV" }).click();
+  const chip = bar.getByRole("button", { name: "Edit filter: CSV" });
   const csv = bar.getByRole("checkbox", { name: "CSV" });
+  const apply = bar.getByRole("button", { name: "Apply and search" });
+  const prompt = bar.getByText("Apply or cancel your filter changes first.");
+  await chip.click();
+  await expect(prompt).toHaveCount(0);
   await csv.uncheck();
-  await expect(
-    bar.getByRole("button", { name: "Apply and search" }),
-  ).toBeDisabled();
   await bar.getByRole("button", { name: "Period", exact: true }).click();
+  await expect(prompt).toBeFocused();
   await expect(csv).not.toBeChecked();
   await expect(bar.getByRole("button", { name: "Go to results" })).toHaveCount(
     0,
   );
   await page.keyboard.press("Escape");
-  await expect(
-    bar.getByRole("button", { name: "Edit filter: CSV" }),
-  ).toBeFocused();
+  await expect(chip).toBeFocused();
+  await chip.click();
+  await csv.uncheck();
+  await apply.click();
+  await searchEnded(page, 2);
+  await expect(page.locator(".message.user").last()).toContainText(
+    "Remove filter: CSV",
+  );
+
+  await bar.getByRole("button", { name: "Edit filter: 2020–2025" }).click();
+  for (const name of ["Start year", "End year"])
+    await bar.getByLabel(name).selectOption("");
+  await apply.click();
+  await searchEnded(page, 3);
+  expect(edits.slice(1)).toEqual([
+    { op: "remove", id: "b".repeat(64) },
+    { op: "remove", id: "a".repeat(64) },
+  ]);
 });
+
+for (const [lang, text] of Object.entries({
+  "zh-TW": {
+    bar: "調整搜尋條件",
+    pickers: [
+      ["格式", "請至少選一項。"],
+      ["時間", "請選起始或結束年份。"],
+      ["地區", "請選一個地區。"],
+    ],
+    apply: "套用並搜尋",
+    finish: "請先套用或取消目前的篩選變更。",
+  },
+  en: {
+    bar: "Edit search filters",
+    pickers: [
+      ["Format", "Choose at least one."],
+      ["Period", "Choose a start or an end year."],
+      ["Place", "Choose an area."],
+    ],
+    apply: "Apply and search",
+    finish: "Apply or cancel your filter changes first.",
+  },
+}))
+  test(`a filter that can't be applied says what is missing (${lang})`, async ({
+    page,
+  }) => {
+    const none = { ...conditions, time: null, formats: null };
+    await fixture(page, (route) =>
+      reply(route, results({ applied_conditions: none })),
+    );
+    await page.goto(`/?lang=${lang}`);
+    await submitWithEnter(page, "River water quality");
+    await searchEnded(page, 1);
+    const bar = page.getByRole("group", { name: text.bar });
+    const apply = bar.getByRole("button", { name: text.apply });
+    const open = (name: string) =>
+      bar.getByRole("button", { name, exact: true }).click();
+    for (const [name, missing] of text.pickers) {
+      // Nothing is chosen yet, so another panel can take its place.
+      await open(name);
+      await expect(bar.getByText(missing, { exact: true })).toBeVisible();
+      await expect(apply).toBeDisabled();
+      await expect(bar.getByText(text.finish)).toHaveCount(0);
+    }
+    const [[format, missing], [period]] = text.pickers;
+    await open(format);
+    const pdf = bar.getByRole("checkbox", { name: "PDF" });
+    await pdf.check();
+    await expect(bar.getByText(missing)).toHaveCount(0);
+    await expect(bar.getByText(text.finish)).toBeVisible();
+    await expect(apply).toBeEnabled();
+    await pdf.uncheck();
+    await open(period);
+    await expect(bar.getByText(missing)).toBeFocused();
+    await expect(apply).toBeDisabled();
+  });
 
 test("a resize preserves the edit and Escape focuses the visible trigger", async ({
   page,

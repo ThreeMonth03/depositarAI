@@ -17,13 +17,30 @@
   gap: 0 var(--space-3);
 }
 
-.progress > .text-action {
+.progress > .pill {
   margin-inline-start: auto;
 }
 
 .elapsed {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* The button stands beside both lines, and not below them. */
+@media (max-width: 40rem) {
+  .progress {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .elapsed {
+    grid-area: 2 / 2;
+  }
+
+  .progress > .pill {
+    grid-area: 1 / 3 / span 2;
+    align-self: center;
+  }
 }
 
 .search-progress > p {

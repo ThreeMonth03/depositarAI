@@ -30,16 +30,15 @@ select {
   font: inherit;
 }
 
-/* Underlined text is text that can be clicked. A control with a shape of its
-   own has no line, and a heading that is a link has one only under a pointer. */
-a,
-.text-action {
+/* Underlined text is a link. A link in the shape of a button has no line, and
+   a heading that is a link has one only under a pointer. */
+a {
   color: var(--accent);
   text-decoration: underline 1px;
   text-underline-offset: 0.18em;
 }
 
-:is(a, .text-action):is(:hover, :active) {
+a:is(:hover, :active) {
   text-decoration-thickness: 2px;
 }
 

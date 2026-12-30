@@ -113,7 +113,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   overviewLoading: "Summarizing relevant datasets…",
   overviewWarning: "Can be wrong. Check the original data.",
   overviewNote: "Written by AI. It may be wrong. Check the sources.",
-  overviewExpand: "Show full summary",
+  overviewExpand: "Full summary",
   overviewCollapse: "Show less",
   overviewRequest: "Generate AI summary",
   whereToLook: "Where to look",

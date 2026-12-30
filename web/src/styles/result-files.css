@@ -121,7 +121,11 @@ figure.resource-context,
 }
 
 .card-details summary {
-  margin-block-start: var(--space-1);
+  margin-block-start: var(--space-2);
+}
+
+.card-details [open] > summary {
+  margin-block-end: var(--space-2);
 }
 
 .matching-columns {

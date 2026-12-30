@@ -21,7 +21,7 @@ test("an open timeline follows the page language", async ({ page }) => {
   await page.getByRole("button", { name: switchToChinese }).click();
   const tools = page.locator(".condition-tools");
   const panel = tools.getByRole("group", { name: "時間軸", exact: true });
-  await expect(panel.getByRole("button")).toHaveCount(5);
+  await expect(panel.getByRole("link")).toHaveCount(5);
   const button = tools.getByRole("button", { name: "時間軸", exact: true });
   await expect(button).toHaveAttribute("aria-expanded", "true");
 });
@@ -127,16 +127,16 @@ test("a keyboard jump opens a folded duplicate at its original rank", async ({
   const timeline = await openPanel(page, "Timeline");
   await expect(timeline).toBeFocused();
   const station = { name: "3. River stations", exact: true };
-  const row = timeline.getByRole("button", station);
+  const row = timeline.getByRole("link", station);
   await expect(
     timeline
       .locator(".coverage-row")
-      .filter({ has: page.getByRole("button", station) }),
+      .filter({ has: page.getByRole("link", station) }),
   ).toContainText("1950–2020");
   summary.resolve();
   await expect(list.locator(".overview-text")).toBeVisible();
   await expect(row).toBeVisible();
-  await expect(timeline.getByRole("button")).toHaveCount(5);
+  await expect(timeline.getByRole("link")).toHaveCount(5);
   await expect(timeline.locator(".coverage-years")).toHaveText(/1950.*2020/);
   await expect(timeline.locator(".tick")).toHaveCount(2);
   await expect(timeline).toContainText("From 2000 (end unspecified)");
@@ -172,7 +172,7 @@ test("load more recalculates the years and counts all loaded cards", async ({
   await page.goto("/?lang=en");
   await ask(page, "River water quality");
   const timeline = await openPanel(page, "Timeline");
-  await expect(timeline.getByRole("button")).toHaveCount(10);
+  await expect(timeline.getByRole("link")).toHaveCount(10);
   await expect(timeline).toContainText("2020–2025 (from the title)");
   await page.route("**/api/turn", (route) =>
     reply(route, results({ cards, relevant_count: 10 })),
@@ -180,9 +180,9 @@ test("load more recalculates the years and counts all loaded cards", async ({
   await pressEnter(page.getByRole("button", { name: "Show more results" }));
   await expect(page.locator(".turn-heading").last()).toBeFocused();
   await openPanel(page, "Timeline");
-  await expect(timeline.getByRole("button")).toHaveCount(20);
+  await expect(timeline.getByRole("link")).toHaveCount(20);
   await expect(timeline.locator(".coverage-years")).toHaveText(/1900.*2025/);
-  await expect(timeline.getByRole("button").nth(10)).toContainText(
+  await expect(timeline.getByRole("link").nth(10)).toContainText(
     "11. Water quality station 11",
   );
 });
@@ -196,7 +196,7 @@ test("all undated cards stay reachable in Chinese", async ({ page }) => {
   const timeline = await openPanel(page, "時間軸");
   await expect(timeline).toContainText("2 筆沒有明確的日期");
   await expect(timeline.locator(".coverage-years")).toHaveCount(0);
-  await expect(timeline.getByRole("button")).toHaveCount(2);
-  await timeline.getByRole("button").first().click();
+  await expect(timeline.getByRole("link")).toHaveCount(2);
+  await timeline.getByRole("link").first().click();
   await expect(page.locator(".result-card").first()).toBeFocused();
 });

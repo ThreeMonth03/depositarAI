@@ -67,7 +67,7 @@ export function makeTopicHighlighter(
     const parts = graphemes(text);
     if (!parts) return null;
     // Compatibility forms can expand. Keep the original cluster for each
-    // UTF-16 unit so the page underlines the publisher's spelling.
+    // UTF-16 unit so the page marks the publisher's spelling.
     const offsets: number[] = [];
     let folded = "";
     for (const { segment, index } of parts) {

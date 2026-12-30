@@ -110,7 +110,7 @@ function SummaryOffer({
       {failed && localize(overview.message, m)}{" "}
       {onRetry && (
         <button
-          className="text-action overview-retry"
+          className="pill overview-retry"
           type="button"
           disabled={left > 0}
           onClick={onRetry}
@@ -236,7 +236,7 @@ function SummaryFooter({
       {canExpand && (
         <button
           type="button"
-          className="text-action"
+          className="pill"
           aria-controls={bodyId}
           aria-expanded={expanded}
           onClick={() => {

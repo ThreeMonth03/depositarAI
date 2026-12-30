@@ -92,7 +92,7 @@ function LocaleToggle() {
     <>
       <button
         type="button"
-        className="text-action locale-toggle"
+        className="pill locale-toggle"
         aria-label={toChinese ? messages.languageSwitch : undefined}
         title={toChinese ? undefined : messages.languageSwitch}
         aria-busy={busy || undefined}
@@ -133,7 +133,7 @@ export function SiteHeader({
       <div className="header-actions">
         {backToSearch && (
           <a
-            className="text-action help-link"
+            className="pill help-link"
             href={siteHref("/")}
             onClick={returnToSearch}
           >

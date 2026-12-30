@@ -563,7 +563,7 @@ async function cardContrast(card: Locator) {
     (node) => getComputedStyle(node).backgroundColor,
   );
   const words = card.locator(
-    ".card-rank, .card-title a, .card-facts, .card-toggle, dt, .text-action",
+    ".card-rank, .card-title a, .card-facts, .pill, dt, .text-action",
   );
   const colors = await words.evaluateAll((nodes) =>
     nodes.map((node) => getComputedStyle(node).color),

@@ -1,13 +1,9 @@
 /* These links are for the keyboard. They show over the page only while they
    have the focus, so that nothing moves. */
 .skip-search,
-.text-action.jump-link {
+.jump-link {
   position: absolute;
   z-index: 4;
-  align-content: center;
-  min-height: var(--target);
-  padding-inline: var(--space-4);
-  background: var(--surface);
 }
 
 .skip-search {
@@ -87,10 +83,9 @@ a.brand-mark:hover {
   justify-content: flex-end;
   flex-wrap: wrap;
   min-width: 0;
-  gap: var(--space-2) var(--space-6);
+  gap: var(--space-2);
 }
 
-.header-actions .text-action,
 .site-footer a {
   display: inline-block;
   align-content: center;

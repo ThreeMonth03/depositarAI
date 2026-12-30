@@ -166,7 +166,7 @@ function Citation({ card }: { card: Card }) {
   return (
     <>
       <button
-        className="text-action"
+        className="pill"
         type="button"
         aria-label={m.labelled(m.cite, title)}
         onClick={() => {
@@ -190,7 +190,7 @@ function DescriptionCheck({ card }: { card: Card }) {
   const m = useMessages();
   return (
     <a
-      className="text-action"
+      className="pill"
       href={`/dataset/${card.dataset_id}?lang=${getLocale()}`}
       target="_blank"
       rel="noopener"

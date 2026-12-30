@@ -112,6 +112,8 @@ export const filters = {
   goToResults: "前往搜尋結果",
   applyFilters: "套用並搜尋",
   finishFilter: "請先套用或取消目前的篩選變更。",
+  chooseValue: "請至少選一項。",
+  chooseYear: "請選起始或結束年份。",
   relaxHint: "放寬條件再試：",
   removalExample: (label: string) => `除了「${label}」都符合：`,
   topicOnly: (topic: string) => `只搜尋「${topic}」`,

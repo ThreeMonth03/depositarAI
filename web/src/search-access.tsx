@@ -66,7 +66,7 @@ export function SearchAccess({
         <button className="pill" onClick={access.confirmVerification}>
           {messages.verificationContinue}
         </button>
-        <button className="text-action" onClick={access.cancelVerification}>
+        <button className="pill" onClick={access.cancelVerification}>
           {messages.cancel}
         </button>
       </div>
@@ -161,7 +161,7 @@ export function SiteNoticeBanner({
         {clipped && (
           <button
             type="button"
-            className="text-action"
+            className="pill"
             aria-expanded={expanded}
             aria-controls={textId}
             onClick={() => setExpanded(!expanded)}
@@ -172,7 +172,7 @@ export function SiteNoticeBanner({
         )}
         <button
           type="button"
-          className="text-action"
+          className="pill"
           aria-label={messages.noticeDismiss}
           onClick={() => {
             try {

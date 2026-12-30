@@ -64,9 +64,9 @@ separate periods, or write only "recent". To exclude a licence, use the **Licenc
 the results. If you name two places, such as "soil data in Hualien or Taitung", the site
 searches for both names as ordinary words instead.
 
-The site underlines one matching word or phrase in the title and one in the description. It
+The site highlights one matching word or phrase in the title and one in the description. It
 looks for your words first, then for the translation that this search used. If neither appears,
-nothing is underlined.
+nothing is highlighted.
 When you search for 「台北」, the site also matches 「臺北」.
 In titles and descriptions, a single Chinese character or a very short English word is never marked.
 

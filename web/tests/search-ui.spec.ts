@@ -605,8 +605,8 @@ async function captureHeaderPanel(page: Page, prefix: string, width: number) {
   const ink = await page
     .locator("body")
     .evaluate((element) => getComputedStyle(element).color);
-  await expect(toggle).toHaveCSS("color", await accentColor(page));
-  await expect(toggle).toHaveCSS("text-decoration-line", "underline");
+  await expect(toggle).toHaveCSS("color", ink);
+  await expect(toggle).toHaveCSS("border-color", await accentColor(page));
   const language = page
     .getByRole("banner")
     .getByRole("button", { name: "English" });
@@ -1115,9 +1115,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const text = card.locator(".card-text", { hasText: longDescription });
       const clipped = () =>
         text.evaluate((element) => element.scrollHeight > element.clientHeight);
-      await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(button).toHaveCSS("border-top-width", "0px");
-      await expect(button).toHaveCSS("text-decoration-line", "underline");
+      await expect(button).toHaveCSS("border-top-width", "1px");
+      await expect(button).toHaveCSS("text-decoration-line", "none");
       await expect(button).toHaveCSS("font-size", "16px");
       if (device === "mobile")
         await expect(button).toHaveCSS("min-height", "44px");
@@ -1157,7 +1156,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(button).toBeFocused();
       expect(await clipped()).toBe(true);
       await button.hover();
-      await expect(button).toHaveCSS("text-decoration-thickness", "2px");
       await verifyDescriptionContrast(button, background);
       await button.click();
       await expect(button).toHaveAttribute("aria-expanded", "true");

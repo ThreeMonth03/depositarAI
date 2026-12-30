@@ -4,11 +4,13 @@ import { expect, test } from "@playwright/test";
 import {
   ask,
   askForError,
+  composerReady,
   openDetails,
   openDownloads,
   openPanel,
   pressEnter,
   searchEnded,
+  switchCompared,
 } from "./ask";
 import {
   fixture,
@@ -23,25 +25,33 @@ const looks = [
   "filled, round, 16px", // .primary-action
   "outlined, round, 16px", // .pill
   "outlined and tinted, round, 16px", // .pill that is open or chosen
-  "underlined, square, 16px", // .text-action
   "tinted, round, 16px", // .condition-control
 ];
-/** The open menu is one plain list, and its rows are as wide as the menu. A
- * .text-action that can't be used now has no line either. */
+/** A control that can't be used now has a faint line and gray words. */
+const unusableLooks = [
+  "faintly outlined and gray, round, 16px, gray words", // .primary-action
+  "faintly outlined, round, 16px, gray words", // .pill
+];
+/** Only a link has no shape. */
+const linkLook = "underlined, square, 16px";
+/** The open menu is one plain list, and its rows are as wide as the menu. */
 const plain = ", square, 16px";
 
 // The name of the site and the title of a dataset are headings that happen to
-// be links.
-const NAMES = ".brand-mark, h3 a, h4 a";
+// be links. The map brings its own controls, and the arrow is a part of the
+// question box. The credits of the map and the footer have smaller text.
+const OTHERS =
+  ".brand-mark, h3 a, h4 a, th a, .leaflet-container a, .map-attribution a, .composer button, .site-footer a";
+// In these rows, a link looks like the buttons beside it.
+const ROWS = ".header-actions, .card-actions, .notice-actions";
 
 async function controls(page: Page) {
-  return page
-    .locator(".site-header, .transcript")
-    .evaluateAll((parts, names) => {
+  return page.locator("body").evaluate(
+    (body, { others, rows }) => {
       const color = (token: string) => {
         const swatch = document.createElement("span");
         swatch.style.color = `var(${token})`;
-        document.body.append(swatch);
+        body.append(swatch);
         const value = getComputedStyle(swatch).color;
         swatch.remove();
         return value;
@@ -51,9 +61,14 @@ async function controls(page: Page) {
         [color("--action")]: "filled",
         [color("--surface")]: "",
         [color("--tint")]: "tinted",
+        [color("--subtle")]: "gray",
         [clear]: "",
       };
-      const lines = [color("--line-strong"), color("--accent")];
+      const lines: Record<string, string> = {
+        [color("--line-strong")]: "outlined",
+        [color("--accent")]: "outlined",
+        [color("--line")]: "faintly outlined",
+      };
 
       function lookOf(element: Element) {
         // The name and the cross of a filter share one shape.
@@ -64,9 +79,7 @@ async function controls(page: Page) {
         const outline =
           style.borderTopWidth === "0px" || line === clear || shape !== element
             ? ""
-            : lines.includes(line)
-              ? "outlined"
-              : `outlined ${line}`;
+            : (lines[line] ?? `outlined ${line}`);
         const underline =
           style.textDecorationLine === "none" ? "" : "underlined";
         const radius = parseFloat(style.borderTopLeftRadius);
@@ -81,13 +94,10 @@ async function controls(page: Page) {
         ].join(", ");
       }
 
-      return parts
-        .flatMap((node) => [
-          ...node.querySelectorAll("a[href], button, summary"),
-        ])
+      return [...body.querySelectorAll("a[href], button, summary")]
         .filter(
           (element) =>
-            !element.matches(names) &&
+            !element.matches(others) &&
             element.checkVisibility({ visibilityProperty: true }),
         )
         .map((element) => {
@@ -102,34 +112,46 @@ async function controls(page: Page) {
             shown: width > 1 && height > 1,
             height: Math.max(height, parseFloat(room.height) || 0),
             look: lookOf(element),
+            isGray: getComputedStyle(element).color === color("--muted"),
+            // A link in a row with buttons has their shape.
+            isLink: element.matches("a") && !element.closest(rows),
             inMenu: Boolean(element.closest(".export-panel")),
-            unusable: element.matches(":disabled, [aria-disabled='true']"),
+            unusable: element.matches(
+              ":disabled, [aria-disabled='true']:not([aria-pressed='true'])",
+            ),
           };
         })
         .filter(({ shown }) => shown);
-    }, NAMES);
+    },
+    { others: OTHERS, rows: ROWS },
+  );
 }
 
 const strange = (found: Awaited<ReturnType<typeof controls>>) =>
-  found.filter(({ look, inMenu, unusable }) =>
-    inMenu
-      ? look !== plain
-      : !looks.includes(look) && !(unusable && look === plain),
-  );
+  found.filter(({ look, isGray, isLink, inMenu, unusable }) => {
+    if (inMenu) return look !== plain;
+    if (unusable)
+      return !unusableLooks.includes(look + (isGray ? ", gray words" : ""));
+    return !looks.includes(look) && !(isLink && look === linkLook);
+  });
 
 async function checkLooks(page: Page, state: string) {
   const found = await controls(page);
-  expect(found.length, state).toBeGreaterThan(4);
+  expect(found.length, state).toBeGreaterThan(2);
   expect
     .soft(
       strange(found),
-      `${state}: use .primary-action, .pill, .text-action or .condition-control`,
+      `${state}: use .primary-action, .pill or .condition-control, and .text-action only for a link`,
     )
     .toEqual([]);
+  // The links of another page stand in its text.
+  const isPage = state.startsWith("/");
   if (page.viewportSize()!.width < 640)
     expect
       .soft(
-        found.filter(({ height }) => height < 44),
+        found.filter(
+          ({ height, isLink }) => height < 44 && !(isPage && isLink),
+        ),
         `${state}: too low for a finger`,
       )
       .toEqual([]);
@@ -180,10 +202,14 @@ for (const [device, viewport] of Object.entries({
   desktop: { width: 1280, height: 900 },
   phone: { width: 390, height: 844 },
 })) {
-  test(`the controls have four looks on a ${device}`, async ({ page }) => {
+  test(`every control has one of the looks on a ${device}`, async ({
+    page,
+  }) => {
     await page.setViewportSize(viewport);
     await fixture(page, answer);
     await page.goto("/?lang=en");
+    await composerReady(page);
+    await checkLooks(page, "home");
     await ask(page, "River water quality");
     const list = page.locator(".results").last();
     await expect(list.locator(".overview-cite")).toHaveCount(1);
@@ -202,8 +228,21 @@ for (const [device, viewport] of Object.entries({
     await checkLooks(page, "everything open");
     await page.keyboard.press("Escape");
 
+    await switchCompared(card);
+    await switchCompared(list.locator(".result-card").nth(1));
+    await pressEnter(card.getByRole("button", { name: "Compare these 2" }));
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await checkLooks(page, "comparison");
+    await page.keyboard.press("Escape");
+
     await openPanel(page, "Format");
-    await checkLooks(page, "filter editor");
+    await expect(
+      page.getByRole("button", { name: "Apply and search" }),
+    ).toBeDisabled();
+    await checkLooks(page, "filter that can't be applied");
+    await openPanel(page, "Place");
+    await expect(page.getByRole("button", { name: "Draw area" })).toBeEnabled();
+    await checkLooks(page, "map");
 
     await ask(page, "Nothing");
     await expect(
@@ -219,6 +258,16 @@ for (const [device, viewport] of Object.entries({
       0,
     );
     await checkLooks(page, "error");
+
+    for (const path of [
+      "/help",
+      "/privacy",
+      "/dataset/00000000-0000-0000-0000-000000000002",
+    ]) {
+      await page.goto(`${path}?lang=en`);
+      await expect(page.locator("h1:visible")).toHaveCount(1);
+      await checkLooks(page, path);
+    }
   });
 }
 
@@ -245,4 +294,21 @@ test("a control with a look of its own is found", async ({ page }) => {
       (node as Element).remove();
     });
   }
+
+  // Only a link outside of a row may have a line instead of a shape.
+  for (const [selector, line, look] of [
+    [".card-toggle", "none", ", square, 16px"],
+    [".card-toggle", "underline", "underlined, square, 16px"],
+    [".help-link", "underline", "underlined, square, 16px"],
+  ]) {
+    const control = page.locator(selector).first();
+    await control.evaluate((node, decoration) => {
+      node.setAttribute("style", `all: unset; text-decoration: ${decoration}`);
+    }, line);
+    expect(strange(await controls(page))).toMatchObject([{ look }]);
+    await control.evaluate((node) => {
+      node.removeAttribute("style");
+    });
+  }
+  expect(strange(await controls(page))).toEqual([]);
 });

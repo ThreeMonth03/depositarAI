@@ -5,14 +5,6 @@
     gap: var(--space-1);
   }
 
-  .header-actions {
-    gap: var(--space-1) var(--space-4);
-  }
-
-  .header-actions > * {
-    overflow-wrap: anywhere;
-  }
-
   .site-header .wordmark > span {
     display: none;
   }
@@ -49,7 +41,7 @@
     margin-block-end: var(--space-1);
   }
 
-  /* The buttons share the first line, and the rest gets the whole width. The
+  /* The buttons stand beside the date, and the text gets the whole width. The
      notice then fits into the space above the name of the site. */
   .site-notice {
     display: grid;
@@ -58,22 +50,28 @@
     line-height: 1.25;
   }
 
-  .site-notice-content,
-  .site-notice-meta {
+  .site-notice-content {
     display: grid;
     grid-row: 1;
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
   }
 
-  .site-notice-content > :last-child,
-  .site-notice-meta > span {
+  .site-notice-meta {
+    align-content: center;
+    min-height: var(--target);
+  }
+
+  .site-notice-content > :last-child {
     grid-column: 1 / -1;
+  }
+
+  .site-notice-clamped {
+    -webkit-line-clamp: 1;
   }
 
   .site-notice-actions {
     grid-area: 1 / 2;
-    margin-block-start: calc((1lh - var(--target)) / 2);
   }
 
   .has-conversation .viewport {

@@ -38,7 +38,7 @@ export function CompareChoice({
     <>
       <button
         type="button"
-        className="text-action"
+        className="pill"
         aria-label={m.labelled(action, datasetName(card.title, m))}
         aria-disabled={isFull}
         onClick={({ currentTarget }) => {
@@ -53,7 +53,7 @@ export function CompareChoice({
       {selected && count > 1 && (
         <button
           type="button"
-          className="text-action"
+          className="pill"
           aria-haspopup="dialog"
           onClick={(event) => {
             // Some browsers don't focus a clicked button before opening.
@@ -222,7 +222,7 @@ export function Comparison({
           <div className="comparison-heading comparison-downloads">
             <button
               type="button"
-              className="text-action"
+              className="pill"
               onClick={() => {
                 save("txt");
               }}
@@ -231,7 +231,7 @@ export function Comparison({
             </button>
             <button
               type="button"
-              className="text-action"
+              className="pill"
               onClick={() => {
                 save("ris");
               }}

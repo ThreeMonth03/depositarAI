@@ -66,7 +66,8 @@ test("the offer stays a control in forced colours", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
   await ask(page, "颱風路徑");
   const button = overview(page).getByRole("button", { name: "產生 AI 摘要" });
-  await expect(button).toHaveCSS("text-decoration-line", "underline");
+  await expect(button).toHaveCSS("border-top-style", "solid");
+  await expect(button).toHaveCSS("border-top-width", "1px");
 });
 
 test("the first requested summary announces its start", async ({ page }) => {

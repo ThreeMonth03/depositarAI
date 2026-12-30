@@ -45,29 +45,25 @@ export function ExpiryNotice({
       role="status"
     >
       {expiryMessage(m, expiring, Boolean(openMenu))}
-      {expiring.keep && (
-        <>
-          {" "}
+      {expiring.failed && <p>{m.extensionFailed}</p>}
+      {expiring.refused && <p>{m.extensionFull}</p>}
+      <div className="notice-actions">
+        {expiring.keep && (
           <button
             type="button"
-            className="text-action"
+            className="pill"
             aria-disabled={expiring.pending}
             onClick={expiring.keep}
           >
             {m.keepSearch}
           </button>
-        </>
-      )}
-      {expiring.failed && <p>{m.extensionFailed}</p>}
-      {expiring.refused && <p>{m.extensionFull}</p>}
-      {!expiring.extended && openMenu && (
-        <>
-          {" "}
-          <button type="button" className="text-action" onClick={openMenu}>
+        )}
+        {!expiring.extended && openMenu && (
+          <button type="button" className="pill" onClick={openMenu}>
             {m.downloadShare}
           </button>
-        </>
-      )}
+        )}
+      </div>
     </div>
   );
 }
@@ -263,7 +259,6 @@ export function DownloadShare({
       <PopupPanel
         className="result-export"
         panel={panel}
-        look="pill"
         label={m.downloadShare}
         onToggle={({ currentTarget }) => {
           if (!currentTarget.open) setClosed((times) => times + 1);

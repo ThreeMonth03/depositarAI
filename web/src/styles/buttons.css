@@ -1,9 +1,11 @@
 /*
- * The result page has four kinds of controls:
+ * What does something is a button with a shape:
  * - .primary-action, solid: the main action of a view, one at a time
- * - .pill, outlined: acts on the whole list, or opens a panel over it
- * - .text-action, underlined: acts on what it stands in
+ * - .pill, outlined: every other one
  * - .condition-control, tinted, with a cross: a filter in force
+ *
+ * Underlined text is a link that stands in a text or a line of facts. In a row
+ * with buttons, a link is a .pill as well.
  */
 .primary-action {
   min-height: var(--target);
@@ -17,7 +19,7 @@
   white-space: nowrap;
 }
 
-.primary-action:is(:hover, :active):not(:disabled) {
+.primary-action:is(:hover, :active):not(:disabled, [aria-disabled="true"]) {
   background: var(--action-hover);
 }
 
@@ -43,30 +45,40 @@
   background: var(--tint);
 }
 
-/* Open, or chosen. */
-.pill:is([aria-expanded="true"], [aria-pressed="true"]),
-[open] > .pill {
-  border-color: var(--accent);
-  background: var(--tint);
-}
-
-.text-action {
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: var(--text-base);
-  text-align: start;
-}
-
-summary:is(.pill, .text-action) {
+summary.pill {
+  display: flex;
   width: fit-content;
 }
 
-:is(.primary-action, .pill, .text-action):is(
-  :disabled,
-  [aria-disabled="true"]
-) {
+/* More of them fit into a row of a phone. */
+@media (max-width: 40rem) {
+  :is(.primary-action, .pill) {
+    padding-inline: var(--space-3);
+  }
+}
+
+/* In a row with the solid button, all are as high as it is. So are the links
+   that only the keyboard brings. */
+:is(.header-actions, .notice-actions, .condition-editor-actions) .pill,
+.pill:is(.skip-search, .jump-link) {
+  min-height: var(--target);
+}
+
+/* Not usable now. */
+:is(.primary-action, .pill):is(:disabled, [aria-disabled="true"]) {
+  border-color: var(--line);
   color: var(--muted);
   cursor: default;
-  text-decoration: none;
+}
+
+.primary-action:is(:disabled, [aria-disabled="true"]) {
+  background: var(--subtle);
+}
+
+/* Open, or chosen. Nobody can choose it twice, but it isn't gray for that. */
+.pill:is([aria-expanded="true"], [aria-pressed="true"]),
+[open] > .pill {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: var(--tint);
 }

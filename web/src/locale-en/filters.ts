@@ -131,6 +131,8 @@ export const filters: typeof chinese = {
   goToResults: "Go to results",
   applyFilters: "Apply and search",
   finishFilter: "Apply or cancel your filter changes first.",
+  chooseValue: "Choose at least one.",
+  chooseYear: "Choose a start or an end year.",
   relaxHint: "Try fewer filters:",
   removalExample: (label) => `Matches everything except “${label}”: `,
   topicOnly: (topic) => `Only “${topic}”`,

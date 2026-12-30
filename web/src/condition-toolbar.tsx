@@ -270,12 +270,9 @@ export function ConditionToolbar(props: ToolbarProps) {
   }
 
   function submissionLabel(target: Editor, value: Draft): LocalizedText {
-    if (
-      value === "remove" &&
-      target.group === "place" &&
-      state?.place?.startsWith("bbox:")
-    )
-      return (messages) => messages.removeCondition(messages.mapBox);
+    const label = labelOf(target, chips);
+    if (value === "remove" && label)
+      return (messages) => messages.removeCondition(label());
     return editorLabel(target, chips);
   }
 
@@ -454,7 +451,7 @@ export function ConditionToolbar(props: ToolbarProps) {
     return (
       <button
         type="button"
-        className="text-action"
+        className="pill"
         onClick={() => {
           setFiltersOpen(false);
           onJump();
@@ -524,14 +521,16 @@ function draftEdit(
   return id ? { op: "update", id, value } : { op: "add", value };
 }
 
+/** The name of the filter that an editor changes. */
+const labelOf = ({ group, id }: Editor, chips: ConditionChip[]) =>
+  chips.find((chip) => chip.group === group && chip.id === id)?.label;
+
 function editorLabel(
   target: Editor,
   chips: ConditionChip[],
 ): (messages: Messages) => string {
   if (target.source === "chip") {
-    const label = chips.find(
-      (chip) => chip.group === target.group && chip.id === target.id,
-    )?.label;
+    const label = labelOf(target, chips);
     if (label) return (messages) => messages.modifyCondition(label());
   }
   if (target.group === "place") return (messages) => messages.areaFilter;

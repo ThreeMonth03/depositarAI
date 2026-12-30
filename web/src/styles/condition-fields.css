@@ -63,7 +63,7 @@
   background: var(--surface);
 }
 
-.condition-pending {
+.condition-editor-actions > p {
   flex-basis: 100%;
   margin: 0;
 }

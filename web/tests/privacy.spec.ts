@@ -87,14 +87,16 @@ async function checkHeaderLinks(
       Math.abs(box.y + box.height / 2 - position.y - position.height / 2),
     ).toBeLessThanOrEqual(1);
     expect(box.height).toBe(44);
-    await expect(link).toHaveCSS("border-width", "0px");
-    await expect(link).toHaveCSS("text-decoration-line", "underline");
-    await expect(link).toHaveCSS("text-decoration-thickness", "1px");
+    await expect(link).toHaveCSS("border-width", "1px");
+    await expect(link).toHaveCSS("text-decoration-line", "none");
+    const background = await link.evaluate(
+      (node) => getComputedStyle(node).backgroundColor,
+    );
     await expect(link).toBeFocused();
     await expect(link).toHaveCSS("outline-style", "solid");
     await expect(link).toHaveCSS("outline-width", "2px");
     await link.hover();
-    await expect(link).toHaveCSS("text-decoration-thickness", "2px");
+    await expect(link).not.toHaveCSS("background-color", background);
     await page.keyboard.press("Tab");
   }
 }

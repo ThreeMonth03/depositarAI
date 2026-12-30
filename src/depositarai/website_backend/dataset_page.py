@@ -128,9 +128,9 @@ class _Page:
  aria-label="{escape(SITE.title)} {home}">{brand}
 <span class="latin-wordmark">{name}</span></a>
 <nav class="header-actions">
-<a class="text-action" href="/?lang={lang}">
+<a class="pill" href="/?lang={lang}">
 {self.say("搜尋資料集", "Search datasets")}</a>
-<a class="text-action" href="{self.path}?lang={other}" hreflang="{other}">
+<a class="pill" href="{self.path}?lang={other}" hreflang="{other}">
 {self.say("English", "中文")}</a>
 </nav>
 </header>

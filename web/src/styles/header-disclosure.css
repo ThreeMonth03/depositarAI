@@ -2,11 +2,6 @@
   display: inline-block;
 }
 
-/* Neither the arrow nor the gap before it is underlined. */
-.text-action > .disclosure-caret {
-  margin-inline-start: var(--space-1);
-}
-
 /* Beside our own arrow, the browser shows no marker. */
 summary:has(> .disclosure-caret) {
   list-style: none;

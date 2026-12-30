@@ -118,9 +118,16 @@ function EditorForm({
   apply,
   close,
   value,
+  missing,
   area,
   children,
-}: FormProps & { value: Draft; area?: boolean; children: ReactNode }) {
+}: FormProps & {
+  value: Draft;
+  /** What the visitor has to choose before there is a value. */
+  missing?: string;
+  area?: boolean;
+  children: ReactNode;
+}) {
   const m = useMessages();
   const [error, setError] = useState<{
     message: LocalizedText;
@@ -181,14 +188,22 @@ function EditorForm({
     );
   }
 
+  function nextStep() {
+    const pending = changed || (area && !!value);
+    const text = value ? pending && m.finishFilter : missing;
+    return (
+      text && (
+        <p className={pending ? "condition-pending" : undefined} tabIndex={-1}>
+          {text}
+        </p>
+      )
+    );
+  }
+
   function actions() {
     return (
       <div className="condition-editor-actions">
-        {(changed || (area && value !== null)) && (
-          <p className="condition-pending" tabIndex={-1}>
-            {m.finishFilter}
-          </p>
-        )}
+        {nextStep()}
         <button
           className="primary-action"
           type="submit"
@@ -197,7 +212,7 @@ function EditorForm({
         >
           {m.applyFilters}
         </button>
-        <button className="text-action" type="button" onClick={close}>
+        <button className="pill" type="button" onClick={close}>
           {m.cancel}
         </button>
       </div>
@@ -237,10 +252,19 @@ type PickerProps = Omit<ToolProps, "disabled"> & {
   props: FormProps;
 };
 
+/** Without a choice, a filter in force goes, and a new one isn't ready. */
+const emptied = ({ id }: Editor): Draft => (id ? "remove" : null);
+
 function AreaEditor({ state, initial, removedBox, props }: PickerProps) {
+  const m = useMessages();
   const [value, setValue] = useState<Draft>(null);
   return (
-    <EditorForm {...props} value={value} area>
+    <EditorForm
+      {...props}
+      value={value}
+      missing={initial.id ? m.chooseOtherArea : m.chooseArea}
+      area
+    >
       <MapSearch
         current={state.place ?? undefined}
         pending={value !== null}
@@ -250,9 +274,7 @@ function AreaEditor({ state, initial, removedBox, props }: PickerProps) {
           setValue(null);
         }}
         onSelect={(area) => {
-          setValue(
-            area ? { group: "place", area } : initial.id ? "remove" : null,
-          );
+          setValue(area ? { group: "place", area } : emptied(initial));
         }}
       />
     </EditorForm>
@@ -277,8 +299,7 @@ function YearEditor({ state, tools, initial, props }: PickerProps) {
 
   const ordered = (from: string, to: string) =>
     !from || !to || boundaryDay(from, false) <= boundaryDay(to, true);
-  const value: Draft =
-    (start || end) && ordered(start, end) ? timeEdit(start, end) : null;
+  const edit = ordered(start, end) ? timeEdit(start, end) : null;
   // A month or a day that the question named stays beside its year.
   const options = (current: string, possible: (bound: string) => boolean) =>
     years
@@ -291,7 +312,11 @@ function YearEditor({ state, tools, initial, props }: PickerProps) {
         </option>
       ));
   return (
-    <EditorForm {...props} value={value}>
+    <EditorForm
+      {...props}
+      value={start || end ? edit : emptied(initial)}
+      missing={m.chooseYear}
+    >
       <div className="condition-fields">
         <label>
           {m.startYear}
@@ -472,11 +497,30 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
       lookup,
     });
   function draft(): Draft {
-    if (!values.length || overBudget) return null;
+    if (overBudget) return null;
     if (field) return { group: `${field}_${side}`, values };
     if (exclude) return { group: "formats_exclude", values };
     return { group: "formats_include", mode, values };
   }
+
+  // Without anything to choose, or with too much, the list says so itself.
+  const missing = () =>
+    !values.length && limit > 0 && options.length > 0
+      ? m.chooseValue
+      : undefined;
+
+  const limitStatus = () => (
+    <p
+      className={
+        overBudget ? "condition-limit condition-pending" : "condition-limit"
+      }
+      role="status"
+      aria-atomic="true"
+      tabIndex={-1}
+    >
+      {overBudget ? m.filterBudget : values.length >= limit && m.selectionLimit}
+    </p>
+  );
 
   const checkbox = (value: string, count: number | null) => {
     const label = field ? valueLabel(field, value) : value;
@@ -583,17 +627,17 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
             options.map(({ value, count }) => checkbox(value, count))
           )}
         </fieldset>
-        <p className="condition-limit" role="status" aria-atomic="true">
-          {overBudget
-            ? m.filterBudget
-            : values.length >= limit && m.selectionLimit}
-        </p>
+        {limitStatus()}
       </>
     );
   }
 
   return (
-    <EditorForm {...props} value={draft()}>
+    <EditorForm
+      {...props}
+      value={values.length ? draft() : emptied(initial)}
+      missing={missing()}
+    >
       {fields()}
       {choices()}
     </EditorForm>

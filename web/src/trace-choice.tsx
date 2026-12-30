@@ -218,17 +218,12 @@ function TraceDisclosure({
   }, []);
 
   return (
-    <PopupPanel
-      className="trace-choice"
-      panel={panel}
-      look="text-action"
-      label={label}
-    >
+    <PopupPanel className="trace-choice" panel={panel} label={label}>
       <div className="header-panel" role="group" aria-labelledby={headingId}>
         <div className="trace-sheet-header">
           <h2 id={headingId}>{heading}</h2>
           <button
-            className="text-action trace-close"
+            className="pill trace-close"
             type="button"
             onClick={() => {
               closePanel(panel.current);

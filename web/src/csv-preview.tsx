@@ -18,7 +18,7 @@ function Example({ language, code }: { language: string; code: string }) {
     <div className="csv-example">
       <button
         type="button"
-        className="text-action"
+        className="pill"
         disabled={outcome === "pending"}
         onClick={() => void copy(code)}
       >

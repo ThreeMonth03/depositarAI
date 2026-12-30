@@ -5,8 +5,8 @@ import { ask, openDetails, openDownloads } from "./ask";
 import { fixture, reply } from "./english-fixture";
 
 /**
- * Underlined text is text that can be clicked. A control with a shape of its
- * own needs no line, and a name that is a link has one only under a pointer.
+ * Underlined text is a link. A control with a shape of its own needs no line,
+ * and a name that is a link has one only under a pointer.
  * Return the words on the page that break this rule.
  */
 async function wrongUnderlines(page: Page) {
@@ -14,7 +14,6 @@ async function wrongUnderlines(page: Page) {
   await page.mouse.move(0, 0);
   return page.locator("body").evaluate((body) => {
     const names = ".brand-mark, :is(h1, h2, h3, h4) a";
-    const off = ":disabled, [aria-disabled=true]";
     const noText = "[aria-hidden=true], script, style, noscript";
     const clear = (color: string) => /^transparent$|, 0\)$/.test(color);
 
@@ -55,8 +54,7 @@ async function wrongUnderlines(page: Page) {
       const isShown = element.checkVisibility() && !isCutAway(element);
       if (!words || element.closest(noText) || !isShown) continue;
       const control = element.closest("a[href], button, summary");
-      const needed =
-        control && !control.matches(`${names}, ${off}`) && !hasShape(control);
+      const needed = control && !control.matches(names) && !hasShape(control);
       if (Boolean(needed) !== isUnderlined(element))
         wrong.add(`${needed ? "no line" : "line"}: ${words.slice(0, 40)}`);
     }
@@ -88,7 +86,7 @@ const wrongLinks = (page: Page, hasSearch = false) =>
   );
 
 for (const lang of ["zh-TW", "en"]) {
-  test(`what can be clicked is underlined on each page (${lang})`, async ({
+  test(`only links without a shape are underlined on each page (${lang})`, async ({
     page,
   }) => {
     for (const path of [
@@ -112,7 +110,9 @@ for (const lang of ["zh-TW", "en"]) {
   });
 }
 
-test("what can be clicked is underlined in a result", async ({ page }) => {
+test("only links without a shape are underlined in a result", async ({
+  page,
+}) => {
   await fixture(page, (route) => reply(route));
   await page.goto("/?lang=en");
   await ask(page, "Find river monitoring data");
@@ -125,21 +125,19 @@ test("what can be clicked is underlined in a result", async ({ page }) => {
   expect.soft(await wrongUnderlines(page)).toEqual([]);
   expect.soft(await wrongLinks(page, true)).toEqual([]);
 
-  // The rule notices a control that lost its line, and a line without a use.
+  // The rule notices a link that lost its line, and a line without a use.
   await page.locator("body").evaluate((body) => {
     const style = (selector: string, line: string) => {
       const element = body.querySelector<HTMLElement>(selector)!;
       element.style.textDecoration = line;
     };
-    style(".help-link", "none");
-    style(".card-toggle", "none");
+    style(".site-footer a", "none");
     style(".card-facts span", "underline");
-    style(".pill", "underline");
+    style(".header-actions .pill", "underline");
   });
   expect(await wrongUnderlines(page)).toEqual([
-    "no line: Help",
-    "line: Download and share",
+    "line: Help",
     "line: River Monitoring Center",
-    "no line: Details",
+    "no line: Help",
   ]);
 });

@@ -83,7 +83,7 @@ export function AnswerFeedback({ asks = true }: { asks?: boolean }) {
         <button
           key={action}
           type="button"
-          className="text-action"
+          className="pill"
           aria-pressed={state?.action === action}
           aria-disabled={
             state?.action === action || state?.status === "pending"
@@ -114,7 +114,7 @@ export function CardFeedback({ dataset_id, rank }: CardTarget) {
     <>
       <button
         type="button"
-        className="text-action"
+        className="pill"
         aria-disabled={sent || state?.status === "pending"}
         onClick={() =>
           void feedback.submit({ action: "not_relevant", dataset_id, rank })

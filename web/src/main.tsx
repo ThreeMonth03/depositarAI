@@ -108,17 +108,18 @@ function SearchApp() {
     const siteNotice = accessInfo?.site_notice;
     return (
       <>
-        <a
-          className="skip-search"
-          href="#search-input"
-          hidden={search.disabled && !drafting}
-          onClick={(event) => {
-            event.preventDefault();
-            composer.current?.focus();
-          }}
-        >
-          {m.skipSearch}
-        </a>
+        {(!search.disabled || drafting) && (
+          <a
+            className="pill skip-search"
+            href="#search-input"
+            onClick={(event) => {
+              event.preventDefault();
+              composer.current?.focus();
+            }}
+          >
+            {m.skipSearch}
+          </a>
+        )}
         <SiteHeader
           hasBrand={hasConversation}
           mainAction={showReset && resetButton()}
@@ -139,7 +140,7 @@ function SearchApp() {
             />
           )}
           <a
-            className="text-action help-link"
+            className="pill help-link"
             href={siteHref(helpPath)}
             ref={helpLink}
             onClick={openHelp}

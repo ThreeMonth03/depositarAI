@@ -567,7 +567,7 @@ export function ResultCard({
         <Unconfirmed card={card} applied={applied} />
         <button
           type="button"
-          className="text-action card-toggle"
+          className="pill card-toggle"
           aria-expanded={open}
           aria-controls={details}
           aria-label={m.labelled(m.cardDetails, datasetName(card.title, m))}
