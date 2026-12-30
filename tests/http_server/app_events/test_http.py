@@ -1,10 +1,12 @@
 """Check event records across the website and private API."""
 
 import os
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.api.shared.backend import BackendFailure
@@ -15,6 +17,7 @@ from depositarai.http_server.request_audit import (
     correlation_headers,
 )
 from depositarai.website_backend.app import create_app
+from depositarai.website_backend.sessions import Sessions
 from depositarai.website_backend.upstream import Upstream
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
@@ -148,6 +151,28 @@ class EventHTTPTests(unittest.TestCase):
         self.assertTrue(
             all(row["event"] == "turn_refused" for row in records(output))
         )
+
+    def test_a_site_with_shared_searches_records_a_missing_session(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        settings = replace(SETTINGS, trace_root=Path(folder))
+        # As with Redis, the shared searches then have a store of their own.
+        sessions = Sessions()
+        sessions.has_persistent_trace_allowances = True
+        output = StringIO()
+        with redirect_stdout(output):
+            app = create_app(settings, FakeUpstream(), sessions)
+            with ASGITestClient(app) as website:
+                reply = website.post(
+                    "/api/turn",
+                    json={"query": "private", "version": 0},
+                    headers={"Origin": ORIGIN},
+                )
+        self.assertEqual(401, reply.status_code)
+        (row,) = records(output)
+        self.assertEqual("turn_refused", row["event"])
+        self.assertEqual("session_required", row["reason"])
+        self.assertEqual(reply.headers["X-Request-ID"], row["request_id"])
+        self.assertNotIn("private", output.getvalue())
 
     def exercise(self, enabled):
         output = StringIO()
