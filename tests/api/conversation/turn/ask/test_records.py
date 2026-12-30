@@ -6,17 +6,18 @@ from unittest.mock import Mock
 import pytest
 
 from depositarai.api.conversation.turn.ask import (
-    EVERY_DATASET,
-    Reading,
     generate,
     list_request,
     planner_request,
-    read_list,
-    read_reply,
     reply_schema,
 )
 from depositarai.api.conversation.turn.prompts import WHICH_LIST
-from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.conversation.turn.reply import (
+    Reading,
+    read_list,
+    read_reply,
+)
+from depositarai.api.conversation.wire.types import EVERY_DATASET, SearchState
 from depositarai.ollama import AnswerModelClient
 from tests.support.dataset_fixtures import with_usual
 

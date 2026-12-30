@@ -3,12 +3,9 @@
 import json
 
 from depositarai.api.conversation.turn.apply import apply_roles
-from depositarai.api.conversation.turn.ask import (
-    Reading,
-    read_reply,
-    reply_schema,
-)
+from depositarai.api.conversation.turn.ask import reply_schema
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import Reading, read_reply
 from depositarai.api.conversation.wire.types import SearchState
 from tests.api.conversation.fixtures.applied import IBIS as IBIS_FIELDS
 from tests.support.dataset_fixtures import with_usual

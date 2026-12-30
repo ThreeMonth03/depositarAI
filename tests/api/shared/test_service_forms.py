@@ -16,6 +16,12 @@ from depositarai.api.conversation.conversation_backend import (
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.turn import ask as planning
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import (
+    Reading,
+    read_list,
+    read_reply,
+)
+from depositarai.api.conversation.turn.roles import KINDS
 from depositarai.api.conversation.wire.types import (
     MAX_SAVED_SEARCHES,
     SearchState,
@@ -56,16 +62,16 @@ NOTHING = planning.Before()
 BEFORE = planning.Before("Which year?", [SearchState(topic="birds")])
 
 
-def plan(query, state=FIRST, shown=None, before=NOTHING, kinds=planning.KINDS):
+def plan(query, state=FIRST, shown=None, before=NOTHING, kinds=KINDS):
     """Ask the planner as a search does, which also reads the reply."""
     shown, mentions = shown or {}, read_mentions(query)
     request = planning.planner_request(
         query, state, mentions, shown, before=before, allowed=kinds
     )
-    reading = planning.Reading(allowed=kinds, earlier=before.searches)
+    reading = Reading(allowed=kinds, earlier=before.searches)
 
     def ask(model):
-        return planning.read_reply(
+        return read_reply(
             planned(request, model), query, state, mentions, shown, reading
         )
 
@@ -82,7 +88,7 @@ def planned(request, model):
 def which_list(model):
     asked = "The birds?", "rain", ["birds"]
     reply = planned(planning.list_request(*asked), model)
-    return planning.read_list(reply, *asked)
+    return read_list(reply, *asked)
 
 
 def agent_requests():

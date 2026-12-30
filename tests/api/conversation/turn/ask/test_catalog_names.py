@@ -5,12 +5,9 @@ import json
 import pytest
 
 from depositarai.api.conversation.turn.apply import apply_roles
-from depositarai.api.conversation.turn.ask import (
-    Reading,
-    planner_slots,
-    read_reply,
-)
+from depositarai.api.conversation.turn.ask import planner_slots
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import Reading, read_reply
 from depositarai.api.conversation.wire.types import SearchState
 
 PUBLISHERS = ("Moon Lab", "East Lab", "Water", "海星研究所", "甲院")

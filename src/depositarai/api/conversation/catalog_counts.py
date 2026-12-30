@@ -55,8 +55,9 @@ from .notices import area_label, omitted_notice
 from .places.matching import stated_places
 from .translation import needs_translation
 from .turn.apply import apply_roles
-from .turn.ask import Reply, planner_slots
+from .turn.ask import planner_slots
 from .turn.mention_parts import MAX_MENTIONS
+from .turn.reply import Reply
 from .turn.roles import COUNT_KINDS, KINDS
 from .turn.subjects import as_browse, topic_anchors, with_anchor_names
 from .turn.topic_text import own_words, says_more, words_beside

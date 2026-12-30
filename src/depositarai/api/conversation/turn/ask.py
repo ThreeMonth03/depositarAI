@@ -1,44 +1,25 @@
 """Ask the planner what a turn wants and what each numbered mention does."""
 
 import json
-import re
-from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field, replace
-from itertools import islice, pairwise
-from os.path import commonprefix
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from itertools import islice
 from typing import Any, Literal
 
-from depositarai.api.conversation.cues import (
-    announces_search,
-    literal_text,
-    stated_rank,
-)
-from depositarai.api.conversation.dates.calendar_masking import (
-    DATE_CLAUSE,
-    same_clause,
-    with_breaks,
-)
+from depositarai.api.conversation.cues import stated_rank
 from depositarai.api.conversation.translation import MAX_TOPIC_CHARS
 from depositarai.api.conversation.wire.types import EVERY_DATASET, SearchState
 from depositarai.api.shared.answer_model import closed_object
-from depositarai.api.shared.json_schema import matches_schema
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.catalog.search_terms import count_subject
 from depositarai.ollama import AnswerModelClient
-from depositarai.query_text import checked_query
-from depositarai.serialization import strict_json
 
-from .file_polarity import may_refuse
 from .limits import (
     FIELD_MEANINGS,
     LIMIT_ROLES,
     asked_limits,
-    own_limits,
     subject_and_filters,
 )
-from .mention_parts import MAX_MENTIONS, Mention, conditions_of, numbered
-from .place_mentions import names_place
+from .mention_parts import MAX_MENTIONS, Mention, numbered
 from .prompts import (
     COUNTS,
     DOUBTED,
@@ -55,76 +36,17 @@ from .roles import (
     KINDS,
     OVERRULED_KINDS,
     SEARCH_KINDS,
-    fitted_role,
     offered_roles,
     says_to_keep,
 )
-from .topic_text import (
-    corrected_words,
-    linked_subject,
-    only_conditions,
-    own_words,
-    switched_words,
-    times_named,
-    without_conditions,
-    words_beside,
-)
-from .wording import (
-    count_refusals,
-    is_connecting,
-    points_back,
-    replaces_others,
-)
 
-# The planner's word for a refinement whose topic is the whole new subject. No
-# other module has to know it.
+# The planner's word for a refinement whose topic is the whole new subject.
 REPLACE = "replace"
-_SEARCHES = (*SEARCH_KINDS, REPLACE)
+PLANNER_SEARCHES = (*SEARCH_KINDS, REPLACE)
 MAX_SHOWN_RECORDS = 20
 MAX_TITLE_CHARS = 128
-# What stands behind these words names the search to go back to.
-_BACK_TO = re.compile(
-    r"(?:\b(?:back|return)\s+to(?:\s+(?:the|that|my))?|回到?)\s*$", re.I
-)
-_GOES_BACK = re.compile(r"\b(?:back|return)\s+to\b|回到|[換换]回", re.I)
-_WORD = re.compile(r"[a-z0-9]+|[^\W\d_a-z]")
-
 # A few words, after a short reasoning.
 LIST_TOKENS = 768
-
-
-@dataclass(frozen=True)
-class Reply:
-    kind: str = KINDS[0]
-    topic: str | None = None
-    roles: dict[str, str] = field(default_factory=dict)
-    record: int | None = None
-    # The planner's topic came from a shown title or from the planner itself.
-    # The topic here is what the message says.
-    foreign_topic: bool = False
-    # A place and a period can belong to a correction or a record question.
-    reread: bool = False
-    # The earlier search that the message returns to. The roles edit it.
-    base: SearchState | None = None
-    # New words that would make the subject too long for one search.
-    left_out: str = ""
-    # What the roles number, without the names that are only words.
-    mentions: tuple[Mention, ...] = field(default=(), compare=False)
-    # What happens to the limits in force that no phrase names.
-    limits: dict[str, str] = field(default_factory=dict)
-
-    @property
-    def conditions(self) -> list[Mention]:
-        """Leave out the unsure names. They can still be the subject."""
-        return [
-            item
-            for key, item in numbered(self.mentions).items()
-            if not (item.bare and self.roles.get(key) == "unsure")
-        ]
-
-    @property
-    def lifts(self):
-        return "remove" in self.limits.values()
 
 
 @dataclass(frozen=True)
@@ -202,16 +124,6 @@ def planner_slots(
     }
 
 
-def fitted_roles(
-    roles: Mapping[str, str], mentions: Sequence[Mention], state: SearchState
-):
-    """Turn the roles for any of the searches into those for this one."""
-    return {
-        key: fitted_role(item, roles.get(key, "unsure"), state)
-        for key, item in planner_slots(mentions, state).items()
-    }
-
-
 def reply_schema(
     state: SearchState,
     mentions: tuple[Mention, ...],
@@ -256,439 +168,9 @@ def reply_schema(
     if mentions or shown or state.has_search:
         return reply(kinds, optional)
     # A first search needs a subject, and a refusal can do without one.
-    others = tuple(kind for kind in kinds if kind not in _SEARCHES)
-    searches = tuple(kind for kind in kinds if kind in _SEARCHES)
+    others = tuple(kind for kind in kinds if kind not in PLANNER_SEARCHES)
+    searches = tuple(kind for kind in kinds if kind in PLANNER_SEARCHES)
     return {"anyOf": [reply(others, optional), reply(searches, topic)]}
-
-
-@dataclass(frozen=True)
-class Reading:
-    """How to read a reply. With own_topic, its topic is the message."""
-
-    allowed: Sequence[str] = KINDS
-    own_topic: bool = False
-    open_question: bool = False
-    earlier: Sequence[SearchState] = ()
-
-
-_AS_USUAL = Reading()
-
-
-def read_reply(
-    text: str,
-    query: str,
-    state: SearchState,
-    mentions: tuple[Mention, ...],
-    shown: Titles,
-    reading: Reading = _AS_USUAL,
-) -> Reply:
-    """Read a reply that keeps to the schema and to the user's own subject.
-
-    A refinement gets the subject in force before its own words. Those words
-    come from the message with own_topic, or if the planner's are foreign.
-
-    :raises ValueError: when nothing of the reply may be used.
-    """
-    raw = strict_json(text.encode())
-    schema = reply_schema(
-        state,
-        mentions,
-        shown,
-        allowed=reading.allowed,
-        query=query,
-        earlier=reading.earlier,
-    )
-    if not matches_schema(raw, schema):
-        raise ValueError("the reply does not match the schema")
-    raw["roles"] = _with_names_as_words(
-        raw, query, mentions, reading.own_topic
-    )
-    mentions, raw["roles"] = conditions_of(mentions, raw["roles"])
-    reply = _decided(raw, query, state, mentions, shown, reading)
-    reply = replace(reply, mentions=mentions)
-    topic = reply.topic or ""
-    if len(topic) <= MAX_QUERY_CHARS:
-        return reply
-    words = topic[len((reply.base or state).topic) :].strip()
-    return replace(reply, topic=None, left_out=words)
-
-
-def _with_names_as_words(
-    raw: Mapping[str, Any],
-    query: str,
-    mentions: tuple[Mention, ...],
-    own_topic: bool,
-) -> dict[str, str]:
-    """Believe the topic of a plan before its role for a bare name.
-
-    In history of Moon Lab, the name is part of the subject. A message that
-    has only conditions has no subject, so its topic just repeats them. If the
-    message itself becomes the topic, an unsure name is one of its words. A
-    name that got no number is unsure, too.
-    """
-    topic, roles = raw["topic"] or "", raw["roles"]
-    doubtful = {"unsure"}
-    if not only_conditions(query, mentions):
-        doubtful |= {"include", "also", "only"}
-    settled = {**roles}
-    for key, item in numbered(mentions).items():
-        role = roles.get(key, "keep" if item.cue == "keep" else "unsure")
-        if not item.bare or role not in doubtful:
-            continue
-        if own_topic and role == "unsure":
-            settled[key] = "topic"
-        else:
-            settled[key] = _role_beside(topic, item, role, mentions)
-    return settled
-
-
-def _role_beside(
-    topic: str, name: Mention, role: str, mentions: Sequence[Mention]
-):
-    """Settle a doubtful role by the copies of the name in the topic.
-
-    In English lessons in English, the topic can explain only one of the two.
-    A refusal is no part of the subject.
-    """
-    found = times_named(name.text, topic)
-    if not found or name.cue == "undecided":
-        return role
-    others = ", ".join(item.text for item in mentions if item is not name)
-    left = times_named(name.text, name.source) - times_named(name.text, others)
-    return "topic" if found >= left else "unsure"
-
-
-def with_last_subject(
-    reply: Reply, state: SearchState, titles: Collection[str]
-) -> Reply:
-    """Keep a title as the subject of a search that has no other one.
-
-    This title is also a subject of other publishers. Any word beside it, such
-    as "from" or "only", can ask for the publisher.
-    """
-    if reply.kind != "new_search" or "topic" in reply.roles.values():
-        return reply
-    rest = [i for i in reply.mentions if not i.bare or i.field != "publisher"]
-    query = next((item.source for item in reply.mentions), "")
-    left = count_subject(without_conditions(query, rest, (), ""))
-    names = {
-        key: "topic"
-        for key, item in numbered(reply.mentions).items()
-        if item not in rest
-        and item.text == left
-        and {*item.values} <= {*titles}
-        and reply.roles.get(key) == "include"
-    }
-    # A plan without a topic edits the search in force.
-    if not names or not reply.topic and (reply.base or state).has_search:
-        return reply
-    mentions, roles = conditions_of(reply.mentions, reply.roles | names)
-    return replace(reply, topic=left, roles=roles, mentions=mentions)
-
-
-def _decided(
-    raw: Mapping[str, Any],
-    query: str,
-    state: SearchState,
-    mentions: tuple[Mention, ...],
-    shown: Titles,
-    reading: Reading,
-) -> Reply:
-    kind, topic, roles = raw["kind"], raw["topic"], raw["roles"]
-    if raw.get("back_to") and kind in (*_SEARCHES, *COUNT_KINDS):
-        base = reading.earlier[raw["back_to"] - 1]
-        return _returned(raw, query, base, mentions, shown)
-    if kind in COUNT_KINDS:
-        return Reply(kind, topic, roles, raw.get("record"))
-    # After "Which dataset do you mean?", the winter one is no new search.
-    reread = False
-    if not reading.open_question:
-        kind, reread = _question(raw, query, state, mentions)
-    if kind not in _SEARCHES:
-        return Reply(kind, None, roles, raw.get("record"), reread=reread)
-    topic = checked_query(topic) if topic and not reading.own_topic else None
-    foreign = _is_foreign(topic, query, state.topic, shown)
-    if reading.own_topic or foreign:
-        topic = _own_topic(roles, query, mentions)
-    if state.has_search:
-        kind, topic = _next_search(kind, topic, state, query, mentions, roles)
-    elif kind == "refine":
-        topic = _joined(state.topic, topic)
-    limits = own_limits(raw, query, state, mentions)
-    return Reply(
-        kind, topic, roles, raw.get("record"), foreign, reread, limits=limits
-    )
-
-
-def _returned(
-    raw: Mapping[str, Any],
-    query: str,
-    base: SearchState,
-    mentions: Sequence[Mention],
-    shown: Titles,
-):
-    """Go back to an earlier search and add what the message says to it."""
-    topic = checked_query(raw["topic"]) if raw["topic"] else None
-    if copied := topic == checked_query(query):
-        topic = _own_topic(raw["roles"], query, mentions)
-    topic = _without_return(topic or "", copied)
-    if _is_foreign(topic, query, base.topic, shown) or _names_return(
-        topic, query, base.topic
-    ):
-        topic = None
-    added = _joined(base.topic, topic)
-    # The topic of a replacement is the whole new subject.
-    topic = topic if added and raw["kind"] == REPLACE else added
-    # A count knows only the subject of that search. More words need a search.
-    counts = raw["kind"] in COUNT_KINDS and not topic
-    kind = raw["kind"] if counts else "refine"
-    # The answers about limits can be for the search that the message leaves.
-    return Reply(kind, topic, raw["roles"], base=base)
-
-
-def _without_return(topic: str, copied: bool):
-    """Drop the clause that names the earlier search.
-
-    A copied message without such words begins with it: 濕地那次，加上鹽度.
-    """
-    clauses = DATE_CLAUSE.split(with_breaks(topic))
-    found = [n for n, text in enumerate(clauses) if _GOES_BACK.search(text)]
-    if not found and not copied:
-        return topic
-    del clauses[found[0] if found else 0]
-    return " ".join(clauses).strip()
-
-
-def _names_return(topic: str | None, query: str, subject: str):
-    """Whether "back to the otters" names an earlier search for 水獺."""
-    if not topic or topic.isascii() == subject.isascii():
-        return False
-    return bool(
-        _BACK_TO.search(query.casefold().partition(topic.casefold())[0])
-    )
-
-
-def _question(
-    raw: Mapping[str, Any],
-    query: str,
-    state: SearchState,
-    mentions: Sequence[Mention],
-):
-    kind, topic = raw["kind"], raw["topic"]
-    if kind == "unsafe" or raw.get("record") or stated_rank(query):
-        return kind, False
-    if kind in _SEARCHES and topic:
-        return kind, False
-    if _complete(query, mentions):
-        return kind, True
-    if kind == "record_question" and topic:
-        words = _words(topic)
-        if words and not _unmatched_words(words, _words(query)):
-            kind = "refine" if state.has_search else "new_search"
-    return kind, False
-
-
-def _complete(query: str, mentions: Sequence[Mention]):
-    """A possible independent search warrants a second read.
-
-    The words left over can be an apology or a question about a record.
-    """
-    fields = {
-        item.field
-        for item in mentions[:MAX_MENTIONS]
-        if (item.values or names_place(item))
-        and item.cue in {"", "only", "from", "until", "start", "end"}
-    }
-    return {"place", "time"} <= fields and bool(own_words(query, mentions))
-
-
-def _own_topic(
-    roles: Mapping[str, str], query: str, mentions: Sequence[Mention]
-):
-    """Write the topic without the planner, and so without a shown title."""
-    keep = {key for key, role in roles.items() if role == "topic"}
-    return own_words(query, mentions, keep=keep)[:MAX_TOPIC_CHARS] or None
-
-
-def _is_foreign(topic: str | None, query: str, subject: str, shown: Titles):
-    """Whether the topic is neither in the message nor in the subject."""
-    titles = [_words(title) for title in shown.values()]
-    given = _words(query, subject)
-    return bool(topic) and not _taken_from(_words(topic), given, titles)
-
-
-def _joined(subject: str, topic: str | None):
-    """Add the words of a refinement to the subject in force.
-
-    Nothing means that the subject stays.
-    """
-    if not topic or _has(_words(subject), _words(topic)):
-        return None
-    if _has(_words(topic), _words(subject)):
-        return topic
-    return f"{subject} {topic}"
-
-
-def _has(words: Sequence[str], part: Sequence[str]):
-    """Whether a text has these words in a row: frog nests has frogs."""
-    starts = range(len(words) - len(part) + 1)
-    return any(all(map(_same_word, part, words[at:])) for at in starts)
-
-
-def _beside_subject(
-    query: str, mentions: Sequence[Mention], roles: Mapping[str, str]
-):
-    """Keep the words that can still say what happens to the old search."""
-    keep = {
-        key
-        for key, item in numbered(mentions).items()
-        if roles.get(key) in (None, "topic", "unsure")
-        or item.field == "other"
-        or (not item.values and item.cue != "any")
-    }
-    return " ".join(words_beside(query, mentions, keep=keep))
-
-
-def _next_search(
-    kind: str,
-    topic: str | None,
-    state: SearchState,
-    query: str,
-    mentions: Sequence[Mention],
-    roles: Mapping[str, str],
-) -> tuple[str, str | None]:
-    """Return the kind and the subject of a search that follows another."""
-    corrected = corrected_words(query)
-    subject = topic
-    if topic and topic == checked_query(query):
-        # The planner copied the message. Leave dates and place names for
-        # apply_roles, which reads their bounds and keeps named features.
-        subject = _own_topic(roles, query, mentions)
-        keep = {
-            key
-            for key, item in numbered(mentions).items()
-            if item.field not in {"formats", "extensions"}
-            or roles.get(key) == "topic"
-        }
-        topic = own_words(query, mentions, keep=keep) or None
-    if kind == "refine" and not corrected:
-        return kind, _joined(state.topic, topic)
-    topic, subject = linked_subject(topic), linked_subject(subject)
-    if corrected:
-        return _after_correction(corrected, subject), topic
-    kind = _subject_change(kind, subject, state.topic, query, mentions, roles)
-    return kind, topic
-
-
-def _subject_change(
-    kind: str,
-    topic: str | None,
-    subject: str,
-    query: str,
-    mentions: Sequence[Mention],
-    roles: Mapping[str, str],
-):
-    """Distinguish a new search from a replacement that keeps the filters.
-
-    改找石虎 ends the search for 水質. In 我說的是石虎 the words beside
-    the subject matter even when the old subject is missing.
-    """
-    default = "refine" if kind == REPLACE else kind
-    if not topic:
-        return default
-    query = _beside_subject(query, mentions, roles)
-    proposed, current = _words(topic), _words(subject)
-    if _related(proposed, current) or _related(current, _words(query)):
-        return default
-    query = with_breaks(query)
-    before, found, after = query.casefold().partition(topic.casefold())
-    if not found or count_refusals(before, after):
-        return default
-    # A label can introduce the request, as in "Unrelated: glaciers".
-    before = before.rpartition(":")[-1]
-    lead, _ = same_clause(before, after)
-    # 先不找水位了，改看溪流昆蟲 starts a separate request after a refusal.
-    if lead.strip() and may_refuse(before):
-        before = lead
-    if not is_connecting(after):
-        return default
-    if replaces_others(before) or announces_search(before):
-        return "new_search"
-    if not is_connecting(before):
-        return default
-    # A linked subject alone carries the old filters. With an explicit
-    # new format, "also" on a new search must not revive the old format.
-    if mentions and kind == "new_search":
-        return kind
-    return "refine" if points_back(before, after) else "new_search"
-
-
-def _after_correction(corrected: str, topic: str | None):
-    """Keep the filters, unless a later clause switches to the subject."""
-    if not topic:
-        return "refine"
-    topic = topic.casefold()
-    before = corrected.casefold().partition(topic)[0]
-    _, *leads = DATE_CLAUSE.split(before)
-    switches = topic in (switched_words(corrected) or "").casefold() or any(
-        replaces_others(lead) or announces_search(lead) for lead in leads[-1:]
-    )
-    return "new_search" if switches else "refine"
-
-
-def _related(words: Sequence[str], others: Sequence[str]):
-    """Whether a text has all these words, a long one or two in a row."""
-    return (
-        not _unmatched_words(words, others)
-        or not {*pairwise(words)}.isdisjoint(pairwise(others))
-        or any(
-            len(word) > 3 and not _unmatched_words([word], others)
-            for word in words
-        )
-    )
-
-
-def _words(*texts: str):
-    """Split text into words; each Han character counts as one word."""
-    return _WORD.findall(literal_text(" ".join(texts)))
-
-
-def _taken_from(
-    topic: list[str], given: Sequence[str], shown: Sequence[list[str]]
-):
-    """Whether a topic has the user's words and none from a shown title.
-
-    Up to half of the words may be new, because the user may switch between
-    Chinese and English.
-    """
-    unmatched = _unmatched_words(topic, given)
-    if unmatched and topic in shown:
-        return False
-    # The word "in" or a single Han character is in many titles.
-    titles = [
-        word
-        for word in unmatched
-        if any(word in title for title in shown)
-        and (len(word) > 3 or not word.isascii())
-    ]
-    copied = len(titles) > 1 or any(word.isascii() for word in titles)
-    return not copied and 2 * len(unmatched) <= len(topic)
-
-
-def _unmatched_words(topic: Sequence[str], given: Sequence[str]):
-    return [
-        word for word in topic if not any(_same_word(word, w) for w in given)
-    ]
-
-
-def _same_word(word: str, other: str):
-    """Compare two words, and accept another ending: frog, frogs."""
-    longest = max(len(word), len(other))
-    return word == other or (
-        word.isascii()
-        and word.isalpha()
-        and len(commonprefix((word, other))) >= max(3, longest - 3)
-    )
 
 
 class PlannerRequest(StrictModel):
@@ -754,24 +236,6 @@ def list_request(
         reply_schema=closed_object({"words": words, "list": subject}),
         which_list=True,
     )
-
-
-def read_list(
-    text: str, query: str, topic: str | None, earlier_topics: Sequence[str]
-) -> int:
-    """Return the number of the earlier list, or 0 for the one on the page.
-
-    An earlier list counts only with the words of the question that name it.
-    """
-    raw = strict_json(text.encode())
-    schema = list_request(query, topic, earlier_topics).reply_schema
-    if not matches_schema(raw, schema):
-        raise ValueError("a reply in another form")
-    words, subject = (raw["words"] or "").strip(), raw["list"]
-    page = topic or EVERY_DATASET
-    if not words or words not in query or subject == page:
-        return 0
-    return earlier_topics.index(subject) + 1
 
 
 def generate(

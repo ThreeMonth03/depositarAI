@@ -16,12 +16,12 @@ from depositarai.api.conversation.execute import browse, periods
 from depositarai.api.conversation.execute.card_order import order_as_shown
 from depositarai.api.conversation.file_versions import filename_version
 from depositarai.api.conversation.message import MessageReading
-from depositarai.api.conversation.turn.ask import Reply
 from depositarai.api.conversation.turn.mention_parts import (
     MAX_MENTIONS,
     Mention,
 )
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import Reply
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )

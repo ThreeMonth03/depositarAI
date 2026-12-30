@@ -2,7 +2,8 @@
 
 import pytest
 
-from depositarai.api.conversation.turn.ask import REPLACE, Reading
+from depositarai.api.conversation.turn.ask import REPLACE
+from depositarai.api.conversation.turn.reply import Reading
 from depositarai.api.conversation.turn.topic_text import linked_subject
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.query import MAX_QUERY_CHARS

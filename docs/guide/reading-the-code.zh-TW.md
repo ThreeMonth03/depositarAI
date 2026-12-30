@@ -318,7 +318,7 @@ def test_both_read_the_long_name(monkeypatch):
 | `ReadMessage` 找出這些詞句 | `read_mentions` | [mentions.py] |
 | 其中，期間、檔案格式、要保留或取消的條件各由一個檔案讀取 | `_times`、`_files`、`kept_fields`、`lifted_fields` | [period_mentions.py]、[file_mentions.py]、[condition_names.py] |
 | `JudgeMessage` 請兩個模型判斷這是不是在找資料 | `classify`、`asks_for` | [scope.py]、[second_opinion.py] |
-| `PlanSearch` 請回答模型決定用途和主題 | `planner_request`、`read_reply` | [ask.py] |
+| `PlanSearch` 請回答模型決定用途和主題 | `planner_request`、`read_reply` | [ask.py]、[reply.py] |
 | `ApplyPlan` 依照用途更新搜尋 | `apply_roles` | [apply.py] |
 
 背後的規則請見[問題如何解讀](reference/questions.md)。月份、縣市、檔案格式等詞語都放在資料夾 [words]，每種語言各有一個子資料夾。要增加或修改詞語，只要編輯這些檔案；`words/en` 裡的註解說明每個檔案的用途。
@@ -539,6 +539,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [planning.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py
 [second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
+[reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/reply.py
 [prompts.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/prompts.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
@@ -565,4 +566,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: 32f8f6774a0e -->
+<!-- English: 8d5719ec54e9 -->

@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 from depositarai.api.conversation.app import create_app as gpu_app
 from depositarai.api.conversation.dataset_check import check_dataset
-from depositarai.api.conversation.turn.ask import MAX_TOPIC_CHARS
+from depositarai.api.conversation.translation import MAX_TOPIC_CHARS
 from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.retrieval.retrieval_backend import condition_report
 from depositarai.api.shared.admission import FairQueue

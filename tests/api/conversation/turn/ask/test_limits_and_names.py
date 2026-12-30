@@ -8,11 +8,11 @@ from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     REPLACE,
     planner_request,
-    read_reply,
     reply_schema,
 )
 from depositarai.api.conversation.turn.mention_parts import numbered
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import read_reply
 from depositarai.api.conversation.wire.types import SearchState
 
 LABS = ("Moon Lab", "East Lab")

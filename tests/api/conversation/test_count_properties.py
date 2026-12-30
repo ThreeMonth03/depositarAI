@@ -22,7 +22,7 @@ from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute import browse
 from depositarai.api.conversation.message import Judged, MessageReading
-from depositarai.api.conversation.turn.ask import Reply
+from depositarai.api.conversation.turn.reply import Reply
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
     removable_conditions,

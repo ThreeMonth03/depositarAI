@@ -21,7 +21,7 @@ from depositarai.api.conversation.message import (
     rejected,
 )
 from depositarai.api.conversation.planning import PlannerDecision
-from depositarai.api.conversation.turn.ask import Reply
+from depositarai.api.conversation.turn.reply import Reply
 from depositarai.api.conversation.turn.roles import KINDS
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,

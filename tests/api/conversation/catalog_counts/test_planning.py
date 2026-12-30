@@ -16,11 +16,11 @@ from depositarai.api.conversation.planning import (
     PlannerDecision,
     count_scope,
 )
-from depositarai.api.conversation.turn.ask import Reply
 from depositarai.api.conversation.turn.mention_parts import (
     MAX_MENTIONS,
     Mention,
 )
+from depositarai.api.conversation.turn.reply import Reply
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.shared.stages import capture_stages
 from depositarai.catalog.query import normalize_query

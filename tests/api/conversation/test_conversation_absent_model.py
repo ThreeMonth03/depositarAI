@@ -16,15 +16,14 @@ from pydantic import ValidationError
 from depositarai.api.conversation import planning
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.translation import MAX_TOPIC_CHARS
-from depositarai.api.conversation.turn.ask import (
-    Before,
+from depositarai.api.conversation.turn.ask import Before, planner_request
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import (
     Reading,
     Reply,
     fitted_roles,
-    planner_request,
     read_reply,
 )
-from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )

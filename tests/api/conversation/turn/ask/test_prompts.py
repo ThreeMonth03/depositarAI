@@ -11,10 +11,8 @@ from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     REPLACE,
     Before,
-    Reading,
     generate,
     planner_request,
-    read_reply,
     reply_schema,
 )
 from depositarai.api.conversation.turn.limits import LIMIT_ROLES
@@ -30,6 +28,7 @@ from depositarai.api.conversation.turn.prompts import (
     PROMPT,
     SECOND_TRY,
 )
+from depositarai.api.conversation.turn.reply import Reading, read_reply
 from depositarai.api.conversation.turn.roles import (
     COUNT_KINDS,
     KINDS,

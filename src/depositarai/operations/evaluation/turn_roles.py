@@ -52,13 +52,11 @@ from depositarai.api.conversation.turn.ask import (
     Before,
     Order,
     PlannerRequest,
-    Reading,
-    Reply,
     Values,
     generate,
     planner_request,
-    read_reply,
 )
+from depositarai.api.conversation.turn.reply import Reading, Reply, read_reply
 from depositarai.api.conversation.wire.types import (
     MapArea,
     SearchState,

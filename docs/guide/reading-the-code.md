@@ -370,7 +370,7 @@ so it can't invent one.
 | `ReadMessage` finds these phrases | `read_mentions` | [mentions.py] |
 | It reads periods, file formats, and which conditions to keep or lift | `_times`, `_files`, `kept_fields`, `lifted_fields` | [period_mentions.py], [file_mentions.py], [condition_names.py] |
 | `JudgeMessage` asks two models whether this is a search for data | `classify`, `asks_for` | [scope.py], [second_opinion.py] |
-| `PlanSearch` asks the answer model for the roles and the topic | `planner_request`, `read_reply` | [ask.py] |
+| `PlanSearch` asks the answer model for the roles and the topic | `planner_request`, `read_reply` | [ask.py], [reply.py] |
 | `ApplyPlan` applies the roles to the search | `apply_roles` | [apply.py] |
 
 [How a question is read](reference/questions.md) explains the rules behind them. The words
@@ -648,6 +648,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
 [second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
+[reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/reply.py
 [prompts.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/prompts.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
