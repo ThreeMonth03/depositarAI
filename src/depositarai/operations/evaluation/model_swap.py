@@ -106,6 +106,10 @@ class Case(StrictModel):
     failed: bool = False
     # Nobody could read the first reply, so the planner asked once more.
     unreadable: bool = False
+    # For a person who reads the changes. They decide nothing here, because an
+    # answer that an earlier start gave stays allowed.
+    refused: bool | None = None
+    correct: bool | None = None
     replies: list[Reply] = Field(default_factory=list)
     decision: dict[str, Any] | None = None
     ranking: Ranking | None = None
@@ -256,6 +260,13 @@ def _rank_change(baseline: Case, others: Sequence[Case]):
         "first_ten_changed": first_ten,
         "decision_changed": decision,
         "shown_order_changed": shown,
+        "shown_first_changed": any(
+            first.shown[0] != case.shown[0] for case in candidates
+        ),
+        "shown_ten_replaced": any(
+            set(first.shown[:10]) != set(case.shown[:10])
+            for case in candidates
+        ),
         "relevance_changed": relevant,
         "max_score_delta": float(delta),
         "within_tolerance": not (changed or shown or relevant or decision)
@@ -269,6 +280,32 @@ def _matches(baseline: Case, candidate: Case):
             candidate.decision
         )
     return baseline.answer() == candidate.answer()
+
+
+def _marks(before: Sequence[Case], after: Sequence[Case]):
+    """Count the starts that refused a question, or answered it right.
+
+    A start without a label could be a refusal, so then the count is unknown.
+    """
+    counts: dict[str, int | str] = {}
+    for name in ("refused", "correct"):
+        labels = {
+            when: [
+                label
+                for case in cases
+                if case.complete()
+                and (label := getattr(case, name)) is not None
+            ]
+            for when, cases in (("before", before), ("after", after))
+        }
+        total = sum(map(len, labels.values()))
+        for when, marks in labels.items() if total else ():
+            if total == len(before) + len(after):
+                counts[f"{name}_{when}"] = sum(marks)
+            else:
+                counts[f"{name}_{when}"] = "unknown"
+                counts[f"{name}_labels_{when}"] = len(marks)
+    return counts
 
 
 def _compare_replies(before: Sequence[Case], after: Sequence[Case]):
@@ -305,6 +342,7 @@ def _compare_replies(before: Sequence[Case], after: Sequence[Case]):
         "wording_changed": changed,
         "unreadable_before": sum(case.unreadable for case in before),
         "unreadable_after": sum(case.unreadable for case in after),
+        **_marks(before, after),
     }
 
 
@@ -374,7 +412,11 @@ def _compare(paths: Sequence[Path]):
         "old_image_digest": starts[0].image_digest,
         "new_image_digest": starts[-1].image_digest,
     }
-    return images, rows
+    old, new = (
+        [case for run in half for case in run]
+        for half in (runs[: expected // 2], runs[expected // 2 :])
+    )
+    return images, rows, _marks(old, new)
 
 
 LANGUAGE_COUNTS = ("wording_changed", "unreadable_before", "unreadable_after")
@@ -382,6 +424,8 @@ RANKING_COUNTS = (
     "first_result_changed",
     "first_ten_replaced",
     "shown_order_changed",
+    "shown_first_changed",
+    "shown_ten_replaced",
     "relevance_crossed",
     "scores",
 )
@@ -413,7 +457,7 @@ def main(argv: Sequence[str] | None = None):
     parser.add_argument("runs", nargs="+", type=Path)
     args = parser.parse_args(argv)
     try:
-        images, rows = _compare(args.runs)
+        images, rows, marks = _compare(args.runs)
     except ValueError as error:
         print(f"Cannot compare {error}.", file=sys.stderr)
         return 2
@@ -422,7 +466,7 @@ def main(argv: Sequence[str] | None = None):
         print(compact_json(row).decode())
     counts = _counts(rows)
     if counts:
-        print(compact_json(counts).decode())
+        print(compact_json({**counts, **marks}).decode())
     if (
         all(r.get("within_tolerance", r["mark"] == "same") for r in rows)
         # The second try can hide this, but the visitor waits longer.

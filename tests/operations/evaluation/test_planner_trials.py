@@ -249,13 +249,29 @@ def test_retry_and_rank_use_production_decisions():
     recording = planner_trials.Recording(
         model_swap.Start.model_construct(request_count=0)
     )
-    recording.record(0, first, row, "2026-01-01")
-    assert not recording.cases[0].failed
-    assert recording.cases[0].unreadable
+    recording.record(0, first, row, "2026-01-01", score)
+    [case] = recording.cases
+    assert not case.failed
+    assert case.unreadable
+    assert (case.refused, case.correct) == (False, True)
     rank = groups()["en"][9].trials[0]
     model = Planner([{"kind": "record_question"}])
     row = replay(model, rank.turn, production=True)
     assert row["record"] == 2
+
+
+def test_the_recording_says_that_the_planner_refused():
+    wanted = Expected(SearchState(topic="owls"), kind="new_search")
+    trial = Trial(RecordedTurn(query="owls"), wanted)
+    row = replay(Planner([{"kind": "unsafe"}]), trial.turn, production=True)
+    recording = planner_trials.Recording(
+        model_swap.Start.model_construct(request_count=0)
+    )
+    score = planner_trials.score(row, wanted)
+    recording.record(0, trial, row, "2026-01-01", score)
+    [case] = recording.cases
+    assert not case.failed
+    assert (case.refused, case.correct) == (True, False)
 
 
 def test_only_a_reply_that_nobody_can_read_counts_as_unreadable():
@@ -353,8 +369,10 @@ def test_unavailable_result_cannot_be_a_successful_recording():
     )
     for calls in ([], [{"status": "timeout"}]):
         row = {"kind": "unavailable", "calls": calls}
-        recording.record(0, trial, row, "2026-01-01")
+        wrong = planner_trials.Score(["action"], [], 0, 0, False)
+        recording.record(0, trial, row, "2026-01-01", wrong)
         assert recording.cases[-1].failed
+        assert not recording.cases[-1].correct
         assert recording.cases[-1].replies == []
 
 

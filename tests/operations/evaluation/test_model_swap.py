@@ -261,6 +261,48 @@ def test_more_unreadable_first_replies_are_a_change(tmp_path, capsys):
         )
 
 
+def test_a_person_sees_refusals_that_an_earlier_start_allows(tmp_path, capsys):
+    """One old refusal allows three new ones, so the counts must show it."""
+    answered = {**chat("one"), "refused": False, "correct": True}
+    refused = {**chat("one", "丙"), "refused": True, "correct": False}
+    old = [refused, answered, answered]
+    paths = files(tmp_path, [[*old, *[refused] * 3]])
+    assert model_swap.main(list(map(str, paths))) == 0
+    row, total = map(json.loads, capsys.readouterr().out.splitlines()[1:3])
+    counts = {
+        "refused_before": 1,
+        "correct_before": 2,
+        "refused_after": 3,
+        "correct_after": 0,
+    }
+    assert counts.items() <= row.items()
+    assert counts.items() <= total.items()
+    # No start refused it before, so this is a change.
+    paths = files(tmp_path, [[*[answered] * 3, *[refused] * 3]])
+    assert model_swap.main(list(map(str, paths))) == 1
+
+
+def test_a_start_without_a_label_leaves_the_refusals_unknown(tmp_path, capsys):
+    """Without it, three refusals before and two after would look better."""
+    marked, plain = (
+        {**chat(name), "refused": True} for name in ("one", "two")
+    )
+    missing = chat("two")
+    failed = {**plain, "failed": True}
+    for last, status in ((missing, 0), (failed, 1)):
+        paths = files(tmp_path, [[marked] * 6, [*[plain] * 5, last]])
+        assert model_swap.main(list(map(str, paths))) == status
+        whole, _, total = map(
+            json.loads, capsys.readouterr().out.splitlines()[1:4]
+        )
+        assert (whole["refused_before"], whole["refused_after"]) == (3, 3)
+        assert "refused_labels_before" not in whole
+        assert total["refused_before"] == total["refused_after"] == "unknown"
+        assert total["refused_labels_before"] == 6
+        assert total["refused_labels_after"] == 5
+        assert not any(name.startswith("correct") for name in total)
+
+
 def test_every_request_to_the_reranker_must_be_the_same(tmp_path):
     base = rank("one", {"a": 1, "b": 0}, ["a"])
     base["requests"] = [
@@ -591,6 +633,8 @@ def test_the_counts_are_those_of_the_limits_for_a_named_change(
         "first_result_changed": 1,
         "first_ten_replaced": 1,
         "shown_order_changed": 3,
+        "shown_first_changed": 1,
+        "shown_ten_replaced": 1,
         "relevance_crossed": 4,
         "scores": 72,
         "max_score_delta": 24.9,
@@ -642,4 +686,22 @@ def test_another_order_on_the_page_counts_with_the_same_scores(
     counts = json.loads(capsys.readouterr().out.splitlines()[-2])
     assert counts["first_result_changed"] == 0
     assert counts["shown_order_changed"] == 1
+    assert counts["shown_first_changed"] == 1
+    assert counts["shown_ten_replaced"] == 0
     assert counts["max_score_delta"] == 0.0005
+
+
+def test_a_page_can_change_its_first_ten_without_the_scores(tmp_path, capsys):
+    """The search can swap the places ten and eleven on its page."""
+    scores = {str(i): 5 - i / 100 for i in range(12)}
+    order = list(scores)
+    swapped = [*order[:9], order[10], order[9], order[11]]
+    old, new = (rank("one", scores, shown) for shown in (order, swapped))
+    body = json.dumps({"query": "q", "passages": ["x"] * len(scores)})
+    old["requests"] = new["requests"] = [body]
+    paths = files(tmp_path, [[old, old, new, new]])
+    assert model_swap.main(list(map(str, paths))) == 1
+    counts = json.loads(capsys.readouterr().out.splitlines()[-2])
+    assert counts["first_ten_replaced"] == 0
+    assert counts["shown_first_changed"] == 0
+    assert counts["shown_ten_replaced"] == 1

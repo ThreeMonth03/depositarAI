@@ -360,6 +360,8 @@ format](../../src/depositarai/operations/evaluation/model_swap.py) has all keys:
 - **The answer model:** each reply is an object with its `text` in `replies`. All choices and
   citations go into `decision`.
 - **The subject check:** the same, without `decision`. The full JSON is in `text`.
+- **For both, if you know it:** `refused` and `correct`, each `true` or `false`. The result doesn't
+  depend on them.
 - **The reranker:** `ranking` has the score of each dataset ID in `scores`, all IDs from the highest
   score to the lowest in `order`, and in `shown` the IDs in the order of the page. Each request has
   its list of `passages`, and `decision` says what the search did with the scores.
@@ -384,12 +386,19 @@ cases. For a language model:
 - `wording_changed`: replies in other words with the same choices, and a second try more or less
 - `unreadable_before`, `unreadable_after`: first replies of the planner that nobody could read. It
   then asks once more, so the choice can still be right, but the visitor waits longer.
+- `refused_before`, `refused_after`, `correct_before`, `correct_after`: starts that refused the
+  question, or answered it right. **Read each question where they get worse.** If one of three old
+  starts refused it and all three new ones do, the command still returns 0. If a start failed or
+  has no label, the counts say `unknown`, and `refused_labels_before` says how many old starts have
+  one.
 
 For the reranker:
 
 - `first_result_changed`: rankings with another first dataset
 - `first_ten_replaced`: rankings with other datasets among the first ten
 - `shown_order_changed`: rankings with another order on the page, where close scores count as equal
+- `shown_first_changed`, `shown_ten_replaced`: pages with another first dataset, or with other
+  datasets among the first ten. Read these pages.
 - `relevance_crossed`: scores that moved across the limit for relevance in any start, out of all
   `scores`
 - `max_score_delta`: the largest change of a score
@@ -413,7 +422,7 @@ change places. We measured it once on a card outside the site:
 
 The first three limits are older than the measurement. We set the last one after it, to half of the
 0.30 within which the search treats two scores as equal. The measurement didn't look at the order on
-the page, so `shown_order_changed` has no limit.
+the page, so the counts that begin with `shown` have no limit.
 
 ## Compare two embedding models
 

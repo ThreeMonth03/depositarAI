@@ -244,7 +244,12 @@ class Recording:
         self.start.request_count += 1
 
     def record(
-        self, index: int, trial: Trial, outcome: dict[str, Any], day: str
+        self,
+        index: int,
+        trial: Trial,
+        outcome: dict[str, Any],
+        day: str,
+        result: Score,
     ):
         calls: list[dict[str, Any]] = outcome["calls"]
         replies = [Reply(text=c["raw"]) for c in calls if "raw" in c]
@@ -255,6 +260,8 @@ class Recording:
                 case_digest=canonical_json_sha256(_trial_input(trial)),
                 requests=self.requests,
                 unreadable=_first_unreadable(calls),
+                refused=outcome["kind"] == "unsafe",
+                correct=not result.failures,
                 replies=replies,
                 decision={
                     key: value
@@ -289,7 +296,7 @@ def _run(
         outcome = replay(planner, trial.turn, production=True, hints=hints)
         result = score(outcome, trial.expected)
         if recording:
-            recording.record(index, trial, outcome, day)
+            recording.record(index, trial, outcome, day, result)
         else:
             row = {
                 "run": identity,
