@@ -318,6 +318,18 @@ class ConsentedWebsiteTests(TraceFixture):
             self.assertEqual(event["state_before"], event["state_after"])
             self.assertIsNone(event["pending_after"])
 
+    def test_a_plain_search_without_a_plan_is_recorded(self):
+        self.upstream = EngineUpstream()
+        self.upstream.backend.fail = "conversation_plan"
+        client = self.start()
+        _, headers = self.session(client)
+        result = self.turn(client, headers, query="Rain").json()["result"]
+        self.assertEqual("degraded", result["status"])
+        self.assertEqual("Rain", result["state"]["topic"])
+        self.assertEqual([], self.sink.gaps)
+        [event] = self.sink.events
+        self.assertEqual("Rain", event["state_after"]["topic"])
+
     def test_degraded_turn_is_a_complete_unchanged_state_record(self):
         client = self.start()
         _, headers = self.session(client)

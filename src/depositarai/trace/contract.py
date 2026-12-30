@@ -300,10 +300,22 @@ class TraceEvent(TraceRecord):
             raise ValueError("trace_timing_invalid")
         return value
 
+    def _state_without_plan(self):
+        """A search without a plan has the question as its whole topic."""
+        if (
+            self.output.status == "degraded"
+            and self.output.search is not None
+            and self.execution.plan is None
+            and self.state_after != self.state_before
+        ):
+            return SearchState(topic=self.input.query)
+        return self.state_before
+
     @model_validator(mode="after")
     def replayable(self):
         """A committed turn equals its plan applied to the prior state;
-        any other turn leaves the state unchanged."""
+        any other turn leaves the state unchanged, or searches for its
+        question."""
         plan = self.execution.plan
         if not self.input.query and not self._browse_edit(plan):
             raise ValueError("trace_query_missing")
@@ -322,7 +334,7 @@ class TraceEvent(TraceRecord):
         ):
             raise ValueError("trace_catalog_metadata_has_search")
         if self.output.status != "ok" or no_search:
-            expected = self.state_before
+            expected = self._state_without_plan()
         elif not isinstance(plan, TurnPlan):
             raise ValueError("trace_plan_missing")
         else:

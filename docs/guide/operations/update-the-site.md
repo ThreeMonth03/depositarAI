@@ -204,6 +204,8 @@ running=    # the commit of the line with "deployed"
 was wrong gives good results.
 A visitor whose open search has a count may have to start again, because the old version can't read
 such a search from the new one.
+The old version also leaves out some shared searches when you [read them](../reference/logs.md#read-a-record):
+those that the new one recorded without conditions, because the model couldn't read them.
 If you changed the [machine in
 front](machine-in-front.md#change-the-settings-of-the-machine-in-front) for the new version, put its
 `nginx.conf.before` back and load it.
