@@ -60,6 +60,9 @@
   inset-block-end: 0;
   align-items: center;
   gap: var(--space-2) var(--space-4);
+  /* The buttons don't touch the end of the view. */
+  margin-block-end: calc(-1 * var(--space-2));
+  padding-block-end: var(--space-2);
   background: var(--surface);
 }
 
@@ -72,8 +75,8 @@
   min-inline-size: 0;
   max-block-size: min(14rem, 35dvh);
   overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  padding: 0;
+  border: 0;
 }
 
 .facet-search {

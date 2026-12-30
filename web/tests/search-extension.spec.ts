@@ -425,7 +425,7 @@ for (const order of [
     const bar = page.getByRole("group", { name: "Edit search filters" });
     const pdf = bar.getByRole("checkbox", { name: "PDF" });
     if (order !== "question") {
-      await bar.getByRole("button", { name: "Format", exact: true }).click();
+      await bar.getByRole("button", { name: "Edit filter: CSV" }).click();
       await pdf.check();
       await bar.getByRole("button", { name: "Apply and search" }).click();
       await expect.poll(() => posts.length).toBe(2);

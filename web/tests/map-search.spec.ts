@@ -20,9 +20,15 @@ const map = (page: Page) =>
   page.getByRole("region", { name: "搜尋範圍地圖", exact: true });
 const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
 const latest = (page: Page) => page.locator(".message.assistant").last();
+/** The button of the place, or the label of the place that is set. */
 const area = (page: Page) =>
-  latest(page).getByRole("button", { name: "地區", exact: true });
-const panel = (page: Page) => latest(page).getByRole("form", { name: "地區" });
+  latest(page)
+    .locator(".condition-tools")
+    .getByRole("button", {
+      name: /^(地區|修改條件：(北部|臺北市.*|地圖框選))$/,
+    });
+const panel = (page: Page) =>
+  latest(page).locator(".condition-tools").getByRole("form");
 const boxButton = (page: Page) =>
   panel(page).getByRole("button", { name: "框選範圍", exact: true });
 const apply = (page: Page) =>
@@ -111,7 +117,7 @@ test("a release after the first result takes no part of the page away", async ({
   await expect(map(page).locator(".map-selection").first()).toBeVisible();
   await page.getByRole("button", { name: "English" }).click();
   await expect(
-    page.getByRole("button", { name: "Place", exact: true }),
+    page.getByRole("button", { name: "Edit filter: Northern Taiwan" }),
   ).toBeVisible();
 });
 

@@ -161,8 +161,6 @@ export const filters: typeof chinese = {
   topicLabel: "Topic: ",
   detailSeparator: "; ",
   listSeparator: ", ",
-  editTime: "Edit period filter",
-  addTime: "Add period filter",
   relaxFilters: "Broaden your search",
   filterMode: (name) => `${name} filter`,
   selectedOptions: (name) => `Selected ${name.toLowerCase()} options`,
@@ -175,6 +173,5 @@ export const filters: typeof chinese = {
   addCondition: (name) => `Add ${name.toLowerCase()} filter`,
   removeRelaxedCondition: (label) => `Remove “${label}”`,
   noFacetOptions: "No matching options.",
-  allFormatsSelected: "All available formats are selected.",
   filterBudget: "You’ve selected too many filters. Remove some of them.",
 };

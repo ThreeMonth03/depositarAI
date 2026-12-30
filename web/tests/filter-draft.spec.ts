@@ -22,14 +22,14 @@ test("a pending choice survives its row, and a new question ends it", async ({
   await page.goto("/?lang=en");
   await search(page);
   const bar = page.getByRole("group", { name: "Edit search filters" });
-  const format = bar.getByRole("button", { name: "Format", exact: true });
+  const format = bar.getByRole("button", { name: "Edit filter: CSV" });
   await format.click();
   const pdf = bar.getByRole("checkbox", { name: "PDF" });
   await pdf.check();
   const prompt = bar.getByText("Apply or cancel your filter changes first.");
   for (const button of [
     format,
-    bar.getByRole("button", { name: "Remove filter: CSV" }),
+    bar.getByRole("button", { name: "Remove filter: 2020–2025" }),
   ]) {
     await button.click();
     await expect(prompt).toBeFocused();
@@ -59,7 +59,7 @@ test("loading more and removing an offer require a filter decision", async ({
   await page.goto("/?lang=en");
   await search(page);
   const bar = page.getByRole("group", { name: "Edit search filters" });
-  await bar.getByRole("button", { name: "Format", exact: true }).click();
+  await bar.getByRole("button", { name: "Edit filter: CSV" }).click();
   const pdf = bar.getByRole("checkbox", { name: "PDF" });
   await pdf.check();
   for (const name of ["Show more results", /^Remove “2020/]) {
@@ -118,7 +118,7 @@ test("trying a search again requires a filter decision", async ({ page }) => {
   await page.goto("/?lang=en");
   await search(page);
   const bar = page.getByRole("group", { name: "Edit search filters" });
-  await bar.getByRole("button", { name: "Format", exact: true }).click();
+  await bar.getByRole("button", { name: "Edit filter: CSV" }).click();
   const pdf = bar.getByRole("checkbox", { name: "PDF" });
   await pdf.check();
   const again = page.getByRole("button", { name: "Try this search again" });
@@ -150,7 +150,7 @@ test("a filter without a choice is removed, but not before Apply", async ({
   await chip.click();
   await expect(prompt).toHaveCount(0);
   await csv.uncheck();
-  await bar.getByRole("button", { name: "Period", exact: true }).click();
+  await bar.getByRole("button", { name: "Edit filter: 2020–2025" }).click();
   await expect(prompt).toBeFocused();
   await expect(csv).not.toBeChecked();
   await expect(bar.getByRole("button", { name: "Go to results" })).toHaveCount(
@@ -225,8 +225,15 @@ for (const [lang, text] of Object.entries({
     const pdf = bar.getByRole("checkbox", { name: "PDF" });
     await pdf.check();
     await expect(bar.getByText(missing)).toHaveCount(0);
-    await expect(bar.getByText(text.finish)).toBeVisible();
     await expect(apply).toBeEnabled();
+    // The next step only shows for somebody who tries something else.
+    const finish = bar.getByText(text.finish);
+    await expect(finish).toHaveCSS("position", "absolute");
+    expect((await finish.boundingBox())!.height).toBeLessThan(2);
+    await open(period);
+    await expect(finish).toBeFocused();
+    await expect(finish).toHaveCSS("position", "static");
+    expect((await finish.boundingBox())!.height).toBeGreaterThan(16);
     await pdf.uncheck();
     await open(period);
     await expect(bar.getByText(missing)).toBeFocused();
@@ -237,7 +244,12 @@ test("a resize preserves the edit and Escape focuses the visible trigger", async
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await fixture(page, (route) => reply(route));
+  await fixture(page, (route) =>
+    reply(
+      route,
+      results({ applied_conditions: { ...conditions, formats: null } }),
+    ),
+  );
   await page.goto("/?lang=en");
   await search(page);
   const bar = page.getByRole("group", { name: "Edit search filters" });
@@ -249,6 +261,32 @@ test("a resize preserves the edit and Escape focuses the visible trigger", async
   await pdf.press("Escape");
   await expect(bar.getByRole("form")).toHaveCount(0);
   await expect(bar.getByRole("button", { name: /^Filters/ })).toBeFocused();
+});
+
+test("on a phone, the question box waits below an open filter", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  await search(page);
+  const bar = page.getByRole("group", { name: "Edit search filters" });
+  const box = page.locator(".composer-area");
+  // A click doesn't move the box away, unlike the keyboard.
+  await bar.getByRole("button", { name: "Edit filter: CSV" }).click();
+  await bar.getByRole("checkbox", { name: "PDF" }).click();
+  const apply = bar.getByRole("button", { name: "Apply and search" });
+  const isOnTop = () =>
+    apply.evaluate((button) => {
+      button.scrollIntoView({ block: "end" });
+      const { left, top, width, height } = button.getBoundingClientRect();
+      const [x, y] = [left + width / 2, top + height / 2];
+      return button.contains(document.elementFromPoint(x, y));
+    });
+  expect(await isOnTop()).toBe(true);
+  await expect(box).not.toBeInViewport();
+  await bar.getByRole("button", { name: "Cancel" }).click();
+  await expect(box).toBeInViewport();
 });
 
 test("the last slot announces the limit and leaves both actions in view", async ({
@@ -263,8 +301,7 @@ test("the last slot announces the limit and leaves both actions in view", async 
   await page.goto("/?lang=en");
   await search(page);
   const bar = page.getByRole("group", { name: "Edit search filters" });
-  await bar.getByRole("button", { name: /^Filters/ }).click();
-  await bar.getByRole("button", { name: "Format", exact: true }).click();
+  await bar.getByRole("button", { name: "Edit filter: CSV" }).click();
   const editor = bar.getByRole("form");
   const status = editor.getByRole("status");
   const pdf = editor.getByRole("checkbox", { name: "PDF" });
@@ -297,8 +334,8 @@ test("switching pickers requires a decision and Apply uses the last change", asy
   await page.goto("/?lang=en");
   await search(page);
   const toolbar = page.locator(".condition-tools");
-  const time = toolbar.getByRole("button", { name: "Period", exact: true });
-  const format = toolbar.getByRole("button", { name: "Format", exact: true });
+  const time = toolbar.getByRole("button", { name: "Edit filter: 2020–2025" });
+  const format = toolbar.getByRole("button", { name: "Edit filter: CSV" });
   const apply = toolbar.getByRole("button", { name: "Apply and search" });
   await time.click();
   await toolbar.getByLabel("End year").selectOption("2022");
@@ -310,7 +347,6 @@ test("switching pickers requires a decision and Apply uses the last change", asy
   await toolbar.getByRole("button", { name: "Cancel" }).click();
   await expect(time).toBeFocused();
   await format.click();
-  await expect(apply).toBeDisabled();
   await toolbar.getByRole("checkbox", { name: "PDF" }).check();
   await expect(apply).toBeEnabled();
   await time.click();

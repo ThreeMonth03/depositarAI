@@ -12,7 +12,7 @@ test.use({ launchOptions: { args: ["--disable-gpu"] } });
 
 const query = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
 const findMap = (page: Page) =>
-  page.getByRole("form", { name: "地區", exact: true });
+  page.getByRole("form", { name: "新增地區條件", exact: true });
 const mapTrigger = (page: Page) =>
   page.getByRole("button", { name: "地區", exact: true });
 const summary = (page: Page) => page.getByRole("region", { name: "AI 摘要" });
@@ -595,8 +595,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     );
     await expect(control).toHaveAccessibleName("修改條件：CSV");
 
-    const format = page.getByRole("button", { name: "格式", exact: true });
-    const { border, canvas, tint } = await format.evaluate((element) => {
+    const pill = page.getByRole("button", { name: "時間", exact: true });
+    const { border, canvas, tint } = await pill.evaluate((element) => {
       const style = getComputedStyle(element);
       const root = getComputedStyle(document.documentElement);
       // Resolve the actual RGB values, including when design tokens change.

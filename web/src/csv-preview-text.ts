@@ -16,14 +16,6 @@ export function rowMeaning(
   return sentence;
 }
 
-export function firstNames(file: CsvResourceContext, m: Messages) {
-  const { columns, csv_layout: layout } = file;
-  const first = columns.slice(0, 3);
-  const total = layout?.column_count ?? columns.length;
-  const end = total > first.length ? "…" : "";
-  return m.columnNames + first.join(m.listSeparator) + end;
-}
-
 export function matchingHeadings(file: CsvResourceContext, m: Messages) {
   const { columns, csv_layout: layout } = file;
   return file.matching_columns?.map((index) =>

@@ -1,6 +1,7 @@
 export const datasets = {
   csvExcerpt: "CSV 欄位（節錄）",
-  fileExcerpt: "檔案摘錄",
+  fileExcerpt: "摘錄",
+  wholeExcerpt: "看完整摘錄",
   sourceField: {
     title: "來源：標題",
     description: "來源：描述",
@@ -18,11 +19,9 @@ export const datasets = {
   namesShown: (n: number, partial?: boolean) =>
     `${partial ? "只" : ""}顯示 ${String(n)} 個欄名`,
   showColumns: (shown: number, total?: number) =>
-    total === undefined
-      ? `看 ${String(shown)} 個欄名`
-      : shown === total
-        ? `看全部 ${String(total)} 欄`
-        : `看其中 ${String(shown)} 欄（共 ${String(total)} 欄）`,
+    shown === total
+      ? `看全部 ${String(total)} 欄`
+      : `看 ${String(shown)} 個欄名`,
   unusualCsv: (big5: boolean, separator: string | null, line: number) =>
     [
       big5 && "Big5 編碼",
@@ -33,12 +32,12 @@ export const datasets = {
       .filter(Boolean)
       .join("，"),
   copied: "已複製",
-  csvExcerptLabel: "CSV 欄位節錄",
   matchingColumn: "符合的欄位：",
-  matchingColumns: (names: string[]) => `符合的欄位：${names.join("、")}`,
   fittingFile: "符合的檔案：",
   fittingColumns: (names: string[]) => `，欄位：${names.join("、")}`,
-  columnNames: "欄位名稱：",
+  /** With the number of columns, if some of their names are missing. */
+  columnNames: (total?: number) =>
+    total ? `欄位名稱（共 ${String(total)} 欄）：` : "欄位名稱：",
   noLicence: "沒有標示授權",
   publisherPage: "發布者的頁面",
   publisherPageOf: (name: string) => `發布者的頁面：${name}`,

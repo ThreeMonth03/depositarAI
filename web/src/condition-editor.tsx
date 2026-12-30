@@ -12,6 +12,7 @@ import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
 import { literalText } from "./literal-text";
 import type { LocalizedText } from "./locale";
 import { localize, useMessages } from "./locale";
+import type { Messages } from "./locale-zh-tw";
 import MapSearch from "./map-search";
 import {
   boundaryDay,
@@ -28,10 +29,12 @@ const VALUES_IN_VIEW = 6;
 // The API sums the compact JSON size of all catalog groups.
 const MAX_CATALOG_CONDITION_BYTES = 3_500;
 
+type Side = "include" | "exclude";
+
 function catalogConditionBytes(
   state: SearchState,
   field: CatalogField,
-  side: "include" | "exclude",
+  side: Side,
   values: string[],
 ) {
   const encoder = new TextEncoder();
@@ -52,6 +55,14 @@ export function catalogField(group: ConditionGroup) {
   return catalogFields.find((field) => group.startsWith(field + "_"));
 }
 
+/** The name of the condition that a panel changes. */
+export function nameOf(group: EditorGroup, m: Messages) {
+  if (group === "time") return m.timeFilter;
+  if (group === "place") return m.areaFilter;
+  const field = catalogField(group);
+  return field ? m.catalogNames[field] : m.formatFilter;
+}
+
 export type ConditionChip = {
   group: ConditionGroup;
   label: () => string;
@@ -59,11 +70,8 @@ export type ConditionChip = {
   id?: string;
 };
 
-export type Editor = {
-  group: ConditionValue["group"];
-  id?: string;
-  source: "chip" | "filter";
-};
+/** The panel of a filter, by the side that it opens with. */
+export type EditorGroup = ConditionValue["group"];
 
 type Options = { value: string; count: number | null }[];
 
@@ -99,14 +107,15 @@ export type SubmitEdit = (
   onReject?: Reject,
 ) => Promise<boolean>;
 
-export type Draft = ConditionValue | "remove" | null;
+/** What the form sends, once there is something to send. */
+type Draft = ConditionEdit | null;
 
 type FormProps = {
   id: string;
   form: RefObject<HTMLFormElement | null>;
   label: string;
   disabled: boolean;
-  apply: (value: Draft, reject: Reject) => Promise<void>;
+  apply: (edit: ConditionEdit, reject: Reject) => Promise<void>;
   close: () => void;
 };
 
@@ -117,12 +126,12 @@ function EditorForm({
   disabled,
   apply,
   close,
-  value,
+  draft,
   missing,
   area,
   children,
 }: FormProps & {
-  value: Draft;
+  draft: Draft;
   /** What the visitor has to choose before there is a value. */
   missing?: string;
   area?: boolean;
@@ -132,11 +141,12 @@ function EditorForm({
   const [error, setError] = useState<{
     message: LocalizedText;
     until?: number | null;
-    choice: ConditionValue | "remove";
+    edit: ConditionEdit;
   }>();
   const left = useRetryCountdown(error?.until);
   const [sending, setSending] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [held, setHeld] = useState(false);
   const alert = useRef<HTMLParagraphElement>(null);
 
   useLayoutEffect(() => {
@@ -145,7 +155,7 @@ function EditorForm({
   }, [error, form]);
 
   const blocked = disabled || left > 0;
-  const canSubmit = !blocked && !sending && !!value;
+  const canSubmit = !blocked && !sending && !!draft;
   function change(event: ChangeEvent) {
     if (
       event.target instanceof HTMLInputElement &&
@@ -156,14 +166,14 @@ function EditorForm({
     setError(undefined);
   }
 
-  async function send(choice: ConditionValue | "remove") {
+  async function send(edit: ConditionEdit) {
     const submitted = form.current;
     setSending(true);
     setError(undefined);
     try {
-      await apply(choice, (message, deadline) => {
+      await apply(edit, (message, deadline) => {
         if (form.current !== submitted) return false;
-        setError({ message, until: deadline, choice });
+        setError({ message, until: deadline, edit });
         return true;
       });
     } finally {
@@ -180,7 +190,7 @@ function EditorForm({
           className="pill"
           type="button"
           disabled={blocked || sending}
-          onClick={() => void send(error.choice)}
+          onClick={() => void send(error.edit)}
         >
           {m.retrySearch}
         </button>
@@ -189,11 +199,21 @@ function EditorForm({
   }
 
   function nextStep() {
-    const pending = changed || (area && !!value);
-    const text = value ? pending && m.finishFilter : missing;
+    const pending = changed || (area && !!draft);
+    const text = draft ? pending && m.finishFilter : missing;
+    // The first text only shows for somebody who tries something else before.
+    const quiet = draft && !held;
     return (
       text && (
-        <p className={pending ? "condition-pending" : undefined} tabIndex={-1}>
+        <p
+          className={[pending && "condition-pending", quiet && "sr-only"]
+            .filter(Boolean)
+            .join(" ")}
+          tabIndex={-1}
+          onFocus={() => {
+            setHeld(true);
+          }}
+        >
           {text}
         </p>
       )
@@ -230,7 +250,7 @@ function EditorForm({
       onChange={change}
       onSubmit={(event) => {
         event.preventDefault();
-        if (canSubmit) void send(value);
+        if (canSubmit) void send(draft);
       }}
     >
       {children}
@@ -248,41 +268,46 @@ function EditorForm({
 
 type PickerProps = Omit<ToolProps, "disabled"> & {
   removedBox?: string;
-  initial: Editor;
+  group: EditorGroup;
   props: FormProps;
 };
 
 /** Without a choice, a filter in force goes, and a new one isn't ready. */
-const emptied = ({ id }: Editor): Draft => (id ? "remove" : null);
+const emptied = (id?: string): Draft => (id ? { op: "remove", id } : null);
 
-function AreaEditor({ state, initial, removedBox, props }: PickerProps) {
+const editFor = (value: ConditionValue, id?: string): ConditionEdit =>
+  id ? { op: "update", id, value } : { op: "add", value };
+
+function AreaEditor({ state, tools, removedBox, props }: PickerProps) {
   const m = useMessages();
-  const [value, setValue] = useState<Draft>(null);
+  const id = tools.ids.place;
+  const [draft, setDraft] = useState<Draft>(null);
   return (
     <EditorForm
       {...props}
-      value={value}
-      missing={initial.id ? m.chooseOtherArea : m.chooseArea}
+      draft={draft}
+      missing={id ? m.chooseOtherArea : m.chooseArea}
       area
     >
       <MapSearch
         current={state.place ?? undefined}
-        pending={value !== null}
+        pending={draft !== null}
         removedBox={removedBox}
         disabled={props.disabled}
         onInvalidate={() => {
-          setValue(null);
+          setDraft(null);
         }}
         onSelect={(area) => {
-          setValue(area ? { group: "place", area } : emptied(initial));
+          setDraft(area ? editFor({ group: "place", area }, id) : emptied(id));
         }}
       />
     </EditorForm>
   );
 }
 
-function YearEditor({ state, tools, initial, props }: PickerProps) {
+function YearEditor({ state, tools, props }: PickerProps) {
   const { disabled } = props;
+  const id = tools.ids.time;
   const m = useMessages();
   const years = Array.from(
     { length: tools.max_year - tools.min_year + 1 },
@@ -292,14 +317,14 @@ function YearEditor({ state, tools, initial, props }: PickerProps) {
     state.time?.start ?? null,
     state.time?.end ?? null,
   ).map((bound) =>
-    initial.id && bound && years.includes(bound.slice(0, 4)) ? bound : "",
+    id && bound && years.includes(bound.slice(0, 4)) ? bound : "",
   );
   const [start, setStart] = useState(first);
   const [end, setEnd] = useState(last);
 
   const ordered = (from: string, to: string) =>
     !from || !to || boundaryDay(from, false) <= boundaryDay(to, true);
-  const edit = ordered(start, end) ? timeEdit(start, end) : null;
+  const period = ordered(start, end) ? timeEdit(start, end) : null;
   // A month or a day that the question named stays beside its year.
   const options = (current: string, possible: (bound: string) => boolean) =>
     years
@@ -314,7 +339,7 @@ function YearEditor({ state, tools, initial, props }: PickerProps) {
   return (
     <EditorForm
       {...props}
-      value={start || end ? edit : emptied(initial)}
+      draft={start || end ? period && editFor(period, id) : emptied(id)}
       missing={m.chooseYear}
     >
       <div className="condition-fields">
@@ -386,8 +411,6 @@ function visibleOptions(
   lookup: string,
   values: string[],
   other: string[],
-  current: string[],
-  editing: boolean,
 ) {
   // A checked value stays in the list, because it counts whatever is typed.
   const term = literalText(lookup.trim());
@@ -395,10 +418,7 @@ function visibleOptions(
     [value, field ? valueLabel(field, value) : ""].some((text) =>
       literalText(text).includes(term),
     );
-  const candidates = available.filter(
-    ({ value }) =>
-      !other.includes(value) && (editing || !current.includes(value)),
-  );
+  const candidates = available.filter(({ value }) => !other.includes(value));
   const matching = new Set(candidates.filter(({ value }) => matches(value)));
   const options = candidates.filter(
     (option) => values.includes(option.value) || matching.has(option),
@@ -420,94 +440,67 @@ function choicesFor(
 
 function valueOptions({
   state,
-  initial,
   tools,
   facets,
   field,
   side,
   values,
   lookup,
-}: Omit<PickerProps, "props"> & {
+}: Omit<PickerProps, "props" | "group"> & {
   field?: CatalogField;
-  side: "include" | "exclude";
+  side: Side;
   values: string[];
   lookup: string;
 }) {
   const filter = state[field ?? "formats"];
-  const current = filter?.[side] ?? [];
-  const opposite = side === "include" ? "exclude" : "include";
-  const other = filter?.[opposite] ?? [];
+  const other = filter?.[side === "include" ? "exclude" : "include"] ?? [];
   const { available, maximum } = choicesFor(tools, facets, field);
-  const shown = visibleOptions(
-    available,
-    field,
-    lookup,
-    values,
-    other,
-    current,
-    Boolean(initial.id),
+  // The list of the catalog can lack a value that was chosen before.
+  const retained = (field ? (filter?.[side] ?? []) : []).filter(
+    (value) => !available.some((option) => value === option.value),
   );
-  function retainedValues() {
-    if (!initial.id || !field) return [];
-    return current.filter(
-      (value) => !available.some((option) => value === option.value),
-    );
-  }
-  const limit = maximum - (initial.id ? 0 : current.length);
-  const combined = initial.id ? values : [...current, ...values];
-  function exceedsBudget() {
-    return (
-      field !== undefined &&
-      values.length > 0 &&
-      catalogConditionBytes(state, field, side, combined) >
-        MAX_CATALOG_CONDITION_BYTES
-    );
-  }
+  const overBudget =
+    field !== undefined &&
+    values.length > 0 &&
+    catalogConditionBytes(state, field, side, values) >
+      MAX_CATALOG_CONDITION_BYTES;
 
   return {
-    ...shown,
-    retained: retainedValues(),
-    limit,
-    overBudget: exceedsBudget(),
+    ...visibleOptions(available, field, lookup, values, other),
+    retained,
+    maximum,
+    overBudget,
     available,
   };
 }
 
-function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
+/** The values to include or to exclude. One panel changes both. */
+function ValueEditor({ state, tools, group, facets, props }: PickerProps) {
   const { disabled } = props;
   const m = useMessages();
-  const field = catalogField(initial.group);
-  const name = field ? m.catalogNames[field] : m.formatFilter;
+  const field = catalogField(group);
+  const name = nameOf(group, m);
   const filter = state[field ?? "formats"];
-  const [exclude, setExclude] = useState(initial.group.endsWith("_exclude"));
+  const [side, setSide] = useState<Side>(
+    group.endsWith("_exclude") ? "exclude" : "include",
+  );
+  const exclude = side === "exclude";
   const [mode, setMode] = useState(filter?.mode ?? "any");
   const [lookup, setLookup] = useState("");
-  const side = exclude ? "exclude" : "include";
-  const current = filter?.[side] ?? [];
-  const [values, setValues] = useState<string[]>(initial.id ? current : []);
-  const { term, matching, options, retained, limit, overBudget, available } =
-    valueOptions({
-      state,
-      initial,
-      tools,
-      facets,
-      field,
-      side,
-      values,
-      lookup,
-    });
-  function draft(): Draft {
-    if (overBudget) return null;
+  const [values, setValues] = useState<string[]>(filter?.[side] ?? []);
+  const { term, matching, options, retained, maximum, overBudget, available } =
+    valueOptions({ state, tools, facets, field, side, values, lookup });
+  function condition(): ConditionValue {
     if (field) return { group: `${field}_${side}`, values };
     if (exclude) return { group: "formats_exclude", values };
     return { group: "formats_include", mode, values };
   }
+  const id = tools.ids[`${field ?? "formats"}_${side}`];
+  const edit = values.length ? editFor(condition(), id) : emptied(id);
 
   // Without anything to choose, or with too much, the list says so itself.
   const missing = () =>
-    !values.length && limit > 0 && options.length > 0
-      ? m.chooseValue
-      : undefined;
+    !values.length && options.length > 0 ? m.chooseValue : undefined;
 
   const limitStatus = () => (
     <p
@@ -518,7 +511,9 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
       aria-atomic="true"
       tabIndex={-1}
     >
-      {overBudget ? m.filterBudget : values.length >= limit && m.selectionLimit}
+      {overBudget
+        ? m.filterBudget
+        : values.length >= maximum && m.selectionLimit}
     </p>
   );
 
@@ -529,7 +524,7 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
         <input
           type="checkbox"
           checked={values.includes(value)}
-          disabled={!values.includes(value) && values.length >= limit}
+          disabled={!values.includes(value) && values.length >= maximum}
           onChange={(event) =>
             setValues(
               event.target.checked
@@ -549,23 +544,23 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
   function fields() {
     return (
       <div className="condition-fields">
-        {!initial.id && (
-          <label>
-            {m.filterMode(name)}
-            <select
-              value={exclude ? "exclude" : "include"}
-              disabled={disabled}
-              onChange={(event) => {
-                setExclude(event.target.value === "exclude");
-                setValues([]);
-              }}
-            >
-              <option value="include">{m.includeFilter}</option>
-              <option value="exclude">{m.excludeFilter}</option>
-            </select>
-          </label>
-        )}
-        {!field && !exclude && (initial.id || current.length === 0) && (
+        <label>
+          {m.filterMode(name)}
+          <select
+            value={side}
+            disabled={disabled}
+            onChange={(event) => {
+              const next =
+                event.target.value === "exclude" ? "exclude" : "include";
+              setSide(next);
+              setValues(filter?.[next] ?? []);
+            }}
+          >
+            <option value="include">{m.includeFilter}</option>
+            <option value="exclude">{m.excludeFilter}</option>
+          </select>
+        </label>
+        {!field && !exclude && (
           <label>
             {m.matchFormats}
             <select
@@ -610,7 +605,7 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
             className="condition-formats facet-options"
             disabled={disabled}
           >
-            <legend>{m.selectedOptions(name)}</legend>
+            <legend className="sr-only">{m.selectedOptions(name)}</legend>
             {retained.map((value) => checkbox(value, null))}
           </fieldset>
         )}
@@ -620,9 +615,11 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
           }
           disabled={disabled}
         >
-          <legend>{m.conditionOptions(name, exclude)}</legend>
-          {limit <= 0 ? null : options.length === 0 ? (
-            <span>{field ? m.noFacetOptions : m.allFormatsSelected}</span>
+          <legend className="sr-only">
+            {m.conditionOptions(name, exclude)}
+          </legend>
+          {options.length === 0 ? (
+            <span>{m.noFacetOptions}</span>
           ) : (
             options.map(({ value, count }) => checkbox(value, count))
           )}
@@ -633,11 +630,7 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
   }
 
   return (
-    <EditorForm
-      {...props}
-      value={values.length ? draft() : emptied(initial)}
-      missing={missing()}
-    >
+    <EditorForm {...props} draft={overBudget ? null : edit} missing={missing()}>
       {fields()}
       {choices()}
     </EditorForm>
@@ -645,8 +638,8 @@ function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
 }
 
 export function Picker(props: PickerProps) {
-  if (props.initial.group === "place") return <AreaEditor {...props} />;
-  if (props.initial.group === "time") return <YearEditor {...props} />;
+  if (props.group === "place") return <AreaEditor {...props} />;
+  if (props.group === "time") return <YearEditor {...props} />;
   return <ValueEditor {...props} />;
 }
 

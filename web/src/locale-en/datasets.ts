@@ -2,7 +2,8 @@ import type { datasets as chinese } from "../locale-zh-tw/datasets";
 
 export const datasets: typeof chinese = {
   csvExcerpt: "CSV field preview",
-  fileExcerpt: "File excerpt",
+  fileExcerpt: "Excerpt",
+  wholeExcerpt: "Show the whole excerpt",
   sourceField: {
     title: "Source: Title",
     description: "Source: Description",
@@ -19,11 +20,9 @@ export const datasets: typeof chinese = {
   namesShown: (n, partial) =>
     `${partial ? "Only " : ""}${String(n)} ${n === 1 ? "name" : "names"} shown`,
   showColumns: (shown, total) =>
-    total === undefined
-      ? `Show ${String(shown)} column ${shown === 1 ? "name" : "names"}`
-      : shown === total
-        ? `Show all columns (${String(total)})`
-        : `Show ${String(shown)} of ${String(total)} columns`,
+    shown === total
+      ? `Show all ${String(total)} columns`
+      : `Show ${String(shown)} column ${shown === 1 ? "name" : "names"}`,
   unusualCsv: (big5, separator, line) => {
     const text = [
       big5 && "Big5 encoding",
@@ -36,14 +35,12 @@ export const datasets: typeof chinese = {
     return text.charAt(0).toUpperCase() + text.slice(1);
   },
   copied: "Copied",
-  csvExcerptLabel: "CSV field preview",
   matchingColumn: "Matching column: ",
-  matchingColumns: (names) =>
-    `Matching ${names.length === 1 ? "column" : "columns"}: ${names.join(", ")}`,
   fittingFile: "Matching file: ",
   fittingColumns: (names) =>
     `, ${names.length === 1 ? "column" : "columns"}: ${names.join(", ")}`,
-  columnNames: "Column names: ",
+  columnNames: (total) =>
+    total ? `Column names (${String(total)} columns): ` : "Column names: ",
   noLicence: "No licence listed",
   publisherPage: "Publisher’s page",
   publisherPageOf: (name) => `Publisher’s page: ${name}`,

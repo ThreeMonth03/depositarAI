@@ -22,8 +22,9 @@ The site keeps your questions, and some sites also send them to an AI service of
 ## Narrow the results
 
 Write a follow-up below the results, or use the buttons above them, such as **Period**, **Place**
-and **Format**. **More** shows the rest of the buttons. The other conditions of your search stay
-as they are.
+and **Format**. **More** shows the rest of the buttons. A filter that is set has a label instead of
+a button: select the label to change the filter, or **×** to remove it. The other conditions of
+your search stay as they are.
 
 | You want | Write |
 | --- | --- |
@@ -55,8 +56,8 @@ results whether you mean the one in Taipei or the one in Keelung. Your other fil
 
 The page shows the filters above the results, so you can check whether it understood you.
 
-For example, the winter of 2023 is December 2023 to February 2024. You can change the dates under
-**Period**.
+For example, the winter of 2023 is December 2023 to February 2024. Select the label to change the
+dates.
 
 It also says which part of your sentence it couldn't use as a filter. **Not applied** means that
 the site left the part out. This happens when you exclude a place or a licence, name two

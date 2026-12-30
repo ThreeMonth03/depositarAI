@@ -162,7 +162,7 @@ for (const [locale, { path, panel, expand, texts }] of Object.entries(
   longSummaries,
 )) {
   for (const width of [390, 1440]) {
-    test(`a closed summary ends after a whole line in ${locale} at ${width} px`, async ({
+    test(`a closed summary ends after a sentence in ${locale} at ${width} px`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -188,7 +188,7 @@ for (const [locale, { path, panel, expand, texts }] of Object.entries(
       const summary = region.locator(".overview-text");
       await expect(region.getByRole("button", { name: expand })).toBeVisible();
       // On a wide page, the results below stay where they were. A phone keeps
-      // three lines free, and two more come with a long summary.
+      // three lines free, and more come with a long sentence.
       const { y, height: full } = (await region.boundingBox())!;
       expect(y).toBe(waiting!.y);
       const grown = full - waiting!.height;
@@ -196,19 +196,33 @@ for (const [locale, { path, panel, expand, texts }] of Object.entries(
         parseFloat(getComputedStyle(text).lineHeight),
       );
       expect(Math.abs(grown - (width === 390 ? 2 * line : 0))).toBeLessThan(1);
-      const lines = await summary.evaluate((text) => {
+      const seen = await summary.evaluate((text) => {
         const end = text.getBoundingClientRect().bottom + 1;
         const range = document.createRange();
         range.selectNodeContents(text);
         const words = [...range.getClientRects()].filter((r) => r.width > 1);
         const height = parseFloat(getComputedStyle(text).lineHeight);
         return {
-          shown: Math.round(text.clientHeight / height),
+          lines: Math.round(text.clientHeight / height),
           cut: words.filter((r) => r.top < end - 2 && r.bottom > end).length,
+          sentences: [...text.children].map((sentence) => {
+            const { bottom } = sentence.getBoundingClientRect();
+            return getComputedStyle(sentence).opacity === "1" && bottom < end;
+          }),
         };
       });
-      expect(lines.cut).toBe(0);
-      expect(lines.shown).toBe(width === 390 ? 5 : 3);
+      expect(seen.cut).toBe(0);
+      expect(seen.sentences).toEqual([true, false]);
+      expect(seen.lines).toBeLessThanOrEqual(width === 390 ? 5 : 3);
+      // Only somebody who has read all of it can say whether it helps.
+      const votes = region.locator(".answer-feedback");
+      await expect(votes).toHaveCount(0);
+      const rest = summary.locator(":scope > span").last();
+      await page.emulateMedia({ media: "print" });
+      await expect(rest).toHaveCSS("opacity", "1");
+      await expect(summary).toHaveCSS("max-height", "none");
+      await page.emulateMedia({ media: null });
+      await expect(rest).toHaveCSS("opacity", "0");
 
       // A screen reader gets the whole text, with the lead first.
       const read = await region.ariaSnapshot();
@@ -226,6 +240,7 @@ for (const [locale, { path, panel, expand, texts }] of Object.entries(
       expect(
         await summary.evaluate((text) => text.scrollHeight - text.clientHeight),
       ).toBeLessThan(12);
+      await expect(votes).toHaveCount(1);
     });
   }
 }

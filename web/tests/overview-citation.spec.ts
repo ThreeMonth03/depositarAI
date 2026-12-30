@@ -168,7 +168,7 @@ for (const [lang, label] of [
   ["en", "Shows what we read in the file"],
   ["zh-TW", "顯示我們讀到的檔案內容"],
 ]) {
-  test(`a file citation opens one preview and returns to its link in ${lang}`, async ({
+  test(`a file citation opens the names of one file and returns to its link in ${lang}`, async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -186,7 +186,8 @@ for (const [lang, label] of [
       name: "water.csv",
       format: "CSV",
       url: `https://data.depositar.io/dataset/water/resource/${resource_id}`,
-      columns: ["水溫"],
+      // These names take more than two lines, so a button opens them.
+      columns: Array.from({ length: 30 }, (_, index) => `水溫 ${index}`),
       excerpt: "",
     }));
     await fixture(page, (route) =>
@@ -249,25 +250,33 @@ for (const [lang, label] of [
       "aria-expanded",
       "true",
     );
-    const previews = card.locator(".resource-context details");
+    const names = card.locator(".resource-context > button");
     const marks = card.locator("[data-source-field=column]");
-    await expect(previews.first()).not.toHaveAttribute("open");
-    await expect(previews.last()).toHaveAttribute("open", "");
+    const areOpen = async (...open: boolean[]) => {
+      await expect(names).toHaveCount(open.length);
+      for (const [index, isOpen] of open.entries())
+        await expect(names.nth(index)).toHaveAttribute(
+          "aria-expanded",
+          String(isOpen),
+        );
+    };
+    await areOpen(false, true);
     await expect(marks).toHaveCount(1);
-    await expect(previews.last().locator("[data-source-field]")).toHaveCount(1);
+    await expect(
+      card.locator(".resource-context").last().locator("[data-source-field]"),
+    ).toHaveCount(1);
     await card.locator(':scope > a[href^="#"]').press("Enter");
     await expect(target).toBeFocused();
     await expect(marks).toHaveCount(0);
+    // The name of a file is there without its columns.
     await links.last().press("Enter");
     await expect(card.locator("[data-source-field=filename]")).toHaveCount(1);
-    await expect(previews.first()).toHaveAttribute("open", "");
+    await areOpen(false, false);
     await card.locator(':scope > a[href^="#"]').press("Enter");
     await expect(links.last()).toBeFocused();
-    await previews.first().locator("summary").press("Enter");
-    await expect(previews.first()).not.toHaveAttribute("open");
     await links.first().press("Enter");
     await expect(marks).toHaveCount(2);
-    await expect(previews.first()).toHaveAttribute("open", "");
+    await areOpen(true, true);
   });
 }
 

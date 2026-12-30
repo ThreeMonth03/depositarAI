@@ -1183,7 +1183,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
         "至少列有 CSV",
       ]);
       for (const label of ["2020～2025 年", "CSV"]) {
-        await expect(applied.getByText(label, { exact: true })).toHaveCount(1);
+        const chip = applied.locator(".condition-chip", { hasText: label });
+        await expect(chip).toHaveCount(1);
         await expect(
           applied.getByRole("button", { name: `移除條件：${label}` }),
         ).toBeVisible();

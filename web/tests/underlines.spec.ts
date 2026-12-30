@@ -138,6 +138,6 @@ test("only links without a shape are underlined in a result", async ({
   expect(await wrongUnderlines(page)).toEqual([
     "line: Help",
     "line: River Monitoring Center",
-    "no line: Help",
+    "no line: Data and privacy",
   ]);
 });

@@ -143,8 +143,6 @@ export const filters = {
   topicLabel: "主題：",
   detailSeparator: "；",
   listSeparator: "、",
-  editTime: "修改時間條件",
-  addTime: "新增時間條件",
   relaxFilters: "放寬條件",
   filterMode: (name: string) => `${name}條件`,
   selectedOptions: (name: string) => `已選取的${name}`,
@@ -156,6 +154,5 @@ export const filters = {
   addCondition: (name: string) => `新增${name}條件`,
   removeRelaxedCondition: (label: string) => `移除「${label}」`,
   noFacetOptions: "目前沒有符合的選項。",
-  allFormatsSelected: "可用格式已選完。",
   filterBudget: "選取的條件太多，請移除幾項。",
 };

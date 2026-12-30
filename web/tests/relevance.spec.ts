@@ -306,7 +306,9 @@ for (const [lang, years] of [
     const filters = results(page).locator(".condition-control");
     await expect(filters.locator("button:first-child")).toHaveCount(2);
     await page.emulateMedia({ media: "print" });
-    await expect(filters.locator("button:visible")).toHaveText([years, "CSV"]);
+    await expect(filters.locator("button:visible")).toHaveText([years, "CSV"], {
+      useInnerText: true,
+    });
     await expect(filters.locator(".condition-remove:visible")).toHaveCount(0);
   });
 }

@@ -252,7 +252,7 @@ function SearchApp() {
             </div>
           </div>
         </main>
-        <SiteFooter openHelp={openHelp} hasSearch={hasConversation} />
+        <SiteFooter hasSearch={hasConversation} hasHelp={false} />
       </div>
       {showHelp && (
         <SearchHelp

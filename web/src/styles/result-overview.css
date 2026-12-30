@@ -76,12 +76,11 @@
   overflow-wrap: anywhere;
 }
 
-/* A closed summary ends after a whole line. */
-.overview-preview[data-expanded="false"] .overview-text {
-  display: -webkit-box;
-  overflow: clip;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--overview-lines);
+/* These sentences don't fit. They keep their place, so that the page can
+   measure them again. A screen reader still reads them. */
+.overview-text > .folded {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .overview-footer {

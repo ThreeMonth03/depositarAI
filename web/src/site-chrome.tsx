@@ -151,24 +151,25 @@ export function SiteHeader({
 const NewTab = () => <span aria-hidden="true"> ↗</span>;
 
 export function SiteFooter({
-  openHelp,
   hasSearch = false,
+  hasHelp = true,
 }: {
-  openHelp?: MouseEventHandler<HTMLAnchorElement>;
   hasSearch?: boolean;
+  /** The search page has this link in its header, and not here again. */
+  hasHelp?: boolean;
 }) {
   const m = useMessages();
   return (
     <footer className="site-footer">
-      <a
-        href={siteHref("/help")}
-        onClick={openHelp}
-        {...besideSearch(hasSearch && !openHelp)}
-      >
-        {m.help}
-        {hasSearch && !openHelp && <NewTab />}
-      </a>
-      <span aria-hidden="true">·</span>
+      {hasHelp && (
+        <>
+          <a href={siteHref("/help")} {...besideSearch(hasSearch)}>
+            {m.help}
+            {hasSearch && <NewTab />}
+          </a>
+          <span aria-hidden="true">·</span>
+        </>
+      )}
       <a href={siteHref("/privacy")} {...besideSearch(hasSearch)}>
         {m.privacyTitle}
         {hasSearch && <NewTab />}

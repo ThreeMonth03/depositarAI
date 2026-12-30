@@ -477,7 +477,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           card.getByText("Taipei City, New Taipei City, Taoyuan City"),
         ).toBeVisible();
         await capture("area-coverage", card);
-        const editor = await openFilter(page, "Place");
+        const editor = await openFilter(page, "Edit filter: Northern Taiwan");
         const map = page.getByRole("region", { name: "Search area map" });
         await expect(
           map.getByRole("button", { name: "Zoom in" }),
@@ -520,7 +520,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           await stopScrollAnchoring(page);
           await search(page);
           await expect(toolbar(page)).toBeVisible();
-          await openFilter(page, "Place");
+          await openFilter(page, "Edit filter: Northern Taiwan");
           await expect(
             coordinateGroup(page).getByLabel("West longitude"),
           ).not.toHaveValue("");
@@ -576,7 +576,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           await page.goto("/?lang=en");
           await search(page);
           await expect(toolbar(page)).toBeVisible();
-          const editor = await openFilter(page, "Place");
+          const editor = await openFilter(page, "Edit filter: Northern Taiwan");
           const coordinates = coordinateGroup(page);
           const west = coordinates.getByLabel("West longitude");
           const east = coordinates.getByLabel("East longitude");
@@ -637,7 +637,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await search(page, "Climate station data with a longer topic name");
         await expect(toolbar(page)).toBeVisible();
         await capture("conditions-results");
-        const time = await openFilter(page, "Period");
+        const time = await openFilter(page, "Edit filter: 2020–2025");
         await time.getByLabel("End year").selectOption("2090");
         await time.getByLabel("Start year").selectOption("2090");
         const apply = time.getByRole("button", { name: "Apply and search" });
@@ -756,10 +756,12 @@ for (const [device, viewport] of Object.entries(viewports)) {
         );
         await expect(inferred.first()).toBeVisible();
         await capture("card-language");
+        // The language is set, so its label stands in place of the button.
+        const language = "Edit filter: Language Chinese (includes inferred)";
         const entries: [CatalogField, string, string][] = [
           ["publisher", "Publisher", "long-publisher"],
           ["data_type", "Data type", "type"],
-          ["language", "Language", "language"],
+          ["language", language, "language"],
         ];
         for (const [field, label, image] of entries) {
           const editor = await openFilter(page, label);

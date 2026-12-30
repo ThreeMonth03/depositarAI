@@ -1,6 +1,8 @@
+import type { Locator } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { addedFormat } from "../src/card-facts";
+import type { Card } from "../src/api/endpoints";
+import { addedFormat, otherYears } from "../src/card-facts";
 import { layoutNote } from "../src/csv-preview-text";
 import type {
   CsvLayout,
@@ -8,6 +10,15 @@ import type {
 } from "../src/generated/public-types";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
+import { openDetails } from "./ask";
+import {
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  search,
+} from "./english-fixture";
+import { sendOverview } from "./fixture-replies";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const csv: CsvResourceContext = {
@@ -69,4 +80,85 @@ test("a note names only what is unusual about a CSV", () => {
   }
   // Older cards don't have a layout.
   expect(layoutNote(csv, en("", ""))).toBe("");
+});
+
+test("years in file names only stand beside a period that lacks them", () => {
+  const card = sampleCards(1)[0];
+  const known = card.temporal_coverage;
+  for (const [temporal_coverage, filename_years, shown] of [
+    [known, [2020, 2025], []],
+    [known, [2024, 2026], [2024, 2026]],
+    [{ ...known, status: "partial", end: null }, [2023], [2023]],
+    [{ ...known, status: "invalid" }, [2023], [2023]],
+    [{ ...known, status: "absent", start: null, end: null }, [2023], [2023]],
+    [known, undefined, []],
+  ] as [Card["temporal_coverage"], number[] | undefined, number[]][])
+    expect(
+      otherYears({
+        ...card,
+        temporal_coverage,
+        presentation: { filename_years },
+      }),
+    ).toEqual(shown);
+});
+
+test("a long excerpt shows three lines, and a cited one all of them", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const pdf = (excerpt: string) => ({
+    ...csv,
+    name: "report",
+    format: "PDF" as const,
+    columns: [],
+    excerpt,
+  });
+  const long = "Water samples of the river. ".repeat(11);
+  const excerpts = [long, "Where the stations stand.", long];
+  const found = sampleCards(3).map((card, index) => ({
+    ...card,
+    resource_context: [pdf(excerpts[index])],
+  }));
+  await fixture(page, (route) =>
+    reply(route, results({ cards: found, relevant_count: 3 })),
+  );
+  await page.route("**/api/overview", (route) =>
+    sendOverview(route, {
+      version: 1,
+      overview: {
+        status: "ok",
+        sentences: [
+          { text: "Samples.", sources: [3], field: "excerpt" as const },
+        ],
+      },
+    }),
+  );
+  await page.goto("/?lang=en");
+  await search(page);
+  const cards = page.locator(".result-card");
+  const text = (card: Locator) => card.locator(".resource-context > p");
+  const button = (card: Locator) =>
+    card.getByRole("button", { name: "Show the whole excerpt" });
+  const isCut = (card: Locator) =>
+    text(card).evaluate((node) => node.scrollHeight > node.clientHeight + 12);
+
+  await openDetails(cards.nth(0));
+  await expect(button(cards.nth(0))).toBeVisible();
+  expect(await isCut(cards.nth(0))).toBe(true);
+  // Paper has no button, so it gets the whole text.
+  await page.emulateMedia({ media: "print" });
+  await expect.poll(() => isCut(cards.nth(0))).toBe(false);
+  await page.emulateMedia({ media: null });
+  await button(cards.nth(0)).click();
+  expect(await isCut(cards.nth(0))).toBe(false);
+
+  await openDetails(cards.nth(1));
+  await expect(text(cards.nth(1))).toHaveText(
+    "Excerpt: Where the stations stand.",
+  );
+  await expect(button(cards.nth(1))).toHaveCount(0);
+
+  await page.locator(".overview-cite").click();
+  await expect(button(cards.nth(2))).toHaveAttribute("aria-expanded", "true");
+  expect(await isCut(cards.nth(2))).toBe(false);
 });

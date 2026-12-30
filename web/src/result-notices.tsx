@@ -352,7 +352,7 @@ function FileQuotes({ quotes }: { quotes: NonNullable<TurnResult["quotes"]> }) {
       {quotes.map(({ dataset_title, file, text }, index) => (
         <figure className="resource-context" key={index}>
           <blockquote>
-            {file.format === "CSV" && m.columnNames}
+            {file.format === "CSV" && m.columnNames()}
             {text}
           </blockquote>
           <figcaption>

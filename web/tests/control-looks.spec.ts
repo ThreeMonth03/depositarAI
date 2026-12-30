@@ -235,7 +235,7 @@ for (const [device, viewport] of Object.entries({
     await checkLooks(page, "comparison");
     await page.keyboard.press("Escape");
 
-    await openPanel(page, "Format");
+    await openPanel(page, "Licence");
     await expect(
       page.getByRole("button", { name: "Apply and search" }),
     ).toBeDisabled();
@@ -270,6 +270,43 @@ for (const [device, viewport] of Object.entries({
     }
   });
 }
+
+test("the files of a card need no button to be read", async ({ page }) => {
+  const id = (digit: string) =>
+    [8, 4, 4, 4, 12].map((length) => digit.repeat(length)).join("-");
+  const file = (digit: string, name: string) => ({
+    name,
+    resource_id: id(digit),
+    url: `https://example.test/dataset/water-0/resource/${id(digit)}`,
+  });
+  const cards = sampleCards(2);
+  cards[0].resource_context = [
+    {
+      ...file("1", "levels.csv"),
+      format: "CSV",
+      columns: ["Date", "Station", "Level"],
+      matching_columns: [2],
+      excerpt: "",
+    },
+    {
+      ...file("2", "methods.pdf"),
+      format: "PDF",
+      columns: [],
+      excerpt: "How the gauges read the level of the river.",
+    },
+  ];
+  await fixture(page, (route) => reply(route, results({ cards })));
+  await page.goto("/?lang=en");
+  await ask(page, "River water quality");
+  const card = page.locator(".result-card").first();
+  await openDetails(card);
+  const files = card.locator(".resource-contexts");
+  await expect(files.locator(".resource-context > p")).toHaveText([
+    "Column names: Date, Station, Matching column: Level",
+    "Excerpt: How the gauges read the level of the river.",
+  ]);
+  await expect(files.locator("button, summary, details")).toHaveCount(0);
+});
 
 test("a control with a look of its own is found", async ({ page }) => {
   await fixture(page, answer);

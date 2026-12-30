@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import { decodeReply } from "../src/api/decode-replies";
 import type { Card, ResourceContext, ResourceLink } from "../src/api/endpoints";
 import { comparisonRows } from "../src/comparison-rows";
-import { firstNames, rowMeaning } from "../src/csv-preview-text";
+import { rowMeaning } from "../src/csv-preview-text";
 import type {
   CsvLayout,
   PublicFileQuote,
@@ -98,30 +98,6 @@ test("the hint follows the newest visible first card", () => {
       hint,
     );
   }
-});
-
-test("the preview says that there are more than its first three columns", () => {
-  if (csv.format !== "CSV") throw new Error("Expected a CSV");
-  const m = en("Example", "Example");
-  const columns = Array.from({ length: 32 }, (_, i) => String(i));
-  const file = {
-    ...csv,
-    columns,
-    csv_layout: {
-      encoding: "utf-8" as const,
-      header_line: 1,
-      separator: "," as const,
-      column_count: 60,
-      certain: true,
-      positions: columns.map((_, i) => i + 1),
-    },
-  };
-  expect(firstNames(file, m)).toBe("Column names: 0, 1, 2…");
-  expect(m.showColumns(32, 60)).toBe("Show 32 of 60 columns");
-  expect(m.showColumns(9, 9)).toBe("Show all columns (9)");
-  expect(firstNames({ ...csv, columns: ["a", "b", "c"] }, m)).toBe(
-    "Column names: a, b, c",
-  );
 });
 
 test("the site can show one line below the summary", () => {
@@ -302,14 +278,11 @@ test("a card tells how an unusual CSV is laid out", async ({ page }) => {
   await openDetails(page.locator(".result-card"));
   const files = page.locator(".resource-contexts .resource-context");
   await expect(files.first().locator(":scope > p")).toHaveText([
-    "符合的欄位：測站（第 39 欄）",
-    "以分號分隔，欄名在第 4 列",
     "每列代表一筆觀測。",
+    `欄位名稱（共 40 欄）：${csv.columns[0]}、…、符合的欄位：測站（第 39 欄）、${csv.columns[2]}`,
+    "以分號分隔，欄名在第 4 列",
   ]);
   await expect(files.last().locator(":scope > p")).toHaveCount(1);
-  await expect(files.locator("summary")).toHaveCount(2);
-  await files.first().getByText("看其中 3 欄（共 40 欄）").click();
-  await expect(files.first().locator(".resource-columns")).toContainText("…");
 });
 
 test("a row sentence already shown in a file description appears once", async ({
@@ -581,18 +554,12 @@ test("CSV columns and PDF excerpts keep one dataset card and escape source text"
   await expect(link).toHaveAttribute("href", csv.url);
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   await expect(link).toHaveAttribute("target", "_blank");
-  await expect(files.locator("code").first()).toBeHidden();
-  const summary = files.locator("summary").first();
-  await expect(files.locator(".column-names")).toHaveText(
+  // Both are short, so they stand there without a button.
+  await expect(files.locator(".resource-context > p")).toHaveText([
     `欄位名稱：${csv.columns.join("、")}`,
-  );
-  await expect(summary).toHaveText("看 3 個欄名▾");
-  await summary.press("Enter");
-  await expect(files.locator("code")).toHaveText(csv.columns);
-  const excerpt = files.getByText(pdf.excerpt, { exact: true });
-  await expect(excerpt).toBeHidden();
-  await files.getByText("檔案摘錄").press("Enter");
-  await expect(excerpt).toBeVisible();
+    `摘錄：${pdf.excerpt}`,
+  ]);
+  await expect(files.locator("button, summary")).toHaveCount(0);
   await expect(card.locator("img, script")).toHaveCount(0);
   await expect(card).not.toContainText("命中理由");
 });
@@ -615,8 +582,6 @@ test("displays a plain snippet and marks a capped excerpt from the API", async (
   await openDetails(card);
   await expect(card.locator(".excerpt")).toHaveText(fromAPI.snippet);
   const excerpt = card.getByText(/ report…$/u);
-  await expect(excerpt).toBeHidden();
-  await card.getByText("檔案摘錄").press("Enter");
   await expect(excerpt).toBeVisible();
 });
 
@@ -667,10 +632,13 @@ test("bounded file context fits a narrow screen at the supported limits", async 
   await openDetails(page.locator(".result-card"));
   const files = page.locator(".resource-contexts");
   await expect(files.locator(".resource-context")).toHaveCount(3);
-  const summary = files.locator("summary").first();
-  await expect(summary).toHaveText("看 32 個欄名▾");
-  await summary.click();
-  await expect(files.locator("code:visible")).toHaveCount(32);
+  // The names of 64 characters each take more than two lines.
+  const names = files.getByRole("button", { name: "看 32 個欄名" });
+  await names.click();
+  await expect(names).toHaveAttribute("aria-expanded", "true");
+  const excerpt = files.getByRole("button", { name: "看完整摘錄" });
+  await excerpt.click();
+  await expect(excerpt).toHaveAttribute("aria-expanded", "true");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

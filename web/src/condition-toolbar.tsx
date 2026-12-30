@@ -6,16 +6,19 @@ import { catalogFields, commonFields } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup } from "./api/turn";
 import type {
   ConditionChip,
-  Draft,
-  Editor,
+  EditorGroup,
   Reject,
   SubmitEdit,
   ToolProps,
 } from "./condition-editor";
-import { catalogField, focusPendingFilter, Picker } from "./condition-editor";
+import {
+  catalogField,
+  focusPendingFilter,
+  nameOf,
+  Picker,
+} from "./condition-editor";
 import { Caret } from "./foldout-label";
-import type { LocalizedText } from "./locale";
-import { localize, useMessages } from "./locale";
+import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 
 const otherFields = catalogFields.filter(
@@ -26,16 +29,19 @@ const otherFields = catalogFields.filter(
 type InfoName = "searchWords" | "periods";
 type InfoPanel = { name: InfoName; content: ReactNode };
 
-type Panel = { editor: Editor; info?: undefined } | { info: InfoName };
+type Panel = { group: EditorGroup; info?: undefined } | { info: InfoName };
 
-function canEdit(group: ConditionGroup, box?: boolean) {
-  return (
-    box ||
-    group === "time" ||
-    group.startsWith("formats_") ||
-    catalogField(group)
-  );
+/** The condition that a panel changes. It can have two sides, one per chip. */
+function fieldOf(group: ConditionGroup) {
+  if (group === "time" || group === "place") return group;
+  return group.startsWith("formats_") ? "formats" : catalogField(group);
 }
+
+/** Whether a chip opens the panel of its condition. */
+const isEditable = (
+  chip: ConditionChip,
+): chip is ConditionChip & { group: EditorGroup } =>
+  !!chip.id && !!fieldOf(chip.group);
 
 /** A button that opens its panel under the row. */
 function PanelButton({
@@ -108,7 +114,7 @@ function FilterToken({
             onOpen(event.currentTarget);
           }}
         >
-          {label()}
+          {label()} <Caret />
         </button>
       ) : (
         <span aria-hidden="true">{label()}</span>
@@ -148,21 +154,18 @@ type ToolbarProps = {
   onJump?: () => void;
 };
 
-const editorOf = (panel: Panel | null) =>
-  panel && "editor" in panel ? panel.editor : null;
-
 function FilterTokens({
   chips,
   appliedCount,
   editing,
-  openId,
+  openGroup,
   panelId,
   onOpen,
   onRemove,
 }: Pick<ToolbarProps, "chips" | "appliedCount" | "editing"> & {
-  openId?: string;
+  openGroup?: EditorGroup;
   panelId: string;
-  onOpen: (button: HTMLButtonElement, editor: Editor) => void;
+  onOpen: (button: HTMLButtonElement, group: EditorGroup) => void;
   onRemove: (chip: ConditionChip) => void;
 }) {
   const m = useMessages();
@@ -174,39 +177,29 @@ function FilterTokens({
       role={complete ? "group" : undefined}
       aria-label={complete ? m.appliedFilters : undefined}
     >
-      {chips.map((chip) => {
-        const { group, id } = chip;
-        // A drawn area goes away on the map where it was drawn.
-        const box =
-          group === "place" && !!editing?.state.place?.startsWith("bbox:");
-        return (
-          <FilterToken
-            key={group}
-            chip={chip}
-            open={!!id && openId === id}
-            panelId={panelId}
-            disabled={editing?.disabled}
-            onOpen={
-              id && canEdit(group, box)
-                ? (button) => {
-                    onOpen(button, {
-                      group: group as Editor["group"],
-                      id,
-                      source: "chip",
-                    });
-                  }
-                : undefined
-            }
-            onRemove={
-              id && !box
-                ? () => {
-                    onRemove(chip);
-                  }
-                : undefined
-            }
-          />
-        );
-      })}
+      {chips.map((chip) => (
+        <FilterToken
+          key={chip.group}
+          chip={chip}
+          open={!!chip.id && openGroup === chip.group}
+          panelId={panelId}
+          disabled={editing?.disabled}
+          onOpen={
+            isEditable(chip)
+              ? (button) => {
+                  onOpen(button, chip.group);
+                }
+              : undefined
+          }
+          onRemove={
+            chip.id
+              ? () => {
+                  onRemove(chip);
+                }
+              : undefined
+          }
+        />
+      ))}
     </div>
   );
 }
@@ -227,14 +220,13 @@ export function ConditionToolbar(props: ToolbarProps) {
   const filtersTrigger = useRef<HTMLButtonElement>(null);
   const moreId = useId();
   const moreTrigger = useRef<HTMLButtonElement>(null);
-  const editor = editorOf(panel);
+  const openGroup = panel?.info === undefined ? panel?.group : undefined;
   const disabled = !!editing?.disabled;
-  const state = editing?.state;
 
   useEffect(() => {
     if (!panel) return;
     if (panel.info !== undefined) info.current?.focus({ preventScroll: true });
-    else if (panel.editor.group === "place") form.current?.focus();
+    else if (panel.group === "place") form.current?.focus();
     else
       (
         form.current?.querySelector<HTMLElement>("input[type=search]") ??
@@ -259,63 +251,51 @@ export function ConditionToolbar(props: ToolbarProps) {
     else filtersTrigger.current?.focus();
   }
 
-  async function apply(value: Draft, reject: Reject) {
-    if (!editor || !value || disabled || !editing) return;
+  async function apply(edit: ConditionEdit, reject: Reject) {
+    if (!openGroup || disabled || !editing) return;
     const submittedForm = form.current;
-    const edit = draftEdit(editor, value);
-    if (!edit) return;
-    const label = submissionLabel(editor, value);
+    const label = editLabel(edit, openGroup, chips);
     const applied = await editing.onEdit(edit, label, reject);
     if (applied && form.current === submittedForm) close();
   }
 
-  function submissionLabel(target: Editor, value: Draft): LocalizedText {
-    const label = labelOf(target, chips);
-    if (value === "remove" && label)
-      return (messages) => messages.removeCondition(label());
-    return editorLabel(target, chips);
-  }
-
-  // The reply leaves out a condition for which the catalog has no data.
-  const offered = (fields: CatalogField[]) =>
-    fields.filter((field) => !facets || facets[field] || state?.[field]);
-  const staysVisible = (field: CatalogField) =>
-    commonFields.includes(field) || !!state?.[field];
+  // A chip stands in place of the button of its condition.
+  const isUnset = (group: EditorGroup) =>
+    !chips.some(
+      (chip) => isEditable(chip) && fieldOf(chip.group) === fieldOf(group),
+    );
+  const catalogGroups = (fields: CatalogField[]): EditorGroup[] =>
+    editing?.tools.max_catalog_values
+      ? fields
+          // The reply leaves out a condition without any data in the catalog.
+          .filter((field) => !facets || facets[field] || editing.state[field])
+          .map((field) => `${field}_include` as const)
+      : [];
+  const common = [
+    "time" as const,
+    "place" as const,
+    "formats_include" as const,
+    ...catalogGroups(commonFields),
+  ].filter(isUnset);
+  const others = catalogGroups(otherFields).filter(isUnset);
 
   /** Whether the button of the open panel goes away with the other ones. */
-  function hidesWithMore() {
-    if (!panel) return false;
-    if (panel.info !== undefined) return true;
-    const field = catalogField(panel.editor.group);
-    return panel.editor.source === "filter" && field && !staysVisible(field);
-  }
+  const hidesWithMore = () =>
+    panel?.info !== undefined || (!!openGroup && others.includes(openGroup));
 
-  const filterButton = (
-    name: string,
-    group: Editor["group"],
-    target?: string,
-    tucked = false,
-  ) => (
+  const filterButton = (group: EditorGroup, tucked = false) => (
     <PanelButton
       key={group}
-      name={name}
-      open={editor?.source === "filter" && editor.group === group}
+      name={nameOf(group, m)}
+      open={openGroup === group}
       panelId={id}
       tucked={tucked}
       disabled={disabled}
       onOpen={(button) => {
-        open(button, { editor: { group, id: target, source: "filter" } });
+        open(button, { group });
       }}
     />
   );
-
-  const catalogButton = (field: CatalogField) =>
-    filterButton(
-      m.catalogNames[field],
-      `${field}_include`,
-      undefined,
-      !moreOpen && !staysVisible(field),
-    );
 
   const infoButton = (name: InfoName, tucked = false) => (
     <PanelButton
@@ -330,9 +310,8 @@ export function ConditionToolbar(props: ToolbarProps) {
     />
   );
 
-  function filterButtons({ tools }: Editing) {
-    const hasCatalog = !!tools.max_catalog_values;
-    const others = hasCatalog ? offered(otherFields) : [];
+  function filterButtons() {
+    if (common.length + others.length + panels.length === 0) return null;
     return (
       <>
         <button
@@ -353,10 +332,7 @@ export function ConditionToolbar(props: ToolbarProps) {
           <Caret />
         </button>
         <div className="filter-actions" id={filtersId}>
-          {filterButton(m.timeFilter, "time", tools.ids.time)}
-          {filterButton(m.areaFilter, "place", tools.ids.place)}
-          {filterButton(m.formatFilter, "formats_include")}
-          {hasCatalog && offered(commonFields).map(catalogButton)}
+          {common.map((group) => filterButton(group))}
           {others.length + panels.length > 0 && (
             <button
               type="button"
@@ -377,7 +353,7 @@ export function ConditionToolbar(props: ToolbarProps) {
             </button>
           )}
           <div className="other-conditions" id={moreId}>
-            {others.map(catalogButton)}
+            {others.map((group) => filterButton(group, !moreOpen))}
             {panels.map(({ name }) => infoButton(name, !moreOpen))}
           </div>
         </div>
@@ -403,8 +379,8 @@ export function ConditionToolbar(props: ToolbarProps) {
     if (!editing) return null;
     return (
       <Picker
-        key={`${panel.editor.source}:${panel.editor.group}:${panel.editor.id ?? ""}`}
-        initial={panel.editor}
+        key={panel.group}
+        group={panel.group}
         removedBox={editing.removedBox}
         state={editing.state}
         tools={editing.tools}
@@ -412,7 +388,7 @@ export function ConditionToolbar(props: ToolbarProps) {
         props={{
           id,
           form,
-          label: localize(editorLabel(panel.editor, chips), m),
+          label: panelLabel(panel.group, chips)(m),
           disabled,
           apply,
           close,
@@ -483,23 +459,20 @@ export function ConditionToolbar(props: ToolbarProps) {
           chips={chips}
           appliedCount={appliedCount}
           editing={editing}
-          openId={editor?.source === "chip" ? editor.id : undefined}
+          openGroup={openGroup}
           panelId={id}
-          onOpen={(button, target) => {
-            open(button, { editor: target });
+          onOpen={(button, group) => {
+            open(button, { group });
           }}
-          onRemove={({ id: key, label }) => {
-            const own = editor?.source === "chip" && editor.id === key;
-            if (!own && focusPendingFilter(form.current)) return;
+          onRemove={({ id: key, group, label }) => {
+            if (group !== openGroup && focusPendingFilter(form.current)) return;
             if (key)
               void editing?.onEdit({ op: "remove", id: key }, (messages) =>
                 messages.removeCondition(label()),
               );
           }}
         />
-        {editing
-          ? filterButtons(editing)
-          : panels.map(({ name }) => infoButton(name))}
+        {editing ? filterButtons() : panels.map(({ name }) => infoButton(name))}
       </div>
       {openPanel()}
       {jumpButton()}
@@ -513,32 +486,29 @@ function isEscapeIn(element: HTMLElement | null, event: KeyboardEvent) {
   return target instanceof Node && !!element?.contains(target);
 }
 
-function draftEdit(
-  { id }: Editor,
-  value: NonNullable<Draft>,
-): ConditionEdit | undefined {
-  if (value === "remove") return id ? { op: "remove", id } : undefined;
-  return id ? { op: "update", id, value } : { op: "add", value };
+type Label = (messages: Messages) => string;
+
+const addingTo =
+  (group: EditorGroup): Label =>
+  (messages) =>
+    messages.addCondition(nameOf(group, messages));
+
+function panelLabel(group: EditorGroup, chips: ConditionChip[]): Label {
+  const chip = chips.find((item) => item.id && item.group === group);
+  if (!chip) return addingTo(group);
+  return (messages) => messages.modifyCondition(chip.label());
 }
 
-/** The name of the filter that an editor changes. */
-const labelOf = ({ group, id }: Editor, chips: ConditionChip[]) =>
-  chips.find((chip) => chip.group === group && chip.id === id)?.label;
-
-function editorLabel(
-  target: Editor,
+/** What the search shows as the words of the visitor. */
+function editLabel(
+  edit: ConditionEdit,
+  group: EditorGroup,
   chips: ConditionChip[],
-): (messages: Messages) => string {
-  if (target.source === "chip") {
-    const label = labelOf(target, chips);
-    if (label) return (messages) => messages.modifyCondition(label());
-  }
-  if (target.group === "place") return (messages) => messages.areaFilter;
-  if (target.group === "time")
-    return (messages) => (target.id ? messages.editTime : messages.addTime);
-  const field = catalogField(target.group);
+): Label {
+  const chip = "id" in edit && chips.find((item) => item.id === edit.id);
+  if (!chip) return addingTo(group);
   return (messages) =>
-    messages.addCondition(
-      field ? messages.catalogNames[field] : messages.formatFilter,
-    );
+    edit.op === "remove"
+      ? messages.removeCondition(chip.label())
+      : messages.modifyCondition(chip.label());
 }

@@ -80,10 +80,19 @@ export function cardPreviews(card: Card) {
   return cardFiles(card).filter((file) => "resource_id" in file);
 }
 
+/** The years in the names of the files, unless the period has all of them. */
+export function otherYears({ presentation, temporal_coverage }: Card) {
+  const years = presentation?.filename_years ?? [];
+  const { status, start, end } = temporal_coverage;
+  if (status !== "complete" || !start || !end) return years;
+  const [first, last] = [start, end].map((day) => Number(day.slice(0, 4)));
+  return years.every((year) => first <= year && year <= last) ? [] : years;
+}
+
 export function cardPeriod(card: Card, m: Messages) {
   const coverage = coverageLabel(card.temporal_coverage);
-  const years = card.presentation?.filename_years;
-  if (!years?.length) return { coverage };
+  const years = otherYears(card);
+  if (!years.length) return { coverage };
   const names = years.join(m.listSeparator);
   return coverage
     ? { coverage: coverage + " · " + m.namesMention(names) }

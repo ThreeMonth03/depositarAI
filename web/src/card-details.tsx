@@ -16,10 +16,10 @@ import {
   datasetName,
   fileName,
   lacksFiles,
+  otherYears,
   processingSteps,
 } from "./card-facts";
 import { CsvPreview } from "./csv-preview";
-import { FoldoutLabel } from "./foldout-label";
 import { getLocale, useMessages } from "./locale";
 import { CoverageMap } from "./map-search";
 import {
@@ -31,6 +31,7 @@ import {
 import type { AppliedConditions } from "./result-conditions";
 import { downloadCitation } from "./search/export";
 import { CardFeedback } from "./search-feedback";
+import { ShortText } from "./short-text";
 
 /** A fact with its name. A long one gets the whole width of a phone. */
 function Fact({
@@ -92,10 +93,9 @@ function FilePreview({
   return file.format === "CSV" ? (
     <CsvPreview file={file} descriptions={descriptions} source={column} />
   ) : (
-    <details>
-      <FoldoutLabel>{m.fileExcerpt}</FoldoutLabel>
-      <p {...excerpt}>{fileExcerpt(file.excerpt)}</p>
-    </details>
+    <ShortText lines={3} button={m.wholeExcerpt} source={excerpt}>
+      {m.labelled(m.fileExcerpt, fileExcerpt(file.excerpt))}
+    </ShortText>
   );
 }
 
@@ -219,14 +219,14 @@ export function CardDetails({
 }) {
   const m = useMessages();
   const language = datasetLanguage(card, m);
-  const years = card.presentation?.filename_years;
+  const years = otherYears(card);
   const process = processingSteps(card);
   return (
     <>
       <dl className="card-details">
         <AreaFact card={card} applied={applied} />
         {language && <Fact name={m.catalogNames.language}>{language}</Fact>}
-        {years && years.length > 0 && (
+        {years.length > 0 && (
           <Fact name={m.yearsInNames}>{years.join(m.listSeparator)}</Fact>
         )}
         {process && (

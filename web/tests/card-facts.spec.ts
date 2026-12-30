@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
@@ -10,7 +10,7 @@ import {
   fileTitle,
   formatMatch,
 } from "../src/card-facts";
-import { columnPreview, firstNames } from "../src/csv-preview-text";
+import { columnPreview } from "../src/csv-preview-text";
 import type { CsvResourceContext } from "../src/generated/public-types";
 import site from "../src/generated/site";
 import en from "../src/locale-en";
@@ -61,6 +61,7 @@ const csv: CsvResourceContext = {
   columns: [],
   excerpt: "",
 };
+
 test("the card names the file and translates only the server's reason", () => {
   const card = sampleCards(1)[0];
   const english = en("", "");
@@ -801,11 +802,21 @@ test("gaps and duplicate names preserve the matched header indices", () => {
       m.columnPosition(columns[2], 7),
       m.columnPosition(columns[3], 8),
     ]);
-    expect(firstNames(file, m)).toContain(columns[0]);
   }
 });
 
-test("opening a CSV brings the first marked column into view locally", async ({
+/** The names of the columns, or the excerpt, as they stand in a card. */
+const fileText = (card: Locator) => card.locator(".resource-context > p");
+
+/** Whether a mark is in the part of a text that a visitor sees. */
+const isShown = (mark: Locator) =>
+  mark.evaluate((node) => {
+    const line = node.getBoundingClientRect();
+    const box = node.closest("p")!.getBoundingClientRect();
+    return line.top >= box.top - 1 && line.bottom <= box.bottom + 1;
+  });
+
+test("two lines show the first marked column, and a button all of them", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -841,50 +852,41 @@ test("opening a CSV brings the first marked column into view locally", async ({
   );
   await openDetails(card);
   await expect(fitting).toHaveCount(0);
-  const panel = card.locator(".resource-columns");
-  const summary = card.locator(".resource-context summary").first();
-  await expect(summary).toHaveText("看其中 32 欄（共 45 欄）▾");
-  await expect(card.locator(".column-names")).toHaveText(
-    `符合的欄位：${headings.join("、")}`,
+  const names = fileText(card);
+  await expect(names).toHaveText(
+    "欄位名稱（共 45 欄）：" +
+      [
+        ...columns.slice(0, 28),
+        "…",
+        "符合的欄位：" + headings[0],
+        ...columns.slice(29, 31),
+        "符合的欄位：" + headings[1],
+        "…",
+      ].join("、"),
   );
-  await summary.focus();
-  const before = await page.evaluate(() => window.scrollY);
-  await summary.press("Enter");
-  const matches = panel.locator("mark");
-  await expect(matches.locator("code")).toHaveText(headings);
-  await expect(matches.first()).toContainText("符合的欄位");
-  await expect(panel).toHaveAccessibleName("CSV 欄位節錄");
-  await expect(summary).toBeFocused();
-  await expect
-    .poll(() =>
-      panel.evaluate((el) => {
-        const first = el.querySelector("mark")!.getBoundingClientRect();
-        const box = el.getBoundingClientRect();
-        return (
-          el.scrollTop > 0 && first.top >= box.top && first.bottom <= box.bottom
-        );
-      }),
-    )
-    .toBe(true);
-  expect(await page.evaluate(() => window.scrollY)).toBe(before);
-  await page.keyboard.press("Tab");
-  await expect(panel).toBeFocused();
-  await page.keyboard.press("Home");
-  await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBe(0);
-  await summary.press("Space");
-  await expect(panel).toBeHidden();
-  await summary.click();
-  await expect
-    .poll(() => panel.evaluate((el) => el.scrollTop))
-    .toBeGreaterThan(0);
-  await expect(panel.locator("code")).toHaveText([
-    ...columns.slice(0, 28),
-    "…",
-    headings[0],
-    ...columns.slice(29, 31),
-    headings[1],
-    "…",
-  ]);
+  const marks = names.locator("mark");
+  const lines = () =>
+    names.evaluate(
+      (node) =>
+        node.clientHeight / parseFloat(getComputedStyle(node).lineHeight),
+    );
+  const toggle = card.getByRole("button", { name: "看 32 個欄名" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(await lines()).toBeCloseTo(2, 1);
+  await expect.poll(() => isShown(marks.first())).toBe(true);
+
+  await toggle.focus();
+  const { y } = (await toggle.boundingBox())!;
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(await lines()).toBeGreaterThan(20);
+  expect(await names.evaluate((node) => node.scrollTop)).toBe(0);
+  // The button stays under the pointer when the text above it changes.
+  expect((await toggle.boundingBox())!.y).toBeCloseTo(y, 0);
+  await toggle.press("Space");
+  await expect(toggle).toBeFocused();
+  expect((await toggle.boundingBox())!.y).toBeCloseTo(y, 0);
+  await expect.poll(() => isShown(marks.first())).toBe(true);
 });
 
 test("matching headers stay beside each CSV on a phone", async ({ page }) => {
@@ -911,20 +913,13 @@ test("matching headers stay beside each CSV on a phone", async ({ page }) => {
     "Matching file: a.csv, columns: Station_ID, Depth",
   );
   await openDetails(resources);
-  await expect(resources.locator(".column-names")).toHaveText([
-    "Matching columns: Station_ID, Depth",
-    "Matching column: 水質",
-    "Column names: Date, Region, Station…",
+  await expect(fileText(resources)).toHaveText([
+    "Column names: Matching column: Station_ID, 水質, Matching column: Depth, Date",
+    "Column names: Station_ID, Matching column: 水質, Depth, Date",
+    "Column names: Date, Region, Station, Count, Unit",
   ]);
-  const fallback = resources.locator(".resource-context").last();
-  await expect(fallback.locator("summary")).toHaveText("Show 5 column names▾");
-  await fallback.locator("summary").press("Enter");
-  await expect(fallback.locator("code")).toHaveText(files[2].columns);
-  const columns = resources.locator(".resource-columns").first();
-  await expect(columns).toBeHidden();
-  await resources.locator(".resource-context summary").first().click();
-  await expect(columns.locator("code")).toHaveText(files[0].columns);
-  await resources.locator(".resource-context summary").first().click();
+  await expect(fileText(resources).locator("mark")).toHaveCount(3);
+  await expect(resources.locator(".resource-context button")).toHaveCount(0);
 });
 
 test("a long matched heading and its position fit a phone", async ({
@@ -950,10 +945,9 @@ test("a long matched heading and its position fit a phone", async ({
   ]);
   const fitting = previews.last();
   await openDetails(cards.first());
-  const names = cards.first().locator(".column-names");
-  await cards.first().locator(".resource-context summary").first().click();
-  const mark = page.locator(".resource-columns mark").first();
-  await expect(mark.locator("code")).toHaveText(heading + " (Column 255)");
+  const names = fileText(cards.first());
+  const mark = names.locator("mark").first();
+  await expect(mark).toHaveText(`Matching column: ${heading} (Column 255)`);
   await expect(mark).toBeVisible();
   for (const target of [fitting, names, mark]) {
     expect(
@@ -961,7 +955,7 @@ test("a long matched heading and its position fit a phone", async ({
         const card = element.closest(".result-card")!;
         const box = card.getBoundingClientRect();
         const range = document.createRange();
-        range.selectNodeContents(element.querySelector("code") ?? element);
+        range.selectNodeContents(element.lastChild ?? element);
         return (
           box.right <= window.innerWidth &&
           card.scrollWidth <= card.clientWidth &&

@@ -303,16 +303,6 @@ function hidesSource(card: HTMLElement) {
   );
 }
 
-function revealPreviews(card: HTMLElement, filename: boolean) {
-  const marks = card.querySelectorAll(".resource-context [data-source-field]");
-  for (const mark of marks) {
-    const details = filename
-      ? mark.closest(".resource-context")?.querySelector("details")
-      : mark.closest("details");
-    if (details) details.open = true;
-  }
-}
-
 export function Results({
   operatorEmail,
   report,
@@ -390,7 +380,6 @@ export function Results({
           )
           ?.click();
       });
-    revealPreviews(card, Boolean(resource_id) && field === "filename");
     card.focus({ preventScroll: true });
   }
 

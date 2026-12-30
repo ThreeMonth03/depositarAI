@@ -104,6 +104,19 @@
   pointer-events: none;
 }
 
+/* On a phone, an open filter panel needs the whole view. */
+@media (max-width: 40rem) {
+  .has-conversation
+    .viewport:has(:is(.condition-editor, .condition-info))
+    .composer-area {
+    position: static;
+
+    .composer::before {
+      content: none;
+    }
+  }
+}
+
 @media (max-height: 30rem) {
   .has-conversation .composer-area {
     position: static;
