@@ -353,6 +353,23 @@ class WorkerTests(unittest.TestCase):
             [2, 3], [row["turn"] for row in exported["manifest"]["gaps"]]
         )
 
+    def test_a_gap_that_cannot_be_written_gives_its_slot_back(self):
+        limits = replace(TraceLimits(), max_sessions=1, max_total_bytes=1)
+        sink = TraceSink(self.root, limits)
+        store = TraceStore(self.root, limits)
+        with patch("depositarai.trace.worker.time.monotonic") as clock:
+            clock.return_value = 0
+            sink.note_gap(IDENTIFIER, 0, 1, "projection_invalid")
+            for now in (0, limits.ttl_seconds + 1):
+                clock.return_value = now
+                operation, value = sink._next()
+                self.assertEqual("gaps", operation)
+                with self.assertRaisesRegex(ValueError, "trace_gap_capacity"):
+                    sink._perform(store, operation, value)
+                sink._failure(operation, value)
+            sink._maintenance(store)
+            self.assertEqual("ready", sink.reserve(OTHER, now + 1))
+
     def test_maintenance_preserves_queued_gaps_across_expiry(self):
         with patch(
             "depositarai.trace.worker.time.monotonic", return_value=-1e9
