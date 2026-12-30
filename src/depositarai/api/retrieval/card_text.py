@@ -146,16 +146,26 @@ def add_row_descriptions(
             context["one_row"] = sentence
 
 
+# The catalog can have cut a phone number, which nothing recognizes then, so a
+# number at the end goes. The link or the number that it belongs to goes too.
+_LAST_NUMBER = re.compile(
+    r"""
+    (?: [ ]? (?: (?:https?://|www\.) [!-~]* (?=[\d()+-])
+               | (?:\d+[.,．，])+ (?=\d) ) )?
+    (?: (?<!\d)\d | [ ()+-] ) [\d ()+-]{0,18} \Z
+    """,
+    re.VERBOSE,
+)
+
+
 def shown_excerpt(text: str):
     """Return the stored start of a PDF, with a gap for each contact."""
     cut = len(text) == MAX_EXCERPT_CHARS
     text = "...".join(between_contacts(text))
     if not cut:
         return text
-    # The catalog can have cut a phone number, which nothing recognizes then.
-    # With this mark, each number at the end goes.
     text = cut_text(text, min(len(text), MAX_EXCERPT_CHARS) - 3)
-    return "...".join(between_contacts(text + " ...[truncated]"))
+    return _LAST_NUMBER.sub("", text) + "..."
 
 
 def _archived_extract(
