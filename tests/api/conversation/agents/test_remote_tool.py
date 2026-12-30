@@ -424,6 +424,12 @@ def test_the_model_reads_why_a_tool_failed_but_no_other_words(use, caplog):
     assert "secret" not in caplog.text
 
 
+def test_a_broken_character_from_a_server_ends_only_the_tool(use):
+    content = [{"type": "text", "text": "no \ud800"}]
+    step, _, _ = use(result({"content": content, "isError": True}))
+    assert (step.error, step.failure) == ("the tool failed", "failed")
+
+
 def test_a_server_that_hangs_ends_like_a_slow_tool(use):
     step, _, _ = use({**result({}), "open": 3})
     assert step.error == "the tool took too long and may still be running"

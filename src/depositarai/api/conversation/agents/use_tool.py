@@ -146,7 +146,10 @@ def _run_tool(code: Tool, given: dict[str, Any], size: int, end: float):
         else:
             found = code.run(request)
     except ToolError as error:
-        raise ToolError(str(error)) from None
+        words = str(error)
+        # The next request has these words, too.
+        words.encode()
+        raise ToolError(words) from None
     for kind in (Text, Table, List):
         if isinstance(found, kind):
             # A tool can add rows after the checks of its table.
@@ -178,6 +181,7 @@ def as_data(result: Any, size: int):
     """Return a result as JSON data, or its start if it is long.
 
     :raises TypeError: for a result that JSON can't hold.
+    :raises UnicodeEncodeError: for a text with a broken character.
     """
     is_table = isinstance(result, Table)
     is_list = isinstance(result, List)
@@ -187,6 +191,8 @@ def as_data(result: Any, size: int):
             mode="json", exclude={"kind"} if display else None
         )
     text = json.dumps(result, ensure_ascii=False, allow_nan=False)
+    # Python can hold a broken character, but no request can.
+    text.encode()
     if len(text) <= size:
         return json.loads(text)
     if is_table:
