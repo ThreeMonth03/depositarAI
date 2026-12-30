@@ -335,6 +335,8 @@ class RedisSessions(Sessions):
             )
             if saved:
                 return session, "help", SavedReply.model_validate_json(saved)
+            if saved is not None:
+                return session, "unknown", None
         if status != "committed" or session.snapshot_id is None:
             return session, status, None
         reply = await self._read_snapshot(key, session.snapshot_id)
@@ -379,10 +381,11 @@ class RedisSessions(Sessions):
             return None
 
     async def _save_help(
-        self, key: str, claim: str, help_reply: tuple[str, SavedReply]
+        self, key: str, claim: str, help_reply: tuple[str, SavedReply | None]
     ):
         attempt, reply = help_reply
-        value = attempt + reply.model_dump_json()
+        # The attempt alone says that the page has read its reply.
+        value = attempt + (reply.model_dump_json() if reply else "")
         # Like a snapshot, recovery is optional for the live reply.
         with suppress(SessionError):
             await self._script(

@@ -83,7 +83,8 @@ which is `v2:0:` and 32 random characters from 0–9 and a–f. The 0 is the `ve
 | The reply of the search | The turn ended. The site keeps the reply for up to ten minutes, at most until the search expires. |
 | `{"status": "committed", "version": 1}` | It has ended. The reply expired, a dataset was withdrawn, or the catalog or withdrawal list changed since a count. Go on with this `version`. |
 | `{"status": "failed"}` with `trace` | It has started and failed. |
-| 204 without a body | It never started. Without `v2:`, it can also have failed. |
+| 204 with `X-Search-Turn-Status: not_admitted` | It never started. Without `v2:`, it can also have failed. |
+| 204 without this header | It had a help reply, which the site gives out only once. |
 | 429 `busy` | It is still running. Ask again. |
 | 409 `session_changed` | The conversation has gone on with another search. |
 

@@ -408,6 +408,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         request.headers["X-Search-Turn"] = f"0:{'c' * 32},0:{attempt}"
         other = await session_status(request, store, self.trace, Upstream())
         self.assertEqual(204, other.status_code)
+        self.assertEqual("not_admitted", other["X-Search-Turn-Status"])
         request.headers["X-Search-Turn"] = f"0:{attempt}"
         reply = await session_status(request, store, self.trace, Upstream())
         self.assertEqual(
@@ -415,6 +416,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         )
         again = await session_status(request, store, self.trace, Upstream())
         self.assertEqual(204, again.status_code)
+        self.assertNotIn("X-Search-Turn-Status", again)
 
     async def test_charged_busy_stays_fenced_across_workers(self):
         attempt = "a" * 32

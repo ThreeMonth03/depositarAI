@@ -209,6 +209,9 @@ async def session_status(
         return Response(
             status=204, headers={TURN_STATUS_HEADER: "not_admitted"}
         )
+    if status == "unknown":
+        # The question arrived, but its help reply was read before.
+        return Response(status=204)
     if status == "failed":
         return Response({"status": status, "trace": trace.status(session)})
     if status == "committed" and reply is not None:

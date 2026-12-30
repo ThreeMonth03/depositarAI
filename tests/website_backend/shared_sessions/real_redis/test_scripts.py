@@ -180,6 +180,11 @@ class RedisScriptTests(SharedSessionsFixture):
             await store._script(redis_scripts.TAKE_HELP, keys, b"", attempt)
         )
         self.assertIsNotNone(await store.redis.get(help_key))
+        for read in ("help", "unknown", "unknown"):
+            _, status, _ = await store.reconcile(token, None, 0, [attempt])
+            self.assertEqual(read, status)
+        self.assertEqual(attempt.encode(), await store.redis.get(help_key))
+        self.assertGreater(await store.redis.pttl(help_key), 0)
         await self.turn(self.b, token, 0)
         self.assertIsNone(await store.redis.get(help_key))
 
