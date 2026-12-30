@@ -137,6 +137,16 @@ export function useQuestionBox(readBox: () => string | undefined) {
     return next.text;
   }
 
+  /** Whether the page still shows this question, in the same words. */
+  function shows(question: Question) {
+    const { unanswered, alternate } = latest.current;
+    return (
+      unanswered?.isBack === false ||
+      isSameQuestion(read(), question) ||
+      (!!alternate && isSameQuestion(alternate, question))
+    );
+  }
+
   /** What stays in the box beside a question that is sent after a check. */
   function besides(question: Question) {
     return unsentText(read(), latest.current.alternate, question);
@@ -166,6 +176,7 @@ export function useQuestionBox(readBox: () => string | undefined) {
     answer,
     forget,
     swap,
+    shows,
     besides,
   };
 }

@@ -9,6 +9,7 @@ import {
 import {
   composerReady,
   earlierSearch as action,
+  expectDecision,
   keepQuestion,
   newSearch,
   openDownloads,
@@ -587,7 +588,6 @@ for (const cause of ["offline", "503", "invalid", "timeout"])
     });
     await page.reload();
     await expect(activeAlert(page)).toContainText("couldn’t load");
-    await expect(advance(page)).toBeDisabled();
     expect(await handle(page)).toMatch(/^\d+:english-fixture$/);
     expect(reads).toBe(1);
     await retry(page).click();
@@ -791,7 +791,7 @@ for (const recovered of [true, false]) {
         : "started but didn’t finish",
     );
     await expect(activeAlert(page)).toContainText("20-question limit");
-    await expect(advance(page)).toBeDisabled();
+    await expectDecision(page);
   });
 }
 

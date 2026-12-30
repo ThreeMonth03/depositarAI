@@ -38,7 +38,6 @@ function SearchApp() {
     notice,
     epoch,
     access,
-    drafting,
     alternate,
     reset,
     editConditions,
@@ -56,7 +55,7 @@ function SearchApp() {
   const hasConversation = messages.length > 0;
   const showReset = [
     hasConversation,
-    search.sendWhenReady,
+    search.pressed?.goesOut,
     alternate,
     isRunning,
   ].some(Boolean);
@@ -95,7 +94,7 @@ function SearchApp() {
   const progress = isRunning && (
     <SearchProgress
       visible={!showHelp}
-      canDraft={drafting === "turn"}
+      canDraft={search.sending === "running"}
       phase={phase}
       waiting={waiting}
       onStop={() => {
@@ -108,18 +107,16 @@ function SearchApp() {
     const siteNotice = accessInfo?.site_notice;
     return (
       <>
-        {(!search.disabled || drafting) && (
-          <a
-            className="pill skip-search"
-            href="#search-input"
-            onClick={(event) => {
-              event.preventDefault();
-              composer.current?.focus();
-            }}
-          >
-            {m.skipSearch}
-          </a>
-        )}
+        <a
+          className="pill skip-search"
+          href="#search-input"
+          onClick={(event) => {
+            event.preventDefault();
+            composer.current?.focus();
+          }}
+        >
+          {m.skipSearch}
+        </a>
         <SiteHeader
           hasBrand={hasConversation}
           mainAction={showReset && resetButton()}
@@ -202,7 +199,8 @@ function SearchApp() {
         helpReply={help?.reply}
         announceHelp={announceHelp()}
         conditionNotice={showConditionAccess ? accessNotice : undefined}
-        disabled={search.disabled || search.filterWaiting}
+        disabled={search.sending !== "now" || search.filterWait > 0}
+        filterWait={search.filterWait}
         fillQuery={(text, exact, phrase) => {
           fillQuery(search.editQuestion(text, exact, phrase));
         }}

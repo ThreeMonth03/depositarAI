@@ -185,6 +185,12 @@ export function isOwnRecord(
   return !!own && own === record?.shared_search_id;
 }
 
+/** A search that is gone records nothing more, so only the other error holds up
+ * the next question.
+ */
+const unconfirmed = (failure: unknown) =>
+  searchEnded(failure) ? "traceResetUnconfirmed" : "traceWithdrawalUnconfirmed";
+
 /** A shared search: the visitor's choice, and what became of it. */
 export function useSharedSearch(isOpen: (session: Session) => boolean) {
   const [isChosen, setChosen] = useState(false);
@@ -319,9 +325,8 @@ export function useSharedSearch(isOpen: (session: Session) => boolean) {
       setChosen(false);
       if (response.deletion_status === "pending")
         poll(current, generation.current);
-    } catch {
-      if (!owns()) return;
-      setError("traceWithdrawalUnconfirmed");
+    } catch (failure) {
+      if (owns()) setError(unconfirmed(failure));
     } finally {
       if (owns()) {
         busy.current = undefined;

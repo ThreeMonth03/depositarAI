@@ -19,12 +19,9 @@ export type Notice = {
     }
 );
 
-export function reloadFailed(sendWhenReady = false): Notice {
+export function reloadFailed(): Notice {
   return {
-    message: (m) =>
-      sendWhenReady
-        ? m.reloadUnavailable + " " + m.accessNotSent
-        : m.reloadUnavailable,
+    message: (m) => m.reloadUnavailable,
     tone: "error",
     reset: {},
     resume: true,

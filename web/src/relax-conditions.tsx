@@ -87,12 +87,10 @@ function RemovalChoice({
 
 function Rephrase({
   onRelax,
-  disabled,
   editOmissions,
   children,
 }: {
   onRelax?: (edited?: string) => void;
-  disabled?: boolean;
   editOmissions?: string[];
   children: ReactNode;
 }) {
@@ -107,7 +105,6 @@ function Rephrase({
       <button
         className="pill"
         type="button"
-        disabled={disabled}
         onClick={() => {
           onRelax();
         }}
@@ -120,11 +117,9 @@ function Rephrase({
 
 function RemoveQuotes({
   question,
-  disabled,
   onRelax,
 }: {
   question?: string;
-  disabled?: boolean;
   onRelax?: (edited?: string) => void;
 }) {
   const m = useMessages();
@@ -133,7 +128,6 @@ function RemoveQuotes({
     <button
       className="pill"
       type="button"
-      disabled={disabled}
       onClick={() => {
         onRelax(question);
       }}
@@ -170,12 +164,10 @@ export function RelaxConditions({
   const showHint = !empty || sections.uncertainEmpty;
   const topicOnly = topic && topicOnlyOffer && onEdit;
   const unquote = (
-    <RemoveQuotes question={unquotedQuestion} {...{ disabled, onRelax }} />
+    <RemoveQuotes question={unquotedQuestion} onRelax={onRelax} />
   );
   if (!choices.length && !topicOnly)
-    return (
-      <Rephrase {...{ onRelax, disabled, editOmissions }}>{unquote}</Rephrase>
-    );
+    return <Rephrase {...{ onRelax, editOmissions }}>{unquote}</Rephrase>;
   return (
     <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>
       {showHint && <p>{m.relaxHint}</p>}

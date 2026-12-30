@@ -115,15 +115,23 @@ type FormProps = {
   form: RefObject<HTMLFormElement | null>;
   label: string;
   disabled: boolean;
+  filterWait: number;
   apply: (edit: ConditionEdit, reject: Reject) => Promise<void>;
   close: () => void;
 };
+
+/** A refusal of one filter holds back every other change as well. */
+export function FilterWait({ left }: { left: number }) {
+  const m = useMessages();
+  return left > 0 && <p className="retry-countdown">{m.filterWait(left)}</p>;
+}
 
 function EditorForm({
   id,
   form,
   label,
   disabled,
+  filterWait,
   apply,
   close,
   draft,
@@ -154,7 +162,7 @@ function EditorForm({
       alert.current?.focus();
   }, [error, form]);
 
-  const blocked = disabled || left > 0;
+  const blocked = disabled || left > 0 || filterWait > 0;
   const canSubmit = !blocked && !sending && !!draft;
   function change(event: ChangeEvent) {
     if (
@@ -182,7 +190,7 @@ function EditorForm({
   }
 
   function retryButton() {
-    if (!error?.until) return null;
+    if (!error?.until) return <FilterWait left={filterWait} />;
     return (
       <>
         <RetryCountdown left={left} />

@@ -691,7 +691,16 @@ for (const { name, context } of invalidContexts)
     await ask(page);
     await expect(activeAlert(page)).toContainText("請開始新搜尋");
     await expect(page.locator(".result-card")).toHaveCount(0);
-    await expect(
-      page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeDisabled();
+    // The next question opens a new search and doesn't continue this one.
+    const opening = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" && request.url().endsWith("/api/session"),
+    );
+    const turn = page.waitForRequest("**/api/turn");
+    await submitWithEnter(page, "土壤資料");
+    await opening;
+    expect((await turn).postDataJSON()).toMatchObject({
+      query: "土壤資料",
+      version: 0,
+    });
   });

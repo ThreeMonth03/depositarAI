@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { CopyText } from "./copy-text";
-import { getSiteAddress, localize, useMessages } from "./locale";
+import { getMessages, getSiteAddress, localize, useMessages } from "./locale";
 import { besideSearch, OutsideLink } from "./new-tab";
 import type { SearchSession } from "./search/session";
 import type { useSearchFocus } from "./search-focus";
@@ -28,20 +28,47 @@ function BusyCatalogLink({ search }: { search: SearchSession }) {
   );
 }
 
+function noticeText({ notice, checkingReply, canKeepText }: SearchSession) {
+  const m = getMessages();
+  if (checkingReply) return m.reconnectHint;
+  if (!notice) return "";
+  const text = localize(notice.message, m);
+  return notice.reset?.lookup && canKeepText
+    ? `${text} ${m.lookUpFirst}`
+    : text;
+}
+
+/** What the page says about a question that the visitor sent too early. The
+ * notice about the access has its own words for it.
+ */
+function unsentText(search: SearchSession) {
+  const m = getMessages();
+  const { pressed, notice, sending, trace, access } = search;
+  if (!pressed || pressed.goesOut) return "";
+  if (access.verification || access.status === "verify") return "";
+  if (trace.isWithdrawing) return `${m.traceDeleting} ${m.accessNotSent}`;
+  if (sending === "withdraw")
+    return `${m.traceWithdrawalUnconfirmed} ${m.accessNotSent}`;
+  return notice || sending === "now" ? m.accessNotSent : "";
+}
+
 export function SearchNotice(props: NoticeProps) {
   const m = useMessages();
-  const { notice, deletionWarning, checkingReply } = props.search;
-  const message = checkingReply
-    ? m.reconnectHint
-    : notice && localize(notice.message, m);
-  const text = [deletionWarning && m.resetUnconfirmed, message]
+  const { search } = props;
+  const { line } = props.focus;
+  const { notice, deletionWarning, sending } = search;
+  const warning = deletionWarning ? m.resetUnconfirmed : "";
+  const text = [warning, noticeText(search), unsentText(search)]
     .filter(Boolean)
     .join(" ");
-  const tone = notice?.tone ?? "error";
+  const isError = !!warning || sending === "withdraw";
+  const tone = notice?.tone ?? (isError ? "error" : "info");
   return (
     <div className={text ? `state-notice ${tone}` : "sr-only"}>
-      <p role="alert">{text}</p>
-      <BusyCatalogLink search={props.search} />
+      <p role="alert" ref={line} tabIndex={-1}>
+        {text}
+      </p>
+      <BusyCatalogLink search={search} />
       {notice && (
         <NoticeActions {...props} notice={notice} key={notice.retry?.until} />
       )}
@@ -70,7 +97,7 @@ function ResetActions({ search, focus, resetButton }: NoticeProps) {
       {search.notice?.reset?.lookup && (
         <button
           className="pill"
-          onClick={() => void search.checkReply()}
+          onClick={search.checkReply}
           disabled={search.checkingReply}
         >
           {m.checkReply}
@@ -105,7 +132,7 @@ function NoticeActions(
             className="pill"
             ref={retry}
             onClick={search.retry}
-            disabled={search.disabled || waiting}
+            disabled={search.sending !== "now" || waiting}
           >
             {m.retrySearch}
           </button>

@@ -56,6 +56,10 @@
   margin-block-start: 0;
 }
 
+.home .viewport > .state-notice {
+  margin-block-end: var(--space-4);
+}
+
 .has-conversation .composer-area {
   /* Keep the input visible when a reply replaces progress and folds old results. */
   position: sticky;

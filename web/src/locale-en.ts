@@ -15,13 +15,16 @@ import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
 const restoreSearch = "Go back to this search";
 const undoChange = "Undo";
 const retrySearch = "Try this search again";
+const checkReply = "Check for results";
+const restartKeepQuestion = "Start a new search and keep your question";
 
-function retryHint(value: number) {
+function duration(value: number) {
   const divisor = value < 60 ? 1 : value < 3600 ? 60 : 3600;
   const unit = divisor === 3600 ? "hour" : divisor === 60 ? "minute" : "second";
-  const duration = inUnit("en", Math.ceil(value / divisor), unit);
-  return ` Try again in about ${duration}.`;
+  return inUnit("en", Math.ceil(value / divisor), unit);
 }
+
+const retryHint = (value: number) => ` Try again in about ${duration(value)}.`;
 
 function noticePeriod(value: string) {
   const [start, end = start] = value.split(" ");
@@ -266,7 +269,8 @@ const en = (site: string, siteTitle: string): Messages => ({
     "We couldn’t confirm that sharing stopped. Try again before searching.",
   turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,
   stoppedSent: "Stopped waiting. Your question may have reached the server.",
-  checkReply: "Check for results",
+  checkReply,
+  lookUpFirst: `Choose “${checkReply}” or “${restartKeepQuestion}”.`,
   stoppedUnsent: "Stopped waiting.",
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
@@ -460,7 +464,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "These numbers work in Taiwan. If you’re somewhere else, please call your local emergency number.",
   helpNote:
     "If you or someone close to you needs to talk, you can call these numbers in Taiwan: 1925 (day and night, free), 1995 Lifeline or 1980 Teacher Chang. In immediate danger, call 119.",
-  restartKeepQuestion: "Start a new search and keep your question",
+  restartKeepQuestion,
   retrySearch,
   turnNewReply: "A new reply is available.",
   askAgent: "Or ask:",
@@ -523,6 +527,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   progressKeepQuestion: "You can stop waiting and keep your question.",
   retryLater: (delay) =>
     `Choose “${retrySearch}” in about ${inUnit("en", delay, "second")}.`,
+  filterWait: (seconds) =>
+    `You can change filters again in about ${duration(seconds)}.`,
   retryNow: `You can now choose “${retrySearch}”.`,
   feedbackRetry: "We couldn’t send your feedback. Please try again.",
   feedbackHelpful: "Helpful",

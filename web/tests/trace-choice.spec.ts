@@ -453,9 +453,9 @@ test("a late withdrawal cannot unlock a newer withdrawal", async ({ page }) => {
     pending[0]();
     await processed();
     await expect(page.locator(".trace-withdraw")).toBeDisabled();
-    await expect(page.getByRole("textbox")).toBeDisabled();
-    pending[1]();
     await expect(page.getByRole("textbox")).toBeEnabled();
+    pending[1]();
+    await expect(page.locator(".trace-withdraw")).toHaveCount(0);
     expect(api.turns).toHaveLength(2);
   } finally {
     pending.forEach((release) => {
@@ -474,9 +474,7 @@ test("failed withdrawal pauses new turns until a successful retry", async ({
   await expect(page.locator(".trace-error")).toContainText(
     "無法確認是否已撤回",
   );
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   await expect(page.locator(".trace-state")).not.toContainText("已刪除");
   api.failWithdraw = false;
   await page.getByRole("button", { name: "重試撤回" }).click();
@@ -535,7 +533,7 @@ test("failed reset keeps withdrawal access without claiming deletion", async ({
   api.failWithdraw = true;
   await page.getByRole("button", { name: "重試撤回" }).click();
   await expect(page.locator(".trace-error")).toContainText("後再搜尋");
-  await expect(page.getByRole("textbox")).toBeDisabled();
+  await expect(page.getByRole("textbox")).toBeEnabled();
   api.failWithdraw = false;
   // A new search still goes on without waiting for the earlier one.
   await newSearch(page).click();
@@ -566,7 +564,7 @@ for (const deleted of [false, true])
     await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
     await expect(
       page.locator(deleted ? ".trace-state" : ".trace-error"),
-    ).toContainText(deleted ? "紀錄已刪除" : "無法確認是否已撤回");
+    ).toContainText(deleted ? "紀錄已刪除" : "無法確認是否已停止記錄或刪除");
     api.sessionLost = true;
     await newSearch(page).click();
     await expect(page.locator(".message")).toHaveCount(0);

@@ -13,6 +13,7 @@ import type {
 } from "./condition-editor";
 import {
   catalogField,
+  FilterWait,
   focusPendingFilter,
   nameOf,
   Picker,
@@ -83,6 +84,7 @@ function FilterToken({
   open,
   panelId,
   disabled,
+  locked,
   onOpen,
   onRemove,
 }: {
@@ -90,6 +92,8 @@ function FilterToken({
   open?: boolean;
   panelId?: string;
   disabled?: boolean;
+  /** Opening the panel sends nothing, so it has its own rule. */
+  locked?: boolean;
   onOpen?: (button: HTMLButtonElement) => void;
   onRemove?: () => void;
 }) {
@@ -109,7 +113,7 @@ function FilterToken({
           aria-label={m.modifyCondition(label())}
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
-          disabled={disabled}
+          disabled={locked}
           onClick={(event) => {
             onOpen(event.currentTarget);
           }}
@@ -140,9 +144,14 @@ function FilterToken({
 }
 
 type Editing = Omit<ToolProps, "facets"> & {
+  filterWait: number;
   removedBox?: string;
   onEdit: SubmitEdit;
 };
+
+/** After a refused filter, a visitor can still prepare the next one. */
+const isLocked = (editing?: Editing) =>
+  !!editing?.disabled && !editing.filterWait;
 
 type ToolbarProps = {
   editing?: Editing;
@@ -184,6 +193,7 @@ function FilterTokens({
           open={!!chip.id && openGroup === chip.group}
           panelId={panelId}
           disabled={editing?.disabled}
+          locked={isLocked(editing)}
           onOpen={
             isEditable(chip)
               ? (button) => {
@@ -221,7 +231,7 @@ export function ConditionToolbar(props: ToolbarProps) {
   const moreId = useId();
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const openGroup = panel?.info === undefined ? panel?.group : undefined;
-  const disabled = !!editing?.disabled;
+  const disabled = isLocked(editing);
 
   useEffect(() => {
     if (!panel) return;
@@ -390,6 +400,7 @@ export function ConditionToolbar(props: ToolbarProps) {
           form,
           label: nameOf(panel.group, m),
           disabled,
+          filterWait: editing.filterWait,
           apply,
           close,
         }}
@@ -475,6 +486,7 @@ export function ConditionToolbar(props: ToolbarProps) {
         {editing ? filterButtons() : panels.map(({ name }) => infoButton(name))}
       </div>
       {openPanel()}
+      {!openGroup && editing && <FilterWait left={editing.filterWait} />}
       {jumpButton()}
     </div>
   );

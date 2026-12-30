@@ -208,7 +208,7 @@ for (const initial of ["", " ", "水".repeat(513), "河川"])
     expect(calls).toEqual([]);
   });
 
-test("a failed check announces the unsent question and retries once", async ({
+test("a failed check announces the unsent question, and the next one sends nothing", async ({
   page,
 }) => {
   const gate = Promise.withResolvers<void>();
@@ -236,6 +236,10 @@ test("a failed check announces the unsent question and retries once", async ({
   gate.resolve();
   await expect(activeAlert(page)).toContainText("Your question wasn’t sent.");
   await page.getByRole("button", { name: "Check again" }).click();
+  await composerReady(page);
+  await expect(input).toHaveValue("Rivers");
+  expect(turns).toEqual([]);
+  await input.press("Enter");
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
   expect(turns).toEqual(["Rivers"]);
 });
@@ -350,9 +354,7 @@ test("a lost search session requires reset without offering a login route in pri
   await expect(
     page.getByRole("link", { name: "免費登入", exact: true }),
   ).toHaveCount(0);
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   await newSearch(page).click();
   await composerReady(page);
 });
@@ -396,7 +398,6 @@ test("access failure keeps a draft until the visitor checks again", async ({
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   const submit = page.getByRole("button", { name: "送出搜尋" });
   await input.fill("河川水質");
-  await expect(submit).toBeDisabled();
   expect(checks).toBe(1);
   await page.getByRole("button", { name: "重新確認" }).click();
   await expect(submit).toBeEnabled();
@@ -426,7 +427,7 @@ test("maintenance on access offers a manual recheck before enabling search", asy
     await paletteColor(page, "--accent"),
   );
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
-  await expect(input).toBeDisabled();
+  await expect(input).toBeEnabled();
   expect(checks).toBe(1);
   await page.getByRole("button", { name: "重新確認" }).click();
   await composerReady(page);
@@ -664,9 +665,7 @@ test("an interrupted turn requires a new search before another model request", a
   await expect(activeAlert(page)).toContainText(
     "搜尋已到期或狀態不同步，請開始新搜尋。",
   );
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   expect(turns).toBe(1);
   await newSearch(page).click();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();

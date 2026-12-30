@@ -77,7 +77,7 @@ export function useRunningRequest() {
   return {
     runningRequest,
     isRunning: !!runningRequest,
-    drafting: runningRequest?.operation.kind === "turn",
+    isTurn: runningRequest?.operation.kind === "turn",
     current: () => owner.current?.operation,
     begin,
     owns,

@@ -125,7 +125,7 @@ test("first access verifies in the same tab and accepts the first search", async
   expect(context.pages()).toEqual([page]);
 });
 
-test("verification keeps the question and the draft while the box is locked", async ({
+test("verification keeps the question and the draft while sending waits", async ({
   page,
 }) => {
   const gate = Promise.withResolvers<void>();
@@ -145,7 +145,7 @@ test("verification keeps the question and the draft while the box is locked", as
   await submit(page, "A");
   await input(page).fill("B");
   gate.resolve();
-  await expect(page.locator(".switch-question")).toBeDisabled();
+  await expect(page.locator(".switch-question")).toBeEnabled();
   await expect(input(page)).toHaveValue("B");
   await retryButton(page).click();
   await expect(page).toHaveURL(/\/verify$/);
@@ -343,7 +343,7 @@ test("a second challenge offers same-tab verification and the automatic cooldown
   await page.goto("/");
   const retry = retryButton(page);
   await expect(retry).toBeVisible();
-  await expect(input(page)).toBeDisabled();
+  await expect(input(page)).toBeEnabled();
   await expect(activeAlert(page)).toContainText(
     "無法完成瀏覽器驗證。請確認瀏覽器允許 cookie 與 JavaScript，再重新驗證。",
   );

@@ -38,6 +38,7 @@ type ConditionEditor = {
   state: SearchState;
   tools: EditorOptions;
   disabled: boolean;
+  filterWait: number;
   notice?: ReactNode;
   onEdit: SubmitEdit;
 };

@@ -191,6 +191,7 @@ function headingLabel(source: SearchMessage, m: Messages) {
 }
 
 type Actions = {
+  /** No change of the filters can be sent now. */
   disabled: boolean;
   fillQuery: (text: string, exact?: boolean, phrase?: string) => void;
   searchInstead: (text: string) => Promise<boolean>;
@@ -199,16 +200,14 @@ type Actions = {
 
 function EditQuestion({
   question,
-  disabled,
   fillQuery,
-}: Pick<Actions, "disabled" | "fillQuery"> & { question: string }) {
+}: Pick<Actions, "fillQuery"> & { question: string }) {
   const m = useMessages();
   return (
     <button
       type="button"
       className="pill"
       aria-label={m.editThisQuestion}
-      disabled={disabled}
       onClick={() => {
         fillQuery(question);
       }}
@@ -252,7 +251,6 @@ function ReplyActions({
             <button
               type="button"
               className="primary-action"
-              disabled={disabled}
               onClick={() => {
                 fillQuery(previous.text);
               }}
@@ -372,6 +370,8 @@ function TurnBody({
 }
 
 type TranscriptProps = Actions & {
+  /** The seconds until the site takes a changed filter again. */
+  filterWait: number;
   literal?: boolean;
   operatorEmail?: string;
   turns: ReturnType<typeof selectTurns>;
@@ -408,6 +408,7 @@ export function Transcript({
   canExportSnapshot,
   expiring,
   disabled,
+  filterWait,
   fillQuery,
   searchInstead,
   searchAnyway,
@@ -471,6 +472,7 @@ export function Transcript({
                 tools,
                 removedBox: latestReply.removedBox,
                 disabled,
+                filterWait,
                 notice: conditionNotice,
                 onEdit: editCurrent,
               }
@@ -566,11 +568,7 @@ export function Transcript({
             current={current}
             editButton={
               source === turns.latestQuestion && (
-                <EditQuestion
-                  question={source.text}
-                  disabled={disabled}
-                  fillQuery={fillQuery}
-                />
+                <EditQuestion question={source.text} fillQuery={fillQuery} />
               )
             }
             earlier={earlier}

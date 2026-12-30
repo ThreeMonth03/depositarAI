@@ -14,6 +14,7 @@ import { followVisualViewport } from "./composer-viewport";
 import { isEnter } from "./enter-key";
 import { examplesFor, useMessages } from "./locale";
 import { MAX_QUERY_LENGTH, questionStatus } from "./search/question-texts";
+import { canPress } from "./search/sending";
 import type { SearchSession } from "./search/session";
 import { followUpPlaceholder, type selectTurns } from "./search/turn-views";
 import { siteFeaturesOf } from "./site-features";
@@ -41,7 +42,7 @@ function SearchComposer({
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const [text, showText] = useState<string>();
-  const { disabled, drafting, sendWhenReady, setSendWhenReady } = search;
+  const { sending, pressed, setPressed } = search;
   function setText(value: string) {
     showText(value);
     search.setFilled(!!value);
@@ -52,7 +53,8 @@ function SearchComposer({
   useImperativeHandle(control, () => ({
     focus: () => input.current?.focus(),
     setText(value) {
-      setSendWhenReady(undefined);
+      // A new search gets the question that starts it.
+      if (value !== pressed?.question) setPressed(undefined);
       setText(value);
     },
     getText: () => (text === undefined ? undefined : input.current?.value),
@@ -60,19 +62,35 @@ function SearchComposer({
   const value = text ?? "";
   const status = questionStatus(value);
   const tooLong = status === "tooLong";
-  const canSubmit = !disabled && status === "ready";
-  // Enter during the access check sends the question once the check is over.
-  function sendOrQueue(field: HTMLTextAreaElement) {
-    if (drafting !== "access") field.form?.requestSubmit();
-    else if (questionStatus(field.value) === "ready") {
-      // An input method can change the box without telling React.
-      setText(field.value);
-      setSendWhenReady(field.value);
-    }
-  }
+  const canSubmit = canPress(sending) && status === "ready";
+  const isDue =
+    pressed?.goesOut && sending === "now" && value === pressed.question;
   useEffect(() => {
-    if (sendWhenReady && !disabled) input.current?.form?.requestSubmit();
-  }, [sendWhenReady, disabled]);
+    if (isDue) input.current?.form?.requestSubmit();
+  }, [isDue]);
+
+  function submit(field: HTMLTextAreaElement) {
+    // Let the answer take focus unless the visitor returns to type.
+    field.blur();
+    const visible = field.value;
+    const isOther = pressed?.goesOut && visible !== pressed.question;
+    setPressed(undefined);
+    if (questionStatus(visible) !== "ready" || isOther) {
+      setText(visible);
+      field.focus();
+      return;
+    }
+    setText("");
+    void search.submit(visible);
+  }
+
+  function press(field: HTMLTextAreaElement) {
+    if (sending === "running" || questionStatus(field.value) !== "ready")
+      return;
+    // An input method can change the box without telling React.
+    setText(field.value);
+    search.press(field.value);
+  }
   return (
     <>
       {tooLong && (
@@ -97,22 +115,9 @@ function SearchComposer({
         onSubmit={(event) => {
           event.preventDefault();
           const field = input.current;
-          if (disabled || !field) return;
-          // Let the answer take focus unless the visitor returns to type.
-          field.blur();
-          const visible = field.value;
-          if (
-            questionStatus(visible) !== "ready" ||
-            (sendWhenReady && visible !== sendWhenReady)
-          ) {
-            setSendWhenReady(undefined);
-            setText(visible);
-            field.focus();
-            return;
-          }
-          setText("");
-          setSendWhenReady(undefined);
-          void search.submit(visible);
+          if (!field) return;
+          if (sending !== "now") press(field);
+          else if (search.canSubmit()) submit(field);
         }}
       >
         <TextareaAutosize
@@ -124,13 +129,13 @@ function SearchComposer({
           value={value}
           onCompositionStart={() => {
             composing.current = true;
-            setSendWhenReady(undefined);
+            setPressed(undefined);
           }}
           onCompositionEnd={endComposition}
           onBlur={endComposition}
           onChange={(event) => {
             setText(event.currentTarget.value);
-            setSendWhenReady(undefined);
+            setPressed(undefined);
           }}
           onKeyDown={(event) => {
             // Safari can omit compositionend after a dead key. The first
@@ -141,13 +146,12 @@ function SearchComposer({
             if (event.ctrlKey || event.altKey || event.metaKey) return;
             event.preventDefault();
             if (event.repeat || wasComposing) return;
-            sendOrQueue(event.currentTarget);
+            event.currentTarget.form?.requestSubmit();
           }}
           aria-label={label ?? m.composerInput}
           aria-invalid={tooLong || undefined}
           aria-describedby={tooLong ? "query-length-error" : undefined}
           placeholder={placeholder}
-          disabled={disabled && !drafting}
         />
         <button
           type="submit"
@@ -196,12 +200,13 @@ export function SearchBox({
 }) {
   const m = useMessages();
   const titleOf = useAgentTitle();
-  const { access, agent, setAgent, alternate, disabled, drafting } = search;
+  const { access, agent, setAgent, alternate } = search;
   const agents = access.info?.agents;
   const asked = agents?.find(({ name }) => name === agent);
   const { examples, label } = words;
+  const isRunning = search.sending === "running";
   function prompt() {
-    if (drafting === "turn") return "";
+    if (isRunning) return "";
     if (label) return label;
     if (asked) return m.agentPlaceholder(titleOf(asked.title));
     return words.placeholder;
@@ -215,11 +220,10 @@ export function SearchBox({
   return (
     <>
       <div ref={area} className="composer-area">
-        {alternate && !drafting && (
+        {alternate && !isRunning && (
           <button
             type="button"
             className="pill switch-question"
-            disabled={disabled}
             onClick={() => {
               fillQuery(search.swap());
             }}
@@ -238,7 +242,7 @@ export function SearchBox({
           <AgentChoice
             agents={agents}
             chosen={agent}
-            disabled={disabled}
+            disabled={isRunning}
             onChoose={(name) => {
               setAgent(name);
               composer.current?.focus();
@@ -253,7 +257,6 @@ export function SearchBox({
               key={example}
               type="button"
               className="pill"
-              disabled={disabled && drafting !== "access"}
               aria-label={m.fillExample(example)}
               onClick={() => {
                 setAgent(undefined);

@@ -13,7 +13,7 @@ import {
   pauseClock,
   privateAccess,
 } from "./access-fixture";
-import { composerReady, newSearch, submit } from "./ask";
+import { composerReady, expectDecision, newSearch, submit } from "./ask";
 import { sendAccess, serveAccess } from "./fixture-replies";
 import { reconnect, sendLostAnswer } from "./late-reply";
 
@@ -655,9 +655,7 @@ test("a stale reply is a protocol error and never restores the old session", asy
   // The failed turn adds its question only; no assistant reply is committed.
   await expect(page.locator(".message")).toHaveCount(5);
   await expect(page.locator(".message.assistant")).toHaveCount(2);
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
+  await expectDecision(page);
   await expect(question).toContainText("「最近」指多久？");
   await expect(question).toContainText("新條件尚未套用");
   await expect(page.locator(".results .conditions")).toContainText(
@@ -834,7 +832,7 @@ for (const cause of [
           : "本次搜尋已到期，請開始新搜尋。",
       ),
     ).toBeVisible({ timeout: 17_000 });
-    await expect(input).toBeDisabled();
+    await expect(input).toBeEnabled();
     await expect(page.locator(".message")).toHaveCount(3);
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     expect(sessions).toBe(1);
@@ -967,7 +965,7 @@ for (const failure of [
       await expect(activeAlert(page)).toContainText(
         "搜尋已到期或狀態不同步，請開始新搜尋。",
       );
-      await expect(input).toBeDisabled();
+      await expectDecision(page);
       await expect(page.locator(".result-card:visible")).toHaveCount(1);
     } else if (expired) {
       await expect(page.locator(".message").last()).toContainText(

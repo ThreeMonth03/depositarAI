@@ -4,21 +4,30 @@ import type { SiteNotice } from "./api/endpoints";
 import { useClipped } from "./clipped";
 import { Caret } from "./foldout-label";
 import { localize, useLocale, useMessages } from "./locale";
+import type { Messages } from "./locale-zh-tw";
 import type { SearchSession } from "./search/session";
 import { BusyNotice } from "./search-progress";
+
+/** What happens to a question that the visitor sent too early. */
+function pressedLines(pressed: SearchSession["pressed"], m: Messages) {
+  const unsent = pressed && " " + m.accessNotSent;
+  const outcome = pressed?.goesOut ? " " + m.accessWillSend : unsent;
+  return { unsent, outcome };
+}
 
 /** What the page says about the check before a visitor can search. */
 export function SearchAccess({
   search,
 }: {
-  search: Pick<SearchSession, "access" | "sendWhenReady" | "setSendWhenReady">;
+  search: Pick<SearchSession, "access" | "pressed" | "setPressed">;
 }) {
   const messages = useMessages();
-  const { access, sendWhenReady, setSendWhenReady } = search;
+  const { access, pressed, setPressed } = search;
   const { status, stop, verification } = access;
   const phase = verification?.phase;
+  const { unsent, outcome } = pressedLines(pressed, messages);
   if (status === "checking") {
-    const checking = sendWhenReady
+    const checking = pressed?.goesOut
       ? messages.accessWillSend
       : messages.accessChecking;
     return (
@@ -26,7 +35,7 @@ export function SearchAccess({
         {stop ? (
           <BusyNotice
             stop={() => {
-              setSendWhenReady(undefined);
+              setPressed(undefined);
               stop();
             }}
           />
@@ -46,7 +55,7 @@ export function SearchAccess({
           {status === "maintenance"
             ? localize(access.maintenance, messages)
             : messages.accessUnavailable}
-          {sendWhenReady && " " + messages.accessNotSent}
+          {unsent}
         </span>
         <button className="pill" onClick={access.recheck}>
           {messages.accessRecheck}
@@ -57,12 +66,16 @@ export function SearchAccess({
     return (
       <p className="access-status" role="status">
         {messages.verifying}
+        {outcome}
       </p>
     );
   if (phase === "storage-unavailable")
     return (
       <div className="state-notice error access-unavailable" role="alert">
-        <span>{messages.verificationDraftUnavailable}</span>
+        <span>
+          {messages.verificationDraftUnavailable}
+          {unsent}
+        </span>
         <button className="pill" onClick={access.confirmVerification}>
           {messages.verificationContinue}
         </button>
@@ -79,6 +92,7 @@ export function SearchAccess({
           {verification?.interrupted
             ? messages.verificationInterrupted
             : messages.verificationFailed}
+          {outcome}
         </span>
         <button className="pill" onClick={access.retryVerification}>
           {messages.verificationRetry}

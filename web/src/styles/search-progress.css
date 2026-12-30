@@ -3,7 +3,10 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface);
-  /* Keep the progress controls above the empty composer after submission. */
+}
+
+/* Keep the progress controls and a notice above the search box. */
+:is(.search-progress, .state-notice) {
   scroll-margin-block-end: calc(
     var(--conversation-inset) + var(--target) + 2 * var(--space-2) + 2px +
       var(--space-3)

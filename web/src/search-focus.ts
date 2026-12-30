@@ -43,9 +43,11 @@ export function useSearchFocus(
   replied: boolean,
 ) {
   const { draft, epoch, isRunning: running, alternate, swap } = search;
+  const { pressed, sending } = search;
   const pending = useRef(false);
   const retry = useRef<HTMLButtonElement>(null);
   const restart = useRef<HTMLButtonElement>(null);
+  const line = useRef<HTMLParagraphElement>(null);
   const afterReset = useRef(false);
   const stopped = useRef(false);
   const editing = useRef(false);
@@ -62,6 +64,12 @@ export function useSearchFocus(
     afterReset.current = false;
     composer.current?.focus();
   }, [composer, epoch]);
+
+  useLayoutEffect(() => {
+    if (!pressed || pressed.goesOut) return;
+    if (sending === "choose") line.current?.focus({ preventScroll: true });
+    line.current?.parentElement?.scrollIntoView({ block: "nearest" });
+  }, [pressed, sending]);
 
   function focusAfterFailure(wasEditing: boolean) {
     const fallback = wasEditing
@@ -119,6 +127,7 @@ export function useSearchFocus(
   return {
     retry,
     restart,
+    line,
     expectReset() {
       afterReset.current = true;
     },

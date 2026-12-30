@@ -18,6 +18,7 @@ import {
   ask,
   askForError,
   composerReady,
+  expectDecision,
   newSearch,
   submit,
   submitWithEnter,
@@ -119,10 +120,10 @@ test("invalid successful session replies never allocate a turn or arm an invalid
     changed = invalid;
     calls.length = 0;
     await submit(page, "河川水質");
-    await expect(activeAlert(page)).toContainText("請開始新搜尋");
+    await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeDisabled();
+    ).toBeEnabled();
     expect(calls).toEqual(["POST /api/session"]);
     await newSearch(page).click();
   }
@@ -281,9 +282,7 @@ test("malformed successful turns keep prior results and require an explicit new 
     await submit(page, "河川水質");
     await expect(activeAlert(page)).toContainText("請開始新搜尋");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    await expect(
-      page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeDisabled();
+    await expectDecision(page);
     expect(turns).toHaveLength(2);
     expect(sessions).toBe(1);
     await newSearch(page).click();
@@ -341,7 +340,7 @@ for (const end of ["the website", "the timer"] as const)
       await expect(retry).toBeVisible();
       await input.fill("宜蘭的空氣品質");
       await retry.click();
-      await expect(input).toBeDisabled();
+      await expect(activeAlert(page)).toContainText("請開始新搜尋");
       await page
         .getByRole("button", { name: "開始新搜尋並保留問題", exact: true })
         .click();

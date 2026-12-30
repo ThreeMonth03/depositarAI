@@ -746,9 +746,7 @@ test("expired session demands a new search, never silently loses conditions", as
   await submit(page, "氣候");
   await expect(page.locator(".search-progress")).toHaveCount(0);
   await expect(activeAlert(page)).toContainText("請開始新搜尋");
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   await newSearch(page).click();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
