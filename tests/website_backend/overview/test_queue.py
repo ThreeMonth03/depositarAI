@@ -3,13 +3,14 @@
 import asyncio
 import unittest
 from contextlib import asynccontextmanager
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import FairQueue
 from depositarai.http_server.app_events import OverviewEvent
+from depositarai.website_backend import overview
 from depositarai.website_backend import upstream as private
 from depositarai.website_backend.sessions import Session, SessionError
 from depositarai.website_backend.upstream import Upstream, UpstreamError
@@ -142,6 +143,37 @@ class BusyOverviewTests(PendingOverviewFixture):
         done = await self.summarize(session, upstream, line)
         self.assertEqual(200, done.status_code)
         self.assertIsNone(session.overview)
+
+    async def test_the_record_of_a_summary_has_its_time_with_the_wait(self):
+        session = self.pending(
+            OverviewRequest(
+                query="找氣候資料",
+                catalog_manifest_sha256="b" * 64,
+                dataset_ids=IDS[:2],
+            )
+        )
+        state = {"request_id": "r", "owner": None, "access": Mock()}
+        request = Mock(
+            headers={"authorization": "Bearer " + "a" * 43},
+            scope={"state": state},
+        )
+        line, events, clock = FairQueue(1), Mock(), 10
+        overviews = overview.Overviews(
+            OverviewUpstream(None), line, Mock(), Mock(), events
+        )
+        store = Mock(read=AsyncMock(return_value=session))
+        payload = overview.UserOverview(version=1)
+        with patch.object(overview, "monotonic", lambda: clock):
+            async with line.claim("other"):
+                asked = asyncio.create_task(
+                    overviews.summarize(request, session, payload, store)
+                )
+                await asyncio.sleep(0)
+                clock += 1.25
+            await asked
+        (event,) = events.submit.call_args.args
+        self.assertEqual("shown", event.outcome)
+        self.assertEqual(1250, event.fields(False)["duration_ms"])
 
     async def test_overviews_alternate_between_source_networks(self):
         def pending():

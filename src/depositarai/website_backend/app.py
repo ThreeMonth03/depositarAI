@@ -28,6 +28,7 @@ from depositarai.http_server.application import (
     application,
     route_classes,
 )
+from depositarai.http_server.request_audit import mark_refusal
 from depositarai.http_server.views import APIView
 from depositarai.trace.contract import CaptureChoice
 from depositarai.trace.limits import TraceLimits
@@ -135,6 +136,8 @@ class WebsiteView(APIView):
 
     def handle_exception(self, exc: Exception):
         if isinstance(exc, SessionError):
+            # A question that stops this early has no other record.
+            mark_refusal(exc.code)
             return problem(exc.status, exc.code)
         if isinstance(exc, ValidationError):
             return problem(422, "invalid_request")

@@ -143,6 +143,40 @@ class ProductDashboardTests(unittest.TestCase):
             counts=True,
         )
 
+    def test_a_new_entry_pod_counts_from_its_zero(self):
+        series = [
+            ("defense_requests_count", f'pod="{pod}",defense="{name}"', values)
+            for name in ("quota_network", "quota_global")
+            for pod, values in (("old", "7x58"), ("new", "_x58 0 4x1"))
+        ]
+        self.check_queries(
+            series, [(12, 0, [("{}", 4)]), (12, 1, [("{}", 4)])], counts=True
+        )
+
+    def test_the_first_search_counts_in_the_times(self):
+        series = [
+            (f"{name}_bucket", f'le="{bound}"', values)
+            for name in (
+                "turn_duration_seconds",
+                "planner_queue_ms",
+                "planner_service_ms",
+            )
+            for bound, values in (
+                ("1", "_x59 0"),
+                ("2", "_x59 1"),
+                ("+Inf", "_x59 1"),
+            )
+        ]
+        self.check_queries(
+            series,
+            [
+                (6, 0, [("{}", 1.5)]),
+                (6, 1, [("{}", 1.95)]),
+                (9, 0, [("{}", 1.95)]),
+                (9, 1, [("{}", 1.95)]),
+            ],
+        )
+
     def test_quality_shares_exclude_old_and_unmeasured_samples(self):
         series = [
             ("turns_total", 'quality="results"', "0+10x60"),

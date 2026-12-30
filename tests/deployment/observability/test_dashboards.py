@@ -97,6 +97,30 @@ class DashboardTests(RenderedChart):
                 self.assertIn(f"unless {selector} offset 1h", expr)
         self.assertEqual(len({t["refId"] for t in panel["targets"]}), 4)
 
+    def test_each_panel_counts_a_first_value_or_says_that_it_does_not(self):
+        for file in ("product.json", "country.json", "defenses.json"):
+            for panel in json.loads(self.files[file])["panels"]:
+                for target in panel["targets"]:
+                    with self.subTest(file, panel=panel["title"]):
+                        self.check_first_values(panel, target["expr"])
+
+    def check_first_values(self, panel, expr):
+        for selector, window in re.findall(
+            r"(?:rate|increase)\((depositar_[^\[]+)\[([^\]]+)\]\)", expr
+        ):
+            # These totals begin at 0.
+            if selector.startswith("depositar_defense_requests_count"):
+                continue
+            first = (
+                f"(first_over_time({selector}[{window}]) "
+                f"unless {selector} offset {window} "
+            )
+            if first not in expr:
+                self.assertIn(
+                    "The first turn of each kind is missing",
+                    panel.get("description", ""),
+                )
+
     def test_quality_shares_exclude_old_samples_and_unmeasured_searches(self):
         panels = json.loads(self.files["product.json"])["panels"]
         panel = next(p for p in panels if p["id"] == 4)

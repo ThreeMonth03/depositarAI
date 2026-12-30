@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
+from time import monotonic
 
 from pydantic import Field
 from rest_framework.request import Request
@@ -199,6 +200,7 @@ class Overviews:
         payload: UserOverview,
         store: Sessions,
     ):
+        started = monotonic()
         event = OverviewEvent(
             request.scope["state"]["request_id"],
             store.event_session_id(session),
@@ -219,6 +221,7 @@ class Overviews:
             )
         finally:
             if self.events is not None:
+                event.duration_ms = round((monotonic() - started) * 1000, 3)
                 self.events.submit(event)
 
     async def queue(

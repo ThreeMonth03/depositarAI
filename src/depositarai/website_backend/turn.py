@@ -428,9 +428,6 @@ async def observe_website_turn(
             # Nobody can find such a character without being told.
             return problem(422, "invisible_characters")
         raise
-    except SessionError as error:
-        mark_refusal(error.code)
-        raise
     with observe_turn(
         events,
         request.scope["state"]["request_id"],

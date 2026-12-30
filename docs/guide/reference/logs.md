@@ -220,6 +220,7 @@ the requested form.
   the summary to the search by `session_id` and `turn_version`. Each retry
   has its own `request_id` and `outcome`: `busy`, `cancelled`, `unavailable`,
   `none` for an empty reply, or `shown` for sentences sent to the page.
+  `duration_ms` is the time of this request, with the wait for other summaries.
 - `sentence_counts` in that line gives the number of drafts by
   [reason](results.md#why-a-sentence-is-missing). It is `null` if the check
   didn't run or the API didn't send counts. An empty object means the
@@ -272,8 +273,9 @@ The code is in [app_events.py].
   for each `previous_action`.
 
 With the [monitoring chart], Loki stores these lines, and Grafana shows the counts.
-For turns, second plans and summaries, Grafana includes the first sample of
-a new series. Events lost before the first scrape cannot be recovered.
+Grafana includes the first sample of a new series, except in the shares of
+five minutes, as their descriptions say. Events lost before the first scrape
+cannot be recovered.
 
 ## Shared searches
 

@@ -341,6 +341,7 @@ class OverviewEvent:
     # The website requested an AI summary of the results.
     outcome: OverviewOutcome = "unavailable"
     sentence_counts: dict[str, int] | None = None
+    duration_ms: float = 0
 
     def fields(self, _keep_raw: bool):
         return {
@@ -350,6 +351,7 @@ class OverviewEvent:
             "turn_version": self.turn_version,
             "outcome": self.outcome,
             "sentence_counts": self.sentence_counts,
+            "duration_ms": self.duration_ms,
         }
 
 

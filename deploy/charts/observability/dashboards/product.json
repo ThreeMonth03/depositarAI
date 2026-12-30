@@ -95,6 +95,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Clarification and error rates",
+      "description": "Shares of all turns in five minutes. The first turn of each kind is missing after an update of the monitoring, or if the last one was more than a day ago.",
       "datasource": {
         "type": "prometheus",
         "uid": "observability-metrics"
@@ -172,7 +173,7 @@
           }
         }
       ],
-      "description": "Shares among searches with a measured relevant count. Earlier samples without a search kind are excluded."
+      "description": "Shares among searches with a measured relevant count. Earlier samples without a search kind are excluded. The first turn of each kind is missing after an update of the monitoring, or if the last one was more than a day ago."
     },
     {
       "id": 5,
@@ -214,7 +215,7 @@
           }
         }
       ],
-      "description": "Geo usage counts turns with an applied place. Follow-up counts text turns above the first committed version."
+      "description": "Geo usage counts turns with an applied place. Follow-up counts text turns above the first committed version. The first turn of each kind is missing after an update of the monitoring, or if the last one was more than a day ago."
     },
     {
       "id": 6,
@@ -240,7 +241,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(depositar_turn_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) ((increase(depositar_turn_duration_seconds_bucket[5m]) or 0 * first_over_time(depositar_turn_duration_seconds_bucket[5m])) + (first_over_time(depositar_turn_duration_seconds_bucket[5m]) unless depositar_turn_duration_seconds_bucket offset 5m or 0 * first_over_time(depositar_turn_duration_seconds_bucket[5m]))))",
           "legendFormat": "p50",
           "datasource": {
             "type": "prometheus",
@@ -249,7 +250,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(depositar_turn_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) ((increase(depositar_turn_duration_seconds_bucket[5m]) or 0 * first_over_time(depositar_turn_duration_seconds_bucket[5m])) + (first_over_time(depositar_turn_duration_seconds_bucket[5m]) unless depositar_turn_duration_seconds_bucket offset 5m or 0 * first_over_time(depositar_turn_duration_seconds_bucket[5m]))))",
           "legendFormat": "p95",
           "datasource": {
             "type": "prometheus",
@@ -347,7 +348,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(depositar_planner_queue_ms_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) ((increase(depositar_planner_queue_ms_bucket[5m]) or 0 * first_over_time(depositar_planner_queue_ms_bucket[5m])) + (first_over_time(depositar_planner_queue_ms_bucket[5m]) unless depositar_planner_queue_ms_bucket offset 5m or 0 * first_over_time(depositar_planner_queue_ms_bucket[5m]))))",
           "legendFormat": "Wait (p95)",
           "datasource": {
             "type": "prometheus",
@@ -356,7 +357,7 @@
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(depositar_planner_service_ms_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) ((increase(depositar_planner_service_ms_bucket[5m]) or 0 * first_over_time(depositar_planner_service_ms_bucket[5m])) + (first_over_time(depositar_planner_service_ms_bucket[5m]) unless depositar_planner_service_ms_bucket offset 5m or 0 * first_over_time(depositar_planner_service_ms_bucket[5m]))))",
           "legendFormat": "Work (p95)",
           "datasource": {
             "type": "prometheus",
