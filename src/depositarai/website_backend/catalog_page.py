@@ -15,7 +15,7 @@ from depositarai import site
 
 FILE = Path("/download/catalog.sqlite.gz")
 MISSING = """<p lang="zh-TW">更新時，下載可能會收到 404。
-請你保留手上的檔案，明天再試。</p>
+請保留現有的檔案，隔日再試。</p>
 <p lang="en">The download can return 404 during an update.
 Keep your copy and try again tomorrow.</p>"""
 QUERY = (
@@ -122,10 +122,11 @@ The answer is 2 datasets.</p>
 304 means unchanged, 200 means a new file.</p>
 <p>公開網站會計算每次下載請求，包含檢查檔案是否更新的請求。
 每個 IP 位址每分鐘 2 次，一次可多送 2 次，同時只能下載 1 份。
-每個 Pod 同時最多 4 份。</p>
+網站同時只提供少量下載，額滿時請稍後再試。</p>
 <p lang="en">On the public site, even a check for updates counts.
 Each IP address gets 2 requests per minute, with 2 extra at once.
-You can download 1 at a time per IP and 4 at a time per pod.</p>
+You can download 1 at a time per IP. The site allows only a few
+downloads at a time. If it is full, try again later.</p>
 {MISSING}
 </main>
 </body>

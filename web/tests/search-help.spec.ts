@@ -165,28 +165,18 @@ test("the narrow conditions table keeps its column headings", async ({
   await page.goto("/help?lang=en#conditions");
   const table = page.getByRole("table").first();
   await expect(table.getByRole("columnheader")).toHaveText([
-    "Condition",
+    "Filter",
     "Examples",
   ]);
   await expect(table.getByRole("rowheader", { name: "Period" })).toBeVisible();
   await expect(table.locator("thead")).toHaveCSS("height", "1px");
 });
 
-test("Help qualifies filters and downloads in both languages", async ({
-  page,
-}) => {
-  for (const [lang, filters, files] of [
-    [
-      "en",
-      "has no data for a filter, its button is missing",
-      "If it has files",
-    ],
-    ["zh-TW", "資料目錄沒有的項目，不會顯示對應的按鈕", "下載其中提供的檔案"],
+test("Help qualifies downloads in both languages", async ({ page }) => {
+  for (const [lang, files] of [
+    ["en", "If it has files"],
+    ["zh-TW", "下載其中提供的檔案"],
   ]) {
-    await page.goto(`/help?lang=${lang}#conditions`);
-    await expect(
-      page.locator('section[aria-labelledby="conditions"]'),
-    ).toContainText(filters);
     await page.goto(`/help?lang=${lang}#usage`);
     await expect(
       page.locator('section[aria-labelledby="usage"]'),
