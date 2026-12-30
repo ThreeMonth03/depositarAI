@@ -162,7 +162,7 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
         mentions = read_mentions(
             request.query,
             clock,
-            committed_year(state.time),
+            committed_year(state.time, request.query),
             publisher_names=publisher_names,
         )
         found = [

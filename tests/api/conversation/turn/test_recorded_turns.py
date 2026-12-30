@@ -68,7 +68,7 @@ def test_a_recorded_turn_commits_the_same_search(turn):
     mentions = read_mentions(
         turn["query"],
         NOW if turn.get("relative") else None,
-        committed_year(previous.time),
+        committed_year(previous.time, turn["query"]),
     )
     roles = turn.get("roles", {})
     offered = numbered(mentions)
