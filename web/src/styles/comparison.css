@@ -100,6 +100,18 @@
   border-top: 1px solid var(--line-strong);
 }
 
+/* In a short window, the buttons would leave the table no room. */
+@media (max-height: 30rem) {
+  .comparison {
+    overscroll-behavior: contain;
+  }
+
+  .comparison-scroll {
+    flex: none;
+    overscroll-behavior-block: auto;
+  }
+}
+
 @media (min-width: 32rem) {
   .comparison p {
     display: none;
