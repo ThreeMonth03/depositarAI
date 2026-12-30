@@ -29,6 +29,7 @@ from depositarai.api.shared.admission import (
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_slots import ModelSlots
+from depositarai.api.shared.stages import capture_stages
 from depositarai.catalog.query import normalize_query
 from tests.support.dataset_fixtures import (
     KEY,
@@ -332,6 +333,38 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.state.model_dump(), before)
         self.assertEqual(self.backend.calls, [])
         self.assertEqual(engine.plain_keys, set())
+
+    async def test_withdrawal_while_checking_a_plain_search_quote(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)
+            self.backend = RecallIndex(5)
+            engine = ConversationEngine(
+                settings(eligibility_root=path),
+                self.backend,
+                slots=FairQueue(waiting=0),
+            )
+            withdraw(path, [])
+
+            async def check(*args):
+                withdraw(path, [self.backend.rows[0]["dataset_id"]])
+                return []
+
+            with (
+                patch(
+                    "depositarai.api.conversation.execute.plain_search."
+                    "missing_phrases",
+                    check,
+                ),
+                capture_stages(True) as trace,
+            ):
+                async with engine.slots.claim("a" * 64):
+                    reply = await engine.turn(
+                        self.request("找「水質」資料"), "test", "b" * 64
+                    )
+        self.assertEqual("unavailable", reply.status)
+        self.assertIsNone(reply.search)
+        self.assertEqual(SearchState(), reply.state)
+        self.assertEqual("skipped", trace.status["Commit"])
 
     async def test_a_plain_search_leaves_withdrawn_datasets_out_at_recall(
         self,
