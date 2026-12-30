@@ -495,7 +495,9 @@ def _qualified(text: str):
         if len(county) != 5:
             continue
         if match["english"] and (child := _english_child(text, match.start())):
-            yield child, Anchor(match[0], (county,), child, match[0])
+            name, codes = _table_name(child)
+            known = codes if name == child else ()
+            yield child, _in_county(match[0], county, child, known)
         for hit in hits:
             if item := _beside(match, county, hit):
                 yield item
@@ -513,13 +515,20 @@ def _beside(parent: re.Match[str], county: str, hit: _Hit):
         word = child
     else:
         return None
-    scoped = tuple(sorted(c for c in codes if c.startswith(county)))
-    if scoped and kind != "linear":
-        feature = "" if kind == "town" else child
-        return word, Anchor(child, scoped, feature, parent[0])
-    if kind != "town":
-        return word, Anchor(parent[0], (county,), child, parent[0])
-    return None
+    if kind == "town":
+        towns = tuple(sorted(c for c in codes if c.startswith(county)))
+        return (word, Anchor(child, towns, "", parent[0])) if towns else None
+    known = () if kind == "linear" else codes
+    return word, _in_county(parent[0], county, child, known)
+
+
+def _in_county(
+    parent: str, county: str, feature: str, codes: tuple[str, ...]
+):
+    """Place a feature in its towns of the county, or in the whole county."""
+    if towns := tuple(sorted(c for c in codes if c.startswith(county))):
+        return Anchor(feature, towns, feature, parent)
+    return Anchor(parent, (county,), feature, parent)
 
 
 def _english_child(text: str, end: int):

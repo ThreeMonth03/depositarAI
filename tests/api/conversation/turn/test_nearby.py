@@ -194,6 +194,13 @@ def test_a_city_or_district_is_no_search_word(query, subject, area, copied):
         ),
         ("宜蘭縣中山公園附近的樹木", "樹木", "中山公園", "near:10002020"),
         (
+            "water quality near Sun Moon Lake in Nantou County",
+            "water quality",
+            "Sun Moon Lake",
+            "near:10008090",
+        ),
+        ("南投縣日月潭附近的水質", "水質", "日月潭", "near:10008090"),
+        (
             "trees near 中山公園 in Yilan County",
             "trees",
             "中山公園",
