@@ -165,16 +165,26 @@ class PublicModelTests(unittest.TestCase):
             ({"search": {"cards": cards}}, None),
             ({"reason": "catalog_metadata"}, IDS[0]),
             ({"quotes": [{"dataset_id": IDS[1]}]}, None),
+            # Without its dataset, nobody asks the search API about it.
             ({"reason": "catalog_metadata"}, None),
         ):
             saved = SavedReply(revision="a", result=result, context_used={})
             saved.catalog_record_id = record
             store.reconcile.return_value = (session, "committed", saved)
-            for status in ("ineligible", "unavailable"):
-                outcome = EligibilityReply(status=status)
-                with patch.object(api, "_post", return_value=outcome):
-                    read = session_status(request, store, trace, api)
-                    self.assertEqual(committed, asyncio.run(read).data)
+            outcome = EligibilityReply(status="ineligible")
+            with patch.object(api, "_post", return_value=outcome):
+                read = session_status(request, store, trace, api)
+                self.assertEqual(committed, asyncio.run(read).data)
+            if saved.result.get("reason") and record is None:
+                continue
+            # Nobody can tell now, so the page asks again and shows nothing.
+            outcome = EligibilityReply(status="unavailable")
+            with (
+                patch.object(api, "_post", return_value=outcome),
+                self.assertRaises(SessionError) as waiting,
+            ):
+                asyncio.run(session_status(request, store, trace, api))
+            self.assertEqual(429, waiting.exception.status)
 
         offers = [{"example": {"dataset_id": IDS[0]}}, {"group": "time"}]
         saved.result = {"search": {"cards": [], "filter_suggestions": offers}}
