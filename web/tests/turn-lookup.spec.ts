@@ -162,6 +162,38 @@ for (const [name, lookups, methods, outcome] of [
     }
   });
 
+for (const moment of ["during", "at the end of"])
+  test(`a retry that was given up ${moment} its lookup sends nothing`, async () => {
+    const original = globalThis.fetch;
+    const sent: string[] = [];
+    const saved: string[][] = [];
+    const earlier = ["a".repeat(32)];
+    let isCurrent = true;
+    globalThis.fetch = async (_, init) => {
+      sent.push(init!.method!);
+      if (moment === "during") isCurrent = false;
+      return wasMissing.clone();
+    };
+    try {
+      await sendTurn(
+        { ...submission, attempt: "b".repeat(32), earlier },
+        "session",
+        () => isCurrent,
+        (wait) => {
+          if (!wait) isCurrent = false;
+        },
+        undefined,
+        undefined,
+        false,
+        ({ ids }) => saved.push(ids),
+      );
+      expect(sent).toEqual(["GET"]);
+      expect(saved).toEqual([earlier]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
 test("a busy session is checked before repeating a turn", async () => {
   const original = globalThis.fetch;
   const methods: string[] = [];
