@@ -208,6 +208,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   overview: "AI summary",
   overviewSource: (rank: number, title: string) => `Source ${rank}: ${title}`,
   showMore: "Show more",
+  resultsNotPrinted: (count: number) =>
+    count === 1
+      ? "1 more result is not printed."
+      : `${String(count)} more results are not printed.`,
   keywordSearchNotice:
     "Only the words you typed were compared. Some results may be missing.",
   partFailed: "Part of this search didn’t work.",

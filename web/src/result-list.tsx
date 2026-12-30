@@ -22,11 +22,13 @@ import type { ResultView } from "./search/turn-views";
 function MoreResults({
   children,
   after,
+  count,
   open,
   setOpen,
 }: {
   children: ReactNode;
   after: ReactNode;
+  count: number;
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
@@ -46,6 +48,7 @@ function MoreResults({
         {m.showMore}
         <Caret />
       </button>
+      {!open && <p className="print-only">{m.resultsNotPrinted(count)}</p>}
       <FindableGroup
         id={region}
         open={open}
@@ -214,7 +217,7 @@ export function ResultList({
         ),
       );
     });
-  const { folds, nothingClose } = sections;
+  const { folds, nothingClose, pending, noLocation, weaker } = sections;
   const others = (folds || nothingClose) && (
     <OtherResults sections={sections} render={renderSection} />
   );
@@ -222,7 +225,12 @@ export function ResultList({
     <>
       {renderSection(sections.primary, "h3")}
       {folds ? (
-        <MoreResults open={moreOpen} setOpen={setMoreOpen} after={children}>
+        <MoreResults
+          count={pending.length + noLocation.length + weaker.length}
+          open={moreOpen}
+          setOpen={setMoreOpen}
+          after={children}
+        >
           {others}
         </MoreResults>
       ) : (
