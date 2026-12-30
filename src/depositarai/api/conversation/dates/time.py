@@ -234,20 +234,6 @@ def relative_literals(query: str):
     return [match[0] for match in _relative_matches(query)]
 
 
-_FROM_YEAR = re.compile(r"\bfrom\s*$|[從从]\s*$", re.I)
-_PRESENT_YEAR_END = re.compile(
-    r"\s*(?:(?:to|until|through)\s+(?:now|(?:the\s+)?present)\b"
-    r"|on(?=\s*(?:[,.!?;]|$))|(?:到|至)\s*[現现]在|至今)",
-    re.I,
-)
-
-
-def _year_to_present(query: str, match: re.Match[str]):
-    if _FROM_YEAR.search(query, 0, match.start()):
-        return _PRESENT_YEAR_END.match(query, match.end())
-    return None
-
-
 def _fiscal_year_conflict(query: str, match: re.Match[str]):
     query = without_titles(query)
     return FISCAL_YEAR.fullmatch(match[0]) is not None and bool(
@@ -302,12 +288,7 @@ def resolve_relative(
         # Do not select one date out of a comparison/range/compound request.
         raise ValueError("relative selection incomplete or ambiguous")
     match = matches[0]
-    to_present = (
-        spec.mode == "calendar"
-        and spec.unit == "year"
-        and _year_to_present(query, match)
-    )
-    if not to_present and re.match(
+    if re.match(
         r"\s*(?:半|多|左右|以前|以後|以后|之前|之後|之后|以上|以下|起|至|到)",
         query[match.end() :],
     ):
@@ -321,7 +302,7 @@ def resolve_relative(
     start, end = _relative_bounds(spec, today)
     return {
         "start": start.isoformat(),
-        "end": (today if to_present else end).isoformat(),
+        "end": end.isoformat(),
     }
 
 
