@@ -365,14 +365,14 @@ export async function tryOrders(options: Options) {
     }
 
     /** Whether the page shows the question as a message that it still works on,
-     * or that has a button to send it again. While the page loads a search
-     * again, it has no messages yet and hides the switch.
+     * or that has a button to edit it. While the page loads a search again, it
+     * has no messages yet and hides the switch.
      */
     function isPending(words: string) {
       const shown = [...main().querySelectorAll(".message.user .message-text")];
       const last = shown.at(-1)?.textContent;
       if (isWaiting() || isChecking()) return !last || last === words;
-      return last === words && main().textContent!.includes(retry);
+      return last === words && !!main().querySelector(".question-line button");
     }
 
     function lookFor(question: Question) {
@@ -542,13 +542,17 @@ export async function tryOrders(options: Options) {
       if (name === retry && lastSent) expectPost(lastSent);
       if (button.closest(".agent-choice")) {
         if (current) current.toAgent = !current.toAgent;
-      } else if (button.classList.contains("switch-question")) left = undefined;
+      } else if (button.matches(".switch-question, .question-line button"))
+        left = undefined;
       button.click();
     }
 
     function pressing(): Step[] {
+      // An answered question that comes back to the box is a new one.
+      const edit =
+        lastSent?.state === "sent" ? ".question-line button" : ".no-button";
       const buttons = page.document.querySelectorAll<HTMLButtonElement>(
-        ":is(.reset, .switch-question, .agent-choice button, .access-unavailable button, .notice-actions button, .search-progress button):enabled",
+        `:is(.reset, .switch-question, ${edit}, .agent-choice button, .access-unavailable button, .notice-actions button, .search-progress button):enabled`,
       );
       return Array.from(buttons, (button) => {
         const name = Array.from(button.childNodes, (node) =>

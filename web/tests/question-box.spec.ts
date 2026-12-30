@@ -164,7 +164,9 @@ test("a question keeps its agent while the page reads the deadline", async ({
   await send(page, "3 feet");
   await box(page).fill("Lakes");
   gate.resolve();
-  await switcher(page).click();
+  await page.getByRole("button", { name: "Edit this question" }).click();
+  await expect(box(page)).toHaveValue("3 feet");
+  await expect(units(page)).toHaveAttribute("aria-pressed", "true");
   await box(page).fill("4 feet");
   await switcher(page).click();
   await units(page).click();

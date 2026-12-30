@@ -250,6 +250,7 @@ function SearchApp() {
                   search={search}
                   composer={composer}
                   words={words}
+                  editable={turns.latestQuestion?.text}
                   hasConversation={hasConversation}
                   fillQuery={fillQuery}
                 />
