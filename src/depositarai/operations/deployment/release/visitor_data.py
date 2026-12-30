@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import date, datetime, timezone
@@ -44,13 +45,53 @@ def record(namespace: str):
         facts = _snapshot(namespace)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         facts = {"unknown": True}
-    entry = dict(facts, at=datetime.now(timezone.utc).isoformat())
+    entry = dict(
+        facts, namespace=namespace, at=datetime.now(timezone.utc).isoformat()
+    )
     print(json.dumps({"visitor_data": entry}), flush=True)
     return int("unknown" in facts)
 
 
+def _history(day: date, namespace: str):
+    """Return the lines of the day after the last one from before it."""
+    rows = []
+    for line in sys.stdin:
+        row = strict_json(line.encode())["visitor_data"]
+        written = datetime.fromisoformat(row["at"]).date()
+        # Before December 2026, a line didn't name its site.
+        if row.get("namespace", namespace) != namespace or written > day:
+            continue
+        if written < day:
+            rows = []
+        rows.append(row)
+    return rows
+
+
+def show(day: date, namespace: str):
+    """Print what was in force, and say what the lines leave open."""
+    try:
+        rows = _history(day, namespace)
+    except (ValueError, KeyError, TypeError, RecursionError):
+        rows = []
+    for row in rows:
+        print(json.dumps(row))
+    problems = []
+    if not rows or any("commit" not in row for row in rows):
+        problems.append("Missing or unreadable history")
+    if any("namespace" not in row for row in rows):
+        problems.append(
+            "An older version wrote a line without a namespace. If this "
+            "machine has several sites, compare its commit with your notes."
+        )
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return int(bool(problems))
+
+
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        epilog="Set SITE_NAMESPACE to see the settings of a day."
+    )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("day", nargs="?", type=date.fromisoformat)
     group.add_argument(
@@ -61,20 +102,7 @@ def main():
     args = parser.parse_args()
     if args.record:
         return record(args.record)
-    rows = []
-    try:
-        for line in sys.stdin:
-            row = strict_json(line.encode())["visitor_data"]
-            day = datetime.fromisoformat(row["at"]).date()
-            if day < args.day:
-                rows = [row]
-            elif day == args.day:
-                rows.append(row)
-    except (ValueError, KeyError, TypeError, RecursionError):
-        rows = []
-    for row in rows:
-        print(json.dumps(row))
-    if not rows or any("commit" not in row for row in rows):
-        print("Missing or unreadable history", file=sys.stderr)
-        return 1
-    return 0
+    namespace = os.environ.get("SITE_NAMESPACE")
+    if not namespace:
+        parser.exit(1, "Export SITE_NAMESPACE first.\n")
+    return show(args.day, namespace)

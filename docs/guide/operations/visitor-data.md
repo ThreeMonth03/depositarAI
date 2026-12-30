@@ -72,7 +72,8 @@ search, or the page says that nobody keeps these logs.
 
 The settings of today may not be those of the day that somebody asks about. `make release` writes
 them into the journal of the host after each release. This shows the settings of one day, which
-starts at midnight UTC:
+starts at midnight UTC. Set the [names in the commands](../operations.md#names-in-the-commands)
+first:
 
 ```sh
 sudo journalctl --output=cat --grep='^\{"visitor_data":' \
@@ -85,6 +86,7 @@ its time in `at`:
 
 | In the line | What it means |
 | --- | --- |
+| `namespace` | The site that the line is about. The command leaves out the lines of another site. |
 | `commit` | The version of the site |
 | `raw_questions` and `addresses` in `records` | Whether the logs also got the questions in full, and the network addresses |
 | `monitoring` in `records` | For how many days the monitoring kept its data. `null` means that there was none. If the name is missing, the site didn't know the days. |
@@ -92,8 +94,14 @@ its time in `at`:
 | `retention_days` | For how many days a shared search was kept |
 | `features` | Which parts the site had. If the name is missing, it had all of them. |
 
-If the command prints `Missing or unreadable history`, look at your notes about the releases, and at
-`helm history` of the site and of the monitoring.
+If the command prints one of these messages, it ends with 1, because the lines alone don't answer
+the question. Then look at your notes about the releases, and at `helm history` of the site and of
+the monitoring:
+
+| Message | Why |
+| --- | --- |
+| `Missing or unreadable history` | There is no line, a line is damaged, or a release couldn't read the settings. |
+| `An older version wrote a line without a namespace` | If only one site has ever run on this machine, the line is about that one. Otherwise it can be about another site. |
 
 **Write the settings down yourself** after `install`, after a change of the monitoring alone, and
 after you have gone back by hand. Wait until the privacy page shows them, and then run this in Bash:
