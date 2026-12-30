@@ -8,11 +8,13 @@ from typing import Any, Literal, NamedTuple
 from pydantic import Field, ValidationError, model_validator
 
 from depositarai.api.retrieval.card_fields import (
+    MAX_SUMMARY_CHARS,
     MISSING_LINK,
     NO_LICENCE,
     SUMMARY_LABELS,
 )
 from depositarai.api.retrieval.card_text import _ellipsize
+from depositarai.api.retrieval.results import card_snippet
 from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.api.shared.answer_model import ReplyError, ask
 from depositarai.api.shared.catalog import filename
@@ -28,7 +30,6 @@ from .catalog_records import (
     MAX_EVIDENCE,
     Evidence,
     Resource,
-    _compact,
 )
 from .entry_lines import EntryName
 from .format_wording import stated_formats
@@ -512,7 +513,10 @@ def _record_text(
     names: Sequence[EntryName] = (),
 ):
     lines, derived = [above], evidence.derived
-    if notes := _compact(evidence.document["notes"], 320):
+    snippet = card_snippet(
+        evidence.document["notes"], evidence.document["title"]
+    )
+    if notes := _ellipsize(str(snippet["snippet"]), MAX_SUMMARY_CHARS):
         lines.append(
             f"{('資料集描述', 'Dataset description')[lang]} — {notes}"
         )

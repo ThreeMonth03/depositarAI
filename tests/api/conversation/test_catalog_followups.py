@@ -268,15 +268,14 @@ class CatalogueFollowupTests(CatalogRecordFixture):
     async def test_answer_labels_fallback_and_keeps_unlinked_resource_text(
         self,
     ):
-        title = self.docs[0]["title"]
-        self.docs[0]["notes"] = title
+        self.docs[0]["notes"] = self.docs[0]["title"]
         self.metadata[IDS[0]]["remarks"] = "樣站每月校正後彙整。"
         self.resources[IDS[0]][0]["url"] = ""
         self.resources[IDS[0]][0]["id"] = ""
         self.choose("測站點位", "format")
         reply = await self.turn("測站點位是什麼格式？")
         self.assertEqual("ok", reply.status)
-        self.assertIn(f"資料集描述 — {title}", reply.message)
+        self.assertNotIn("資料集描述", reply.message)
         self.assertIn("摘自資料集備註 — 樣站每月校正後彙整。", reply.message)
         self.assertIn("測站點位 · 此目錄未提供檔案連結", reply.message)
         self.assertEqual([], reply.catalog_sources)

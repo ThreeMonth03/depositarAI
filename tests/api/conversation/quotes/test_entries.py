@@ -275,6 +275,17 @@ def test_entries_stand_above_the_cited_file(about):
     assert reply.quotes
 
 
+def test_a_missing_entry_keeps_the_cards_words_and_whole_numbers(about):
+    opening = "雨" * 314
+    record = dict(BAY, author="", notes=opening + " 123456789 birds")
+    reply = about("Who wrote it?", "author", records=[record])
+    assert f"Dataset description — {opening}..." in reply.message
+    assert "12345" not in reply.message
+    record["notes"] = "[Counts](./table) for each station."
+    reply = about("Who wrote it?", "author", records=[record])
+    assert "Dataset description — Counts for each station." in reply.message
+
+
 def test_the_method_stands_once(about):
     record = dict(BAY, notes="")
     reply = about(
