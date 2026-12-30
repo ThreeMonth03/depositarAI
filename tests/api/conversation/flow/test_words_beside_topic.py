@@ -118,6 +118,47 @@ def test_a_question_whether_there_is_data_refuses_nothing(site):
     assert payload["query"] == "現場照片 有沒有吊橋健檢的現場照片"
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        "至少三座吊橋",
+        "戶外吊橋健檢",
+        "北外環吊橋健檢",
+        "外來植物調查",
+        "吊橋排水健檢",
+        "大排整治",
+        "吊橋健檢研討會",
+        "討論吊橋健檢",
+    ],
+)
+def test_a_sign_inside_another_word_refuses_nothing(site, words):
+    _, (payload,) = site(f"{words}的現場照片", topic="現場照片")
+    assert payload["query"] == f"現場照片 {words}的現場照片"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "至少三座吊橋的現場照片，排除水庫",
+        "戶外的現場照片，水庫外就好",
+        "戶外現場照片，水庫以外的",
+        "水庫外還有什麼現場照片",
+        "水庫外環境的現場照片",
+        "水庫外來自河川的現場照片",
+        "現場照片，把水庫排在後面",
+        "現場照片，水庫的先排一邊",
+        "現場照片，先排水庫的",
+        "現場照片，把台大排開",
+        "少給我水庫的現場照片",
+        "我討厭水庫，要現場照片",
+        "現場照片，水庫討人嫌",
+    ],
+)
+def test_a_refusal_beside_such_a_word_still_counts(site, message):
+    _, (payload,) = site(message, topic="現場照片")
+    assert payload["query"] == "現場照片"
+
+
 @pytest.mark.parametrize("prefix", ["Anything but", "All but"])
 def test_an_exception_does_not_add_the_rejected_subject(site, prefix):
     message = f"{prefix} gulls, I want the winter counts of petrels"

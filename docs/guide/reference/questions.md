@@ -119,8 +119,9 @@ Conditions don't belong to these words, whether they became filters or a notice 
 not applied. The search looks for the topic alone if one of these is true:
 
 - The message may refuse something. A search for 「不要水庫的」 (not those of reservoirs) would find
-  reservoirs. The program only looks for signs such as 「不」 or `without`. Words such as 「戶外」
-  (outdoors) contain one, too.
+  reservoirs. The program only looks for signs such as 「不」 or `without`. It knows a few
+  frequent words that only contain one, such as 「戶外」 (outdoors) and 「排水」 (drainage). Other
+  words, such as 「避難」 (evacuation), still count as a sign.
 - It names a dataset of the catalog by its link or ID.
 - It starts another search and keeps a filter of the last one, as in "find checklists, same kind of
   file". An area that you drew on the map doesn't count.

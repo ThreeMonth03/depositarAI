@@ -74,9 +74,21 @@ def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
     return not is_connecting(words)
 
 
+# In these words, the sign of a refusal is no refusal: 至少, 最少, 多少, 排水,
+# 大排, 探討, 檢討, 研討, 討論, 戶外, 野外, 聯外, 外來, 外環. They are the
+# most frequent ones in the catalog. Don't add others: a sign in any other
+# word only leaves out the words beside the topic.
+_WITHIN_WORDS = re.compile(
+    r"(?<=[至最多])少"
+    r"|排(?=水(?![庫库]))|(?<=大)排(?![開开在到])"
+    r"|(?<=[探檢检研])[討讨]|[討讨](?=[論论])"
+    r"|(?<=[戶户野聯联])外|外(?=[來来](?!自)|[環环](?![境評评保繞绕]))"
+)
+
+
 def refuses(text: str):
     """Whether any word could refuse something. 有沒有 only asks."""
-    return may_refuse(A_NOT_A.sub(" ", text))
+    return may_refuse(_WITHIN_WORDS.sub(" ", A_NOT_A.sub(" ", text)))
 
 
 def leaves_out(topic: str, words: str):
