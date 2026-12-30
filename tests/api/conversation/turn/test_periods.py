@@ -319,6 +319,40 @@ def test_a_subject_keeps_its_first_character_behind_a_year(year, subject):
 
 
 @pytest.mark.parametrize(
+    "period",
+    [
+        "in the past 5 years",
+        "over the last decade",
+        "during the last year",
+        "in the 1990s",
+        "in the year 2019",
+        "at the end of 2019",
+        "until the end of last year",
+        "from the beginning of last year",
+    ],
+)
+def test_the_words_that_lead_to_a_period_leave_the_subject(period):
+    state = searched(f"rain {period}")
+    assert state.time
+    assert state.topic == "rain"
+
+
+@pytest.mark.parametrize(
+    ("query", "topic"),
+    [
+        ("maps of the 2019 flood", "maps of the flood"),
+        ("the last glacier in the last decade", "the last glacier"),
+        ("the end of the road in 2018", "the end of the road"),
+        ("the last glacier", "the last glacier"),
+        ("the last 5 glaciers", "the last 5 glaciers"),
+        ("the previous owner of the land", "the previous owner of the land"),
+    ],
+)
+def test_an_article_of_the_subject_stays(query, topic):
+    assert searched(query).topic == topic
+
+
+@pytest.mark.parametrize(
     ("query", "phrase", "first", "last"),
     [
         ("2015-20年水質", "2015-20年", "2015", "2020"),

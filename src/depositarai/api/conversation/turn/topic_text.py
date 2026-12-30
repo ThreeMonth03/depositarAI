@@ -181,6 +181,12 @@ def switched_words(corrected: str):
 
 
 _PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)
+# Leads to a period: "in the" past year, "at the end of" 2019.
+_TO_PERIOD = re.compile(
+    r"\b(?:(?:after|at|before|by|during|for|from|in|over|since|until|within)\s+)?"
+    r"(?:(?:the\s+)?(?:start|beginning|end)\s+of\s+)?(?:the\s+(?:year\s+)?)?$",
+    re.I,
+)
 # The words that exclude a place leave the topic with it.
 _EXCEPT = re.compile(
     r"(?:除了|排除|不是|不要|不含|\b(?:except(?:\s+for)?|excluding|outside"
@@ -365,6 +371,9 @@ def _around(topic: str, match: re.Match[str], field: str):
         before = before[: prefix.start()] if prefix else before
         after = after[suffix.end() :] if suffix else after
         after = _ONLY.sub("", after.removeprefix("的"))
+        # "The" belongs to the flood in "maps of the 2019 flood".
+        if is_connecting(next(iter(after.split()), "")):
+            before = _TO_PERIOD.sub("", before)
     elif field == "place":
         located = cues.without_distance(before + match[0])
         before = _EXCEPT.sub("", located.removesuffix(match[0]))
