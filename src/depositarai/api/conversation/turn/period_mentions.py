@@ -56,6 +56,7 @@ from .mention_parts import (
 )
 from .operands import Operand, bare_recent_spans
 from .time_cues import (
+    _COMPOUND_PERIOD_SUFFIX,
     Guard,
     near_time_bound,
     range_operands,
@@ -385,10 +386,17 @@ def _edges(query: str):
     for edge in _EDGE.finditer(query):
         start, end = edge.span()
         bare = re.match("[前後后]", query[end:])
-        if unquoted[start:end] == edge[0] and not (
-            bare and _RANGE_START.search(query[:start])
+        if unquoted[start:end] != edge[0]:
+            continue
+        if bare and (
+            _RANGE_START.search(query[:start])
+            or _COMPOUND_PERIOD_SUFFIX.match(query, end)
         ):
-            yield (start, end), edge["period"]
+            continue
+        yield (start, end), edge["period"]
+        # Keep the bound distinct from a duration such as 110年前.
+        if bare and _ROC_YEAR.match(edge["period"]):
+            yield (end, end + 1), "以" + bare[0]
 
 
 def _with_civil_dates(

@@ -269,6 +269,8 @@ def test_the_edge_of_a_period_is_searched_as_the_whole_period(
     [
         ("去年底以前的雨量", None, "2023"),
         ("2019年底前的雨量", None, "2019"),
+        ("110年底前的雨量", None, "2021"),
+        ("111年初後的雨量", "2022", None),
         ("2019年底以後的雨量", "2019", None),
         ("從2019年初開始的雨量", "2019", None),
     ],
@@ -277,6 +279,11 @@ def test_the_edge_of_a_year_can_open_a_period(query, start, end):
     state = searched(query)
     assert (state.time.start, state.time.end) == (start, end)
     assert state.topic == "雨量"
+
+
+def test_a_short_year_keeps_the_distinction_from_a_duration():
+    assert searched("110年前的雨量").time.start == "1914"
+    assert not searched("110年底前後的雨量").time
 
 
 @pytest.mark.parametrize(
