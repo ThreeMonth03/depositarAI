@@ -22,6 +22,7 @@ from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.retrieval.retrieval_backend import condition_report
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+from depositarai.api.shared.catalog import CatalogLookups
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
@@ -630,6 +631,10 @@ def conversation(slot: SearchSlot | None = None):
                 patch(
                     "depositarai.api.conversation.catalog_records.sealed_bundle",
                     return_value=shown,
+                ),
+                patch(
+                    "depositarai.api.conversation.references.lookups",
+                    return_value=CatalogLookups({}, {}),
                 ),
                 patch(
                     "depositarai.api.conversation.catalog_records.catalog_display_metadata",

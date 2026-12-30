@@ -20,6 +20,7 @@ from depositarai.api.shared.catalog import (
     filename,
     filename_text,
     lookups,
+    readable,
     sealed_bundle,
     withdrawals,
 )
@@ -28,14 +29,12 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CHOICES, Text
 from depositarai.catalog.coverage import dated_versions
-from depositarai.catalog.errors import BundleError
 from depositarai.catalog.formats import file_urls
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
 from depositarai.catalog.search_terms import (
     search_terms,
 )
 from depositarai.conditions.predicates import resource_formats
-from depositarai.eligibility import EligibilityError
 
 from . import cues
 from .file_versions import filename_version
@@ -89,11 +88,9 @@ def shown_records(settings: Settings, request: TurnRequest):
     """Use eligibility and snapshot titles while keeping displayed ranks."""
     if not request.previous_dataset_ids:
         return []
-    try:
+    with readable():
         bundle = sealed_bundle(settings)
         excluded = withdrawals(settings).ids
-    except (BundleError, EligibilityError, OSError):
-        return []
     return [
         ShownRecord(
             rank=rank,
@@ -108,11 +105,9 @@ def shown_records(settings: Settings, request: TurnRequest):
 
 async def condition_metadata(settings: Settings, identifiers: Iterable[str]):
     """Read the current catalog rows of datasets that are still eligible."""
-    try:
+    with readable():
         bundle = await asyncio.to_thread(sealed_bundle, settings)
         withdrawn = withdrawals(settings).ids
-    except (BundleError, EligibilityError, OSError):
-        return {}
     return {
         key: row
         for key in identifiers

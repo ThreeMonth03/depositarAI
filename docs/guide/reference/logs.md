@@ -91,7 +91,7 @@ long.
 | A name with `conversation_` | A call to the answer model, such as `conversation_plan` for the plan of the search |
 | `retrieval_pipeline` | The search with a plan |
 | `plain_search` | The search for the words as typed. The site falls back to it when a first question gets no place in time or no usable plan. |
-| `eligibility_unavailable` | The API couldn't find out which datasets it may show. Look at the list of withdrawn datasets. |
+| `eligibility_unavailable` | The API couldn't find out which datasets it may show, or read one that it had shown. Look at the catalog and the list of withdrawn datasets. |
 | `retrieval_unavailable` | The API got no usable list from the index. Look at OpenSearch. |
 | `condition_filter_unavailable` | The API couldn't check the conditions of the search for the datasets that it found. The index lacks the fields for them. |
 | `browse_unavailable` | The API could not list the newest matches. Check the catalog and withdrawals. |

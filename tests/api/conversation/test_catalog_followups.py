@@ -2,7 +2,10 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.public_replies import (
+    MESSAGES,
+    UNAVAILABLE,
+)
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.website_backend.sessions import Session
 from depositarai.website_backend.turn import _commit
@@ -154,6 +157,28 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         reply = await self.turn(question)
         self.assertIn("16 files", reply.message)
         self.assertIn("can’t tell how many are CSV", reply.message)
+
+    async def test_a_failed_read_says_nothing_about_the_dataset(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        self.docs[0]["resource_count"] = 5
+        question = "How many CSV files are in number 1?"
+        plan = {"kind": "count"}
+        for readable in range(2):
+            # First the shown list can't be read, then the dataset itself.
+            self.sealed.side_effect = [*[self.bundle] * readable, OSError]
+            with (
+                self.subTest(readable=readable),
+                self.assertLogs("depositarai.api.conversation") as logs,
+            ):
+                reply = await self.turn(question, plan=plan)
+                self.assertEqual("unavailable", reply.status)
+                self.assertEqual(UNAVAILABLE, reply.message)
+                self.assertIn(
+                    '"stage":"eligibility_unavailable"', logs.output[-1]
+                )
+        self.sealed.side_effect = None
+        reply = await self.turn(question, plan=plan)
+        self.assertIn("5 files. CSV files: 1.", reply.message)
 
     async def test_file_count_respects_withdrawal(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))

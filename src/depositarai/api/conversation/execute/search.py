@@ -135,8 +135,6 @@ async def _count_topic(turn: TurnContext, count: CountSelection):
     ids = ()
     if count.reference:
         ids = await references.reference(turn.settings, count.scope.topic)
-        if ids is None:
-            return _refusal(turn, "browse_unavailable")
         if not ids:
             return turn.response(
                 "clarification_required",

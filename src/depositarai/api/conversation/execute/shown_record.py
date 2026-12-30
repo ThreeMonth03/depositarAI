@@ -23,10 +23,9 @@ from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import ShownRecord, TurnRequest
 from depositarai.api.retrieval.results import coverage_counties, place_relation
 from depositarai.api.retrieval.schemas import ResourceLink
-from depositarai.catalog.errors import BundleError
+from depositarai.api.shared.catalog import readable
 from depositarai.catalog.search_terms import literal_text
 from depositarai.conditions.clock import normalize_context
-from depositarai.eligibility import EligibilityError
 from depositarai.site import BUILT_IN, SITE
 
 from . import periods
@@ -101,9 +100,9 @@ async def answer_record_question(
         question = f"{asked}\n{question}"
     if record is None:
         return await _answer_from_any(turn, records, rank, question)
-    try:
-        if answer := await _place_answer(turn, record, question):
-            return answer
+    if answer := await _place_answer(turn, record, question):
+        return answer
+    with readable():
         evidence = await asyncio.to_thread(
             catalog_records.evidence,
             turn.settings,
@@ -111,13 +110,11 @@ async def answer_record_question(
             question,
             request.state.time,
         )
-        if evidence is None:
-            return _ask_another(turn)
-        answered = await _adjacent_answer(
-            turn, request, record, evidence, question
-        )
-    except (BundleError, EligibilityError, OSError):
+    if evidence is None:
         return _ask_another(turn)
+    answered = await _adjacent_answer(
+        turn, request, record, evidence, question
+    )
     quoted = None
     if answered is None:
         answered, quoted = await _catalog_and_files(
@@ -298,7 +295,7 @@ def _ask_which(turn: TurnContext):
 
 
 def _ask_another(turn: TurnContext):
-    """The dataset is known, but was withdrawn or can't be read."""
+    """The dataset is known, but was withdrawn after it was shown."""
     return _ask(
         turn,
         "目前無法查詢這筆資料集，它可能已經撤下。請改問其他筆，或重新搜尋。",

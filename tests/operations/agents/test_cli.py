@@ -558,6 +558,13 @@ def test_a_whole_answer_needs_no_model(folder, run):
     )
 
 
+def test_an_agent_answers_a_message_that_names_a_file(folder, run):
+    """The site looks such a name up first, and here is no catalog."""
+    replies = USE + "- {answer: It has 4.}"
+    code, shown = play(folder, run, replies, "pond.csv")
+    assert (code, "page: It has 4.\n" in shown) == (0, True), shown
+
+
 def test_the_trial_keeps_empty_cells_under_their_columns(folder, run):
     source = folder / "my_code.py"
     source.write_text(

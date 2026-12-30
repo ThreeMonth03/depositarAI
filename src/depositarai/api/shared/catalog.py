@@ -9,6 +9,7 @@ import re
 import threading
 import unicodedata
 from collections.abc import Iterable, Mapping
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
@@ -16,6 +17,7 @@ from typing import Any, NamedTuple
 
 from depositarai import eligibility
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.errors import BundleError
 from depositarai.catalog.formats import EXTENSION_FORMATS, decode_upload
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.catalog.manifest import verified_rows
@@ -59,6 +61,28 @@ def _bound_bundle(path: Path, manifest: str):
             _cached.clear()
             _cached[key] = bundle
         return bundle
+
+
+def use_empty_catalog(settings: Settings):
+    """Let a command that tries only the models search without a bundle."""
+    empty = CatalogBundle("", settings.manifest_sha256, (), {}, {})
+    with _bundle_lock:
+        _cached.clear()
+        _cached[settings.bundle_path, settings.manifest_sha256] = empty
+
+
+@contextmanager
+def readable():
+    """Raise one error if the catalog or the withdrawals can't be read.
+
+    An empty answer would say that a dataset isn't there.
+    """
+    try:
+        yield
+    except (BundleError, OSError) as error:
+        raise eligibility.EligibilityError(
+            "the catalog can't be read"
+        ) from error
 
 
 def read_facet_bundle(settings: Settings):

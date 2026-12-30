@@ -37,6 +37,7 @@ from tests.support.dataset_fixtures import (
     browse_bundle,
     in_memory,
 )
+from tests.support.empty_catalog import readable_catalog
 from tests.support.overview_fixtures import FakePlanner, draft
 
 
@@ -126,7 +127,8 @@ def _observe(piece: Piece, steps: list[tuple[str, str | None]]):
 def _turn(site: ConversationEngine, request: TurnRequest):
     if asyncio.to_thread is not in_memory:
         require_thread_wakeup()
-    return asyncio.run(site.turn(request, "test"))
+    with readable_catalog():
+        return asyncio.run(site.turn(request, "test"))
 
 
 def route(

@@ -5,6 +5,7 @@ import time
 from contextlib import AsyncExitStack
 
 from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.search_run import RetrievalFailure
 from depositarai.api.shared.admission import (
     Busy,
     FairQueue,
@@ -14,6 +15,7 @@ from depositarai.api.shared.backend import (
     LocalBackend,
 )
 from depositarai.api.shared.config import Settings
+from depositarai.eligibility import EligibilityError
 
 from .agents.load import Extensions, extensions_from_environment
 from .context import TurnContext
@@ -183,7 +185,9 @@ class ConversationEngine:
             # After admission, a 429 would refund an attempt that already ran.
             turn.log_failure(
                 "conversation_failed",
-                stage=turn.stage,
+                stage=RetrievalFailure.ELIGIBILITY
+                if isinstance(error, EligibilityError)
+                else turn.stage,
                 kind=type(error).__name__,
                 step=turn.step,
                 failure=turn.failure or None,
