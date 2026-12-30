@@ -51,6 +51,7 @@ from .test_catalog_properties import (
     _catalog,
     _edit,
     _ids,
+    _say_count,
     _sealed,
 )
 
@@ -163,9 +164,7 @@ def _numbers(text, lang):
 def _count(state, topic, lang, kind="count", within=None):
     states = (within, state) if within else (state,)
     basis = catalog_counts._basis(states, topic, lang)
-    text, total = browse.count_catalog(
-        SETTINGS, state, topic, kind, lang, basis, within=within
-    )
+    text, total = _say_count(state, topic, kind, lang, basis, within=within)
     assert _numbers(text, lang)[0] == total
     return text
 
@@ -673,8 +672,7 @@ def test_year_ranges_are_the_union_of_complete_coverage(rows):
     years, incomplete = _covered_years(rows)
     with _sealed(catalog):
         for lang in (0, 1):
-            text, total = browse.count_catalog(
-                SETTINGS,
+            text, total = _say_count(
                 SearchState(),
                 browse.CountTopic(),
                 "years",
@@ -747,9 +745,7 @@ def test_fast_totals_and_exclusions_agree_with_a_scan(rows, positions):
             (browse.CountTopic(), eligible),
             (browse.CountTopic(reference_ids=refs), eligible & set(refs)),
         ):
-            text, total = browse.count_catalog(
-                SETTINGS, SearchState(), topic, "count", 1, ""
-            )
+            text, total = _say_count(SearchState(), topic, "count", 1, "")
             assert total == len(expected)
             assert f"{total:,} datasets" in text
     conditions = {name: FILTERS[name] for name in ("publisher", "licence")}

@@ -44,7 +44,6 @@ from .execute.browse import (
     CountScan,
     CountSummary,
     CountTopic,
-    count_catalog,
     scan_count,
 )
 from .execute.ranking_text import quoted_phrases
@@ -791,27 +790,22 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         states = (within, scope) if within else (scope,)
         basis = _basis(states, subject, lang)
         visible = _visible_scope(scope, within)
-        args = (turn.settings, scope, subject)
-        if (
+        shows_page = (
             visible is not None
             and turn.count_pages
             and "list_matches" in self.connected
-        ):
-            scan = await asyncio.to_thread(
-                scan_count,
-                *args,
-                CountSummary(reply.kind, lang, basis),
-                within=within,
-                limit=turn.request.top_k,
-            )
-            text, confirmed = scan.answer, scan.confirmed
-        else:
-            scan = None
-            text, confirmed = await asyncio.to_thread(
-                count_catalog, *args, reply.kind, lang, basis, within=within
-            )
-        answer = text + translation_note(failed, lang)
-        if not confirmed or visible is None:
+        )
+        scan = await asyncio.to_thread(
+            scan_count,
+            turn.settings,
+            scope,
+            subject,
+            CountSummary(reply.kind, lang, basis),
+            within=within,
+            limit=turn.request.top_k if shows_page else 0,
+        )
+        answer = scan.answer + translation_note(failed, lang)
+        if not scan.confirmed or visible is None:
             return answer, None, None
         selection = CountSelection(
             scope=visible if visible.topic else as_browse(visible),
@@ -824,7 +818,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             translation_failed=failed,
             added_fields=_added_fields(scope, count.saved),
         )
-        return answer, selection, scan
+        return answer, selection, scan if shows_page else None
 
 
 def _added_fields(scope: SearchState, saved: CountSelection | None):

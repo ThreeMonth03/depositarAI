@@ -107,6 +107,13 @@ def _sealed(catalog):
         yield
 
 
+def _say_count(state, topic, *summary, within=None):
+    """Count without a page. Return the sentence and the number."""
+    summary = browse.CountSummary(*summary)
+    scan = browse.scan_count(SETTINGS, state, topic, summary, within=within)
+    return scan.answer, scan.confirmed
+
+
 def _page(catalog, state, size=20, shown=()):
     request = ConditionEditRequest(
         state=state,
@@ -138,9 +145,7 @@ def _groups(catalog, filters):
         _sealed(catalog),
         patch.object(browse, "_total", wraps=browse._total) as total,
     ):
-        browse.count_catalog(
-            SETTINGS, state, browse.CountTopic(), "count", 1, "format"
-        )
+        _say_count(state, browse.CountTopic(), "count", 1, "format")
     total.assert_called_once_with(len(matched), len(unknown), "format", 1)
     return matched, unknown
 
@@ -155,9 +160,7 @@ def test_unfiltered_total_uses_the_catalog_size():
         ) as candidates,
         patch.object(browse, "_total", wraps=browse._total) as total,
     ):
-        browse.count_catalog(
-            SETTINGS, SearchState(), browse.CountTopic(), "count", 1, ""
-        )
+        _say_count(SearchState(), browse.CountTopic(), "count", 1, "")
     total.assert_called_once_with(19, 0, "", 1)
     candidates.assert_not_called()
 
@@ -393,7 +396,7 @@ def test_reference_count_reads_only_the_named_datasets():
             browse, "condition_parts", wraps=browse.condition_parts
         ) as checks,
     ):
-        browse.count_catalog(SETTINGS, state, topic, "count", 1, "reference")
+        _say_count(state, topic, "count", 1, "reference")
     total.assert_called_once_with(1, 0, "reference", 1)
     checks.assert_called_once()
     assert checks.call_args.args[0] == keys[0]
@@ -410,9 +413,7 @@ def test_opening_a_reference_count_keeps_one_card_per_eligible_owner():
     state = SearchState(topic="report.csv", formats=formats(["CSV"]))
     request = ConditionEditRequest(state=state, edit={"op": "repeat"})
     with _sealed(catalog):
-        answer, total = browse.count_catalog(
-            SETTINGS, state, topic, "count", 1, "report.csv"
-        )
+        answer, total = _say_count(state, topic, "count", 1, "report.csv")
         page, notice = browse.browse_count(
             SETTINGS,
             request,
@@ -443,8 +444,7 @@ def test_count_checks_conditions_only_on_topic_matches():
             browse, "condition_parts", wraps=browse.condition_parts
         ) as checks,
     ):
-        browse.count_catalog(
-            SETTINGS,
+        _say_count(
             state,
             browse.CountTopic(("station 19",)),
             "count",
@@ -464,9 +464,7 @@ def test_a_withdrawn_record_in_the_explanation_never_counts():
     with _sealed(catalog), capture_stages(True) as trace:
         target = DatasetSearchExplanation(key)
         trace.explanation = target
-        _, total = browse.count_catalog(
-            SETTINGS, state, browse.CountTopic(), "count", 1, "CSV"
-        )
+        _, total = _say_count(state, browse.CountTopic(), "count", 1, "CSV")
     assert total == 1
     assert target.withdrawn
     assert target.counted is None
@@ -573,8 +571,8 @@ def test_a_nested_period_does_not_shorten_the_years_in_a_count():
         [([], "2019", "2024", False), ([], "2020", "2021", False)]
     )
     with _sealed(catalog):
-        answer, count = browse.count_catalog(
-            SETTINGS, SearchState(), browse.CountTopic(), "years", 1, ""
+        answer, count = _say_count(
+            SearchState(), browse.CountTopic(), "years", 1, ""
         )
     assert count == 2
     assert "2019–2024" in answer
@@ -594,8 +592,8 @@ def test_only_confirmed_rows_supply_years_and_publisher_totals():
             ("years", "2020", "2021"),
             ("top_publisher", "A (2)", "B"),
         ):
-            answer, count = browse.count_catalog(
-                SETTINGS, state, browse.CountTopic(), kind, 1, "CSV"
+            answer, count = _say_count(
+                state, browse.CountTopic(), kind, 1, "CSV"
             )
             assert count == 3 and kept in answer and absent not in answer
 
@@ -607,8 +605,8 @@ def test_ten_groups_fit_without_a_truncation_notice():
         row["publisher"] = [f"Lab {i}"] if i < 10 else []
     with _sealed(catalog):
         for kind in ("years", "top_publisher"):
-            answer, _ = browse.count_catalog(
-                SETTINGS, SearchState(), browse.CountTopic(), kind, 1, ""
+            answer, _ = _say_count(
+                SearchState(), browse.CountTopic(), kind, 1, ""
             )
             assert "first 10" not in answer
             assert ("2018" if kind == "years" else "Lab 9") in answer
@@ -626,15 +624,13 @@ def test_a_restored_record_invalidates_the_count_and_its_page():
         patch.object(browse, "withdrawals", side_effect=[hidden, visible]),
         pytest.raises(EligibilityError),
     ):
-        browse.count_catalog(
-            SETTINGS, state, browse.CountTopic(), "count", 1, ""
-        )
+        _say_count(state, browse.CountTopic(), "count", 1, "")
     with (
         _sealed(catalog),
         patch.object(browse, "withdrawals", side_effect=[hidden, visible]),
         pytest.raises(EligibilityError),
     ):
-        browse.count_catalog(SETTINGS, state, topic, "count", 1, "River")
+        _say_count(state, topic, "count", 1, "River")
     with (
         _sealed(catalog),
         patch.object(
@@ -733,8 +729,8 @@ def test_empty_groups_cannot_supply_a_publisher_or_year():
     state = SearchState(browse=True, formats=formats(["CSV"]))
     with _sealed(catalog):
         for kind in ("count", "years", "top_publisher"):
-            answer, total = browse.count_catalog(
-                SETTINGS, state, browse.CountTopic(), kind, 1, "CSV"
+            answer, total = _say_count(
+                state, browse.CountTopic(), kind, 1, "CSV"
             )
             assert total == 0
             assert answer == "No dataset matches: CSV."
@@ -775,8 +771,7 @@ def test_an_unavailable_previous_area_cannot_be_dropped_from_a_count():
         patch.object(browse, "area_members", side_effect=ValueError),
         pytest.raises(EligibilityError),
     ):
-        browse.count_catalog(
-            SETTINGS,
+        _say_count(
             SearchState(browse=True, formats=formats(["CSV"])),
             browse.CountTopic(),
             "count",

@@ -10,9 +10,10 @@ from depositarai.api.conversation import (
     catalog_records,
 )
 from depositarai.api.conversation.execute.browse import (
+    CountSummary,
     CountTopic,
     browse_search,
-    count_catalog,
+    scan_count,
 )
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.facets import result_facets
@@ -132,18 +133,17 @@ def _filters(settings: Settings, identifier: str, metadata: Mapping[str, Any]):
 
 def _counts(settings: Settings, state: SearchState):
     commercial = state.updated({"licence": {"include": ["open"]}})
-    return {
-        "commercial": count_catalog(
-            settings, commercial, CountTopic(), "total", 1, ""
-        ),
-        "topic": count_catalog(
-            settings, state, CountTopic(("dataset",)), "total", 1, ""
-        ),
-        "publisher": count_catalog(
-            settings, state, CountTopic(), "top_publisher", 1, ""
-        ),
-        "years": count_catalog(settings, state, CountTopic(), "years", 1, ""),
+    asked = {
+        "commercial": (commercial, CountTopic(), "total"),
+        "topic": (state, CountTopic(("dataset",)), "total"),
+        "publisher": (state, CountTopic(), "top_publisher"),
+        "years": (state, CountTopic(), "years"),
     }
+    scans = {
+        name: scan_count(settings, scope, topic, CountSummary(kind, 1, ""))
+        for name, (scope, topic, kind) in asked.items()
+    }
+    return {name: (it.answer, it.confirmed) for name, it in scans.items()}
 
 
 def _downloads(settings: Settings, identifier: str, card: Card):

@@ -242,26 +242,11 @@ class CountScan:
 
 
 class CountSummary(NamedTuple):
+    """How to say a count. The basis names what was counted."""
+
     kind: str
     lang: int
     basis: str
-
-
-def count_catalog(
-    settings: Settings,
-    state: SearchState,
-    topic: CountTopic,
-    kind: str,
-    lang: int,
-    basis: str,
-    *,
-    within: SearchState | None = None,
-):
-    """Count the whole catalog. `basis` names what was counted."""
-    scan = scan_count(
-        settings, state, topic, CountSummary(kind, lang, basis), within=within
-    )
-    return scan.answer, scan.confirmed
 
 
 def scan_count(
@@ -273,6 +258,7 @@ def scan_count(
     within: SearchState | None = None,
     limit: int = 0,
 ):
+    """Count the whole catalog, and list the first datasets with a limit."""
     kind, lang, basis = summary
     selection = _browse_selection(settings, as_browse(state), within)
     if selection is None or selection[1].place_unavailable:
