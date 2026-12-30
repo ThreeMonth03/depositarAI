@@ -136,8 +136,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   exportFailed: "The download failed. Try again in a moment.",
   keepSearch: `Keep for ${String(limits.searchMinutes)} more minutes`,
   extensionGranted: `Your search has ${String(limits.searchMinutes)} more minutes.`,
-  extensionFull:
-    "The site is too busy to keep your search longer. Please try again in a moment, or download the list.",
+  extensionFull: (canDownload) =>
+    `The site is too busy to keep your search longer. Please try again in a moment${canDownload ? ", or download the list" : ""}.`,
   extensionFailed: "We couldn’t confirm the extra time. Please try again.",
   extensionLimit: "You can’t extend this search again.",
   downloadBeforeExpiry: "You can still download the list.",

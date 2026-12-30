@@ -94,8 +94,8 @@
   overflow-wrap: anywhere;
 }
 
-/* The number of files stays on one line. */
-.card-files {
+/* The number of files stays on one line, and so does where a year is from. */
+.card-whole {
   word-break: keep-all;
 }
 

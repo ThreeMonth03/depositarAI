@@ -432,14 +432,14 @@ test("a long publisher wraps but its file count stays together", async ({
     `${publisher} · 3 個檔案（CSV、PDF）${period["zh-TW"]}`,
   );
   await expect(source).toHaveCSS("word-break", "normal");
-  const count = source.locator(".card-files");
+  const count = source.locator(".card-whole").first();
   await expect(count).toHaveCSS("word-break", "keep-all");
   const lines = await source.evaluate(async (element) => {
     await document.fonts.ready;
     const name = document.createRange();
     name.selectNodeContents(element.firstChild!);
     const files = document.createRange();
-    const text = element.querySelector(".card-files")!.firstChild!;
+    const text = element.querySelector(".card-whole")!.firstChild!;
     files.setStart(text, 0);
     files.setEnd(text, text.textContent!.indexOf("（"));
     return {
@@ -452,6 +452,33 @@ test("a long publisher wraps but its file count stays together", async ({
   expect(lines.count).toBe(1);
   expect(lines.overflow).toBe(false);
 });
+
+for (const [lang, note] of [
+  ["zh-TW", "（取自標題）"],
+  ["en", "(from the title)"],
+] as const)
+  test(`no line breaks inside the note about the title in ${lang}`, async ({
+    page,
+  }) => {
+    await show(page, lang, [{ licence: undefined, file_count: 1 }, {}]);
+    const fact = bylines(page).first().locator(".card-whole").last();
+    await expect(fact).toContainText(note);
+    const starts = new Set<number>();
+    for (let width = 320; width <= 440; width += 8) {
+      await page.setViewportSize({ width, height: 800 });
+      const lines = await fact.evaluate((element) => {
+        const text = element.firstChild!;
+        const range = document.createRange();
+        range.setStart(text, text.textContent!.search(/[（(]/));
+        range.setEnd(text, text.textContent!.length);
+        return [...range.getClientRects()].map(({ left }) => left);
+      });
+      expect(lines, String(width)).toHaveLength(1);
+      starts.add(lines[0]);
+    }
+    // In some of these widths, the note moved to another line as a whole.
+    expect(starts.size).toBeGreaterThan(1);
+  });
 
 test("words of a publisher never pass as a licence that the site knows", async ({
   page,

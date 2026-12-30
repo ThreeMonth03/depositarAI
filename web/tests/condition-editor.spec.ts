@@ -42,7 +42,9 @@ async function followUp(page: Page, text: string) {
   return turn(page, () => submit(page, text));
 }
 
-test("an uncounted empty search still offers the filters", async ({ page }) => {
+test("an uncounted empty search leaves the filters to their own buttons", async ({
+  page,
+}) => {
   await firstSearch(page);
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
@@ -55,8 +57,9 @@ test("an uncounted empty search still offers the filters", async ({ page }) => {
   await expect(page.locator(".message.assistant").last()).toContainText(
     "沒有資料集符合這些條件。",
   );
+  await expect(relax(page)).toHaveCount(0);
   await expect(
-    relax(page).getByRole("button", { name: "移除「2090 年」" }),
+    toolbar(page).getByRole("button", { name: "移除條件：2090 年" }),
   ).toBeVisible();
 });
 
@@ -90,7 +93,7 @@ test("an uncertain empty page explains the count before offering a filter", asyn
   );
 });
 
-test("an empty suggestion list offers only rephrasing", async ({ page }) => {
+test("an empty suggestion list asks for other words", async ({ page }) => {
   await firstSearch(page);
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
@@ -104,9 +107,6 @@ test("an empty suggestion list offers only rephrasing", async ({ page }) => {
   await expect(page.locator(".message.assistant").last()).toContainText(
     "沒有資料集符合這些條件，請換個搜尋詞再試。",
   );
-  await expect(
-    page.getByRole("button", { name: "換個說法再找" }),
-  ).toBeVisible();
 });
 
 test("the topic-only offer clears all filters in one edit", async ({
@@ -291,11 +291,6 @@ test("area preference stays removable without becoming a filter", async ({
   ).toBe(true);
   await expect(byName(page, `移除條件：${label}`)).toBeVisible();
   await expect(relax(page)).toHaveCount(0);
-
-  await byName(page, "時間").click();
-  const second = await setYears(page, "2090");
-  expect(second.result.state.place).toBe(key);
-  await expect(relax(page)).toBeVisible();
   const download = page.waitForEvent("download");
   await page.locator(".result-export > summary").last().click();
   await page.getByRole("button", { name: "下載清單（JSON）" }).last().click();
@@ -303,7 +298,12 @@ test("area preference stays removable without becoming a filter", async ({
     await readFile(await (await download).path(), "utf8"),
   );
   expect(saved.metadata.state.place).toBe(key);
-  expect(saved.metadata.applied_conditions.place).toBeNull();
+  // A preference filters nothing.
+  expect(saved.metadata.applied_conditions).toBeNull();
+
+  await byName(page, "時間").click();
+  const second = await setYears(page, "2090");
+  expect(second.result.state.place).toBe(key);
 
   const remove = byName(page, `移除條件：${label}`);
   await expect(remove).toBeEnabled();
@@ -696,7 +696,7 @@ test("a refused filter stays editable and waits before retrying", async ({
   await expect(alert.locator(".sr-only")).toHaveText("80 秒後可以重試。");
   for (const button of [retry, applyButton]) {
     await expect(button).toBeDisabled();
-    await expect(button).toHaveAccessibleDescription(/再按「重試這次搜尋」/);
+    await expect(button).toHaveAccessibleDescription(/秒後可以重試。$/);
   }
   await expect(page.locator(".message.user")).toHaveCount(1);
   await page.clock.runFor(79_000);
@@ -812,7 +812,6 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
   const empty = await setYears(page, "2090");
   expectTime(empty, "2090");
   expect(empty.result.search?.cards).toHaveLength(0);
-  await expect(relax(page)).toBeVisible();
 
   let removal: ConditionEdit | undefined;
   page.on("request", (request) => {
@@ -1090,14 +1089,15 @@ for (const [device, viewport] of Object.entries({
     }) => {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme });
-      if (device === "mobile") {
-        await page.route("**/api/turn", async (route) => {
-          const response = await route.fetch();
-          const reply: Reply = await response.json();
-          reply.result.state.topic = "臺灣各測站氣候變遷歷年觀測資料";
-          await route.fulfill({ response, json: reply });
-        });
-      }
+      await page.route("**/api/turn", async (route) => {
+        const response = await route.fetch();
+        const reply: Reply = await response.json();
+        const { search, state } = reply.result;
+        if (search && !search.cards.length)
+          search.filter_suggestions = [{ group: "time", count: 2 }];
+        if (device === "mobile") state.topic = "臺灣各測站氣候變遷歷年觀測資料";
+        await route.fulfill({ response, json: reply });
+      });
       await firstSearch(page);
       const showFilters = async () => {
         if (device === "mobile") {

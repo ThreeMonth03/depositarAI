@@ -39,8 +39,7 @@ test("says that nothing fits closely and shows all that comes close", async ({
   await expect(results(page).locator(".result-card")).toHaveCount(5);
   await expect(results(page).locator(".result-card:visible")).toHaveCount(5);
   await expect(results(page).locator(".more-results-toggle")).toHaveCount(0);
-  const rephrase = results(page).getByRole("group", { name: "換個說法再找" });
-  await expect(rephrase.getByRole("button")).toHaveText(["換個說法再找"]);
+  await expect(results(page).locator(".relax-conditions")).toHaveCount(0);
   const feedback = results(page).getByRole("group", {
     name: "這樣有幫助嗎？",
   });

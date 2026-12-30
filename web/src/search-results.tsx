@@ -17,7 +17,7 @@ import { CoverageTimeline } from "./coverage-timeline";
 import { DownloadShare } from "./download-share";
 import type { RestoreAction } from "./earlier-results";
 import { localize, useMessages } from "./locale";
-import { RelaxConditions } from "./relax-conditions";
+import { RelaxConditions, type Reword } from "./relax-conditions";
 import { ResultList, type Source } from "./result-list";
 import { ConditionChanges, ResultNotices } from "./result-notices";
 import type { RevealCard } from "./result-overview";
@@ -320,7 +320,7 @@ export function Results({
   canRestore,
   undo,
   conditionEditor,
-  onRelax,
+  onReword,
   editLocked,
   disabled,
 }: {
@@ -336,7 +336,7 @@ export function Results({
   link?: SearchLink;
   canRestore?: boolean;
   undo?: RestoreAction;
-  onRelax?: (edited?: string) => void;
+  onReword?: Reword;
   editLocked?: boolean;
   disabled?: boolean;
   conditionEditor?: ConditionEditor;
@@ -406,15 +406,16 @@ export function Results({
       return false;
     return conditionEditor.onEdit(edit, label);
   };
-  const relax = view.canRelax && (
+  const relax = sections.canReword && (
     <RelaxConditions
       {...filters.relaxChoices}
       sections={sections}
       topic={topic}
       disabled={disabled}
       onEdit={conditionEditor && guarded}
-      onRelax={onRelax}
+      onReword={onReword}
       editLocked={editLocked}
+      editQuestion={view.editQuestion}
       editOmissions={view.editOmissions}
       unquotedQuestion={view.unquotedQuestion}
     />

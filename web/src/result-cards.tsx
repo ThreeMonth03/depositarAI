@@ -167,7 +167,7 @@ function licenceFact({ licence }: Card, m: Messages): Fact {
 }
 
 function filesFact(card: Card, m: Messages): Fact {
-  const className = "card-files";
+  const className = "card-whole";
   const { file_count: count } = card;
   const formats = card.resource_formats.join(m.listSeparator);
   // Without a file to open, the number would mislead.
@@ -184,6 +184,7 @@ function periodFact(card: Card, applied: AppliedConditions, m: Messages): Fact {
   return {
     text: coverageLabel(card.temporal_coverage, note),
     source: "period",
+    className: "card-whole",
   };
 }
 

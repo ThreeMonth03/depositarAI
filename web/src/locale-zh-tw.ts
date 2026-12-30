@@ -134,7 +134,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   exportFailed: "無法下載這份清單，請稍後再試。",
   keepSearch: `再保留 ${String(limits.searchMinutes)} 分鐘`,
   extensionGranted: `你的搜尋已延長 ${String(limits.searchMinutes)} 分鐘。`,
-  extensionFull: "網站目前滿載，暫時無法延長。請稍後再試，或先下載清單。",
+  extensionFull: (canDownload: boolean) =>
+    `網站目前滿載，暫時無法延長。請稍後再試${canDownload ? "，或先下載清單" : ""}。`,
   extensionFailed: "無法確認是否已延長，請再試一次。",
   extensionLimit: "這次搜尋無法再延長。",
   downloadBeforeExpiry: "你仍可下載清單。",

@@ -344,17 +344,20 @@ test("a late answer to one copy says nothing about the next", async ({
   await expect(menu.locator('[aria-live="polite"]')).toBeEmpty();
 });
 
-test("the menu of a search without results stays on a phone", async ({
+test("the menu on a line of its own stays on a narrow phone", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await fixture(page, (route) =>
-    reply(route, results({ cards: [], relevant_count: 0 })),
-  );
-  await page.goto("/");
-  await submitWithEnter(page, "河川水質");
+  await page.setViewportSize({ width: 320, height: 844 });
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  await submitWithEnter(page, "Rivers");
   const menu = await openDownloads(page);
-  await expect(menu).toBeInViewport({ ratio: 1 });
+  const count = await page.locator(".result-total").boundingBox();
+  const button = await page.locator(".result-export > summary").boundingBox();
+  expect(button!.y).toBeGreaterThanOrEqual(count!.y + count!.height);
+  const { x, width } = (await menu.boundingBox())!;
+  expect(x).toBeGreaterThanOrEqual(0);
+  expect(x + width).toBeLessThanOrEqual(320);
 });
 
 for (const way of ["by itself", "by hand"] as const)

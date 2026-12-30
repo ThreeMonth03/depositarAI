@@ -132,7 +132,8 @@ export const datasets: typeof chinese = {
     files: "from coordinates in the files",
     text: "from the title, the description or the tags",
   },
-  fromTitle: "from the title",
+  // A line never breaks inside this note.
+  fromTitle: "from\u00a0the\u00a0title",
   inferredSuffix: (names) =>
     names.length
       ? ` (includes inferred: ${names.join(", ")})`
