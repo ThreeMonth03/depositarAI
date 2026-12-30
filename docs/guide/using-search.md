@@ -234,7 +234,7 @@ The site's **Help** page says how many questions you can ask in an hour.
 
 ## What happens to your question
 
-**Some sites send your question to an AI service of another company,** word for word and before
+**Some sites send your question to an AI service of another company,** in full and before
 anything is masked. On our own site, all models run on its own machine, and no other company gets
 the question. The page **Data and privacy** of each site says how it is there, and names the
 service.

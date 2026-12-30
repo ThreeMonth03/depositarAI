@@ -19,6 +19,7 @@ from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.agent_settings import checked_settings
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval import index
+from depositarai.api.retrieval.schemas import QueryContext
 from depositarai.api.shared import model_service, model_transport
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import embedding
@@ -59,6 +60,8 @@ WORDS = {
     "filter": "filtrora",
     "dataset": "pondora",
     "identifier": "identifierora",
+    "open question": "openora",
+    "date": "2031-05-06",
 }
 QUESTION = "Only quillora observations"
 TOPIC = WORDS["topic"]
@@ -216,11 +219,24 @@ def conversation(settings: Settings, models: Models):
     models.plan = {"kind": "record_question", "list": TOPIC}
     models.catalog_answer["status"] = "needs_file_contents"
     models.file_quotes = {"status": "found", "passages": [1]}
+    clock = QueryContext(
+        reference_time=f"{WORDS['date']}T04:00:00Z", timezone="Asia/Taipei"
+    )
     question = request.model_copy(
-        update={"query": "How was quillora measured in the first dataset?"}
+        update={
+            "query": "How was quillora measured in the first dataset?",
+            "context": clock,
+        }
     )
     answer = asyncio.run(engine.turn(question, "test"))
     assert answer.status == "ok", answer
+    # The site asked which dataset this earlier question is about.
+    opened = {"record_question": f"How was {WORDS['open question']} measured?"}
+    models.plan = {"kind": "record_question"}
+    chosen = asyncio.run(
+        engine.turn(question.model_copy(update=opened), "test")
+    )
+    assert chosen.status == "ok", chosen
     models.agent = "helper"
     agent = asyncio.run(engine.turn(request, "test"))
     assert agent.answer

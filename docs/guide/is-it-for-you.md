@@ -68,7 +68,7 @@ Both sizes are for one Linux machine (x86-64) with k3s, a small version of Kuber
 
 | Part | To try it, without a graphics card | Our own site |
 | --- | --- | --- |
-| Language models | A service on the internet, which then gets every question of your visitors word for word, or models of your own. [Without any](operations/models.md#search-without-a-language-model), visitors choose the filters by hand and get no summary. | Our models, on this machine |
+| Language models | A service on the internet, which then gets the full text of every question, or models of your own. [Without any](operations/models.md#search-without-a-language-model), visitors choose the filters by hand and get no summary. | Our models, on this machine |
 | Graphics cards | None. Then there is no AI summary, and no model checks how well each result fits. | Four from NVIDIA. No card used more than about 7 GB of its memory, even when eight people asked at once. |
 | Processor | 4 cores | 10.5 cores always reserved, 2.5 more during an update, and up to 43 when all models are busy |
 | Memory | 16 GB | 72 GB, and 2 GB more during an update |

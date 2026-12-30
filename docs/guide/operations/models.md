@@ -118,11 +118,22 @@ models:
     provider: Example Models Ltd.
 ```
 
-The service then gets the questions of your visitors, the subjects and filters of their searches so
-far, and public information about the datasets that they find, including passages from the files.
+The service then receives:
+
+- the full text of each message, before anything is masked, even if the search then refuses it. The
+  program first makes the spaces and some characters uniform.
+- the subject and filters of the search, and of the earlier ones in the same conversation
+- an earlier question of the visitor, if the site then asked which dataset was meant
+- the date where the visitor is, for a question about a dataset
+- public information about datasets: titles, descriptions, lists of files, and passages from files
+
+If the service only does the subject check (`models.scope`, with the same settings), it receives the
+message, the subject of the search, and the IDs of datasets that stand in the message. With [agents
+of your own](your-own-agents.md), the service of the answer model also receives the message before,
+the date, the time and the time zone of the visitor, and what the tools of the agents return.
+
 Visitors have to know that before they ask, so the page **Data and privacy** then names the service
-and says what it gets. If it only does the subject check (`models.scope`, with the same settings),
-it gets the question, the subject of the search and public information about datasets, but no files.
+and says what it receives.
 
 1. Put the key into a file with one line, and the file into a Secret. If you follow [Install the
    site](install.md#store-the-key), you have done this already:
@@ -249,9 +260,10 @@ It takes the settings of the table above. Its key needs a [Secret](install.md#wr
 its own, here with the name `summary-model-key`. The chart starts no model for it, so it always
 needs `api: openai` and an address, also for [a model on your own
 Ollama](#use-a-model-on-your-own-ollama).
-The service gets the question, or the subject and filters of the search, and public information about
-up to five datasets, including passages from their files. If it isn't your own service, the page
-**Data and privacy** names it and says what it gets.
+The service receives the full text of the question, or the subject of the search with a place that
+the visitor named. It also receives public information about up to five datasets, including passages
+from their files. If it isn't your own service, the page **Data and privacy** names it and says what
+it gets.
 
 If your site runs an older version, bring it to this one first, and add `summary` in a second
 release. A page that is still open from the older version doesn't know this entry, and can say that

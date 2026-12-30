@@ -89,7 +89,7 @@ word.
 **It goes to the models that the operator of the site has chosen.** On our own site, all of them run
 on its own machine, and no other company gets a question. The example settings for a new site name
 [a service on the internet](operations/models.md#use-a-service-on-the-internet)
-instead. This service then gets each question word for word, before anything is masked, and the
+instead. This service then gets the full text of each question, before anything is masked, and the
 site's page **Data and privacy** names it. No other company counts the visitors.
 
 The page in your browser talks only to the website server. It can't reach the search or the
