@@ -124,6 +124,10 @@ test("RIS gets one line for each author, and keeps an inverted name", () => {
     ["Lin, Ming; Chen, Da W.", ["Lin, Ming", "Chen, Da W."]],
     ["Ming Lin, Da Chen, ", ["Ming Lin", "Da Chen"]],
     ["Sample Academy, River Center", ["Sample Academy", "River Center"]],
+    ["Lin, Ming, Chen, Da", ["Lin, Ming, Chen, Da"]],
+    ["林小明, NASA, ", ["林小明", "NASA"]],
+    ["Ming Lin, Madonna, Da Chen", ["Ming Lin", "Madonna", "Da Chen"]],
+    ["NASA, ESA, JAXA", ["NASA", "ESA", "JAXA"]],
   ] as const) {
     card.citation = { author };
     const { content } = serializeCitations([card], "ris");

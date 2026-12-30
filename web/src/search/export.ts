@@ -465,15 +465,19 @@ function risField(tag: string, value: string | undefined) {
 }
 
 // A comma in an RIS name follows the family name. Our source also puts it
-// between people, so only “Lin, Ming” stays one name.
+// between people. “Lin, Ming” and “Lin, Ming, Chen, Da” can be either, so such
+// a text stays together: pairs that each begin with a single word.
 function risAuthors(author = "") {
   return author
     .split(/[;；、，]/u)
-    .flatMap((part) =>
-      /^\s*[^\s,\p{Script=Han}]+,[^,\p{Script=Han}]+$/u.test(part)
-        ? part
-        : part.split(","),
-    )
+    .flatMap((part) => {
+      const names = part.split(",").filter((name) => name.trim());
+      const pairs = names.length % 2 === 0;
+      const inverted = names.every(
+        (name, at) => at % 2 || /^\s*[^\s\p{Script=Han}]+\s*$/u.test(name),
+      );
+      return pairs && inverted ? names.join(",") : names;
+    })
     .map((name) => risField("AU", name.trim()));
 }
 
