@@ -139,7 +139,7 @@ class LiteralSearch(Search):
     possible_models = ("embedding",)
 
 
-async def _count_topic(turn: TurnContext, count: CountSelection):
+async def _look_up_topic(turn: TurnContext, count: CountSelection):
     ids = ()
     if count.reference:
         ids = await references.reference(turn.settings, count.scope.topic)
@@ -170,7 +170,7 @@ async def _browse(turn: TurnContext, planned: PlannedSearch):
         if search is None:
             return _refusal(turn, "browse_unavailable")
         return await _found(turn, planned, search)
-    topic = await _count_topic(turn, count)
+    topic = await _look_up_topic(turn, count)
     if isinstance(topic, TurnResponse):
         return topic
     result = await asyncio.to_thread(

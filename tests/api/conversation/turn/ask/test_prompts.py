@@ -36,7 +36,7 @@ from depositarai.api.conversation.turn.roles import (
     OVERRULED_KINDS,
     ROLES,
     SEARCH_KINDS,
-    holds,
+    has_condition,
 )
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.ollama import AnswerModelClient
@@ -115,7 +115,7 @@ def test_each_condition_of_an_example_limits_the_search(example):
     }
     for key, mention in numbered(mentions).items():
         if roles[key] in {"include", "also", "only"}:
-            assert holds(applied.state, mention)
+            assert has_condition(applied.state, mention)
 
 
 def test_the_tests_find_every_example():

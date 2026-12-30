@@ -580,9 +580,10 @@ def test_the_wording_of_an_intersection_keeps_the_first_format():
                 previous_count=first.count_selection,
             )
             # An intersection that cannot be saved has no page to sort.
-            with patch.object(browse, "_newest", wraps=browse._newest) as sort:
+            choose = patch.object(browse, "_page_ids", wraps=browse._page_ids)
+            with choose as page_ids:
                 reply = asyncio.run(engine.turn(request, "test"))
-            sort.assert_not_called()
+            page_ids.assert_not_called()
             assert reply.search is None
             assert reply.state == first.state
             assert "CSV" in reply.message and "PDF" in reply.message

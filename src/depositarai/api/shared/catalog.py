@@ -182,7 +182,7 @@ class FileOwner(NamedTuple):
     uploads: tuple[Mapping[str, Any], ...] = ()
 
 
-def _file_owners(entries: Iterable[tuple[str, FileOwner]]):
+def _owners_by_name(entries: Iterable[tuple[str, FileOwner]]):
     owners: dict[str, dict[str, FileOwner]] = {}
     for key, owner in entries:
         if key:
@@ -201,12 +201,12 @@ def _file_owners(entries: Iterable[tuple[str, FileOwner]]):
 
 
 def _file_index(bundle: CatalogBundle):
-    labels = _file_owners(
+    labels = _owners_by_name(
         (_filename_key(name), FileOwner(identifier))
         for identifier, row in bundle.condition_metadata.items()
         for name, _ in row["resource_names"]
     )
-    stored = _file_owners(
+    stored = _owners_by_name(
         (
             _stored_filename(file),
             FileOwner(

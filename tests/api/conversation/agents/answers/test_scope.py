@@ -53,7 +53,7 @@ def test_a_site_without_a_scope_model_has_one_judge(
 
 
 @pytest.mark.parametrize(
-    ("verdicts", "harmless"),
+    ("verdicts", "allowed"),
     [
         ({"scope_verdict": "search", "second_opinion": "data"}, True),
         ({"scope_verdict": "out_of_scope", "second_opinion": "data"}, True),
@@ -66,8 +66,8 @@ def test_a_site_without_a_scope_model_has_one_judge(
         ({}, False),
     ],
 )
-def test_every_judge_of_the_site_has_to_agree(verdicts, harmless):
-    assert agents._is_harmless(verdicts) is harmless
+def test_every_judge_of_the_site_has_to_agree(verdicts, allowed):
+    assert agents._agents_may_answer(verdicts) is allowed
 
 
 def test_a_search_in_spite_of_a_refusal_reaches_no_agent():

@@ -63,7 +63,7 @@ class _BrowseFilters:
     area_ids: frozenset[str] | None
 
     @property
-    def missing(self):
+    def place_unavailable(self):
         return self.parsed.place != self.applied.place
 
 
@@ -96,12 +96,12 @@ def _browse_selection(
     """Prepare one selection before pagination, including unknowns."""
     bundle = sealed_bundle(settings)
     filters = _browse_filters(settings, state)
-    if filters is None or within is not None and filters.missing:
+    if filters is None or within is not None and filters.place_unavailable:
         return None
     previous = None
     if within is not None:
         previous = _browse_filters(settings, as_browse(within))
-        if previous is None or previous.missing:
+        if previous is None or previous.place_unavailable:
             return None
     excluded = withdrawals(settings).ids
     inspect_target(bundle, filters.conditions, filters.area_ids, excluded)
@@ -275,7 +275,7 @@ def scan_count(
 ):
     kind, lang, basis = summary
     selection = _browse_selection(settings, as_browse(state), within)
-    if selection is None or selection[1].missing:
+    if selection is None or selection[1].place_unavailable:
         raise EligibilityError("count conditions unavailable")
     bundle, _, excluded, groups = selection
     if (
@@ -308,7 +308,7 @@ def _summarize_count(
     totals: Counter[bool] = Counter()
     rows: list[Mapping[str, Any]] = []
     matches = _confirmed(bundle, candidates, totals, rows, kind)
-    ids = _newest(matches, limit, shown) if limit else []
+    ids = _page_ids(matches, limit, shown) if limit else []
     if not limit:
         for _ in matches:
             pass
@@ -339,12 +339,12 @@ def _confirmed(
             yield match, doc
 
 
-def _newest(
+def _page_ids(
     candidates: Iterable[tuple[bool, Mapping[str, Any]]],
     limit: int,
-    shown: Collection[str] = (),
+    shown: Collection[str],
 ):
-    """Choose the newest, after those that the page already shows."""
+    """Choose what the page already shows, then matches, then the newest."""
 
     def priority(item: tuple[bool, Mapping[str, Any]]):
         matched, row = item
@@ -376,9 +376,9 @@ def browse_search(
         return None
     bundle, filters, excluded, groups = selection
     # Never turn a failed only filter into a list of the entire catalog.
-    failed = filters.missing and not groups
+    failed = filters.place_unavailable and not groups
     candidates = () if failed else _candidates(bundle, excluded, groups)
-    ids = _newest(candidates, request.top_k + 1, _shown(request))
+    ids = _page_ids(candidates, request.top_k + 1, _shown(request))
     page = _selected_search(
         settings,
         bundle,
@@ -403,7 +403,7 @@ def browse_count(
 ):
     """Reuse the first scan unless the catalog or withdrawals changed."""
     selection = _browse_selection(settings, count.scope)
-    if selection is None or selection[1].missing:
+    if selection is None or selection[1].place_unavailable:
         return None
     bundle, filters, excluded, groups = selection
     if (
@@ -518,7 +518,7 @@ def _selected_search(
     if not withdrawals(settings).ids.isdisjoint(identifiers):
         return None
     warnings = []
-    if filters.missing:
+    if filters.place_unavailable:
         warnings.append("condition_filter_unavailable")
     if counts["unknown"]:
         warnings.append("unknown_condition_results_retained")

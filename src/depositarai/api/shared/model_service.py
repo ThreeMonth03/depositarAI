@@ -244,7 +244,7 @@ class ModelService:
             # The client cuts a longer text, so nobody may read it.
             whole = reason == "stop" and len(text) <= MAX_VISIBLE_CHARS
             if whole and text.strip():
-                reason = _checked(text, asked["format"])
+                reason = _done_reason(text, asked["format"])
             return json.dumps(
                 {
                     "model": asked["model"],
@@ -333,7 +333,7 @@ def _seconds(date: str) -> float | None:
         return None
 
 
-def _checked(text: str, schema: Mapping[str, Any]):
+def _done_reason(text: str, schema: Mapping[str, Any]):
     """Return ``stop`` for a good reply, or what is wrong with it."""
     form = _portable(schema, schema.get("$defs", {}), limits=False)
     if not text_matches(text, form):
