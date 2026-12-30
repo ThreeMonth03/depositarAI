@@ -109,9 +109,9 @@ check the original header before joining.</p>
 （1 完整、0 不完整、NULL 未知）。</p>
 <p lang="en">Version 2 records <code>header_complete</code>
 (1 complete, 0 incomplete, NULL unknown).</p>
-<p>解壓縮後，你可以用 SQLite 查詢。有多少個資料集列出 CSV 檔？</p>
+<p>解壓縮後，你可以用 SQLite 查詢。有多少個資料集的檔案標示為 CSV？</p>
 <p lang="en">Unpack and query with SQLite.
-How many datasets list a CSV file?</p>
+How many datasets have a file marked as CSV?</p>
 <p><code>{QUERY}</code></p>
 <p>例如，甲有兩個 CSV 檔，乙有一個。答案是 2 個資料集。</p>
 <p lang="en">A lists two CSV files and B lists one.

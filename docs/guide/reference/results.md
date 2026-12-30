@@ -146,8 +146,8 @@ one:
 2. Reciprocal rank fusion (RRF) joins the lists. It looks only at the positions, so a
    dataset that stands high in both lists comes first.
 3. The reranker reads the topic and the text of up to 40 datasets, and gives each one
-   a score. The best 20 stay, and the numbers beside the filters count these. The page gets
-   the first `top_k` of them. If the search has a map area, only the cards on the page count.
+   a score. The best 20 stay. The page gets the first `top_k` of them, and the numbers beside
+   the filters count only these.
 
 A dataset that only one search finds far down in its list can get lost in the second
 step. That is why the reranker reads more datasets than it keeps.
@@ -155,7 +155,7 @@ step. That is why the reranker reads more datasets than it keeps.
 If the search by meaning is too slow, the search by words goes on alone. If the
 reranker fails or is too slow, the order of the second step stays. The reply of the
 search API says so in `warnings` and `rerank_status`. If the reranker is turned off, only the
-first `top_k` stay, and the numbers count these.
+first `top_k` stay.
 
 Without a topic, for example after `PDF` alone, there is nothing to compare. Then the
 datasets that surely fulfil the conditions come first, and in each group those that were
