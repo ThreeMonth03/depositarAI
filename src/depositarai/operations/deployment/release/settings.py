@@ -275,33 +275,6 @@ def site_overrides(
     return values
 
 
-def _catalog(values: dict[str, Any]):
-    site = values.get("site")
-    if not isinstance(site, dict):
-        return
-    site.setdefault("filter", "")
-    site.setdefault("types", [])
-    site.setdefault("fields", {})
-    address = site.get("address")
-    if isinstance(address, str) and address.startswith("https://"):
-        host, slash, path = address[8:].partition("/")
-        if host.isascii():
-            site["address"] = (
-                f"https://{host.lower()}{slash}{path}".removesuffix("/")
-            )
-
-
-def catalog_settings(file: Path):
-    """Return the part `site` of a settings file, without Helm."""
-    import yaml
-
-    values = yaml.safe_load(site_yaml.checked_yaml(file)) or {}
-    if not isinstance(values, dict):
-        raise ReleaseError(f"{file.name}: expected settings such as `site:`")
-    _catalog(values)
-    return values.get("site")
-
-
 def restart_with_site(site: str | Mapping[str, Any] | None):
     """Start this program again if it has loaded with another site."""
     site = site_settings(site)
@@ -329,7 +302,7 @@ def _check_catalog(values: Mapping[str, Any], locations: Mapping[str, str]):
 
 def _normalize_site(values: dict[str, Any], options: Sequence[str | Path]):
     """Use the same catalog and folder names for preview and release."""
-    _catalog(values)
+    site_yaml.normalize(values)
     shared = values.get("sharedSearches")
     if isinstance(shared, dict):
         for key in ("hostPath", "directory"):

@@ -23,6 +23,7 @@ from depositarai.operations.deployment import (
     front_proxy_config,
 )
 from depositarai.operations.deployment import proxy_tls_config as edge
+from depositarai.operations.deployment.release.settings import site_overrides
 from depositarai.operations.shared.paths import repository_root
 from tests.support.public_entry_images import WEB_COMMAND
 
@@ -537,6 +538,28 @@ def render_front_machine(monkeypatch, *options):
     command += ["--origin-address", "192.0.2.10", "--origin-port", "18443"]
     monkeypatch.setattr(sys, "argv", command)
     return edge_tls_cli.main()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "page: {title: Library Search}\n",
+        "  title: Library Search\n",
+    ],
+)
+def test_front_machine_accepts_the_settings_that_install_accepts(
+    tmp_path, monkeypatch, capsys, extra
+):
+    file = tmp_path / "site.yaml"
+    file.write_text(
+        "site:\n"
+        "  address: https://CKAN.Example.org/\n"
+        "  name: {zh: 圖書館, en: Library}\n" + extra
+    )
+    site_overrides("site", ["-f", file], install=True)
+    network = ("--allow-client-cidr", "192.0.2.1/32")
+    assert not render_front_machine(monkeypatch, "--site", str(file), *network)
+    assert "Library Search" in capsys.readouterr().out
 
 
 def test_front_machine_refuses_duplicate_settings(

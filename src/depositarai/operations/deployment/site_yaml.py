@@ -1,9 +1,9 @@
-"""Check the structure of site settings before Helm merges their values."""
+"""Check and read the settings of a site, before or without Helm."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from depositarai.site import safe_key
 from depositarai.yaml_keys import repeated_key
@@ -131,3 +131,31 @@ def checked_yaml(
             f"{file}: line {line}: {key}second document. Use one document."
         )
     return data
+
+
+def normalize(values: dict[str, Any]):
+    """Write the catalog in one form."""
+    site = values.get("site")
+    if not isinstance(site, dict):
+        return
+    site.setdefault("filter", "")
+    site.setdefault("types", [])
+    site.setdefault("fields", {})
+    address = site.get("address")
+    if isinstance(address, str) and address.startswith("https://"):
+        host, slash, path = address[8:].partition("/")
+        if host.isascii():
+            site["address"] = (
+                f"https://{host.lower()}{slash}{path}".removesuffix("/")
+            )
+
+
+def read_settings(file: Path) -> dict[str, Any]:
+    """Read a site's file as install does, on a machine without Helm."""
+    import yaml
+
+    values = yaml.safe_load(checked_yaml(file)) or {}
+    if not isinstance(values, dict):
+        raise SiteYamlError(f"{file.name}: expected settings such as `site:`")
+    normalize(values)
+    return values

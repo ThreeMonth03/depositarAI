@@ -29,6 +29,7 @@ from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.serialization import compact_json, strict_json
 from depositarai.site import SITE, has_value, read_site
 
+from . import site_yaml
 from .install.catalog import show_losses, usable_fields
 
 _SCHEMA = strict_json((settings.CHART / "values.schema.json").read_bytes())
@@ -317,7 +318,8 @@ def main():
     )
     options = parser.parse_args()
     try:
-        settings.restart_with_site(settings.catalog_settings(options.settings))
+        site = site_yaml.read_settings(options.settings).get("site")
+        settings.restart_with_site(site)
         return _report(*_saved(options.page))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
