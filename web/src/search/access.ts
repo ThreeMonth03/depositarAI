@@ -211,7 +211,9 @@ export function useAccess({
         });
     };
     if ("draft" in pending) {
+      const { draft: text, agent, behind } = pending;
       if (boxText() === undefined) keepDraft();
+      else box.keepSaved({ text, agent }, behind);
       return;
     }
     if (

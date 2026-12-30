@@ -72,6 +72,14 @@ export function useQuestionBox(readBox: () => string | undefined) {
     place(question, followUp);
   }
 
+  /** Somebody typed before the page could show the saved text. */
+  function keepSaved(saved: Question, behind: Alternate | null = null) {
+    const box = read();
+    const unsent = unsentText(saved, behind, box);
+    if (unsent && !latest.current.alternate)
+      show(box, { ...unsent, isDraft: true });
+  }
+
   /** The page doesn't show the unanswered question as a message any more. */
   function putBack() {
     const { unanswered } = latest.current;
@@ -132,7 +140,10 @@ export function useQuestionBox(readBox: () => string | undefined) {
     const { agent, isDraft, original } = next;
     change({
       agent: agentOf(agent),
-      alternate: box.text ? { ...box, isDraft: !isDraft, original } : null,
+      // Without an original, neither of the two texts was sent.
+      alternate: box.text
+        ? { ...box, isDraft: !isDraft || !original, original }
+        : null,
     });
     return next.text;
   }
@@ -170,6 +181,7 @@ export function useQuestionBox(readBox: () => string | undefined) {
     show,
     showAgain,
     put,
+    keepSaved,
     putBack,
     send,
     sendFilter,
