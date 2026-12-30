@@ -153,6 +153,24 @@ class LoopbackTransportTests(unittest.TestCase):
         self.assertEqual({transport.USER_AGENT}, set(agents))
         self.assertEqual(4, len(agents))
 
+    def test_a_file_is_empty_only_if_the_site_says_so(self):
+        def write_response(handler):
+            handler.send_response(200)
+            if handler.path == "/empty.pdf":
+                handler.send_header("Content-Length", "0")
+            handler.end_headers()
+
+        def fetch(path):
+            return transport.fetch_file(
+                ckan.ENDPOINT + path, time.monotonic() + 30, limit=4
+            )
+
+        with self.serve(write_response):
+            self.assertEqual(b"", fetch("empty.pdf"))
+            with self.assertRaises(MetadataSourceError) as caught:
+                fetch("cut.pdf")
+        self.assertEqual("source_length_missing", caught.exception.code)
+
     def test_expired_dns_can_finish_without_opening_a_socket(self):
         release = threading.Event()
         entered = threading.Event()

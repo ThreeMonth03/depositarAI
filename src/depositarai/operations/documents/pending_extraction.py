@@ -153,7 +153,12 @@ class _Site:
         # The last request was for the records.
         self.pace.wait_from_now()
         self.rules = urllib.robotparser.RobotFileParser()
-        rules = self.get(urljoin(SITE.address, "/robots.txt"))
+        try:
+            rules = self.get(urljoin(SITE.address, "/robots.txt"))
+        except MetadataSourceError as error:
+            if error.code != "source_length_missing":
+                raise
+            rules = b""
         self.rules.parse(rules.decode("utf-8").splitlines())
         asked = int(self.rules.crawl_delay(transport.USER_AGENT) or 0)
         self.pace.seconds = max(limits.pause_seconds, asked)
@@ -309,6 +314,7 @@ def _download_failure(error: Exception, attempt: dict[str, Any]):
     return {
         "timeout": "timeout",
         "source_page_limit": "size",
+        "source_length_missing": "size",
         "source_http_headers": "headers",
         "source_connection_failed": "connection",
     }.get(error.code, "download")
@@ -696,7 +702,12 @@ class PendingExtraction:
         entry = self.memory["tried"][resource["id"]]
         try:
             raw = site.get(resource["url"], resource["size"])
+            digest = hashlib.sha256(raw).hexdigest()
+            entry["content_sha256"] = digest
             if not raw:
+                self._previous(
+                    texts, dataset["dataset_id"], resource["id"], digest
+                )
                 # The reader would refuse it, and seem broken after three.
                 raise MetadataSourceError(
                     "empty file", code="source_page_limit"
@@ -786,8 +797,7 @@ class PendingExtraction:
         """Add a text, or raise the error that would stop the whole build."""
         entry = self.memory["tried"][resource["id"]]
         entry.pop("reason")
-        digest = hashlib.sha256(raw).hexdigest()
-        entry["content_sha256"] = digest
+        digest = entry["content_sha256"]
         dataset_id = dataset["dataset_id"]
         previous = self._previous(texts, dataset_id, resource["id"], digest)
         file_format = resource["format"].strip().upper()

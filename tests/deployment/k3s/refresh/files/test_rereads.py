@@ -13,6 +13,7 @@ from depositarai.operations.documents import (
     file_turns,
     pending_extraction,
 )
+from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from tests.support.private_files import private_text
 
 from .stand_in_reader import (
@@ -187,6 +188,41 @@ class RereadTests(PendingExtractionFixture):
         self.assertEqual(2, result["files"]["kept"])
         self.night(17)
         self.assertEqual([], self.requests)
+
+    def test_an_empty_file_has_no_text_until_its_contents_return(self):
+        pdf = file_entry(1)
+        self.add_files(pdf)
+        with patch.object(file_turns, "READER_VERSION", 1):
+            self.night()
+        known, contents = self.texts(), self.contents[pdf["url"]]
+        self.assertIn(pdf["id"], known)
+
+        broken = MetadataSourceError("cut", code="source_connection_failed")
+        for day, content, cause, texts in (
+            (16, broken, {"connection": 1}, known),
+            (17, b"", {"size": 1}, {}),
+            (18, b"", None, {}),
+            (24, contents, None, known),
+        ):
+            with self.subTest(day):
+                self.contents[pdf["url"]] = content
+                result, _ = self.night(day)
+                self.assertEqual(cause, result["files"].get("causes"))
+                self.assertEqual(texts, self.texts())
+
+    def test_no_length_and_no_contents_keep_the_text(self):
+        pdf = file_entry(1)
+        self.add_files(pdf)
+        with patch.object(file_turns, "READER_VERSION", 1):
+            self.night()
+        known = self.texts()
+        self.assertIn(pdf["id"], known)
+        self.contents[pdf["url"]] = MetadataSourceError(
+            "", code="source_length_missing"
+        )
+        result, _ = self.night(16)
+        self.assertEqual({"size": 1}, result["files"]["causes"])
+        self.assertEqual(known, self.texts())
 
     def test_replaced_files_lose_the_old_text_even_if_reading_fails(self):
         shorter, empty, protected, broken = files = [

@@ -178,6 +178,22 @@ class BadNightTests(PendingExtractionFixture):
         self.assertIn(good["id"], self.texts())
         self.assertIn("gone", result["next_step"])
 
+    def test_answers_without_a_length_do_not_stop_the_site(self):
+        self.use_patch(pending_extraction, "LEAST", 40)
+        unsure = MetadataSourceError("", code="source_length_missing")
+        # The same answer for these rules forbids nothing.
+        self.robots = unsure
+        good = file_entry(1)
+        for file in (good, *map(file_entry, (2, 3, 4))):
+            self.add_files(file)
+            if file != good:
+                self.contents[file["url"]] = unsure
+        files = self.night()[0]["files"]
+        self.assertEqual({"size": 3}, files["causes"])
+        self.assertNotIn("stopped_by", files)
+        self.assertEqual({good["id"]}, set(self.texts()))
+        self.assertEqual([good["url"]], [url for url, _ in self.requests[-1:]])
+
     def test_six_file_failures_end_even_a_mixed_night(self):
         self.use_patch(pending_extraction, "LEAST", 40)
         errors = [
