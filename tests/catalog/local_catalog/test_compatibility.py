@@ -23,6 +23,7 @@ def test_a_file_without_its_header_column_is_refused(catalog, tmp_path):
 
 def drop_filter_facts(db):
     db.execute("ALTER TABLE datasets DROP COLUMN file_years")
+    db.execute("ALTER TABLE datasets DROP COLUMN filter_labels")
     db.execute("ALTER TABLE files DROP COLUMN formats")
     db.execute("ALTER TABLE files DROP COLUMN formats_complete")
 

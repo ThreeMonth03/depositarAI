@@ -219,13 +219,24 @@ def test_a_failed_export_keeps_the_older_file(tmp_path):
     assert not (tmp_path / "catalog.sqlite.part").exists()
 
 
+LABELS = {
+    "publisher": ("水利署",),
+    "licence": ("cc-by", "open"),
+    "language": ("zho",),
+    "data_type": (),
+}
+
+
 def test_missing_filter_facts_cannot_replace_a_good_copy(tmp_path):
     row = package(1, resources=[{"name": "rain.csv", "format": "CSV"}])
     output = write(tmp_path, row)
     before = output.read_bytes()
+    years, formats = (2024, 2024), [({"CSV"}, True)]
+    partial = {name: LABELS[name] for name in LABELS if name != "licence"}
     for filters in (
         {},
-        {row["id"]: export.FilterFacts((2024, 2024), (), [])},
+        {row["id"]: export.FilterFacts(years, (), [], LABELS)},
+        {row["id"]: export.FilterFacts(years, (), formats, partial)},
     ):
         with pytest.raises((KeyError, ValueError)):
             export.export([row], output, filters=filters)
@@ -234,18 +245,33 @@ def test_missing_filter_facts_cannot_replace_a_good_copy(tmp_path):
 
 def test_filter_facts_follow_the_id_even_in_uppercase(tmp_path):
     row = package(1, id="ABCD", resources=[{"format": "CSV"}])
-    facts = export.FilterFacts((2024, 2024), (), [({"CSV"}, True)])
+    facts = export.FilterFacts((2024, 2024), (), [({"CSV"}, True)], LABELS)
     output = tmp_path / "catalog.sqlite"
     export.export([row], output, filters={"abcd": facts})
-    assert rows(output, "SELECT start_year FROM datasets") == [(2024,)]
+    [(year, labels)] = rows(
+        output, "SELECT start_year, filter_labels FROM datasets"
+    )
+    assert year == 2024
+    assert json.loads(labels) == {k: list(v) for k, v in LABELS.items()}
     assert rows(output, "SELECT value FROM site WHERE key='filter_facts'") == [
-        (1,)
+        (2,)
     ]
     # The last dataset may have been withdrawn.
     export.export([], output, filters={})
     assert rows(output, "SELECT value FROM site WHERE key='filter_facts'") == [
-        (1,)
+        (2,)
     ]
+
+
+def test_the_labels_pass_the_cleaning_of_the_other_columns(tmp_path):
+    number = "0912-345-678"
+    odd = {name: (*LABELS[name], f"Office {number}") for name in LABELS}
+    output = tmp_path / "catalog.sqlite"
+    facts = export.FilterFacts((None, None), (), [], odd)
+    export.export([package(1)], output, filters={"id-0001": facts})
+    [(labels,)] = rows(output, "SELECT filter_labels FROM datasets")
+    assert json.loads(labels) == {k: list(v) for k, v in LABELS.items()}
+    assert number.encode() not in output.read_bytes()
 
 
 def test_contact_persons_and_addresses_stay_out(tmp_path):

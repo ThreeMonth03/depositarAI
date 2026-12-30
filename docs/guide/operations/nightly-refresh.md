@@ -681,10 +681,14 @@ The program uses that ID to detect old references. In `files`, `canonical_format
 the recognized format beside the publisher's spelling. For example, `text/csv` gives
 `CSV`.
 
-The filters for years and formats choose the same datasets as on the page, because the file also has
-what the page reads from a record: `start_year`, `end_year` and `file_years` in `datasets`, `formats`
-and `formats_complete` in `files`. The dates and the format as the publisher wrote them stand beside
-these.
+The filters for years, formats, publishers, licences, languages and data types choose the same
+datasets as on the page, but ignore upper and lower case. For this, the file also has what the page
+reads from a record: `start_year`, `end_year`, `file_years` and `filter_labels` in `datasets`,
+`formats` and `formats_complete` in `files`. What the publisher wrote stands beside these. The labels
+pass the same cleaning as the other columns.
+
+The labels need a copy with `filter_facts` 2 in `site`, and a program that reads them. With an older
+copy or an older program, these filters compare what the record says.
 
 The file has what the site publishes, and what the refresh read from CSV and PDF files. Contact
 persons, e-mail addresses and telephone numbers are left out as far as the program recognises them.

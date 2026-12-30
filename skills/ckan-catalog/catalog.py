@@ -41,7 +41,7 @@ ORDER BY f.dataset_id, f.id
 DATASETS = """
 SELECT id, title, link, organization AS publisher, license AS licence,
        start, "end", start_year, end_year, {file_years} AS file_years,
-       description, raw
+       {filter_labels} AS filter_labels, description, raw
 FROM datasets ORDER BY id
 """
 LABELS = "SELECT dataset_id, kind, value FROM labels"
@@ -86,6 +86,9 @@ def queries(site):
     older = site.get("schema_version", 1) == 1
     names = ("formats", "formats_complete", "file_years")
     facts = {n: n if "filter_facts" in site else "NULL" for n in names}
+    # The first version of these facts had no labels.
+    first = site.get("filter_facts", 1) == 1
+    facts["filter_labels"] = "NULL" if first else "filter_labels"
     files = FILES.format(
         known="c.kind" if older else "f.canonical_format",
         complete="NULL" if older else "c.header_complete",
@@ -279,13 +282,30 @@ def read_catalog():
                 if not labels[key][name] and record.get(name):
                     labels[key][name].append(record[name])
             item["labels"] = dict(labels[key])
+            checked = json.loads(item["filter_labels"] or "null")
+            item["filter_labels"] = checked or labels_of_record(item)
             items.append(item)
-        ids = {label(item["license_id"]) for item in items}
-        for item in items:
-            # A title that is the ID of another licence finds nothing.
-            title = {label(item["licence"])} - ids
-            item["licences"] = title | {label(item["license_id"])}
+        if site.get("filter_facts", 1) == 1:
+            add_licence_titles(items)
         return site, snapshot, items
+
+
+def labels_of_record(item):
+    """Give an older copy what the filters of the site would compare."""
+    licence = [item["license_id"], "open" if item["isopen"] else None]
+    own = {"publisher": [item["publisher"]], "licence": licence}
+    labels = {**item["labels"], **own}
+    return {name: [v for v in labels.get(name, ()) if v] for name in FIELDS}
+
+
+def add_licence_titles(items):
+    """Let a filter of an older copy also find a licence by its title."""
+    licences = [item["filter_labels"]["licence"] for item in items]
+    ids = {""}.union(*(map(label, values) for values in licences))
+    for item, values in zip(items, licences):
+        # A title that is the ID of another licence finds nothing.
+        if values and label(item["licence"]) not in ids:
+            values.append(item["licence"])
 
 
 def server_reader():
@@ -354,12 +374,7 @@ def inspect_dataset(ref, read=read_catalog, *, allow_id=False):
             allow_id and written_id(item["id"]) == written_id(ref)
         ):
             item = dict(item, built=site.get("built"))
-            del item["licences"]
-            item["unknown"] = [
-                k
-                for k in FIELDS
-                if not item.get(k) and not item["labels"].get(k)
-            ]
+            item["unknown"] = [k for k in FIELDS if not compared(item, k)]
             if None in item["years"] or item["years"][0] > item["years"][1]:
                 item["unknown"].append("dates_missing")
             item["files"] = [
@@ -400,12 +415,11 @@ def overlap(wanted, item):
 
 def compared(item, key):
     """Return the names by which a filter finds the dataset."""
-    if key == "licence":
+    names = {label(value) for value in item["filter_labels"][key]}
+    if key == "licence" and not item["isopen"]:
         # Only CKAN's flag says that a licence is open, never its name.
-        names = item["licences"] - {"", "open"}
-        return names | {"open"} if item["isopen"] else names
-    values = [item[key]] if key in item else item["labels"].get(key, [])
-    return {label(v) for v in values} - {""}
+        names.discard("open")
+    return names - {""}
 
 
 def dataset_filters(item, query):
@@ -676,17 +690,17 @@ def overview(read=read_catalog, /, **filters):
     site, _, rows = read()
     matches, uncertain = matching(rows, query)
     chosen = [row for row, _ in matches]
-    labels = [row["labels"] for row in chosen]
+    labels = [row["filter_labels"] for row in chosen]
     result = {
         "built": site.get("built"),
         "address": site.get("address"),
         "datasets": len(chosen),
         "files": sum(len(row["files"]) for row in chosen),
         "uncertain": len(uncertain),
-        "data_types": frequencies(v.get("data_type", []) for v in labels),
-        "publishers": frequencies([row["publisher"]] for row in chosen),
+        "data_types": frequencies(names["data_type"] for names in labels),
+        "publishers": frequencies(names["publisher"] for names in labels),
         "topics": frequencies(
-            (v.get("keywords", []) for v in labels), search_name
+            (row["labels"].get("keywords", []) for row in chosen), search_name
         ),
         "formats": frequencies(
             (fmt for f in row["files"] for fmt in f["formats"])
@@ -707,7 +721,9 @@ IN_ONE_FILE = (
 )
 FILTERS = {
     **dict.fromkeys((*FIELDS, "format"), STRING),
-    "licence": dict(STRING, description="A dataset without one is uncertain."),
+    "licence": dict(
+        STRING, description="An ID such as cc-by. Uncertain without one."
+    ),
     "publisher": dict(
         STRING, description="A dataset without one doesn't match."
     ),

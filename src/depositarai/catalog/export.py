@@ -19,6 +19,7 @@ from typing import Any, NamedTuple
 from urllib.parse import quote
 from uuid import uuid4
 
+from depositarai.catalog.choices import CKAN_CHOICES
 from depositarai.catalog.formats import canonical_format
 from depositarai.catalog.public_values import public_value
 from depositarai.catalog.resources import is_active
@@ -30,7 +31,7 @@ CREATE TABLE datasets (
   id TEXT PRIMARY KEY, name TEXT, title TEXT, description TEXT, link TEXT,
   organization TEXT, author TEXT, license TEXT, start TEXT, "end" TEXT,
   start_year INTEGER, end_year INTEGER, created TEXT, modified TEXT,
-  file_count INTEGER, raw TEXT, file_years TEXT);
+  file_count INTEGER, raw TEXT, file_years TEXT, filter_labels TEXT);
 CREATE TABLE files (
   id TEXT COLLATE NOCASE, dataset_id TEXT COLLATE NOCASE, name TEXT,
   description TEXT, link TEXT, format TEXT, size INTEGER, raw TEXT,
@@ -59,6 +60,8 @@ class FilterFacts(NamedTuple):
     # The formats of each file, and whether it can have no other.
     # The files are in the order of the record.
     formats: Sequence[tuple[Collection[str], bool]]
+    # The publisher, licence, languages and data types, each as a list.
+    labels: Mapping[str, Sequence[str]]
     # Whether the years are those of the title, for lack of a usable date.
     from_title: bool = False
 
@@ -175,6 +178,21 @@ def record_labels(record: Mapping[str, Any]):
                 yield kind, item
 
 
+def public_labels(facts: FilterFacts):
+    """Leave out each label that the cleaning of the other columns changes.
+
+    The offline program needs a list for every choice, also an empty one.
+    """
+    return {
+        choice.name: [
+            label
+            for label in facts.labels[choice.name]
+            if public_value(label) == label
+        ]
+        for choice in CKAN_CHOICES
+    }
+
+
 def add_dataset(
     database: sqlite3.Connection,
     site: str,
@@ -208,9 +226,12 @@ def add_dataset(
         len(files),
         json.dumps(record, ensure_ascii=False),
         json.dumps(facts.file_years) if facts else None,
+        json.dumps(public_labels(facts), ensure_ascii=False)
+        if facts
+        else None,
     )
     database.execute(
-        "INSERT INTO datasets VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO datasets VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         plain(row),
     )
     database.executemany(
@@ -317,7 +338,8 @@ def export(
             if site == SITE.address:
                 facts["name"] = SITE.name["en"]
             if filters is not None:
-                facts["filter_facts"] = 1
+                # The first version had no labels.
+                facts["filter_facts"] = 2
             database.executemany(
                 "INSERT INTO field_use VALUES (?,?)", fields.items()
             )

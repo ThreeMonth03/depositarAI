@@ -77,11 +77,13 @@ decade of its period.
   range with 9999. Use exact `publisher`, `licence`, `language` or
   `data_type` values (`--data-type` on the command line). Use canonical
   formats such as CSV.
-- The licence `open` finds every dataset that CKAN marks as open.
-- A dataset without a licence ID or a language is uncertain for such a filter.
-  The site also finds the language from the text, this tool doesn't.
-  One without a publisher or a data type doesn't match.
-- The year and format filters choose the same datasets as on the site:
+- Give a licence by its ID, such as `cc-by`, not by its title. `open` finds
+  every dataset that CKAN marks as open.
+- If a record has no language, the filter takes the one that the site found in
+  the text. `inspect_dataset` shows it in `filter_labels`. A dataset without
+  any language or without a licence ID is uncertain for such a filter. One
+  without a publisher or a data type doesn't match.
+- All these filters choose the same datasets as on the site, but ignore case:
   - `period` has the dates as the publisher wrote them, `years` what the
     filter compares. If `period` is empty and `years` isn't, say that the
     title gives the years. Dates that make no sense leave `years` empty.
@@ -92,8 +94,11 @@ decade of its period.
     match, but one in the range leaves the dataset uncertain.
   - `format` is what the publisher declares. `formats` also counts the
     file's address and content, so a zipped shapefile is SHP and ZIP.
-  - An older copy has no `filter_facts` in `site`. Its filters know only
-    the declared dates and formats.
+  - For `publisher`, `licence`, `language` and `data_type`, this needs a copy
+    with `filter_facts` 2 in `site` and a program that reads `filter_labels`.
+    Otherwise, they compare what the record says, without a language from the
+    text.
+  - A copy without `filter_facts` knows only the declared dates and formats.
 - `matched` counts datasets once. Report `uncertain` separately. A missing
   date can prevent a year check. Without `format` or a column filter, an
   unread file alone adds no candidate. With either filter, a missing header or
@@ -131,7 +136,8 @@ Open the file read-only. `SELECT * FROM site` gives the source, date,
 publisher's spelling. Version 2 adds `canonical_format` where recognized.
 If `site` has `filter_facts`, `start_year`, `end_year`, `file_years` and
 `files.formats` are what the filters compare. `formats_complete` is 0 if
-the file can have another format.
+the file can have another format. From `filter_facts` 2 on, `filter_labels`
+has the publisher, licence, languages and data types that they compare.
 For CKAN uploads, `files.link` can use the short download route. The
 publisher's URL stays in `files.raw`.
 Join `file_contents` to `files` on both dataset and file ID.

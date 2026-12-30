@@ -67,16 +67,17 @@ def test_missing_licences_in_a_copy_without_filter_facts(catalog, tmp_path):
         package(2, license_id="cc-by", license_title="Attribution"),
         package(3, license_id="", license_title="Not specified"),
         package(4, license_id="UNKNOWN", license_title="Unknown"),
+        package(5, license_id="Open", isopen=False),
     )
     search = catalog["search_datasets"]
     result = search(licence="cc-by")
     assert result["matched"] == len(result["items"]) == 1
-    assert result["uncertain"] == 3
-    assert result["uncertain_by_reason"] == {"licence_missing": 3}
-    for missing in ("notspecified", "UNKNOWN"):
+    assert result["uncertain"] == 4
+    assert result["uncertain_by_reason"] == {"licence_missing": 4}
+    for missing in ("notspecified", "UNKNOWN", "open"):
         assert search(licence=missing)["matched"] == 0
     assert search(licence="Attribution")["matched"] == 1
-    assert catalog["overview"](licence="cc-by")["uncertain"] == 3
+    assert catalog["overview"](licence="cc-by")["uncertain"] == 4
     detail = catalog["inspect_dataset"]("id-0001", allow_id=True)
     assert "licence" in detail["unknown"]
 
