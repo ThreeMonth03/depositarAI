@@ -200,15 +200,17 @@ def report_disk(code):
     warning = code != "ok" and all(
         reason.endswith("_warning") for reason in code.split(",")
     )
+    reset = "delivered"
     if not warning and code != "ok" and path.exists():
-        # Try the fault even if Healthchecks didn't accept the reset.
-        attempt(lambda: report("ok"), TIMEOUT)
+        # Try the fault even if Healthchecks didn't accept the reset. The
+        # next check then tries the reset again.
+        reset = attempt(lambda: report("ok"), TIMEOUT)
         signal.alarm(REPORT_SECONDS - TIMEOUT)
     delivery = report(code)
     if delivery == "delivered":
         if warning:
             path.touch(mode=0o600)
-        else:
+        elif reset == "delivered":
             path.unlink(missing_ok=True)
     return delivery
 
