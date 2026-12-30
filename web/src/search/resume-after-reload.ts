@@ -3,7 +3,7 @@ import type { Session } from "../api/endpoints";
 import { requestSession } from "../api/endpoints";
 import { ApiError, isSessionChanged } from "../api/errors";
 import type { TurnLookup, TurnReconciliation } from "../api/turn";
-import { readTurnReply } from "../api/turn";
+import { readTurnReply, throwLookupFailure } from "../api/turn";
 import limits from "../generated/limits";
 import type {
   PublicResume,
@@ -197,6 +197,21 @@ async function readStatus(token: string, signal: AbortSignal) {
   const remaining = Math.floor(resume.expires_in * 1000);
   if (remaining > longestMs) throw new Error("invalid_session_response");
   return { resume, trace, expiresAt: started + remaining };
+}
+
+/** A lost answer can also have changed which searches the site keeps. */
+export async function withSearches(
+  sent: TurnReconciliation | null,
+  token: string,
+  signal: AbortSignal,
+): Promise<TurnReconciliation | null> {
+  if (!sent || !("committedVersion" in sent)) return sent;
+  try {
+    const { resume } = await readStatus(token, signal);
+    return { ...sent, searches: resume?.searches };
+  } catch (error) {
+    return throwLookupFailure(error, error);
+  }
 }
 
 function checkVersions({ searches, version, max_turns }: PublicResume) {

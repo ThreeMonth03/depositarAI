@@ -1,6 +1,15 @@
 import { expect, test } from "@playwright/test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import { sendTurn } from "../src/api/turn";
+import { useConversation } from "../src/search/conversation";
+import { resultLimit } from "../src/search/result-limits";
+import type { ResumedSearch } from "../src/search/resume-after-reload";
+import { activeAlert, newSession, pauseClock } from "./access-fixture";
+import { composerReady, submit } from "./ask";
+import { results } from "./english-fixture";
+import { reconnect } from "./late-reply";
 
 const submission = {
   query: "water",
@@ -125,4 +134,85 @@ test("a conflict checks the attempt that got the refusal", async () => {
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("after a lost answer, the page has the searches of the site", () => {
+  const session = { ...newSession, version: 1 };
+  const { state } = results();
+  const saved: ResumedSearch = {
+    session,
+    searches: [{ version: 1, state }],
+    extensions: 0,
+    expiresAt: Date.now() + 60000,
+    sent: undefined,
+    topK: undefined,
+    summary: undefined,
+    reply: undefined,
+    summaryOnRequest: false,
+  };
+  const map = { ...state, place: "county:66000" };
+  for (const [searches, topK] of [
+    // Another area, the same search once more, and an answer without a list.
+    [[...saved.searches, { version: 2, state: map }], 20],
+    [[{ version: 2, state }], 10],
+    [saved.searches, 10],
+  ] as const) {
+    let found: ReturnType<typeof useConversation>["conversation"] | undefined;
+    function Page() {
+      const history = useConversation();
+      if (!found) {
+        history.restore({ ...saved, session: { ...session } });
+        history.missing(session, 2, [...searches]);
+      }
+      found = history.conversation;
+      return null;
+    }
+    renderToStaticMarkup(createElement(Page));
+    const { messages, versions } = found!;
+    const kept = searches.map(({ version }) => version);
+    // The tab keeps a search for a reload only if there is a version left.
+    expect(versions).toEqual(kept);
+    // The note about the answer stands last, so that nothing undoes it.
+    expect(messages.map(({ searchVersion }) => searchVersion)).toEqual(
+      kept.includes(2) ? [1, 2, undefined] : [1, undefined],
+    );
+    expect(resultLimit(messages)).toBe(topK);
+  }
+});
+
+test("a visitor can go back to the search whose answer got lost", async ({
+  page,
+}) => {
+  let isLost = false;
+  let reads = 0;
+  await pauseClock(page);
+  await page.goto("/");
+  await submit(page, "氣候資料");
+  await expect(page.locator(".results")).toHaveCount(1);
+  await composerReady(page);
+  await page.route("**/api/turn", async (route) => {
+    if (isLost) return route.continue();
+    isLost = true;
+    expect((await route.fetch()).status()).toBe(200);
+    return route.abort("connectionreset");
+  });
+  await page.route("**/api/session", (route) => {
+    if (route.request().headers()["x-search-turn"])
+      return route.fulfill({ json: { status: "committed", version: 2 } });
+    // No follow-up can start until the page knows the searches of the site.
+    return ++reads > 1 ? route.continue() : route.abort();
+  });
+  await submit(page, "只要 CSV");
+  await reconnect(page, 625);
+  await expect(activeAlert(page)).toContainText("無法確認網站是否已回覆");
+  await expect(page.getByRole("textbox")).toBeDisabled();
+  await page.getByRole("button", { name: "查看搜尋結果" }).click();
+  const answers = page.locator(".message.assistant");
+  await expect(answers).toHaveCount(3);
+  await expect(answers.nth(1)).toContainText("先前的搜尋");
+  await expect(answers.nth(2)).toContainText("網站沒有保留");
+  await composerReady(page);
+  await answers.nth(1).getByRole("button", { name: "回到這次搜尋" }).click();
+  await expect(answers).toHaveCount(4);
+  await expect(answers.nth(3).locator(".results")).toBeVisible();
 });

@@ -88,6 +88,9 @@ which is `v2:0:` and 32 random characters from 0–9 and a–f. The 0 is the `ve
 | 429 `busy` | It is still running. Ask again. |
 | 409 `session_changed` | The conversation has gone on with another search. |
 
+After `committed`, the page reads which searches the site still has, with `GET /api/session`
+without `X-Search-Turn`.
+
 After a 503 `session_store_unavailable`, the page asks too, because the store can fail before the
 search or after it. On a public site, the page never sends a question again by itself, because each
 one counts for the visitor.

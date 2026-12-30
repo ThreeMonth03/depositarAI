@@ -1,6 +1,7 @@
 import limits from "../generated/limits";
 import type {
   PublicConditionIds,
+  PublicSavedSearch,
   PublicTraceStatus as TraceStatus,
 } from "../generated/public-types";
 import {
@@ -82,7 +83,9 @@ type UncommittedTurn = {
   trace?: TraceStatus;
 };
 export type TurnReconciliation =
-  TurnResponse | { committedVersion: number } | UncommittedTurn;
+  | TurnResponse
+  | { committedVersion: number; searches?: PublicSavedSearch[] }
+  | UncommittedTurn;
 type ReconcileTurn = (
   timeoutMs: number,
   turnFailure?: unknown,
@@ -185,7 +188,7 @@ function isEntryLost(error: unknown): boolean {
 }
 
 // Preserve the reference on an invalid reply and the reason a search ended.
-function throwLookupFailure(error: unknown, cause: unknown): never {
+export function throwLookupFailure(error: unknown, cause: unknown): never {
   if (error instanceof InvalidTurnResponse) throw error;
   if (error instanceof ApiError && [401, 409, 410].includes(error.status))
     throw error;

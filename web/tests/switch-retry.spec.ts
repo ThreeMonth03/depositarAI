@@ -540,8 +540,9 @@ async function searchAsGuest(
   const exchanges: string[] = [];
   await serveAccess(page, anonymousAccess);
   await page.route("**/api/session", (route) => {
-    if (route.request().method() !== "GET") return route.continue();
-    exchanges.push(`GET ${identity(route.request()).attempt}`);
+    const { attempt } = identity(route.request());
+    if (route.request().method() !== "GET" || !attempt) return route.continue();
+    exchanges.push(`GET ${attempt}`);
     return lookup(route);
   });
   await page.route("**/api/turn", (route) => {
@@ -801,7 +802,8 @@ test("a guest whose reply is gone gets the question back", async ({ page }) => {
       route.fulfill({ json: { status: "committed", version: 1 } }),
   });
   await reconnect(page, 625);
-  await expect(page.locator(".assistant")).toContainText("網站沒有保留");
+  await expect(page.locator(".assistant").first()).toContainText("先前的搜尋");
+  await expect(page.locator(".assistant").last()).toContainText("網站沒有保留");
   await composerReady(page);
   await expect(input(page)).toHaveValue("氣候資料");
   expect(exchanges).toHaveLength(2);

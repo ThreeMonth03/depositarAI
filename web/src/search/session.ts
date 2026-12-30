@@ -45,6 +45,7 @@ import {
   type ResumedSearch,
   resumeSearch,
   searchEnded,
+  withSearches,
 } from "./resume-after-reload";
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
@@ -386,7 +387,11 @@ export function useSearchSession(
       box.putBack();
       return false;
     }
-    const sent = await sendAttempt(turn, current);
+    const sent = await withSearches(
+      await sendAttempt(turn, current),
+      current.token,
+      controller.signal,
+    );
     // The search can also end while this check returns.
     if (!sent || !(await deadlineHolds(turn)) || !work.owns(turn)) return false;
     return applySent(attempt, current, sent);
@@ -555,7 +560,7 @@ export function useSearchSession(
     }
     let applied = false;
     if ("committedVersion" in sent)
-      history.missing(current, sent.committedVersion);
+      history.missing(current, sent.committedVersion, sent.searches);
     else {
       const reply = decodeReply(sent.reply, current, sent.requestId);
       history.applyReply(
