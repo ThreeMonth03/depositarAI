@@ -236,10 +236,34 @@ def test_language_beside_a_format(query, language):
         ),
         # The site has no such dataset, so only a notice can tell.
         ("CC BY-NC 的蛙類照片", "CC BY-NC", ()),
+        ("創用 CC BY 的蛙類照片", "創用 CC BY", ("cc-by",)),
+        ("創用CC BY-SA 4.0 照片", "創用CC BY-SA 4.0", ("cc-by-sa",)),
+        # NC is also the format of NetCDF.
+        ("創用 CC BY-NC-SA 照片", "創用 CC BY-NC-SA", ("cc-by-nc-sa",)),
+        ("創用 CC BY-NC 的蛙類照片", "創用 CC BY-NC", ()),
+        ("BY-NC-SA 授權的蛙類照片", "BY-NC-SA", ("cc-by-nc-sa",)),
+        ("BY-NC的蛙類照片", "BY-NC", ()),
+        (
+            "Creative Commons BY-NC-SA frogs",
+            "Creative Commons BY-NC-SA",
+            ("cc-by-nc-sa",),
+        ),
+        (
+            "Creative Commons CC BY-NC-SA frogs",
+            "Creative Commons CC BY-NC-SA",
+            ("cc-by-nc-sa",),
+        ),
     ],
 )
 def test_reads_the_licence_of_a_dataset(query, phrase, values):
     assert read(query) == [("licence", phrase, values, "")]
+
+
+def test_a_licence_beside_netcdf_files():
+    assert [item[:3] for item in read("創用 CC BY-NC-SA 的 NC 檔")] == [
+        ("licence", "創用 CC BY-NC-SA", ("cc-by-nc-sa",)),
+        ("formats", "NC", ("NC",)),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -259,6 +283,7 @@ def test_reads_that_the_licence_does_not_matter(query):
         *("著作權登記統計", "商用車銷售量", "駕駛執照", "copyright cases"),
         *("driving licences", "commercially important fish"),
         # Here cc is a unit.
+        "a side-by-side comparison of rivers",
         *("5 cc by mouth", "dose of 10cc by weight", "650 CC by age"),
     ],
 )
