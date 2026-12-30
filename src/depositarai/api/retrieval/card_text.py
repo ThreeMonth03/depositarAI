@@ -48,7 +48,7 @@ _LABEL_AT_END = re.compile(
     r"(?i)(?:(?:^|(?<=[\s.。;!?]))(?:\d{1,2}[.)、]\s*)?"
     r"(?=\S*[\u3400-\u9fff])[^\s.。;!?:]{1,10}"
     r"|(?:^|(?<=[\n.。;!?]))[^\S\n]*(?:\d{1,2}[.)、]\s*)?"
-    r"[a-z0-9 ,/&'()-]{1,20}):\s*$"
+    r"[a-z0-9 ,/&'()-]{1,20}):\s*(?:\d{1,2}[.)、]\s*)?$"
 )
 _BOILERPLATE = frozenset(
     (
@@ -327,7 +327,9 @@ def publisher_remarks(
     ):
         return None
     remarks = _independent_text(
-        metadata.get("remarks"), DISPLAY_STRING_LIMITS["remarks"], title
+        _without_link_labels(metadata.get("remarks") or ""),
+        DISPLAY_STRING_LIMITS["remarks"],
+        title,
     )
     return _ellipsize(remarks, MAX_SUMMARY_CHARS)
 
