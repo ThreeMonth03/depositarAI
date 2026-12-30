@@ -226,6 +226,7 @@ def test_language_beside_a_format(query, language):
         ("CC BY 4.0 的蛙類照片", "CC BY 4.0", ("cc-by",)),
         # After a number, "cc by" is a unit, but not with a version.
         ("top 10 cc by 4.0 frogs", "cc by 4.0", ("cc-by",)),
+        ("top 10 cc by-SA frogs", "cc by-SA", ("cc-by-sa",)),
         ("frogs under CC BY-SA 4.0", "CC BY-SA 4.0", ("cc-by-sa",)),
         ("public domain frogs", "public domain", ("pd", "cc-zero")),
         ("公有领域的蛙类照片", "公有领域", ("pd", "cc-zero")),
@@ -248,6 +249,15 @@ def test_language_beside_a_format(query, language):
             "Creative Commons BY-NC-SA",
             ("cc-by-nc-sa",),
         ),
+        # A word processor writes other dashes.
+        ("創用CC BY–SA的蛙類照片", "創用CC BY–SA", ("cc-by-sa",)),
+        (
+            "Creative Commons BY‐NC‐SA frogs",
+            "Creative Commons BY‐NC‐SA",
+            ("cc-by-nc-sa",),
+        ),
+        ("BY–NC frogs", "BY–NC", ()),
+        ("CC BY — frogs", "CC BY", ("cc-by",)),
         (
             "Creative Commons CC BY-NC-SA frogs",
             "Creative Commons CC BY-NC-SA",
@@ -284,6 +294,7 @@ def test_reads_that_the_licence_does_not_matter(query):
         *("driving licences", "commercially important fish"),
         # Here cc is a unit.
         "a side-by-side comparison of rivers",
+        *("5 cc by–products", "5 cc by-products"),
         *("5 cc by mouth", "dose of 10cc by weight", "650 CC by age"),
     ],
 )

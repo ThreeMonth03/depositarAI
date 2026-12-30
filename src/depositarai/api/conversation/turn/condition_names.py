@@ -16,6 +16,9 @@ from depositarai.api.conversation.format_wording import (
     FORMAT_WORD,
     mask_spans,
 )
+from depositarai.api.conversation.places.romanizations import (
+    PLAIN_PUNCTUATION,
+)
 from depositarai.catalog.choices import CHOICES, CatalogField
 from depositarai.catalog.names import language_names, one_of
 from depositarai.catalog.policy import INFERRED_LANGUAGES
@@ -444,11 +447,14 @@ _CHOICE_WORD = re.compile(
 
 
 # In "5 cc by mouth", cc is a unit. In "2019 CC BY photos", it is not.
-_CUBIC = re.compile(r"(?<=\d)\s*(?:cc|CC)\s+by\b(?!-|\s+\d\.\d)")
+_CUBIC = re.compile(
+    r"(?<=\d)\s*(?:cc|CC)\s+by\b(?!-(?i:nc|nd|sa)\b|\s+\d\.\d)"
+)
 
 
 def choice_words(query: str):
     """Yield each phrase that names values of a choice."""
+    query = query.translate(PLAIN_PUNCTUATION)
     query = _CUBIC.sub(lambda match: " " * len(match[0]), query)
     for match in _CHOICE_WORD.finditer(query):
         for found, (_, name, values) in zip(match.groups(), _CHOICE_WORDS):
