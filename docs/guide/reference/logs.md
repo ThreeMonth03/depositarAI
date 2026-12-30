@@ -77,6 +77,7 @@ under `warnings`, `stage` and `cause`.
 | `conversation_translation_failed` | The site went on with the words as they were typed, in a search, a count or the files of a dataset. |
 | `retrieval_degraded` | With `vector` as the `stage`, the search by meaning failed, so only the words counted. The embedding model or the index gave no usable answer in time, or had no place left. With `rerank`, the reranker failed, so the two searches chose the order. |
 | `reranker_copy_failed` | One of two copies of the reranker didn't sort its part of a search. `copy` names it, and `kind` the error. If the other one did this part in time, the search lost nothing. |
+| `conversation_catalog_answer_failed` | The answer model failed for a question about a dataset without files. The visitor got what the catalog says about it. |
 | `conversation_file_quotes_failed` | A step in the files of a dataset failed. If `stage` is `rerank` or `translate`, the words of the question chose the passages. Otherwise the answer came without quotes. |
 | `conversation_agent_failed`, `conversation_tool_failed` | [Your own agent](../operations/your-own-agents.md) or its tool failed. A tool also fails if it takes too long (`TimeoutError`, `ThreadTimeoutError`) or if all its threads are busy (`ThreadsBusyError`). |
 | `conversation_agent_batch_interrupted` | The time of the question ran out while an agent used its tools. `completed` names those that had finished. |

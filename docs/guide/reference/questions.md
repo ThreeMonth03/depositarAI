@@ -317,11 +317,19 @@ The answer is then about the open question, in the language of that question. If
 more than one answer, the page asks for the file next. A new question that ends with a question
 mark takes the place of the open one.
 
+「第二筆是誰發布的？何時更新？」 (who published number 2, and when was it updated?) asks about the
+dataset itself. The model gets the start of each entry and chooses up to three. A program writes
+them: 「發布單位 — …」 and 「最後更新 — …」. If all of them have a value and the model judges that the
+question asks for nothing else, nobody looks into the files. The model can be wrong about that, and
+it can overlook an entry. Otherwise the entries stand on top, and the answer goes on below them.
+The names are in [entry_lines.py].
+
 If the entry answers with a size, a date or a version, nobody looks into the files.
 「第二筆的授權是什麼」 (what is the licence of number 2) gets no quote either, because a report
 among the files can have a licence of its own. The answer is the licence of the entry, as on the
-card. Only a question about the inside of a file, such as 「檔案裡有寫授權嗎」 (does the file name
-a licence), is answered from the files.
+card. A question about the inside of a file, such as 「檔案裡有寫授權嗎」 (does the file name a
+licence), is answered from the files. A question about the licence and another entry, such as the
+method, can get a quote only if the model judges that a file has to be opened.
 
 ## When a message is refused
 
@@ -423,6 +431,7 @@ with the real one, and compare how many end with the right search:
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [words]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/words
 [choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py
+[entry_lines.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/entry_lines.py
 [file_quotes.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/file_quotes.py
 [turn_roles.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/evaluation/turn_roles.py
 [use answer]: ../operations/models.md#let-the-answer-model-do-the-subject-check

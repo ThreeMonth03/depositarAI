@@ -18,6 +18,7 @@ from depositarai.api.conversation.wire.types import (
 from depositarai.api.shared.admission import Busy, ConcurrencyLimit
 from depositarai.catalog.choices import Text
 from depositarai.ckan_ids import CKAN_UUID
+from depositarai.conditions.entries import ENTRY_NAMES, LAST_UPDATED, Item
 from depositarai.http_server.responses import retry_headers
 from depositarai.http_server.views import APIView
 from depositarai.site import BUILT_IN, SITE
@@ -44,24 +45,6 @@ _GROUPS: tuple[tuple[Text, tuple[CheckedEntry, ...]], ...] = (
     ),
     (Text("授權與格式", "Licence and format"), ("licence", "formats")),
 )
-_NAMES = {
-    "notes": Text("描述", "Description"),
-    "tags": Text("關鍵字", "Keywords"),
-    "time": Text("資料期間", "Period"),
-    "place": Text("地區", "Place"),
-    "language": Text("語言", "Language"),
-    "data_type": Text("資料類型", "Data type"),
-    "process": Text("製作過程", "Method"),
-    "publisher": Text("發布單位或作者", "Organization or author"),
-    "licence": Text("授權", "Licence"),
-    "formats": Text("檔案格式", "File format"),
-}
-_FOUND = {
-    "title": Text("由標題判讀", "read from the title"),
-    "text": Text("由資料集文字判讀", "read from the text of the record"),
-    "files": Text("由檔案判讀", "read from the files"),
-    "coordinates": Text("檔案中的座標", "coordinates in the files"),
-}
 # Where AI found a sentence about a missing entry.
 _PLACES = {
     "title": Text("標題", "the title"),
@@ -167,7 +150,7 @@ class _Page:
         title = check.title or self.say("未命名資料集", "Untitled dataset")
         updated = ""
         if check.modified:
-            updated = self.say("最後更新", "Last updated")
+            updated = self.of(LAST_UPDATED)
             updated += f" {escape(check.modified)}{_NO_BREAK}·\n"
         source = self.say(f"在 {self.site} 開啟", f"Open on {self.site}")
         size = ' class="long"' if len(title) > _LONG_TITLE else ""
@@ -245,27 +228,15 @@ class _Page:
             rows.append(
                 f"""<li class="{item.state}">
 <span class="mark" role="img" aria-label="{state}"></span>
-<b>{self.of(_NAMES[key])}</b>
+<b>{self.of(ENTRY_NAMES[key])}</b>
 <span class="value">{value}</span></li>"""
             )
         return f"""<section class="group"><h2>{self.of(name)}</h2>
 <ul class="items" role="list">{"".join(rows)}</ul></section>"""
 
     def _value(self, key: str, item: CheckedItem):
-        words = self.say(item.words.zh, item.words.en)
-        if item.state == "read":
-            source = self.of(_FOUND[item.source])
-            if key == "time":
-                # Two readers could confirm only 2 and 11 of 45 such years.
-                source += self.say(
-                    "，可能為計畫年份", ", possibly the period of the project"
-                )
-            return self.say(f"{words}（{source}）", f"{words} ({source})")
-        if words or item.state == "stated":
-            return words
-        if item.state == "unreadable":
-            return self.say("內容無法讀取", "Can't be read")
-        return self.say("未填寫", "Not given")
+        words = Text(item.words.zh, item.words.en)
+        return self.of(Item(item.state, words, item.source).value(key))
 
     def _sentence(self, found: FoundFact):
         """Quote the passage that states a missing entry elsewhere."""

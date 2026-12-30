@@ -250,7 +250,7 @@ def test_a_good_service_gets_one_question_for_each_form(service, capsys):
         "asks_for",
         "topic_en",
         "status passages",
-        "status citations order",
+        "dataset citations order status",
         "datasets",
     ]
     assert capsys.readouterr().out.splitlines() == [
@@ -272,7 +272,7 @@ def fields(body):
         ("asks_for", "the purpose of a message"),
         ("topic_en", "a translation"),
         ("status passages", "a quote"),
-        ("status citations order", "the choice of a file"),
+        ("dataset citations order status", "the choice of a file"),
         ("datasets", "a summary"),
         ("decision public_lookup", "the subject check"),
     ],

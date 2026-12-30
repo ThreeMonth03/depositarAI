@@ -19,7 +19,7 @@ from .card_fields import (
     MAX_SUMMARY_CHARS,
     card_presentation_bytes,
 )
-from .card_text import _display_text, _ellipsize, _process_step, fallback
+from .card_text import _display_text, _ellipsize, fallback, process_text
 from .file_years import CardTime, _filename_years, _filenames
 
 _HAN_EDITION_DIGIT = "一二三四五六七八九十"
@@ -118,7 +118,7 @@ def card_presentation(
         )
         for row in missing
     ]
-    process = _process_step(document, metadata)
+    process = process_text(document, metadata)
     derived: dict[str, Any] = fallback(
         document,
         metadata,

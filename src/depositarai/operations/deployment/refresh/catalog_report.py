@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from .file_problems import READ_ERRORS, active_catalog, failed, settings
 
 if TYPE_CHECKING:
-    from depositarai.conditions.completeness import Item
+    from depositarai.conditions.entries import Item
 
 # The ten entries of the page of a dataset, in the order of the page.
 _ENTRIES = {

@@ -36,6 +36,7 @@ def ask(
     schema: dict[str, Any],
     *,
     checks_limits: bool = False,
+    checks_schema: bool = False,
     **options: Any,
 ) -> Any:
     """Return the reply of the answer model. The caller must check it.
@@ -47,6 +48,8 @@ def ask(
     :param schema: the JSON Schema that the reply should follow.
     :param checks_limits: the caller also takes a reply of a service with a
         wrong length, count or range, and drops or corrects that part.
+    :param checks_schema: the caller also takes any other whole reply of a
+        service, and checks it like that of our own model.
     :param options: what else :meth:`AnswerModelClient.generate` takes.
     :raises ReplyError: if the reply is cut off, not JSON or, from a service,
         outside the schema.
@@ -61,10 +64,11 @@ def ask(
         **options,
     )
     reason = result.get("done_reason")
-    if result["status"] != "ok" and not (
+    outside = reason in {OUTSIDE_SCHEMA, OVER_LIMITS}
+    checked = (checks_schema and outside) or (
         checks_limits and reason == OVER_LIMITS
-    ):
-        outside = reason in {OUTSIDE_SCHEMA, OVER_LIMITS}
+    )
+    if result["status"] != "ok" and not checked:
         fault = "breaks the schema" if outside else "is cut off"
         raise ReplyError(f"{task}: the reply {fault}")
     try:

@@ -164,6 +164,9 @@ and how was it measured?" The page then shows what the catalog says about it, an
 three passages from its files, word for word, with links to the files. If your question isn't quite
 right, select **Edit** next to it.
 
+You can also ask about the dataset itself, for example: "Who published number 2, and when was it
+updated?" The answer comes from the catalog. If an entry is empty, the answer usually says so.
+
 The page can only describe the datasets of the current list. If you ask about one of an earlier
 search, it says so and shows **Go back to this search**. Select it, then ask again.
 

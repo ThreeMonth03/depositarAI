@@ -11,8 +11,18 @@ import httpx
 
 from depositarai import eligibility
 from depositarai.api.conversation.app import create_app as create_api
+from depositarai.api.shared.config import Settings
 from depositarai.website_backend.upstream import Upstream, UpstreamError
-from tests.support.dataset_fixtures import ConversationHTTPFixture
+from tests.api.conversation.fixtures.records import about_dataset
+from tests.support.dataset_fixtures import (
+    ConversationFixture,
+    ConversationHTTPFixture,
+)
+from tests.support.described_datasets import (
+    COMPLETE,
+    RECORDS,
+    DescribedDatasets,
+)
 from tests.support.web_support import SETTINGS
 
 from .fixtures import TurnFixture
@@ -89,53 +99,79 @@ class WebHTTPTests(TurnFixture):
             {"status": "committed", "version": 1}, recovered.json()
         )
 
-    def test_recovery_checks_the_current_api_eligibility(self):
+    def use_api(self, settings: Settings, backend: ConversationFixture):
+        """Send turns and checks to the API, with a list of its own."""
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
         listing = root / eligibility.FILE_NAME
         listing.write_bytes(eligibility.encode(0, {}))
-        api = ConversationHTTPFixture(self, eligibility_root=root)
-        upstream = Upstream(replace(SETTINGS, key_file=api.key_file))
+        settings = replace(settings, eligibility_root=root)
+        upstream = Upstream(replace(SETTINGS, key_file=settings.key_file))
         self.upstream.turn = upstream.turn
         self.upstream.eligible = upstream.eligible
-        transport = httpx.ASGITransport(
-            app=create_api(api.settings, api.backend)
-        )
+        transport = httpx.ASGITransport(app=create_api(settings, backend))
         factory = httpx.AsyncClient
-        self.headers["X-Search-Turn"] = "0:" + "a" * 32
-        with patch(
+        client = patch(
             "depositarai.website_backend.upstream.httpx.AsyncClient",
             side_effect=lambda **kwargs: factory(
                 transport=transport, **kwargs
             ),
-        ):
-            saved = self.turn()
-            self.assertEqual(200, saved.status_code, saved.text)
-            cards = saved.json()["result"]["search"]["cards"]
-            selected = cards[-1]["dataset_id"]
-            recovered = self.client.get("/api/session", headers=self.headers)
-            self.assertEqual(saved.json(), recovered.json())
+        )
+        client.start()
+        self.addCleanup(client.stop)
+        return listing
 
-            everything = listing.read_bytes()
-            listing.write_bytes(
-                eligibility.encode(
-                    1,
-                    {
-                        selected: {
-                            "evidence": "manual",
-                            "observed_at": "2026-12-05T12:00:00Z",
-                        }
-                    },
-                )
-            )
-            self.assert_recovered_version_only()
-            # Without the list, nobody can tell. The reply waits for it.
-            listing.unlink()
-            self.assert_recovery_is_busy()
-            listing.write_bytes(everything)
-            recovered = self.client.get("/api/session", headers=self.headers)
-            self.assertEqual(saved.json(), recovered.json())
+    def withdraw(self, listing: Path, dataset_id: str):
+        entry = {"evidence": "manual", "observed_at": "2026-12-05T12:00:00Z"}
+        listing.write_bytes(eligibility.encode(1, {dataset_id: entry}))
+
+    def test_recovery_checks_the_current_api_eligibility(self):
+        api = ConversationHTTPFixture(self)
+        listing = self.use_api(api.settings, api.backend)
+        self.headers["X-Search-Turn"] = "0:" + "a" * 32
+        saved = self.turn()
+        self.assertEqual(200, saved.status_code, saved.text)
+        cards = saved.json()["result"]["search"]["cards"]
+        recovered = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(saved.json(), recovered.json())
+
+        everything = listing.read_bytes()
+        self.withdraw(listing, cards[-1]["dataset_id"])
+        self.assert_recovered_version_only()
+        # Without the list, nobody can tell. The reply waits for it.
+        listing.unlink()
+        self.assert_recovery_is_busy()
+        listing.write_bytes(everything)
+        recovered = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(saved.json(), recovered.json())
+
+    def test_a_refusal_that_names_a_withdrawn_dataset_is_gone(self):
+        catalog = DescribedDatasets([{**RECORDS[0], "organization": None}], {})
+        self.addCleanup(catalog.close)
+        backend = ConversationFixture()
+        question = "Who published it and what was the average temperature?"
+        backend.plan = about_dataset(question)
+        backend.catalog_answer |= {
+            "dataset": ["publisher"],
+            "status": "needs_file_contents",
+        }
+        key_file = ConversationHTTPFixture(self).key_file
+        listing = self.use_api(
+            replace(catalog.settings, key_file=key_file), backend
+        )
+        self.store.get(self.token).previous_dataset_ids = (COMPLETE,)
+        self.headers["X-Search-Turn"] = "0:" + "a" * 32
+        saved = self.turn(query=question)
+        self.assertEqual(200, saved.status_code, saved.text)
+        result = saved.json()["result"]
+        self.assertEqual("rejected", result["status"])
+        self.assertIn("範例灣水質監測", result["message"]["text"])
+        self.assertIn("Organization — Not given", result["message"]["text"])
+        recovered = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(saved.json(), recovered.json())
+        self.withdraw(listing, COMPLETE)
+        self.assert_recovered_version_only()
 
     def test_a_kept_reply_waits_until_the_api_can_check_it(self):
         self.use_conversation_engine()

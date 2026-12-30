@@ -134,6 +134,10 @@ export const contents = {
         measured?” The site answers with quotes from the files and links to each
         file.
       </p>
+      <p>
+        You can also ask about the dataset itself, for example “Who published
+        number 2, and when was it updated?” This answer comes from the catalog.
+      </p>
       <p data-promise="files-read-in-part">
         It has read only the beginning of some PDF files and the column names of
         some CSV files. If it finds no answer, the file may still have one, so
