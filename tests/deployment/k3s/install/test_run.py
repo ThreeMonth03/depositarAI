@@ -38,6 +38,7 @@ from tests.support.handbook import commands_under
 from tests.support.png import make_png
 
 from .stand_in_machine import (
+    FORMS,
     OFF,
     OUTSIDE,
     RECORD,
@@ -493,4 +494,4 @@ def test_install_reports_the_checked_site(machine, file):
     assert "Site: reachable" in out
     assert "Search: words, meaning" in out
     assert "Summary: off (models.reranker.enabled=false)" in out
-    assert len(machine.questions) == 1
+    assert len(machine.questions) == FORMS

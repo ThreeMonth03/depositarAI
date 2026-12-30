@@ -4,10 +4,22 @@
   },
   "question": {
     "conversation_second_opinion": ["question", "topic"],
-    "conversation_plan": ["question", "topic", "filter", "dataset", "earlier"],
+    "conversation_plan": [
+      "question",
+      "topic",
+      "filter",
+      "dataset",
+      "earlier",
+      "open question"
+    ],
     "conversation_translate": ["topic"],
-    "conversation_catalog_answer": ["question", "dataset"],
-    "conversation_file_quotes": ["question", "dataset"]
+    "conversation_catalog_answer": [
+      "question",
+      "open question",
+      "dataset",
+      "date"
+    ],
+    "conversation_file_quotes": ["question", "open question", "dataset"]
   },
   "summary": {
     "conversation_overview": ["question or topic", "dataset"]

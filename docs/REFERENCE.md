@@ -83,7 +83,7 @@ binding, because these belong to no namespace. Here is what each generated value
 | `SEARCH_API_TURN_SLOTS` | `1` | Searches at the same time, 1 to 4 (`aiConcurrency.max_inflight_turns`) |
 | `SEARCH_API_SCOPE_SLOTS`, `SEARCH_API_ANSWER_SLOTS` | `1` | Calls to each language model at the same time, 1 or 2 (`aiConcurrency`) |
 | `SEARCH_API_SCOPE_USE` | none | `answer` if the answer model does [the subject check](guide/operations/models.md#let-the-answer-model-do-the-subject-check) (`models.scope.use`) |
-| `SEARCH_API_ANSWER_*`, `SEARCH_API_SCOPE_*` and `SEARCH_API_SUMMARY_*` with `API`, `ADDRESS`, `MODEL` and `EFFORT`, and `SEARCH_API_RERANKER_ADDRESS` | our own models in the cluster | [Another place for a model](guide/operations/models.md) (`models`) |
+| `SEARCH_API_ANSWER_*`, `SEARCH_API_SCOPE_*` and `SEARCH_API_SUMMARY_*` with `API`, `ADDRESS`, `MODEL`, `EFFORT` and `TEMPERATURE`, and `SEARCH_API_RERANKER_ADDRESS` | our own models in the cluster | [Another place for a model](guide/operations/models.md) (`models`) |
 | `SEARCH_API_EXTENSIONS_FILE` | none | JSON file with [your own agents and tools](guide/operations/your-own-agents.md#give-the-files-to-the-site) |
 
 ## Variables of the website server

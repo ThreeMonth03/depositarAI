@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC
 from email.utils import parsedate_to_datetime
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -23,11 +24,14 @@ from depositarai.secrets import SERVICE_KEY, read_secret
 from depositarai.serialization import strict_json
 from depositarai.transport.http import ADDRESS, HTTPRequest, HTTPResponse
 
+from .json_schema import OUTSIDE_SCHEMA, OVER_LIMITS, text_matches
 from .setup_errors import SetupError
 
 KEYS = Path("/run/secrets")
 # Hidden reasoning counts against this limit, also before a one-word answer.
-MAX_COMPLETION_TOKENS = 2048
+# Some models always think first and ignore our effort, so it is twice that of
+# our own model.
+MAX_COMPLETION_TOKENS = 4096
 # The form of each setting, and how to say it.
 _SETTINGS = {
     "ollama": {
@@ -37,6 +41,7 @@ _SETTINGS = {
         ),
         "MODEL": ("", "nothing, because Ollama runs our own model"),
         "EFFORT": ("", "nothing, because our own model has its own"),
+        "TEMPERATURE": ("", "nothing, because our own model has its own"),
     },
     "openai": {
         "ADDRESS": (
@@ -45,14 +50,30 @@ _SETTINGS = {
         ),
         "MODEL": (r"[\w.:/@-]{1,200}", "the name that the service gives it"),
         "EFFORT": (r"[a-z]{0,20}", "a word like low, or nothing"),
+        "TEMPERATURE": ("(none)?", "none, or nothing for 0"),
     },
 }
 # Some services count refused requests too, so we wait as long as they say.
 MAX_PAUSE_SECONDS = 3600
+# The keywords of JSON Schema that no service in our guide refuses.
+_KEYWORDS = ("type", "description", "enum")
+# The description says these in words, and the check of the reply uses them.
+_LIMITS = (
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "minimum",
+    "maximum",
+)
+# A service gets a range with fewer values as a list of them.
+_LONG_RANGE = 100
+WRONG_FORM = "the reply doesn't follow the JSON schema"
 _pauses: dict[tuple[str, str], tuple[float, str]] = {}
 _pause_lock = Lock()
 _REFUSALS = {
     400: "refused the model or the form of the request",
+    422: "refused the model or the form of the request",
     401: "refused the key",
     403: "refused the key",
     404: "has no such address or model",
@@ -95,6 +116,8 @@ class ModelService:
     model: str = ""
     effort: str = ""
     key: str = field(default="", repr=False)
+    # "none" leaves it to the service, because some refuse our 0.
+    temperature: str = ""
     require_wrapper: bool = False
 
     @classmethod
@@ -112,15 +135,20 @@ class ModelService:
             values.append(os.environ.get(prefix + name, ""))
             if not re.fullmatch(form, values[-1], re.ASCII):
                 raise SetupError(f"{prefix}{name}: expected {expected}")
-        address, model, effort = values
+        address, model, effort, temperature = values
         key = read_key(f"{role}_model_key") if api == "openai" else ""
-        return cls(address.rstrip("/"), model, effort, key)
+        return cls(address.rstrip("/"), model, effort, key, temperature)
+
+    def pause(self):
+        """Return how long the service says to wait, and why."""
+        with _pause_lock:
+            until, reason = _pauses.get((self.address, self.model), (0, ""))
+        return max(0, until - time.monotonic()), reason
 
     def check_pause(self):
         """Stop a request while the service has said to wait."""
-        with _pause_lock:
-            until, reason = _pauses.get((self.address, self.model), (0, ""))
-        if time.monotonic() < until:
+        left, reason = self.pause()
+        if left:
             raise SetupError(reason)
 
     def note_pause(self, response: HTTPResponse):
@@ -150,12 +178,13 @@ class ModelService:
                 "json_schema": {
                     "name": "reply",
                     "strict": True,
-                    "schema": _strict_form(asked["format"]),
+                    "schema": _service_form(asked["format"]),
                 },
             },
             "max_completion_tokens": MAX_COMPLETION_TOKENS,
-            "temperature": 0,
         }
+        if not self.temperature:
+            body["temperature"] = 0
         if self.effort:
             body["reasoning_effort"] = self.effort
         encoded = json.dumps(body, ensure_ascii=False).encode()
@@ -179,6 +208,9 @@ class ModelService:
     def reply(self, asked: Mapping[str, Any], response: HTTPResponse):
         """Turn the reply of this service into one of Ollama.
 
+        A whole reply that breaks the schema of the request gets a reason
+        that says so. Then only a reader that asks for it takes the reply.
+
         :raises SetupError: for a refusal and for a reply in another format.
             Its text names the cause and quotes nothing, because a service
             may repeat the key.
@@ -194,16 +226,25 @@ class ModelService:
                 fault = "the service says that the model refused to answer"
                 raise ValueError(fault)
             text = choice["message"]["content"] or ""
-            usage = value.get("usage") or {}
+            usage = dict(value.get("usage") or {})
             if type(text) is not str:
                 raise TypeError("the content is no text")
             reason = choice["finish_reason"]
+            # The service is right. Now only the model can be wrong.
+            fault = WRONG_FORM
             # Keep the size of an oversized reply visible to the client.
             if "anyOf" in asked["format"] and (
                 reason == "stop"
                 or (reason == "length" and len(text) <= MAX_VISIBLE_CHARS)
             ):
-                text = _unpacked(text, self.require_wrapper)
+                # A reply that was cut off has no wrapper to judge.
+                text = _unpacked(
+                    text, self.require_wrapper and reason == "stop"
+                )
+            # The client cuts a longer text, so nobody may read it.
+            whole = reason == "stop" and len(text) <= MAX_VISIBLE_CHARS
+            if whole and text.strip():
+                reason = _checked(text, asked["format"])
             return json.dumps(
                 {
                     "model": asked["model"],
@@ -292,29 +333,71 @@ def _seconds(date: str) -> float | None:
         return None
 
 
-def _strict_form(schema: Mapping[str, Any]):
-    """Meet the two rules of the strict form that our schemas can break.
+def _checked(text: str, schema: Mapping[str, Any]):
+    """Return ``stop`` for a good reply, or what is wrong with it."""
+    form = _portable(schema, schema.get("$defs", {}), limits=False)
+    if not text_matches(text, form):
+        return OUTSIDE_SCHEMA
+    return "stop" if text_matches(text, schema) else OVER_LIMITS
 
-    Every object has to be closed, and the root has to be an object.
+
+def _service_form(schema: Mapping[str, Any]):
+    """Write a schema without what a service in our guide refuses.
+
+    The strict form of OpenAI wants an object as the root, closed objects and
+    each field of an object.
     """
+    shared = schema.get("$defs", {})
     if "anyOf" in schema:
-        schema = {
-            "type": "object",
-            "properties": {"reply": schema},
-            "required": ["reply"],
-        }
-    return _closed(schema)
+        schema = {"type": "object", "properties": {"reply": schema}}
+    return _portable(schema, shared)
 
 
-def _closed(node: object):
-    if type(node) is list:
-        return [_closed(item) for item in node]
-    if type(node) is not dict:
-        return node
-    node = {key: _closed(value) for key, value in node.items()}
+def _portable(
+    node: Mapping[str, Any], shared: Mapping[str, Any], *, limits: bool = True
+):
+    """Leave out what a service may refuse, and put each reference in place.
+
+    :param limits: whether to say the limits in a way that each service takes.
+    """
+    inner = partial(_portable, shared=shared, limits=limits)
+    if "$ref" in node:
+        node = {**shared[node["$ref"].removeprefix("#/$defs/")], **node}
+    form = {word: node[word] for word in _KEYWORDS if word in node}
+    if options := node.get("anyOf") or node.get("oneOf"):
+        # Anthropic refuses a type or fields beside a union.
+        form = {word: form[word] for word in form.keys() & {"description"}}
+        return form | {"anyOf": [inner(option) for option in options]}
+    if "const" in node:
+        form["enum"] = [node["const"]]
+    if limits:
+        form |= _said_limits(node)
+    if "items" in node:
+        form["items"] = inner(node["items"])
     if node.get("type") == "object":
-        node["additionalProperties"] = False
-    return node
+        fields = node.get("properties", {})
+        form["properties"] = {
+            name: inner(field) for name, field in fields.items()
+        }
+        form |= {"required": [*fields], "additionalProperties": False}
+    return form
+
+
+def _said_limits(node: Mapping[str, Any]):
+    """List the values of a short range, and say any other limit in words."""
+    low, high = node.get("minimum"), node.get("maximum")
+    if (
+        node.get("type") == "integer"
+        and isinstance(low, int)
+        and isinstance(high, int)
+        and 0 <= high - low < _LONG_RANGE
+    ):
+        return {"enum": [*range(low, high + 1)]}
+    limits = [f"{word} {node[word]}" for word in _LIMITS if word in node]
+    if not limits:
+        return {}
+    text = f"{node.get('description', '')}\nLimits: {', '.join(limits)}"
+    return {"description": text.strip()}
 
 
 def _unpacked(text: str, required: bool):

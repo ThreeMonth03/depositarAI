@@ -428,7 +428,6 @@ class ChineseTopicTests(unittest.TestCase):
                 {"topic_en": ["coral\u200breef"]},
                 {"topic_en": ["x" * 129]},
                 {"topic_en": "coral reef"},
-                {"topic_en": ["a", "b", "c", "d"]},
                 {"topic_en": [1]},
                 {"topic_zh": "珊瑚礁"},
             )
@@ -703,6 +702,8 @@ class TranslationWorkerTests(unittest.TestCase):
             (["None"], []),
             (["a" * 128, "b" * 129], ["a" * 128]),
             (["reef", "bad\u200btext", "sea"], ["reef", "sea"]),
+            # A model service doesn't enforce the number of phrases.
+            (["reef", "sea", "fish", "crab"], ["reef", "sea", "fish"]),
         ):
             with self.subTest(output=output):
                 value, call = self.generate(
@@ -720,7 +721,6 @@ class TranslationWorkerTests(unittest.TestCase):
             '{"topic_en": "SST"}',
             '{"topic_en": ["reef", 2]}',
             '{"topic_en": ["reef"], "extra": 1}',
-            '{"topic_en": ["a", "b", "c", "d"]}',
             '{"topic_zh": "海溫"}',
         ):
             with self.subTest(output=output), self.assertRaises(ValueError):

@@ -1,102 +1,191 @@
-"""Ask a model service one question, from inside the cluster.
+"""Ask a model service samples of a search, from inside the cluster.
 
 The installer runs this module in a Pod with the image of the search API. The
-planner's request needs the packages of that image. The machine that installs
-the site has none of them. Standard input is a JSON list with the role and the
-settings of the service, and standard output is one JSON string.
+questions need the packages of that image. The machine that installs the site
+has none of them. Standard input is a JSON list with the roles and the settings
+of the service, and standard output is one JSON string.
 
-The question is invented. A good reply shows that the service takes the key,
-knows the model and keeps to a JSON schema.
+The questions are invented. Good replies show that the service takes the key,
+knows the model and keeps to these forms. A search has others, too.
 """
 
+import json
 import sys
+import time
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
+from typing import Any
 
+from depositarai.api.conversation import (
+    catalog_answers,
+    file_quotes,
+    second_opinion,
+    translation,
+)
+from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.turn.ask import (
+    Before,
     generate,
     planner_request,
     read_reply,
 )
+from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState
-from depositarai.api.shared.json_schema import matches_schema
-from depositarai.api.shared.model_service import ModelService
+from depositarai.api.shared.json_schema import OUTSIDE_SCHEMA, OVER_LIMITS
+from depositarai.api.shared.model_service import WRONG_FORM, ModelService
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.setup_errors import SetupError
+from depositarai.catalog.presentation import PublicKey
 from depositarai.ollama import AnswerModelClient
+from depositarai.scope_classifier import scope_messages, scope_schema
 from depositarai.serialization import compact_json, strict_json
 from depositarai.transport.http import HTTPTransport, UrllibTransport
 
-# Some services load the model only when somebody asks it.
-SECONDS = 120
-REPLIES = [{"colour": "green"}, {"colour": "red"}]
-QUESTION = {
-    "model": "",
-    "messages": [{"role": "user", "content": "Which colour has grass?"}],
-    "format": {
-        "type": "object",
-        "properties": {"colour": {"type": "string", "enum": ["green", "red"]}},
-        "required": ["colour"],
+Ask = Callable[[AnswerModelClient], dict[str, Any]]
+TITLE, TEXT = "Rain in Taipei", "Hourly, at 20 stations."
+PASSAGES = {
+    "question": "How many stations measured the rain?",
+    "passages": [{"number": 1, "text": TEXT}],
+}
+FILES = {
+    "question": "Which file has the rain of 2020?",
+    "resources": [{"number": 1, "name": "Rain 2020", "format": "CSV"}],
+}
+# A quota per minute can be too small for all questions together.
+MAX_PAUSE_SECONDS = 60
+
+
+def _first_search(client: AnswerModelClient):
+    """Try a first search without conditions, titles or a previous subject."""
+    query, state = "Find datasets about rain", SearchState()
+    result = generate(client, planner_request(query, state, (), {}))
+    if result["status"] != "ok":
+        return result
+    with suppress(ValueError):
+        plan = read_reply(result["visible_output"], query, state, (), {})
+        if plan.kind == "new_search" and plan.topic and not plan.foreign_topic:
+            return result
+    raise SetupError("the reply gives no usable search")
+
+
+def _follow_up(client: AnswerModelClient):
+    """Ask for a reply with a field for each condition, title and search."""
+    query, state = "Only CSV files since 2020", SearchState(topic="rain")
+    before = Before(searches=[SearchState(topic="birds")])
+    mentions = read_mentions(query)
+    return generate(
+        client,
+        planner_request(query, state, mentions, {1: TITLE}, before=before),
+    )
+
+
+def _subject_check(client: AnswerModelClient):
+    keys = [PublicKey("rain-2020", "slug", "")]
+    rules, message = scope_messages("Find rain-2020", public_keys=keys)
+    return client.generate(
+        rules["content"], message["content"], scope_schema(keys)
+    )
+
+
+def _step(prompt: str, given: Mapping[str, Any], schema: Mapping[str, Any]):
+    query = json.dumps(given, ensure_ascii=False)
+    return lambda client: client.generate(prompt, query, schema)
+
+
+_PURPOSE = {
+    "the purpose of a message": _step(
+        second_opinion.PROMPT,
+        {"message": "Find datasets about rain", "search": None},
+        second_opinion.Opinion.model_json_schema(),
+    )
+}
+# Samples of the steps of a search that ask each role.
+QUESTIONS: dict[str, dict[str, Ask]] = {
+    "answer": {
+        "a search": _first_search,
+        "a follow-up": _follow_up,
+        **_PURPOSE,
+        "a translation": _step(
+            translation.ENGLISH_PROMPT,
+            {"topic": "雨量"},
+            translation.ENGLISH_SCHEMA,
+        ),
+        "a quote": _step(
+            file_quotes.PROMPT, PASSAGES, file_quotes.reply_schema(PASSAGES)
+        ),
+        "the choice of a file": _step(
+            catalog_answers.PROMPT, FILES, catalog_answers.reply_schema(FILES)
+        ),
+    },
+    # When the site is full, this model alone judges a message.
+    "scope": {"the subject check": _subject_check, **_PURPOSE},
+    "summary": {
+        "a summary": lambda client: client.generate(
+            overview.prompt(english=True),
+            overview.model_input(
+                "rain", [{"title": TITLE, "description": TEXT}]
+            ),
+            overview.schema(1),
+        )
     },
 }
 
 
-def fault(role: str, service: ModelService, transport: HTTPTransport):
+def fault(
+    roles: Sequence[str], service: ModelService, transport: HTTPTransport
+):
     """Say what is wrong in fixed words, because a service may repeat the key.
 
-    The text is empty for a good reply.
+    The text is empty for good replies.
+
+    :param roles: the role in the settings, and any other that the model has.
     """
+    for name, ask in (pair for r in roles for pair in QUESTIONS[r].items()):
+        found = _fault(ask, service, transport)
+        left, _ = service.pause()
+        if found and 0 < left <= MAX_PAUSE_SECONDS:
+            time.sleep(left)
+            found = _fault(ask, service, transport)
+        if "the form of the request" in found and not service.temperature:
+            free = replace(service, temperature="none")
+            second = _fault(ask, free, transport)
+            if second != found:  # Some services refuse only our 0.
+                found += (
+                    f". Without a temperature, {second or 'it answered'}. "
+                    f"Try `temperature: none` under models.{roles[0]}"
+                )
+        if found:
+            return f"asked for {name}, {found}"
+    return ""
+
+
+def _fault(ask: Ask, service: ModelService, transport: HTTPTransport):
+    service = replace(service, require_wrapper=True)
+    client = ModelTransport("answer", service=service, transport=transport)
     try:
-        if role == "answer":
-            return _plan(service, transport)
-        result = transport.send(
-            service.request(QUESTION), timeout=SECONDS, max_bytes=1024**2
-        )
-        reply = strict_json(service.reply(QUESTION, result))
-        if reply["done_reason"] != "stop":
-            return "the model's reply is incomplete"
-        if strict_json(reply["message"]["content"].encode()) in REPLIES:
-            return ""
+        result = ask(AnswerModelClient(client))
     except SetupError as error:
         return str(error)
     except TimeoutError:
         return "the service didn't answer in time"
     except OSError:
         return "the search API can't reach the service"
-    except (ValueError, RecursionError):
-        pass
-    return "the reply doesn't follow the JSON schema"
-
-
-def _plan(service: ModelService, transport: HTTPTransport):
-    """Try a first search without conditions, titles or a previous subject."""
-    query = "Find datasets about rain"
-    state = SearchState()
-    question = planner_request(query, state, (), {})
-    client = ModelTransport(
-        "answer",
-        service=replace(service, require_wrapper=True),
-        transport=transport,
-    )
-    result = generate(AnswerModelClient(client), question)
-    if result["status"] != "ok":
-        return "the model's reply is incomplete"
-    text = result["visible_output"]
-    if result["visible_characters"] != len(text) or not matches_schema(
-        strict_json(text.encode()), question.reply_schema
-    ):
-        return "the reply doesn't follow the JSON schema"
-    try:
-        plan = read_reply(text, query, state, (), {})
-    except ValueError:
-        return "the reply gives no usable search"
-    if plan.kind != "new_search" or not plan.topic or plan.foreign_topic:
-        return "the reply gives no usable search"
-    return ""
+    except RecursionError:
+        return WRONG_FORM
+    if result["status"] == "ok":
+        return ""
+    return {
+        OUTSIDE_SCHEMA: WRONG_FORM,
+        OVER_LIMITS: WRONG_FORM,
+        "length": "the reply was cut off. The thinking of the model counts "
+        "too",
+    }.get(result["done_reason"], "the model's reply is incomplete")
 
 
 def main():
-    role, settings = strict_json(sys.stdin.buffer.read())
-    found = fault(role, ModelService(**settings), UrllibTransport())
+    roles, settings = strict_json(sys.stdin.buffer.read())
+    found = fault(roles, ModelService(**settings), UrllibTransport())
     sys.stdout.buffer.write(compact_json(found))
 
 

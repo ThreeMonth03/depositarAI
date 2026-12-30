@@ -1,6 +1,6 @@
-"""Prepare the answer model, and ask each service of the settings once."""
+"""Prepare the answer model, and test each service of the settings."""
 
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -11,11 +11,15 @@ from depositarai.operations.models import preparation
 
 from .network import ModelCheck
 
+ROLES = ("answer", "scope", "summary")
+
+
+def has_summary(roles: Mapping[str, Mapping[str, Any]]):
+    return roles.get("reranker", {}).get("enabled", True)
+
 
 def ignores_summary(roles: Mapping[str, Mapping[str, Any]]):
-    return bool(roles.get("summary")) and not roles.get("reranker", {}).get(
-        "enabled", True
-    )
+    return bool(roles.get("summary")) and not has_summary(roles)
 
 
 def active(roles: Mapping[str, Mapping[str, Any]]):
@@ -45,10 +49,16 @@ def prepare_answer(folder: Path):
     preparation.fetch(store, answer_only=True)
 
 
+def all_roles(role: str, roles: Mapping[str, Mapping[str, Any]]):
+    """Without a model for the summary, the answer model also writes it."""
+    if role == "answer" and has_summary(roles) and not roles.get("summary"):
+        return [role, "summary"]
+    return [role]
+
+
 def services(roles: Mapping[str, Mapping[str, Any]], keys: Mapping[str, str]):
-    """Give the planner the one call when several roles share a service."""
-    asked: set[ModelService] = set()
-    for role in ("answer", "scope", "summary"):
+    """Yield each role that a service has."""
+    for role in ROLES:
         model = roles.get(role, {})
         if model.get("api") != "openai":
             continue
@@ -57,24 +67,26 @@ def services(roles: Mapping[str, Mapping[str, Any]], keys: Mapping[str, str]):
             model["model"],
             model.get("effort", ""),
             keys.get(model.get("keySecret", ""), ""),
+            model.get("temperature", ""),
         )
-        if service not in asked:
-            asked.add(service)
-            yield role, service
+        yield role, service
 
 
 def check(
     roles: Mapping[str, Mapping[str, Any]],
     keys: Mapping[str, str],
     pod: ModelCheck,
+    changed: Container[str] = ROLES,
 ):
-    """Ask each changed service once, through the search API's network."""
+    """Test each changed service, through the search API's network."""
     for role, service in services(roles, keys):
+        if role not in changed:
+            continue
         if role == "answer":
             host = urlsplit(service.address).hostname
             print(f"Each question of a visitor will go to {host}.")
-        print(f"Asking the model of {role} a question.", flush=True)
-        if fault := pod.ask(role, service):
-            if roles[role].get("keySecret"):
+        print(f"Testing the model of {role}.", flush=True)
+        if fault := pod.ask(all_roles(role, roles), service):
+            if "key" in fault and roles[role].get("keySecret"):
                 fault += f" (models.{role}.keySecret)"
             raise ValueError(f"the test of models.{role} failed: {fault}")

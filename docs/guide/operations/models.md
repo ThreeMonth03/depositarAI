@@ -118,11 +118,22 @@ models:
     provider: Example Models Ltd.
 ```
 
-The service then gets the questions of your visitors, the subjects and filters of their searches so
-far, and public information about the datasets that they find, including passages from the files.
+The service then receives:
+
+- the full text of each message, before anything is masked, even if the search then refuses it. The
+  program first makes the spaces and some characters uniform.
+- the subject and filters of the search, and of the earlier ones in the same conversation
+- an earlier question of the visitor, if the site then asked which dataset was meant
+- the date where the visitor is, for a question about a dataset
+- public information about datasets: titles, descriptions, lists of files, and passages from files
+
+If the service only does the subject check (`models.scope`, with the same settings), it receives the
+message, the subject of the search, and the IDs of datasets that stand in the message. With [agents
+of your own](your-own-agents.md), the service of the answer model also receives the message before,
+the date, the time and the time zone of the visitor, and what the tools of the agents return.
+
 Visitors have to know that before they ask, so the page **Data and privacy** then names the service
-and says what it gets. If it only does the subject check (`models.scope`, with the same settings),
-it gets the question, the subject of the search and public information about datasets, but no files.
+and says what it receives.
 
 1. Put the key into a file with one line, and the file into a Secret. If you follow [Install the
    site](install.md#store-the-key), you have done this already:
@@ -137,15 +148,24 @@ it gets the question, the subject of the search and public information about dat
    [Change a setting](release.md#change-a-setting).
 3. [Test the models](#test-the-models).
 
-We have asked one question of this test each at Groq (`openai/gpt-oss-20b`) and at Google
-(`gemini-3.5-flash-lite`), and both replies were right.
+Before it changes the site, `install` asks each service samples of what a search asks. The answer
+model gets six: a search, a follow-up, the purpose of a message, a translation, a quote and the
+choice of a file. If it also writes the summary, that is the seventh. The model for the subject
+check gets two, and a separate model for the summary gets one. If the service refuses a sample,
+`install` stops and says which. A search has other forms too, and a service can still refuse one
+of those.
+
+`install` doesn't try the tools of [your own agents](your-own-agents.md). All tools of one agent
+stand in one form. Azure takes at most 100 fields in a form, so give these tools fewer than 80
+together. A tool with a list may be nested too deeply for Azure. We haven't tried that.
 
 | Setting | Meaning |
 |---|---|
 | `api` | `openai` for a service that speaks the format of OpenAI's `/chat/completions`. `ollama`, the default, is for the model that this project chose. The search checks its digest, and the address has no `/v1`. |
-| `address` | Where it answers, up to `/v1`. It needs `https://`, unless it is a private IPv4 address or a service in the cluster. Over `http://`, the key and the questions can be read on the way. An `https://` address avoids that. |
-| `model` | The name of the model there. It must be able to reply in a JSON schema. |
+| `address` | The address of the service without `/chat/completions`, which the search adds. [The table below](#what-we-know-about-each-service) has examples. The key goes along as a bearer token. A query, such as `?api-version=1`, isn't possible. The address needs `https://`, unless it is a private IPv4 address or a service in the cluster. Over `http://`, the key and the questions can be read on the way. |
+| `model` | The name of the model there. For Azure, this is the name of your deployment. The model must be able to reply in a JSON schema. |
 | `effort` | How long the model may think: `low`, `medium`, or empty if it doesn't know this setting |
+| `temperature` | Leave it empty for the temperature 0, with which the same question mostly gets the same answer. Write `none` if the service refuses that. The model then uses its own temperature. An older version doesn't know this setting, so take it out before you go back to one. |
 | `keySecret` | The Secret with the entry `key`. Leave it empty if the service needs none. |
 | `provider` | Who runs the service, as the page **Data and privacy** shows it to visitors. The chart refuses `openai` without it. For a service on your own machines, write `own`. |
 
@@ -153,6 +173,37 @@ The network rules let the search reach a private IPv4 address only at its port. 
 cluster, they open its whole namespace, so give the models a namespace of their own. For a name on
 the internet, they open its port to all public addresses, because Kubernetes can't allow a host by
 its name. The embedding always stays in the site.
+
+### What we know about each service
+
+Not every service takes the same request. So the form of a reply leaves out what one of these
+services refuses or ignores. It says which fields a reply has. How long a text or a list may be
+only stands in the descriptions of the fields, where the model can read it. The search checks these
+limits itself. In a summary, a translation or a step of an agent, only the part that breaks a limit
+is left out, shortened or corrected. No other reply that breaks one is used.
+
+We read these pages on 29 and 30 December 2026. **Nobody has run a whole search with a paid service
+yet.** In our tests, a small program plays the service. It refuses what the documentation of
+Anthropic and Azure says. The addresses are those of the documentation. If the last column says
+"Nothing", we haven't tried the address either.
+
+| Service | `address` | What its documentation says | What we have tried |
+|---|---|---|---|
+| [OpenAI](https://developers.openai.com/api/docs/guides/structured-outputs) | `https://api.openai.com/v1` | It takes our form. A model that thinks first can refuse the temperature 0. | Nothing |
+| [Azure OpenAI](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/structured-outputs) | `https://NAME.openai.azure.com/openai/v1` | It takes no limits for texts, numbers and lists in a form, so we send none. A form can have 100 fields and five levels. A model that thinks first can [refuse the temperature 0](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/reasoning). | Nothing |
+| [Anthropic](https://platform.claude.com/docs/en/api/openai-sdk) | `https://api.anthropic.com/v1` | It takes a form only with `strict: true`, as we send it. From Claude 4.7 on, a model refuses a temperature below 1, so write `temperature: none`. It ignores `effort`. From Claude 5 on, it normally thinks first, but the reply doesn't show that. A form can have [no ranges and almost no limits for lists](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules), so we send none. | Nothing |
+| [Google](https://ai.google.dev/gemini-api/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` | It takes `effort`. It [ignores some limits](https://ai.google.dev/gemini-api/docs/structured-output) in a form, so we send none. | One question to `gemini-3.5-flash-lite`, with our earlier form, which still had these limits. The reply was right. |
+| [Groq](https://console.groq.com/docs/structured-outputs) | `https://api.groq.com/openai/v1` | `gpt-oss` takes our form, the temperature 0 and `effort: low`. | One question to `openai/gpt-oss-20b`, also with our earlier form. The reply was right. |
+| [Mistral](https://docs.mistral.ai/capabilities/completion/) | `https://api.mistral.ai/openai/v1` | It gives this address for the OpenAI format, as a public preview. A model that thinks can [put its thoughts into the reply](https://docs.mistral.ai/inference/conversations/reasoning) in a way that the search can't read. | Nothing |
+| [OpenRouter](https://openrouter.ai/docs/guides/features/structured-outputs) | `https://openrouter.ai/api/v1` | It passes the request on, so the rules of the service behind it count too. | Nothing |
+| [LiteLLM](https://docs.litellm.ai/docs/completion/drop_params) | [In the cluster](#several-services-behind-one-address), for example `http://litellm.models.svc:4000/v1` | It passes the request on, too. | Nothing |
+| [Ollama](https://docs.ollama.com/api/openai-compatibility) | [On your own machine](#use-a-model-on-your-own-ollama), for example `http://ollama.models.svc:11434/v1` | It takes our form and the temperature 0. | A subject check |
+
+Some models think before they answer, also about a short question. You pay for these tokens too.
+A reply can have 4,096 tokens together with the thinking. If a model needs more, its reply is cut
+off. The search can use this only if the whole plan is already there. Otherwise it asks for the plan
+once more. After that, visitors get the same as [without an answer
+model](#a-graphics-card-fails-or-is-replaced). A translation or a summary is left out.
 
 ## Replace the key of a model service
 
@@ -166,9 +217,10 @@ kubectl -n "$SITE_NAMESPACE" create secret generic model-key \
   python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
-`install` first asks the service one question with the new key, also if the service is in the cluster.
-If it refuses the key, the message names the Secret, and the search API goes on with its copy of the
-old key. Correct the Secret then. Otherwise only the search API restarts.
+`install` first tests the service with the new key, also if the service is in the cluster.
+If it refuses the key, the message names the setting, such as `models.answer.keySecret`, and the
+search API goes on with its copy of the old key. Correct the Secret that this setting names then.
+Otherwise only the search API restarts.
 
 Then revoke the old key at the service, because the site keeps copies of earlier keys in Secrets of
 its namespace. If somebody else may have the old key, revoke it before you begin.
@@ -208,9 +260,10 @@ It takes the settings of the table above. Its key needs a [Secret](install.md#wr
 its own, here with the name `summary-model-key`. The chart starts no model for it, so it always
 needs `api: openai` and an address, also for [a model on your own
 Ollama](#use-a-model-on-your-own-ollama).
-The service gets the question, or the subject and filters of the search, and public information about
-up to five datasets, including passages from their files. If it isn't your own service, the page
-**Data and privacy** names it and says what it gets.
+The service receives the full text of the question, or the subject of the search with a place that
+the visitor named. It also receives public information about up to five datasets, including passages
+from their files. If it isn't your own service, the page **Data and privacy** names it and says what
+it gets.
 
 If your site runs an older version, bring it to this one first, and add `summary` in a second
 release. A page that is still open from the older version doesn't know this entry, and can say that
@@ -362,6 +415,11 @@ takes 4 or 5 calls, so that is enough for this test, but only for about 20 searc
 site needs a paid account, with a limit for the cost that you set at the service. The
 [quotas of the public entry](../reference/limits.md#quotas) keep single visitors from using it up.
 
+The first `install` needs 6 calls for the answer model, or 7 if it also writes the summary. So does
+each change of its settings or its key. Some services count the 4,096 tokens that a reply may have in
+advance, so each of these calls can take up to 6,000 tokens of a limit per minute. If the service
+then says to wait for up to a minute, `install` does so, once for each question.
+
 A call that failed isn't repeated. If the service says how long to wait, the search doesn't call it
 again before that, or for one hour at most.
 
@@ -407,9 +465,10 @@ get its key.
 of OpenAI. You need it only if you want to change between them, or to set a limit for the cost in one
 place. Run it only inside the cluster, with the newest version pinned by its digest and without its
 admin page. It doesn't start without a key of its own, `LITELLM_MASTER_KEY`. Put the same key into
-the Secret that `keySecret` names. The keys of the vendors stay with LiteLLM. Set `num_retries: 0`,
-because each new try uses quota, and `drop_params: true`, because not every vendor knows `effort`. In
-`provider`, name the vendors, not LiteLLM, and never write `own`.
+the Secret that `keySecret` names. The keys of the vendors stay with LiteLLM. As `model`, write the
+`model_name` from the settings of LiteLLM, and as `provider` the vendors, not LiteLLM and never
+`own`. Set `num_retries: 0`, because each new try uses quota, and `drop_params: true`, because not
+every vendor knows `effort`.
 
 ## A graphics card fails or is replaced
 
@@ -440,9 +499,10 @@ key (HTTP 401)`. The test shows it after `Why:`.
 | What you see | What to do |
 |---|---|
 | `refused the key` | [Replace the key](#replace-the-key-of-a-model-service). |
-| `refused the model or the form of the request` | Look up the name of the model, and whether it can reply in a JSON schema. |
+| `refused the model or the form of the request` | Look up the name of the model, and whether it can reply in a JSON schema. A model can also refuse our temperature 0. `install` tries that and tells you. |
+| `cut off` | The model thinks too long, or the service allows fewer tokens than the 4,096 that we ask for. Try a lower `effort`, raise that limit, or take another model. |
 | `has no quota left` | Raise the limit at the service. Until then, visitors get a plain search. If the model that does the subject check is the one without quota, they get no results, only a message that the search doesn't work at the moment. If it is the model for the summary, they get the results without a summary. |
-| `has no such address or model`, `doesn't reply in the OpenAI format` | Look up the address and the name of the model. For most services, the address ends in `/v1`. |
+| `has no such address or model`, `doesn't reply in the OpenAI format` | Compare the address with [the table](#what-we-know-about-each-service), and look up the name of the model. |
 | `the model refused to answer` | This can happen with a single question. If the test shows it, take another model. |
 | No reason, but `no usable reply` | The model is too slow or broke off its reply. Try a lower `effort`. |
 | The chart refuses the values | It names the setting and what it expects. |

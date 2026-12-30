@@ -57,6 +57,12 @@ def _setting(path: str, reason: str, locations: Mapping[str, str]) -> str:
         return f"{path}set {missing} too."
     if "want boolean" in reason:
         return f"{path}use true or false."
+    if reason.startswith("value must be one of "):
+        # These come from our schema, too.
+        named = re.findall(r"'([\w-]+)'", reason)
+        values = " or ".join(f"`{value}`" for value in named)
+        empty = ", or leave it empty" if "''" in reason else ""
+        return f"{path}use {values}{empty}."
     return f"{path}invalid setting. Check its value."
 
 

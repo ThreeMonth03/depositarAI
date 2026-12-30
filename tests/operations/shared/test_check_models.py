@@ -48,6 +48,10 @@ OFF_TOPIC = {
 SUMMARY = "contains hourly noise levels at stations beside railway lines"
 
 
+# The first field of each form that is in this list says who answers it.
+KINDS = "decision", "asks_for", "kind", "datasets", "topic", "status"
+
+
 class Model(Service):
     """Answer like a good model. A test replaces the answers of one kind."""
 
@@ -60,11 +64,9 @@ class Model(Service):
         schema = body["response_format"]["json_schema"]["schema"]
         schema = schema["properties"].get("reply", schema)
         fields = schema.get("anyOf", [schema])[0]["properties"]
-        if "colour" in fields:  # The installation asks this first.
-            return said({"colour": "green"})
         kind = next(
             kind
-            for kind in ("decision", "asks_for", "kind", "datasets", "topic")
+            for kind in KINDS
             if any(name.startswith(kind) for name in fields)
         )
         if other := self.other.get(kind):
@@ -92,6 +94,13 @@ class Model(Service):
         if text.isascii():
             return said({"topic_zh": "鐵路噪音"})
         return said({"topic_en": ["street lights"]})
+
+    def status(self, _text, schema):
+        if "citations" in schema["properties"]:
+            said_file = {"resource": 1, "fields": ["name"]}
+            reply = {"status": "answer", "order": "latest"}
+            return said(reply | {"citations": [said_file]})
+        return said({"status": "found", "passages": [1]})
 
     def datasets(self, text, _schema):
         contains = (

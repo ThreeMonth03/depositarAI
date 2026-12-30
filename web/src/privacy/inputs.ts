@@ -9,6 +9,8 @@ const words: Record<"en" | "zh-TW", Record<string, string>> = {
     filter: "篩選條件",
     dataset: "資料集的公開資訊，包括標題、檔案說明和部分檔案內容",
     earlier: "之前幾次搜尋的主題和篩選條件",
+    "open question": "網站詢問你指的是哪個資料集時，你原來的提問",
+    date: "你當地的日期",
     identifier: "提問中出現的資料集代碼",
   },
   en: {
@@ -21,6 +23,9 @@ const words: Record<"en" | "zh-TW", Record<string, string>> = {
     dataset:
       "public information about datasets, including titles, file descriptions and parts of their files",
     earlier: "the subjects and filters of your earlier searches",
+    "open question":
+      "your earlier question, if the site then asked which dataset you meant",
+    date: "the date where you are",
     identifier: "dataset IDs found in your question",
   },
 };

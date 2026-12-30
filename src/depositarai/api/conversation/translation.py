@@ -168,20 +168,15 @@ def checked_english(value: object):
     a reply whose first phrase fails the checks gives none. Each other
     phrase that fails them, or repeats an earlier one, is dropped.
 
-    :raises ValueError: when the reply is not ``{"topic_en": [str, ...]}``
-        with at most ``MAX_ALTERNATES`` phrases.
+    :raises ValueError: when the reply is not ``{"topic_en": [str, ...]}``.
     """
     if type(value) is not dict or set(value) != {"topic_en"}:
         raise TranslationReplyError("invalid translation reply")
     texts = value["topic_en"]
-    if (
-        type(texts) is not list
-        or len(texts) > MAX_ALTERNATES
-        or any(type(text) is not str for text in texts)
-    ):
+    if type(texts) is not list or any(type(text) is not str for text in texts):
         raise TranslationReplyError("invalid translation reply")
     forms = {}
-    for index, text in enumerate(texts):
+    for index, text in enumerate(texts[:MAX_ALTERNATES]):
         text = _english(text)
         if text is None and index == 0:
             return ()
@@ -226,6 +221,8 @@ def generate(payload: Mapping[str, Any]):
         prompt,
         request,
         SCHEMA if chinese else ENGLISH_SCHEMA,
+        # The check below drops only what breaks one.
+        checks_limits=True,
     )
     if chinese:
         return {"topic_zh": checked_translation(reply)}

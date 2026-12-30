@@ -68,8 +68,9 @@ placement:
 # address and leave device empty. For search without a language model,
 # set answer to null and omit summary and scope.address.
 # To use a separate summary service, keep the reranker on. Set api to
-# openai and give address, model and provider as for answer. Use effort
-# and keySecret only if needed. See docs/guide/operations/models.md.
+# openai and give address, model and provider as for answer. Use effort,
+# temperature and keySecret only if needed. See
+# docs/guide/operations/models.md.
 models:
   # Reads each question and writes the AI summary. The same settings
   # apply to scope.
@@ -83,6 +84,7 @@ models:
     address: ""
     model: ""  # With openai, give the model name, up to 200 characters.
     effort: ""  # With openai, ask for low or medium effort if supported.
+    temperature: ""  # Write none if an openai service refuses our 0.
     # If openai needs a key, name the Kubernetes Secret with the entry "key".
     keySecret: ""
     # With openai, name who gets the questions. The privacy page shows
@@ -107,6 +109,7 @@ models:
     address: ""  # Give the service address to run the check elsewhere.
     model: ""  # With openai, give the model name.
     effort: ""  # With openai, choose low or medium if supported.
+    temperature: ""  # Write none if an openai service refuses our 0.
     keySecret: ""  # Name the Secret if the service needs a key.
     provider: ""  # With openai, name who gets the questions or use own.
     device: ""  # Kubernetes chooses one card unless you choose as above.

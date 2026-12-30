@@ -421,7 +421,7 @@ def test_a_service_wraps_the_choice_and_returns_the_whole_batch():
     assert schema["required"] == ["reply"]
     choice = schema["properties"]["reply"]["anyOf"][0]
     uses = choice["properties"]["uses"]
-    assert uses["maxItems"] == 2
+    assert uses["type"] == "array"
     for tool in uses["items"]["anyOf"]:
         assert tool["additionalProperties"] is False
         assert tool["properties"]["input"]["additionalProperties"] is False

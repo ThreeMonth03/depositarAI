@@ -68,6 +68,7 @@
         "address": {"$ref": "#/definitions/address"},
         "model": {"type": "string", "pattern": "^[A-Za-z0-9_.:/@-]{0,200}$"},
         "effort": {"type": "string", "pattern": "^[a-z]{0,20}$"},
+        "temperature": {"enum": ["", "none"]},
         "keySecret": {"$ref": "#/definitions/secret"},
         "provider": {"$ref": "#/definitions/name"},
         "device": {"$ref": "#/definitions/device"}

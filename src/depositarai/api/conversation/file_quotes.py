@@ -359,17 +359,21 @@ def model_input(question: str, offered: Sequence[Passage]):
     }
 
 
-def generate(payload: dict[str, Any]):
-    """Return the model's choice.
-
-    :raises ValueError: for an incomplete reply or one outside the schema.
-    """
+def reply_schema(payload: dict[str, Any]):
     schema = Choice.model_json_schema()
     schema["properties"]["passages"]["items"] = {
         "type": "integer",
         "enum": [row["number"] for row in payload["passages"]],
     }
-    reply = ask(OPERATION, PROMPT, payload, schema)
+    return schema
+
+
+def generate(payload: dict[str, Any]):
+    """Return the model's choice.
+
+    :raises ValueError: for an incomplete reply or one outside the schema.
+    """
+    reply = ask(OPERATION, PROMPT, payload, reply_schema(payload))
     return Choice.model_validate(reply).model_dump()
 
 

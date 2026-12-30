@@ -78,9 +78,9 @@ export const promisedWords = {
 };
 
 const sentInChinese =
-  "提問的原文；搜尋的主題；篩選條件；資料集的公開資訊，包括標題、檔案說明和部分檔案內容；之前幾次搜尋的主題和篩選條件";
+  "提問的原文；搜尋的主題；篩選條件；資料集的公開資訊，包括標題、檔案說明和部分檔案內容；之前幾次搜尋的主題和篩選條件；網站詢問你指的是哪個資料集時，你原來的提問；你當地的日期";
 const sentInEnglish =
-  "The original words of your question; the subject of your search; its filters; public information about datasets, including titles, file descriptions and parts of their files; the subjects and filters of your earlier searches";
+  "The original words of your question; the subject of your search; its filters; public information about datasets, including titles, file descriptions and parts of their files; the subjects and filters of your earlier searches; your earlier question, if the site then asked which dataset you meant; the date where you are";
 
 /** For each work of a service, the first and the last cell of its row. */
 export const wordsOfWork = {

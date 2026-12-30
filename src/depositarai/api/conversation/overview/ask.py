@@ -17,6 +17,7 @@ from depositarai.api.conversation.wire.public_replies import (
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.json_schema import OVER_LIMITS
 from depositarai.api.shared.model_replies import measure_model_call
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import current_trace
@@ -264,7 +265,10 @@ class WriteDrafts(SummaryPiece[SummaryRecords]):
             schema(len(value.datasets)),
             think="low",
         )
-        if result["status"] != "ok":
+        # The next step drops or shortens only the text that breaks a limit.
+        if result["status"] != "ok" and (
+            result.get("done_reason") != OVER_LIMITS
+        ):
             return "incomplete", SummaryReply(
                 status="unavailable",
                 sentences=[],

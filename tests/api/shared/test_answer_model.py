@@ -3,6 +3,7 @@ import traceback
 import pytest
 
 from depositarai.api.shared.answer_model import ReplyError, ask
+from depositarai.api.shared.json_schema import OUTSIDE_SCHEMA, OVER_LIMITS
 from tests.support.answer_model import answering
 
 TASK = "conversation_translate"
@@ -36,5 +37,19 @@ def test_an_error_of_the_connection_stays_as_it_is():
 def test_a_cut_reply_is_rejected_even_if_its_json_is_complete():
     with answering("{}") as generate:
         generate.return_value["status"] = "incomplete"
-        with pytest.raises(ReplyError, match=TASK):
+        with pytest.raises(ReplyError, match=f"{TASK}: the reply is cut"):
             ask(TASK, "Rules", {}, {})
+
+
+@pytest.mark.parametrize("checks", [False, True])
+@pytest.mark.parametrize("reason", [OUTSIDE_SCHEMA, OVER_LIMITS])
+def test_only_a_caller_that_checks_the_limits_gets_a_reply_over_them(
+    reason, checks
+):
+    with answering("{}", done_reason=reason) as generate:
+        generate.return_value["status"] = "incomplete"
+        if checks and reason == OVER_LIMITS:
+            assert ask(TASK, "Rules", {}, {}, checks_limits=True) == {}
+            return
+        with pytest.raises(ReplyError, match=f"{TASK}: .* breaks the schema"):
+            ask(TASK, "Rules", {}, {}, checks_limits=checks)

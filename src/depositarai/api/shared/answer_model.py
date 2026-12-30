@@ -6,6 +6,7 @@ from typing import Any
 from depositarai.ollama import AnswerModelClient
 from depositarai.serialization import strict_json
 
+from .json_schema import OUTSIDE_SCHEMA, OVER_LIMITS
 from .model_replies import measure_model_call
 from .model_transport import ModelTransport
 from .stages import ModelStage
@@ -33,6 +34,8 @@ def ask(
     prompt: str,
     payload: dict[str, Any],
     schema: dict[str, Any],
+    *,
+    checks_limits: bool = False,
     **options: Any,
 ) -> Any:
     """Return the reply of the answer model. The caller must check it.
@@ -42,8 +45,11 @@ def ask(
     :param task: the operation that the time and the tokens count for.
     :param payload: the input of the task. The model gets it as JSON.
     :param schema: the JSON Schema that the reply should follow.
+    :param checks_limits: the caller also takes a reply of a service with a
+        wrong length, count or range, and drops or corrects that part.
     :param options: what else :meth:`AnswerModelClient.generate` takes.
-    :raises ReplyError: if the reply is cut off or not JSON.
+    :raises ReplyError: if the reply is cut off, not JSON or, from a service,
+        outside the schema.
     """
     result = measure_model_call(
         task,
@@ -54,8 +60,13 @@ def ask(
         think="low",
         **options,
     )
-    if result["status"] != "ok":
-        raise ReplyError(f"{task}: the reply is cut off")
+    reason = result.get("done_reason")
+    if result["status"] != "ok" and not (
+        checks_limits and reason == OVER_LIMITS
+    ):
+        outside = reason in {OUTSIDE_SCHEMA, OVER_LIMITS}
+        fault = "breaks the schema" if outside else "is cut off"
+        raise ReplyError(f"{task}: the reply {fault}")
     try:
         return strict_json(result["visible_output"].encode())
     except ValueError:

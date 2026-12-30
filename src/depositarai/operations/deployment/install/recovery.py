@@ -60,16 +60,26 @@ def _check_models(
     }
     if not roles.get("answer"):
         return
-    installed_roles = models.active(installed.get("models", {}))
+    before = models.active(installed.get("models", {}))
     selected = {
-        role: model
+        role
         for role, model in roles.items()
-        if model != installed_roles.get(role)
-        or model.get("keySecret") in changed
+        if model.get("api") == "openai"
+        and (
+            _asked(role, roles) != _asked(role, before)
+            or model.get("keySecret") in changed
+        )
     }
-    if any(model.get("api") == "openai" for model in selected.values()):
+    if selected:
         with network.probe(SCOPE, probe_rows()) as pod:
-            models.check(selected, keys, pod)
+            models.check(roles, keys, pod, selected)
+
+
+def _asked(role: str, roles: Mapping[str, Mapping[str, Any]]):
+    """Return what decides about the test. A new setting starts empty."""
+    model = roles.get(role) or {}
+    given = {name: value for name, value in model.items() if value}
+    return given, models.all_roles(role, roles)
 
 
 def _recovery(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):

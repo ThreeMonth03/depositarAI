@@ -9,7 +9,12 @@ from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.ollama import MAX_VISIBLE_CHARS
 from depositarai.serialization import strict_json
 
-from .json_schema import matches_schema
+from .json_schema import (
+    OUTSIDE_SCHEMA,
+    OVER_LIMITS,
+    matches_schema,
+    text_matches,
+)
 from .model_slots import current_model_slots
 from .stages import (
     MAX_MODEL_CALLS,
@@ -52,18 +57,11 @@ def _fenced_json(text: str) -> str:
     return ""
 
 
-def _fits(text: str, schema: Mapping[str, Any]) -> bool:
-    try:
-        return matches_schema(strict_json(text.encode()), schema)
-    except (ValueError, RecursionError, LookupError, TypeError):
-        return False
-
-
 def _json_outcome(text: str, schema: Mapping[str, Any]) -> ReplyOutcome:
     try:
         value = strict_json(text.encode())
     except (ValueError, RecursionError):
-        if _fits(_fenced_json(text), schema):
+        if text_matches(_fenced_json(text), schema):
             return "wrapped"
         return "invalid_json"
     try:
@@ -71,7 +69,7 @@ def _json_outcome(text: str, schema: Mapping[str, Any]) -> ReplyOutcome:
             return "used"
     except (RecursionError, LookupError, TypeError):
         return "outside_schema"
-    if isinstance(value, str) and _fits(value, schema):
+    if isinstance(value, str) and text_matches(value, schema):
         return "wrapped"
     return "outside_schema"
 
@@ -79,23 +77,23 @@ def _json_outcome(text: str, schema: Mapping[str, Any]) -> ReplyOutcome:
 def _reply_outcome(
     result: Mapping[str, Any], schema: Mapping[str, Any]
 ) -> ReplyOutcome | None:
-    status = result.get("status")
-    if status == "ok":
+    status, reason = result.get("status"), result.get("done_reason")
+    if status == "ok" or reason in {OUTSIDE_SCHEMA, OVER_LIMITS}:
         return _json_outcome(result["visible_output"], schema)
     if status != "incomplete":
         return None
     text = result["visible_output"]
-    if result.get("done_reason") == "length":
+    if reason == "length":
         # The client retains only a prefix of an oversized reply.
         size = result.get("visible_characters", len(text))
         if (
             result.get("done") is True
             and size <= MAX_VISIBLE_CHARS
-            and _fits(text, schema)
+            and text_matches(text, schema)
         ):
             return "complete_at_limit"
         return "cut_at_limit"
-    if result.get("done_reason") == "stop" and not text.strip():
+    if reason == "stop" and not text.strip():
         return (
             "thinking_only" if result.get("thinking_characters") else "empty"
         )

@@ -282,10 +282,11 @@ def _batch(
     uses = reply["uses"]
     if type(uses) is not list or not uses:
         raise NoAnswerError(wrong)
-    if len(uses) > remaining:
-        raise NoAnswerError(f"only {remaining} uses left for this message")
+    if not remaining:
+        raise NoAnswerError("no use of a tool is left for this message")
     batch = {}
-    for use in uses:
+    # A service doesn't enforce the limit. The next step offers no more uses.
+    for use in uses[:remaining]:
         _check_use(use, allowed)
         if use["tool"] not in tools:
             continue

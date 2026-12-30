@@ -3,14 +3,29 @@
 from collections.abc import Mapping
 from typing import Any
 
+from depositarai.serialization import strict_json
+
 _JSON_TYPES = {
-    "object": dict,
-    "string": str,
-    "integer": int,
-    "array": list,
-    "boolean": bool,
-    "null": type(None),
+    "object": {dict},
+    "string": {str},
+    "integer": {int},
+    "number": {int, float},
+    "array": {list},
+    "boolean": {bool},
+    "null": {type(None)},
 }
+# Why a whole reply of a model service counts as incomplete. With the second
+# one, only a length, a count or a range is wrong.
+OUTSIDE_SCHEMA = "outside_schema"
+OVER_LIMITS = "over_limits"
+
+
+def text_matches(text: str, schema: Mapping[str, Any]) -> bool:
+    """Check a reply that should be JSON and keep to its schema."""
+    try:
+        return matches_schema(strict_json(text.encode()), schema)
+    except (ValueError, RecursionError, LookupError, TypeError):
+        return False
 
 
 def matches_schema(
@@ -32,7 +47,7 @@ def matches_schema(
     kind = schema.get("type")
     if kind is None:
         return True
-    if type(value) is not _JSON_TYPES[kind]:
+    if type(value) not in _JSON_TYPES[kind]:
         return False
     if "enum" in schema:
         return value in schema["enum"]
@@ -42,7 +57,7 @@ def matches_schema(
             <= len(value)
             <= schema.get("maxLength", len(value))
         )
-    if kind == "integer":
+    if kind in ("integer", "number"):
         return (
             schema.get("minimum", value)
             <= value
@@ -61,7 +76,8 @@ def _matches_array(
     return schema.get("minItems", 0) <= len(value) <= schema.get(
         "maxItems", len(value)
     ) and all(
-        matches_schema(item, schema["items"], definitions) for item in value
+        matches_schema(item, schema.get("items", {}), definitions)
+        for item in value
     )
 
 

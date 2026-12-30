@@ -96,7 +96,7 @@ regexes = ['''^(?:antibot|anubis-observer|conversation-api|opensearch-search|pub
 
 [[rules.allowlists]]
 description = "Made-up models in another namespace, in a test and the guide."
-regexes = ['''^(?:ollama|reranker)\.models\.svc(?:\.cluster\.local)?:\d+$''']
+regexes = ['''^(?:litellm|ollama|reranker)\.models\.svc(?:\.cluster\.local)?:\d+$''']
 
 [[rules.allowlists]]
 description = "Every address of the container itself."

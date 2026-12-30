@@ -22,8 +22,10 @@ CHECK_LABEL = "depositarai-model-check"
 # Match the image pull in scripts/operations/k3s-pull-images.sh.
 PULL_MINUTES = 30
 
-# Longer than a model service gets, because the program loads first.
-ASK_SECONDS = 180
+# Enough for seven questions, each with 90 seconds and a pause of a minute. The
+# Pod waits until the models of all roles are tested.
+ASK_SECONDS = 1200
+POD_SECONDS = 1800
 
 # Only the private pipe carries the key or the result. Neither goes in a
 # Pod specification, a process argument, a log or a Kubernetes Secret.
@@ -47,12 +49,12 @@ class ModelCheck:
         self.scope = scope
         self.name = name
 
-    def ask(self, role: str, service: ModelService) -> str:
-        """Return what is wrong with the service of this role, or nothing."""
+    def ask(self, roles: Sequence[str], service: ModelService) -> str:
+        """Return what is wrong with the service of these roles, or nothing."""
         words = ("exec", "-i", self.name, "--", *_ASK)
         reply = _pipe(
             ("kubectl", *self.scope, *words),
-            compact_json([role, asdict(service)]),
+            compact_json([roles, asdict(service)]),
             ASK_SECONDS,
         )
         try:
@@ -110,7 +112,7 @@ def _resources(rows: Sequence[Mapping[str, Any]], name: str, image: str):
         "imagePullPolicy": "IfNotPresent",
         "securityContext": container["securityContext"],
         "resources": container["resources"],
-        "command": ["python", "-c", "import time; time.sleep(600)"],
+        "command": ["python", "-c", f"import time; time.sleep({POD_SECONDS})"],
     }
     spec = {
         key: api[key]
@@ -127,7 +129,7 @@ def _resources(rows: Sequence[Mapping[str, Any]], name: str, image: str):
         "spec": spec
         | {
             "restartPolicy": "Never",
-            "activeDeadlineSeconds": PULL_MINUTES * 60 + 600,
+            "activeDeadlineSeconds": PULL_MINUTES * 60 + POD_SECONDS,
             "terminationGracePeriodSeconds": 5,
             "containers": [worker],
         },

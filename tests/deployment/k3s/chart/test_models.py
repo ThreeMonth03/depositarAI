@@ -606,6 +606,10 @@ class AddressTests(ModelsCase):
                 setting("answer", keySecret="a-key"),
             ),
             (
+                "models.answer.temperature works only with api openai",
+                setting("answer", temperature="none"),
+            ),
+            (
                 "models.scope.provider works only with api openai",
                 setting("scope", provider="Example"),
             ),
@@ -620,6 +624,16 @@ class AddressTests(ModelsCase):
             (
                 "models.answer.address needs https://",
                 outside("answer", address="http://localhost:4000/v1"),
+            ),
+            *(
+                (
+                    f"models.{role}.address: leave out /chat/completions",
+                    outside(role, address=f"http://a.b.svc/v1{end}"),
+                )
+                for role, end in (
+                    ("answer", "/chat/completions"),
+                    ("summary", "/chat/completions/"),
+                )
             ),
             (
                 "models.scope.address must be a private IP address",
@@ -644,6 +658,7 @@ class AddressTests(ModelsCase):
             ),
             "model": ("a/b:c@1.0-d_e", "two words", "a" * 201),
             "effort": ("low", "Low", "a lot"),
+            "temperature": ("none", "0.5"),
         }.items():
             for value in values:
                 with self.subTest(name=name, value=value):

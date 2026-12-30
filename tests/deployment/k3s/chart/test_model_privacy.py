@@ -19,6 +19,7 @@ from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.agent_settings import checked_settings
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval import index
+from depositarai.api.retrieval.schemas import QueryContext
 from depositarai.api.shared import model_service, model_transport
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import embedding
@@ -36,9 +37,15 @@ from depositarai.website_backend.visitor_data import (
 from tests.api.conversation.fixtures.agents import DONE, Site
 from tests.api.conversation.fixtures.quotes import PONDS, entry
 from tests.api.shared.test_model_service import completion
-from tests.support.dataset_fixtures import formats, in_memory, planner_reply
+from tests.support.dataset_fixtures import (
+    FixtureError,
+    formats,
+    in_memory,
+    planner_reply,
+)
 from tests.support.model_requests import OurModel
 from tests.support.projection import make_bundle
+from tests.support.service_forms import strict_reply
 from tests.support.web_support import SETTINGS
 
 from .render import containers, environment, render
@@ -53,6 +60,8 @@ WORDS = {
     "filter": "filtrora",
     "dataset": "pondora",
     "identifier": "identifierora",
+    "open question": "openora",
+    "date": "2031-05-06",
 }
 QUESTION = "Only quillora observations"
 TOPIC = WORDS["topic"]
@@ -64,11 +73,13 @@ PROFILES = {
         "answer",
         provider="Answer service",
         address="https://answer.example/v1",
+        temperature="none",
     ),
     "summary": outside(
         "summary",
         provider="Summary service",
         address="https://summary.example/v1",
+        temperature="none",
     ),
     "literal": ("--set", "models.answer=null"),
 }
@@ -151,9 +162,10 @@ class Models(Site):
             if request.url.endswith("/rerank"):
                 value = rank_scores([1.0] * len(body["passages"]))
             elif request.url.endswith("/chat/completions"):
-                return HTTPResponse(
-                    200, (), completion(self.reply).body, request.url
-                )
+                answer = strict_reply(body, completion(self.reply))
+                if answer.status != 200:
+                    raise FixtureError(f"a service refuses {self.operation}")
+                return HTTPResponse(200, (), answer.body, request.url)
             else:
                 model = OurModel(self.reply)
                 model.value["message"]["role"] = "assistant"
@@ -196,7 +208,7 @@ def conversation(settings: Settings, models: Models):
         previous_dataset_ids=[PONDS],
     )
     models.plan = {"kind": "refine", "topic": "observations"}
-    models.translation = {"topic_zh": None}
+    models.translation = {"topic_zh": "觀測"}
     result = asyncio.run(engine.turn(request, "test"))
 
     assert result.status == "ok", result
@@ -207,11 +219,24 @@ def conversation(settings: Settings, models: Models):
     models.plan = {"kind": "record_question", "list": TOPIC}
     models.catalog_answer["status"] = "needs_file_contents"
     models.file_quotes = {"status": "found", "passages": [1]}
+    clock = QueryContext(
+        reference_time=f"{WORDS['date']}T04:00:00Z", timezone="Asia/Taipei"
+    )
     question = request.model_copy(
-        update={"query": "How was quillora measured in the first dataset?"}
+        update={
+            "query": "How was quillora measured in the first dataset?",
+            "context": clock,
+        }
     )
     answer = asyncio.run(engine.turn(question, "test"))
     assert answer.status == "ok", answer
+    # The site asked which dataset this earlier question is about.
+    opened = {"record_question": f"How was {WORDS['open question']} measured?"}
+    models.plan = {"kind": "record_question"}
+    chosen = asyncio.run(
+        engine.turn(question.model_copy(update=opened), "test")
+    )
+    assert chosen.status == "ok", chosen
     models.agent = "helper"
     agent = asyncio.run(engine.turn(request, "test"))
     assert agent.answer
@@ -223,6 +248,11 @@ def conversation(settings: Settings, models: Models):
     first = asyncio.run(engine.turn(initial, "test"))
     assert first.search
     summarize(models, first, QUESTION)
+
+    models.plan = {"kind": "count", "topic": TOPIC}
+    total = TurnRequest(query=f"How many datasets about {TOPIC} are there?")
+    count = asyncio.run(engine.turn(total, "test"))
+    assert (count.status, count.reason) == ("ok", "catalog_count"), count
 
     # Only a verified public key adds a catalog match to the subject check.
     named = TurnRequest(query=f"Look up {WORDS['identifier']}")
