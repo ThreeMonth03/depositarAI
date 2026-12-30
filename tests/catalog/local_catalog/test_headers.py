@@ -100,6 +100,7 @@ def test_lost_name(catalog, tmp_path, name):
         "A&amp;lt;b&amp;gt; m",
         "<i>水</i>溫",
         "Sea\n level",
+        "Pare\u200b\u0301",
     ],
 )
 def test_a_name_as_it_stands_in_the_file(catalog, tmp_path, name):

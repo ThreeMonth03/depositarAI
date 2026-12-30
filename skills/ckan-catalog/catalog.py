@@ -215,7 +215,7 @@ def column_name(value):
     """Leave out what the site changes in a name, such as HTML and spaces."""
     text = unicodedata.normalize("NFKC", html.unescape(html.unescape(value)))
     text = "".join(re.sub(r"</?[A-Za-z!][^>]*>?", "", text).split())
-    return "".join(filter(str.isprintable, text)).casefold()
+    return search_name("".join(filter(str.isprintable, text)))
 
 
 def hits(terms, **fields):
