@@ -1083,7 +1083,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       await more.click();
       await expect(page.locator(".result-total").last()).toContainText(
-        "10 筆相關資料",
+        "12 筆相關資料",
       );
       await expect(
         page.getByText("已載入更多結果", { exact: true }),

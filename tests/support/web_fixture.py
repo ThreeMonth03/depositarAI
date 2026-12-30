@@ -165,7 +165,8 @@ SHOW_MORE_TOPIC = "氣候觀測樣本"
 RELEVANCE_TOPICS = {
     "火星探測影像": lambda i: -11.0 - i,
     "颱風路徑": lambda i: 5.0 - i if i < 2 else -5.0 - i,
-    SHOW_MORE_TOPIC: lambda i: 5.0 if i < 10 else -5.0,
+    # Two more are relevant, so the button for more follows the first ten.
+    SHOW_MORE_TOPIC: lambda i: 5.0 if i < 10 else 3.0 if i < 12 else -5.0,
 }
 ORDER_FALLBACK_TOPIC = "排序逾時測試"
 

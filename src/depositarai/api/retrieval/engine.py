@@ -146,7 +146,8 @@ class RetrievalEngine:
             pool_limit = max(pool_limit, self.settings.rerank_candidates)
         rank = self.settings.rerank_enabled and not plain
         # A hit high in just one branch can fall below the pool in fusion.
-        recall_limit = 2 * pool_limit if rank else pool_limit
+        # Otherwise, one more candidate tells whether there are more.
+        recall_limit = 2 * pool_limit if rank else pool_limit + 1
         try:
             capacity = nullcontext() if plain else self.retrieval_slots.claim()
             async with capacity:

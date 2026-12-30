@@ -165,10 +165,12 @@ def render_cards(
     if hints.literal_query is None:
         result.pop("_pinned_first", None)
     relevant = result.get("_relevant")
-    if relevant is not None:
+    if relevant is None:
+        result["more_relevant"] = len(rows) > len(page)
+    else:
         shown = {row["dataset_id"] for row in page}
         result["relevant_count"] = len(relevant & shown)
-        if map_area and request.top_k < limit:
+        if request.top_k < limit:
             # Count against the full strong set before the map exchange.
             result["more_relevant"] = bool(relevant - shown)
 

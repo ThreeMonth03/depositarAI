@@ -377,14 +377,18 @@ def browse_search(
     # Never turn a failed only filter into a list of the entire catalog.
     failed = filters.missing and not groups
     candidates = () if failed else _candidates(bundle, excluded, groups)
-    return _selected_search(
+    ids = _newest(candidates, request.top_k + 1, _shown(request))
+    page = _selected_search(
         settings,
         bundle,
-        _newest(candidates, request.top_k, _shown(request)),
+        ids[: request.top_k],
         request_id,
         context,
         filters,
     )
+    if page is not None:
+        page.more_relevant = len(ids) > request.top_k
+    return page
 
 
 def browse_count(

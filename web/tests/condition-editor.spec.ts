@@ -657,7 +657,9 @@ test("load more is offered once when an expanded search still returns ten", asyn
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
     const reply: Reply = await response.json();
-    reply.result.search!.cards = reply.result.search!.cards.slice(0, 10);
+    const search = reply.result.search!;
+    search.cards = search.cards.slice(0, 10);
+    search.relevant_count = 10;
     await route.fulfill({ response, json: reply });
   });
   const expanded = await turn(page, () => more.click());
