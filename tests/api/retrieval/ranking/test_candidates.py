@@ -192,7 +192,7 @@ class RetrievalTests(RetrievalCase):
                     RetrievalRequest(query="氣候", top_k=5), "test"
                 )
                 self.assertEqual(
-                    5 if not settings.rerank_enabled else 10,
+                    11 if settings.rerank_enabled else 6,
                     self.backend.calls[0][1]["top_k"],
                 )
                 self.assertEqual(

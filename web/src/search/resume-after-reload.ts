@@ -3,9 +3,12 @@ import type { Session } from "../api/endpoints";
 import { requestSession } from "../api/endpoints";
 import { ApiError, isSessionChanged } from "../api/errors";
 import type { TurnLookup, TurnReconciliation } from "../api/turn";
-import { readTurnReply } from "../api/turn";
+import { readTurnReply, throwLookupFailure } from "../api/turn";
 import limits from "../generated/limits";
-import type { PublicResume } from "../generated/public-types";
+import type {
+  PublicResume,
+  PublicTurnReply as Reply,
+} from "../generated/public-types";
 import { isPublicSessionStatus } from "../generated/public-validators.mjs";
 import { isResultLimit } from "./result-limits";
 
@@ -196,6 +199,21 @@ async function readStatus(token: string, signal: AbortSignal) {
   return { resume, trace, expiresAt: started + remaining };
 }
 
+/** A lost answer can also have changed which searches the site keeps. */
+export async function withSearches(
+  sent: TurnReconciliation | null,
+  token: string,
+  signal: AbortSignal,
+): Promise<TurnReconciliation | null> {
+  if (!sent || !("committedVersion" in sent)) return sent;
+  try {
+    const { resume } = await readStatus(token, signal);
+    return { ...sent, searches: resume?.searches };
+  } catch (error) {
+    return throwLookupFailure(error, error);
+  }
+}
+
 function checkVersions({ searches, version, max_turns }: PublicResume) {
   if (
     version > max_turns ||
@@ -217,6 +235,12 @@ function canRestore(
   if (resume || reply) return true;
   // A first attempt can fail before the server has a version to resume.
   return lookup?.version === 0 && sent && "uncommitted" in sent;
+}
+
+/** Only a list repeats a saved search. A help reply has the same version. */
+function withoutShown(searches: PublicResume["searches"], reply?: Reply) {
+  if (!reply?.result.search) return searches;
+  return searches.filter(({ version }) => version !== reply.version);
 }
 
 function restoreSession(
@@ -243,14 +267,12 @@ function restoreSession(
     summaryOnRequest: false,
   };
 
-  if (!canRestore(resume, recovered.reply, lookup, sent)) return null;
-  if (recovered.reply) session.version = recovered.reply.version;
-  const earlier = searches.filter(
-    (item) => item.version !== recovered.reply?.version,
-  );
+  const { reply } = recovered;
+  if (!canRestore(resume, reply, lookup, sent)) return null;
+  if (reply) session.version = reply.version;
   return {
     session,
-    searches: earlier,
+    searches: withoutShown(searches, reply),
     extensions,
     expiresAt: deadline ?? expiresAt,
     sent,

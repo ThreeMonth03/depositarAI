@@ -22,7 +22,7 @@ import {
   search,
 } from "./english-fixture";
 import { sendOverview } from "./fixture-replies";
-import { observeLateReply } from "./late-reply";
+import { observeLateReply, sendLostAnswer } from "./late-reply";
 
 function hold() {
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -706,7 +706,7 @@ for (const outcome of ["stop", "failure", "missing reply"]) {
     if (outcome === "missing reply") {
       await page.route("**/api/session", (route) =>
         route.request().method() === "GET"
-          ? route.fulfill({ json: { status: "committed", version: 1 } })
+          ? sendLostAnswer(route, 1)
           : route.fallback(),
       );
     }

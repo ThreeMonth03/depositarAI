@@ -45,6 +45,7 @@ import {
   type ResumedSearch,
   resumeSearch,
   searchEnded,
+  withSearches,
 } from "./resume-after-reload";
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
@@ -386,7 +387,11 @@ export function useSearchSession(
       box.putBack();
       return false;
     }
-    const sent = await sendAttempt(turn, current);
+    const sent = await withSearches(
+      await sendAttempt(turn, current),
+      current.token,
+      controller.signal,
+    );
     // The search can also end while this check returns.
     if (!sent || !(await deadlineHolds(turn)) || !work.owns(turn)) return false;
     return applySent(attempt, current, sent);
@@ -517,17 +522,18 @@ export function useSearchSession(
     current: Session,
     sent: TurnReconciliation,
   ) {
-    if ("uncommitted" in sent) {
+    const failed = "uncommitted" in sent;
+    if (failed && sent.uncommitted === "unknown") {
       recording.update(current, sent.trace, attempt.traceGeneration);
       setNotice({
-        ...(sent.uncommitted === "unknown" ? { reset: requiredReset } : {}),
+        reset: { lookup: attempt },
         message: withReference(lookupMessage(sent), sent.requestId),
         tone: "info",
       });
       return;
     }
     applySent(attempt, current, sent);
-    if (current.version < current.max_turns) setNotice(null);
+    if (!failed && current.version < current.max_turns) setNotice(null);
     if (attempt.id) history.changeMessage(attempt.id, { stopped: false });
   }
 
@@ -555,7 +561,7 @@ export function useSearchSession(
     }
     let applied = false;
     if ("committedVersion" in sent)
-      history.missing(current, sent.committedVersion);
+      history.missing(current, sent.committedVersion, sent.searches);
     else {
       const reply = decodeReply(sent.reply, current, sent.requestId);
       history.applyReply(

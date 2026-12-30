@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from depositarai.api.conversation.agents.load import (
+    Extensions,
     extensions_from_environment,
 )
 from depositarai.api.conversation.conversation_backend import (
@@ -41,6 +42,7 @@ from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.results import RANKING
 from depositarai.api.shared import setup_errors
 from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.catalog import use_empty_catalog
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import (
     checked_by_answer_model,
@@ -259,6 +261,11 @@ class _Example(overview.Summary):
         ]
 
 
+def engine_without_catalog(models: Models, extensions: Extensions):
+    use_empty_catalog(_SITE)
+    return ConversationEngine(_SITE, models, extensions=extensions)
+
+
 async def ask(question: Question, engine: ConversationEngine, models: Models):
     """Return what is wrong with the reply to one question, or nothing."""
     reply = await engine.turn(TurnRequest(query=question.text), "check-models")
@@ -328,7 +335,7 @@ def check(numbers: Sequence[int], pause: float = 0):
             time.sleep(pause)
         question, models = QUESTIONS[number - 1], Models()
         models.summary = extensions.summary
-        engine = ConversationEngine(_SITE, models, extensions=extensions)
+        engine = engine_without_catalog(models, extensions)
         started = time.monotonic()
         with capture_stages(True, metrics=True) as trace:
             fault, let_through = asyncio.run(ask(question, engine, models))

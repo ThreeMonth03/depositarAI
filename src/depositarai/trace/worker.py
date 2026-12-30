@@ -1,5 +1,6 @@
 """Bound private trace IO behind finite, nonblocking in-memory admission."""
 
+import logging
 import threading
 import time
 from collections import deque
@@ -9,11 +10,14 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.private_io import canonical
 
 from .contract import UNAVAILABLE_TRACE, OverviewUpdate, validate_event
 from .limits import MAXIMA, TraceLimits
 from .store import TraceStore
+
+LOGGER = logging.getLogger(__name__)
 
 
 def _omit_replay(event: dict[str, Any]):
@@ -342,14 +346,26 @@ class TraceSink:
                 self._perform(store, operation, value)
                 if operation != "idle":
                     self._healthy = True
-            except (OSError, ValueError, TypeError, RecursionError):
+            except (OSError, ValueError, TypeError, RecursionError) as error:
                 self._failure(operation, value)
-                self._healthy = False
+                self._report(operation, error)
             finally:
                 with self._condition:
                     self._bytes -= self._inflight_size
                     self._inflight_size = 0
                     self._inflight = None
+
+    def _report(self, step: str, error: Exception):
+        """Log the first failure after a success, and each failed deletion."""
+        if self._healthy or step == "delete":
+            log_diagnostic(
+                LOGGER,
+                "shared_search_failed",
+                schema_version=1,
+                step=step,
+                kind=type(error).__name__,
+            )
+        self._healthy = False
 
     def _perform(
         self,
@@ -369,8 +385,8 @@ class TraceSink:
             store.prune()
             self._healthy = True
             self._reap()
-        except (OSError, ValueError, TypeError, RecursionError):
-            self._healthy = False
+        except (OSError, ValueError, TypeError, RecursionError) as error:
+            self._report("prune", error)
         self._next_prune = time.monotonic() + 30
 
     def _write(self, store: TraceStore, event: Mapping[str, Any]):
@@ -461,7 +477,8 @@ class TraceSink:
                 with self._condition:
                     self._inflight = identifier
                 store.seal(identifier, allowed=allowed)
-            except (OSError, ValueError, TypeError, RecursionError):
+            except (OSError, ValueError, TypeError, RecursionError) as error:
+                self._report("seal", error)
                 with self._condition:
                     if self._sessions[identifier].deletion_status == "none":
                         self._sessions[

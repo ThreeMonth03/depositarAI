@@ -1,6 +1,7 @@
 import limits from "../generated/limits";
 import type {
   PublicConditionIds,
+  PublicSavedSearch,
   PublicTraceStatus as TraceStatus,
 } from "../generated/public-types";
 import {
@@ -65,6 +66,10 @@ export type TurnSubmission = (
   timezone: string;
   version: number;
   attempt: string;
+  /** The website has no place left to protect it. */
+  unprotected?: boolean;
+  /** Attempts of this question that got lost, and can still arrive. */
+  earlier?: string[];
 };
 
 type TurnResponse = {
@@ -80,7 +85,9 @@ type UncommittedTurn = {
   trace?: TraceStatus;
 };
 export type TurnReconciliation =
-  TurnResponse | { committedVersion: number } | UncommittedTurn;
+  | TurnResponse
+  | { committedVersion: number; searches?: PublicSavedSearch[] }
+  | UncommittedTurn;
 type ReconcileTurn = (
   timeoutMs: number,
   turnFailure?: unknown,
@@ -156,8 +163,10 @@ function isSwitchFailure(error: unknown): boolean {
   if (error instanceof TypeError) return true;
   return (
     error instanceof ApiError &&
-    ((error.status === 502 &&
-      (!error.hasErrorCode || error.code === "bad_gateway")) ||
+    // The store can fail before the search and after it.
+    (error.code === "session_store_unavailable" ||
+      (error.status === 502 &&
+        (!error.hasErrorCode || error.code === "bad_gateway")) ||
       (error.status === 503 && !error.hasErrorCode))
   );
 }
@@ -181,13 +190,9 @@ function isEntryLost(error: unknown): boolean {
 }
 
 // Preserve the reference on an invalid reply and the reason a search ended.
-function throwLookupFailure(error: unknown, cause: unknown): never {
+export function throwLookupFailure(error: unknown, cause: unknown): never {
   if (error instanceof InvalidTurnResponse) throw error;
-  if (
-    error instanceof ApiError &&
-    ([401, 409, 410].includes(error.status) ||
-      error.code === "session_store_unavailable")
-  )
+  if (error instanceof ApiError && [401, 409, 410].includes(error.status))
     throw error;
   throw new UnconfirmedTurn(cause);
 }
@@ -417,8 +422,8 @@ function turnLookup(
   submission: TurnSubmission,
   protectedAttempt: boolean,
 ): TurnLookup {
-  const { version, attempt, top_k: topK } = submission;
-  return { version, ids: [attempt], topK, protectedAttempt };
+  const { version, attempt, earlier = [], top_k: topK } = submission;
+  return { version, ids: [attempt, ...earlier], topK, protectedAttempt };
 }
 
 /** A stopped or reloaded turn can only read its reply. */
@@ -430,16 +435,16 @@ export function readTurnReply(
 ) {
   return awaitReply(
     (timeout) =>
-      lookupTurn(
-        token,
-        version,
-        ids,
-        timeout,
-        !!protectedAttempt && ids.length === 1,
-        signal,
-      ),
+      lookupTurn(token, version, ids, timeout, !!protectedAttempt, signal),
     { isCurrent, signal },
   );
+}
+
+/** Each question counts. So first see whether the lost one has an answer. */
+async function lateReply(reconcile: ReconcileTurn, signal?: AbortSignal) {
+  const late = await reconcile(TURN_LOOKUP_TIMEOUT_MS).catch(() => null);
+  signal?.throwIfAborted();
+  return late && !("uncommitted" in late) ? late : null;
 }
 
 /**
@@ -456,14 +461,15 @@ export async function sendTurn(
   mayResend = true,
   beforePost?: (lookup: TurnLookup) => void,
 ): Promise<TurnReconciliation | null> {
-  const { attempt: firstAttempt, ...fields } = submission;
+  const { attempt: firstAttempt, unprotected, earlier, ...fields } = submission;
   const body = { ...fields, locale: getLocale() };
   const waiting = { isCurrent, onWait, signal };
   let attempt = firstAttempt;
   // The website can prove for a protected attempt that it never arrived.
-  let protectedAttempt = mayResend;
+  let lookup = turnLookup(submission, true);
   const send = async (protect: boolean) => {
-    beforePost?.(turnLookup(submission, protect));
+    lookup = turnLookup(submission, protect);
+    beforePost?.(lookup);
     const turn = await readTurn(
       await fetchApi(
         "/api/turn",
@@ -483,10 +489,10 @@ export async function sendTurn(
   const reconcile: ReconcileTurn = async (timeoutMs, turnFailure) => {
     const checked = await lookupTurn(
       token,
-      body.version,
-      [attempt],
+      lookup.version,
+      lookup.ids,
       timeoutMs,
-      protectedAttempt,
+      !!lookup.protectedAttempt,
       signal,
     );
     if ("uncommitted" in checked && turnFailure instanceof ApiError)
@@ -497,6 +503,11 @@ export async function sendTurn(
       };
     return checked;
   };
+  if (earlier) {
+    lookup = { ...lookup, ids: earlier };
+    const late = await lateReply(reconcile, signal);
+    if (late) return late;
+  }
   try {
     let first = true;
     return await retryWhileBusy(
@@ -507,22 +518,18 @@ export async function sendTurn(
           submission.attempt = attempt;
         }
         first = false;
-        protectedAttempt = mayResend;
-        return send(protectedAttempt);
+        return send(!unprotected);
       },
       { ...waiting, attempts: busyRetries },
     ).catch((error) => {
-      if (
-        !protectedAttempt ||
-        attempt !== firstAttempt ||
-        !isAttemptCapacity(error) ||
-        !isCurrent()
-      )
+      if (attempt !== firstAttempt || !isAttemptCapacity(error) || !isCurrent())
         throw error;
       // The website protects a limited number of attempts for each question.
       // After that, it still takes one from the visitor without protection.
-      protectedAttempt = false;
-      return send(false);
+      if (mayResend) return send(false);
+      // Each one counts for a guest, who has to click again.
+      submission.unprotected = true;
+      throw error;
     });
   } catch (error) {
     if (!isCurrent()) return null;
@@ -531,7 +538,7 @@ export async function sendTurn(
       onWait({ kind: "reconnect" });
       try {
         return await retryInterruptedTurn(
-          protectedAttempt ? () => send(true) : null,
+          lookup.protectedAttempt ? () => send(true) : null,
           reconcile,
           waiting,
           error,

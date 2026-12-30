@@ -110,13 +110,18 @@ def has_catalog_total(result: Mapping[str, object]):
 async def _can_replay(reply: SavedReply, upstream: Upstream):
     try:
         if has_catalog_total(reply.result):
-            return (
-                reply.count_snapshot is not None
-                and reply.count_snapshot == await upstream.catalog_snapshot()
-            )
+            if reply.count_snapshot is None:
+                return False
+            if (snapshot := await upstream.catalog_snapshot()) is None:
+                raise UpstreamError
+            return reply.count_snapshot == snapshot
         ids = reply.dataset_ids()
         return not ids or await upstream.eligible(ids)
-    except (KeyError, TypeError, ValueError, UpstreamError):
+    except UpstreamError:
+        # The reply is still here, but nobody can check it now. The page asks
+        # again while the site is busy, and gives up a reply that is gone.
+        raise SessionError(429, "busy") from None
+    except (KeyError, TypeError, ValueError):
         return False
 
 
@@ -204,6 +209,9 @@ async def session_status(
         return Response(
             status=204, headers={TURN_STATUS_HEADER: "not_admitted"}
         )
+    if status == "unknown":
+        # The question arrived, but its help reply was read before.
+        return Response(status=204)
     if status == "failed":
         return Response({"status": status, "trace": trace.status(session)})
     if status == "committed" and reply is not None:

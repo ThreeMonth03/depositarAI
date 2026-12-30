@@ -32,6 +32,7 @@ from depositarai.operations.deployment.entry_settings import (
     enable_country_observations,
 )
 from depositarai.operations.shared import kubernetes_yaml
+from depositarai.trace.worker import TraceSink
 from tests.deployment.observability.chart import (
     CHART,
     HELM,
@@ -739,6 +740,11 @@ class ProducerCollectorTests(unittest.TestCase):
                 ),
             ],
         )
+        with self.assertLogs("depositarai.trace.worker") as logs:
+            TraceSink(
+                Path(self.enterContext(tempfile.TemporaryDirectory()))
+            )._report("event", OSError("private"))
+        web.append(json.loads(logs.records[0].getMessage()))
         turn.planner_retry_reason = PlannerRetry.UNREADABLE
         turn.model_calls = {
             "planner": {"attempts": 2, "queue_ms": 12, "service_ms": 700}
@@ -855,4 +861,4 @@ class ProducerCollectorTests(unittest.TestCase):
             },
         )
         sent = metric_samples(raw, "loki_write_sent_entries_total")
-        self.assertEqual(sum(sent.values()), 14, sent)
+        self.assertEqual(sum(sent.values()), 15, sent)

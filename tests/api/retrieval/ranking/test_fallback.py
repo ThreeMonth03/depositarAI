@@ -21,12 +21,20 @@ class RetrievalTests(RetrievalCase):
             self.backend,
             dataclasses.replace(self.settings, rerank_enabled=False),
         )
-        self.backend.retrieval = report("氣候", count=1)
-        result = await self.search(top_k=1)
-        self.assertEqual([c[0] for c in self.backend.calls], ["retrieve"])
-        self.assertEqual(self.backend.calls[0][1]["top_k"], 1)
-        self.assertEqual(result["rerank_status"], "disabled")
-        self.assertEqual(result["cards"][0]["condition_status"], "not_checked")
+        for found, more in ((1, False), (2, True)):
+            with self.subTest(found=found):
+                self.backend.calls.clear()
+                self.backend.retrieval = report("氣候", count=found)
+                result = await self.search(top_k=1)
+                (call,) = self.backend.calls
+                self.assertEqual("retrieve", call[0])
+                # One more than the page shows tells whether there are more.
+                self.assertEqual(2, call[1]["top_k"])
+                self.assertEqual("disabled", result["rerank_status"])
+                (card,) = result["cards"]
+                self.assertEqual("not_checked", card["condition_status"])
+                self.assertEqual(1, result["candidate_count"])
+                self.assertIs(more, result["more_relevant"])
 
     async def test_rerank_failure_preserves_exact_original_cards(self):
         self.backend.rerank = BackendTimeout("PRIVATE")

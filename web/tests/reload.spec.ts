@@ -462,6 +462,49 @@ test("an older server returns a first text reply", async () => {
   }
 });
 
+test("a help reply keeps the search of its version after a reload", async () => {
+  const original = globalThis.fetch;
+  const searches = [1, 2].map((version) => ({
+    version,
+    state: { ...results().state, topic: `Topic ${String(version)}` },
+  }));
+  const reply = {
+    version: 2,
+    context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+    result: {
+      ...results(),
+      status: "rejected",
+      search: null,
+      message: { code: "distress", params: {}, text: "Call" },
+    },
+    search_versions: [1, 2],
+    trace,
+  };
+  globalThis.fetch = async (_url, init) =>
+    Response.json(
+      new Headers(init?.headers).has("X-Search-Turn")
+        ? reply
+        : {
+            trace,
+            resume: { version: 2, expires_in: 1200, max_turns: 20, searches },
+          },
+    );
+  try {
+    const saved = await resumeSearch(
+      {
+        token: "session",
+        expiresAt: Date.now() + 60000,
+        lookup: { version: 2, ids: ["a".repeat(32)], topK: 10 },
+      },
+      new AbortController().signal,
+    );
+    expect(saved?.reply?.version).toBe(2);
+    expect(saved?.searches).toEqual(searches);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("a reload keeps the full set of possible attempts", () => {
   const stored = new Map<string, string>();
   installStorage(stored);

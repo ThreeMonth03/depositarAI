@@ -110,7 +110,8 @@ class DashboardTests(RenderedChart):
     def test_summaries_reach_qa_and_only_outcomes_reach_metrics(self):
         collector = self.files["config.alloy"].replace(r"\"", '"')
         qa = collector.split('loki.process "access"', 1)[0]
-        self.assertIn("turn|turn_refused|overview|feedback|result_click", qa)
+        kept = "turn|turn_refused|overview|feedback|result_click"
+        self.assertIn(f'event!~"{kept}|shared_search_failed"', qa)
         overview = collector.split('source="bff",event="overview"', 1)[1]
         overview = overview.split('source="bff",event="turn"', 1)[0]
         self.assertIn('values = ["outcome"]', overview)

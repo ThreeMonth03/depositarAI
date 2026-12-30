@@ -3,7 +3,7 @@
 import asyncio
 import unittest
 from contextlib import asynccontextmanager
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -11,7 +11,7 @@ from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import FairQueue
 from depositarai.http_server.app_events import OverviewEvent
 from depositarai.website_backend import upstream as private
-from depositarai.website_backend.sessions import Session
+from depositarai.website_backend.sessions import Session, SessionError
 from depositarai.website_backend.upstream import Upstream, UpstreamError
 from tests.support.dataset_fixtures import IDS, KEY
 from tests.support.web_support import SETTINGS
@@ -21,6 +21,43 @@ from .pending import PendingOverviewFixture
 
 
 class BusyOverviewTests(PendingOverviewFixture):
+    async def test_failed_session_read_keeps_the_unsent_overview(self):
+        request = OverviewRequest(
+            query="水質",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        session = self.pending(request)
+        upstream = OverviewUpstream(None)
+        line = FairQueue(1)
+        latest = AsyncMock(
+            side_effect=SessionError(503, "session_store_unavailable")
+        )
+        first = await self.summarize(session, upstream, line, latest=latest)
+        self.assertEqual(503, first.status_code)
+        self.assertEqual("unavailable", first.data["error"]["code"])
+        self.assertEqual([], upstream.overviews)
+        retry = await self.summarize(session, upstream, line)
+        self.assertEqual(200, retry.status_code)
+        self.assertEqual(1, len(upstream.overviews))
+
+    async def test_failed_version_check_allows_retry_before_dispatch(self):
+        request = OverviewRequest(
+            query="水質",
+            place="near:65000100",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        session = self.pending(request)
+        upstream = Upstream(SETTINGS)
+        line = FairQueue(1)
+        with patch.object(upstream, "_version", side_effect=UpstreamError):
+            first = await self.summarize(session, upstream, line)
+        self.assertEqual(503, first.status_code)
+        self.assertEqual("unavailable", first.data["error"]["code"])
+        retry = await self.summarize(session, OverviewUpstream(None), line)
+        self.assertEqual(200, retry.status_code)
+
     async def test_queue_and_version_share_the_browser_allowance(self):
         clock = 0
         sent = []

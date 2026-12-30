@@ -521,8 +521,8 @@ async def _count_subject(turn: TurnContext[TurnRequest], count: _CountScope):
     quoted = saved.quoted if saved and not count.quoted else count.quoted
     if not saved or saved.reference:
         ids = await references.reference(turn.settings, count.filters.topic)
-        if ids is None or (saved and not ids):
-            raise EligibilityError("the catalog can't be read")
+        if saved and not ids:
+            raise EligibilityError("the dataset or file is gone")
         if ids:
             return CountTopic(reference_ids=ids, quoted=quoted), False
     forms, failed = await _count_forms(turn, count)

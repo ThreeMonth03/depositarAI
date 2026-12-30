@@ -42,7 +42,6 @@ from depositarai.api.conversation.agents.load import (
 from depositarai.api.conversation.agents.use_tool import outcome, use_tool
 from depositarai.api.conversation.agents.yaml_settings import Loader, read_yaml
 from depositarai.api.conversation.context import TurnContext
-from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.flow import PlacedPiece
 from depositarai.api.conversation.wire.agent_settings import (
     OWN,
@@ -65,7 +64,11 @@ from depositarai.api.shared.model_service import read_key
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.extension import List, Table, Text
 from depositarai.operations.shared.agent_files import add_settings, read_files
-from depositarai.operations.shared.check_models import NO_CATALOG, Models
+from depositarai.operations.shared.check_models import (
+    NO_CATALOG,
+    Models,
+    engine_without_catalog,
+)
 from depositarai.transport.http import is_address
 
 from .mcp import as_settings, ask_for_tools
@@ -264,7 +267,7 @@ def ask(
     elif extensions.chooser == "visitor":
         raise SettingsError("name an agent with --agent, as the visitor does")
     models = Trial(_read_replies(replies) if replies else None)
-    engine = ConversationEngine(_SITE, models, extensions=extensions)
+    engine = engine_without_catalog(models, extensions)
     reply = asyncio.run(engine.turn(_request(message, agent), "try"))
     if reply.answer:
         print(f"page: {reply.message}")

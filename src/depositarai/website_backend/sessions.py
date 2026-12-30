@@ -160,7 +160,8 @@ class Session:
     saved_reply: SavedReply | None = None
     reply_expires: float = 0.0
     # A single-use reply, separate from the last committed snapshot.
-    help_reply: tuple[str, SavedReply] | None = None
+    # The attempt, and its reply until the page has read it once.
+    help_reply: tuple[str, SavedReply | None] | None = None
     help_expires: float = 0.0
     # Server-owned identity used for owner-less admission and cache scoping.
     client: str = field(default_factory=lambda: secrets.token_hex(16))
@@ -714,8 +715,8 @@ class Sessions:
         if status == "not_admitted" and session.help_reply is not None:
             attempt, reply = session.help_reply
             if attempt == attempts[0]:
-                session.help_reply = None
-                return session, "help", reply
+                session.help_reply = attempt, None
+                return session, "help" if reply else "unknown", reply
         return (
             session,
             status,

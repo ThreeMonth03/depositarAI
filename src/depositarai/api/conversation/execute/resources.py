@@ -12,7 +12,7 @@ from depositarai.api.conversation.wire.condition_edits import (
 )
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalResponse
-from depositarai.api.shared.catalog import filename
+from depositarai.api.shared.catalog import filename, readable
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.errors import BundleError
 
@@ -38,15 +38,13 @@ async def link_resources(
     state = planned.state
     message, reference = _resource_words(request, planned)
     if reference and filename(reference):
-        try:
+        with readable():
             matched = await asyncio.to_thread(
                 catalog_records.link_stored_files,
                 settings,
                 search.cards,
                 reference,
             )
-        except (BundleError, OSError):
-            return search
         if matched:
             return search
     if not (state.formats and state.formats.include):

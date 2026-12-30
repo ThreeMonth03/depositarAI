@@ -301,24 +301,48 @@ class WorkerTests(unittest.TestCase):
         sink.close()
         self.assertFalse((self.root / IDENTIFIER).exists())
 
+    def assert_failures(self, logs, *steps):
+        self.assertEqual(
+            [
+                {
+                    "event": "shared_search_failed",
+                    "request_id": None,
+                    "schema_version": 1,
+                    "step": step,
+                    "kind": "OSError",
+                }
+                for step in steps
+            ],
+            [json.loads(record.getMessage()) for record in logs.records],
+        )
+
     def test_delete_failure_is_honest_and_repeated_revoke_retries(self):
         self.sink.enqueue(event())
         self.sink.start()
         self.wait_for_capture()
-        with patch.object(
-            self.sink.store, "delete", side_effect=OSError("private")
+        with (
+            patch.object(
+                self.sink.store, "delete", side_effect=OSError("private")
+            ),
+            self.assertLogs("depositarai.trace.worker") as logs,
         ):
-            self.assertEqual(self.sink.revoke(IDENTIFIER, 1), "pending")
-            wait_for(
-                lambda: (
-                    self.sink.status(IDENTIFIER)["deletion_status"]
-                    == "unavailable"
+            for epoch in (1, 2):
+                self.assertEqual(
+                    self.sink.revoke(IDENTIFIER, epoch), "pending"
                 )
-            )
+                wait_for(
+                    lambda: (
+                        self.sink.status(IDENTIFIER)["deletion_status"]
+                        == "unavailable"
+                    )
+                )
+            wait_for(lambda: len(logs.records) == 2)
             self.assertTrue((self.root / IDENTIFIER).exists())
-        self.assertEqual(self.sink.revoke(IDENTIFIER, 2), "pending")
+        # The operator learns of each deletion that failed.
+        self.assert_failures(logs, "delete", "delete")
+        self.assertEqual(self.sink.revoke(IDENTIFIER, 3), "pending")
         self.wait_for_deletion()
-        self.assertEqual(self.sink.revoke(IDENTIFIER, 3), "complete")
+        self.assertEqual(self.sink.revoke(IDENTIFIER, 4), "complete")
 
     def test_disk_failure_and_failed_gap_never_seal_old_prefix(self):
         self.sink.enqueue(event())
@@ -339,6 +363,7 @@ class WorkerTests(unittest.TestCase):
         with (
             patch.object(self.sink.store, "append", side_effect=OSError()),
             patch.object(self.sink.store, "gap", retry),
+            self.assertLogs("depositarai.trace.worker") as logs,
         ):
             self.sink.enqueue(event(2))
             self.assertTrue(failed.wait(STALL_SECONDS))
@@ -352,6 +377,8 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(
             [2, 3], [row["turn"] for row in exported["manifest"]["gaps"]]
         )
+        # The failed gap belongs to the failure that is in the log already.
+        self.assert_failures(logs, "event")
 
     def test_a_gap_that_cannot_be_written_gives_its_slot_back(self):
         limits = replace(TraceLimits(), max_sessions=1, max_total_bytes=1)

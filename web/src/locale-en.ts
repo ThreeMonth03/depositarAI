@@ -313,8 +313,6 @@ const en = (site: string, siteTitle: string): Messages => ({
   invalidQuery: "We couldn’t read that query. Edit it and try again.",
   invisibleCharacters:
     "Your question has an invisible character, which can come with pasted text. Type the question and try again.",
-  sessionStoreUnavailable:
-    "We couldn’t verify your search conversation. Start a new search when service returns. You can still see this conversation for now.",
   followUpUnavailable:
     "We couldn’t update your search. You still see your earlier results.",
   searchUnavailable: "We couldn’t complete your search. Try again later.",

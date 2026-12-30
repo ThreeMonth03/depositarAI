@@ -13,6 +13,7 @@ import {
 } from "./access-fixture";
 import { ask, composerReady, keepQuestion, newSearch } from "./ask";
 import { fixture, reply, results } from "./english-fixture";
+import { sendLostAnswer } from "./late-reply";
 import { status } from "./trace-fixture";
 
 const start = new Date("2026-12-24T12:00:00Z");
@@ -299,7 +300,7 @@ test("a last answer without its text leaves the question to keep", async ({
   await open(page, privateAccess, 1);
   await page.route("**/api/session", (route) =>
     route.request().method() === "GET"
-      ? route.fulfill({ json: { status: "committed", version: 1 } })
+      ? sendLostAnswer(route, 1)
       : route.fallback(),
   );
   const gate = await holdNext(page, refusal);

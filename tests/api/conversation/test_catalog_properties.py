@@ -128,6 +128,16 @@ def _ids(page):
     return [card.dataset_id for card in page.cards]
 
 
+def test_browse_offers_more_only_for_another_visible_candidate():
+    state = SearchState(browse=True, formats=formats(["CSV"]))
+    match = (["CSV"], None, None, False)
+    rows = [match] * 10 + [(["CSV"], None, None, True)]
+    assert _page(_catalog(rows), state, 10).more_relevant is False
+    assert _page(_catalog([*rows, match]), state, 10).more_relevant is True
+    unknown = ([""], None, None, False)
+    assert _page(_catalog([*rows, unknown]), state, 10).more_relevant is True
+
+
 def test_a_failed_place_lookup_cannot_show_the_whole_catalog():
     catalog = _catalog([(["CSV"], None, None, False)])
     with (

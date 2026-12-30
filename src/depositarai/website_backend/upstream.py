@@ -380,6 +380,10 @@ class Upstream:
         }
 
     async def eligible(self, dataset_ids: Sequence[str]):
+        """Tell whether all of these datasets may still be shown.
+
+        :raises UpstreamError: if nobody can tell now
+        """
         reply = await self._post(
             "/v1/eligibility",
             {"dataset_ids": dataset_ids},
@@ -387,6 +391,8 @@ class Upstream:
             256,
             8,
         )
+        if reply.status == "unavailable":
+            raise UpstreamError()
         return reply.status == "eligible"
 
     async def dataset(self, identifier: str):

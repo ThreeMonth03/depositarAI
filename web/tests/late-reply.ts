@@ -1,5 +1,15 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { expect } from "@playwright/test";
+
+import { status } from "./trace-fixture";
+
+/** The site has no answer to this lookup any more, and no saved search. */
+export function sendLostAnswer(route: Route, version: number) {
+  const isLookup = !!route.request().headers()["x-search-turn"];
+  return route.fulfill({
+    json: isLookup ? { status: "committed", version } : { trace: status() },
+  });
+}
 
 /** Count sends in the page, before Playwright sees the request. */
 export async function observeRequests(

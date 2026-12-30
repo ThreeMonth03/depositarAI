@@ -117,6 +117,7 @@ class WebHTTPTests(TurnFixture):
             recovered = self.client.get("/api/session", headers=self.headers)
             self.assertEqual(saved.json(), recovered.json())
 
+            everything = listing.read_bytes()
             listing.write_bytes(
                 eligibility.encode(
                     1,
@@ -129,12 +130,28 @@ class WebHTTPTests(TurnFixture):
                 )
             )
             self.assert_recovered_version_only()
+            # Without the list, nobody can tell. The reply waits for it.
             listing.unlink()
-            self.assert_recovered_version_only()
+            self.assert_recovery_is_busy()
+            listing.write_bytes(everything)
+            recovered = self.client.get("/api/session", headers=self.headers)
+            self.assertEqual(saved.json(), recovered.json())
+
+    def test_a_kept_reply_waits_until_the_api_can_check_it(self):
+        self.use_conversation_engine()
+        self.headers["X-Search-Turn"] = "v2:0:" + "a" * 32
+        saved = self.turn().raise_for_status()
         with patch.object(
             self.upstream, "eligible", side_effect=UpstreamError
         ):
-            self.assert_recovered_version_only()
+            self.assert_recovery_is_busy()
+        recovered = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(saved.json(), recovered.json())
+
+    def assert_recovery_is_busy(self):
+        lookup = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(429, lookup.status_code, lookup.text)
+        self.assertEqual("busy", lookup.json()["error"]["code"])
 
     def assert_recovered_version_only(self):
         recovered = self.client.get("/api/session", headers=self.headers)

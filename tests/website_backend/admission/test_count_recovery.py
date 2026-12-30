@@ -184,7 +184,8 @@ class WebAdmissionTests(AdmissionFixture):
         for after in (initial, changed, None):
             token = self.store.create()
             attempt = {"X-Search-Turn": "0:" + "a" * 32}
-            snapshots = iter([initial, after, initial])
+            # The API is away for the first lookup.
+            snapshots = iter([initial, after, None, initial])
 
             async def snapshot():
                 return next(snapshots)
@@ -193,14 +194,16 @@ class WebAdmissionTests(AdmissionFixture):
             with patch.object(self.upstream, "turn", return_value=result):
                 saved = await self.turn(token, **attempt)
             self.assertEqual(200, saved.status_code, saved.text)
-            recovered = await self.client.get(
-                "/api/session",
-                headers={
-                    "Origin": ORIGIN,
-                    "Authorization": "Bearer " + token,
-                    **attempt,
-                },
+            headers = {
+                "Origin": ORIGIN,
+                "Authorization": "Bearer " + token,
+                **attempt,
+            }
+            waiting = await self.client.get("/api/session", headers=headers)
+            self.assertEqual(
+                429 if after == initial else 200, waiting.status_code
             )
+            recovered = await self.client.get("/api/session", headers=headers)
             self.assertEqual(
                 saved.json()
                 if after == initial

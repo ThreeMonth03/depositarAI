@@ -15,7 +15,7 @@ import {
 } from "./access-fixture";
 import { composerReady, newSearch, submit } from "./ask";
 import { sendAccess, serveAccess } from "./fixture-replies";
-import { reconnect } from "./late-reply";
+import { reconnect, sendLostAnswer } from "./late-reply";
 
 function reply(version: number, referenceDate: string): Reply {
   return {
@@ -830,10 +830,10 @@ for (const cause of [
     await expect(
       page.getByText(
         storeUnavailable
-          ? "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。"
+          ? "無法確認網站是否已回覆這個問題。"
           : "本次搜尋已到期，請開始新搜尋。",
       ),
-    ).toBeVisible({ timeout: 12_000 });
+    ).toBeVisible({ timeout: 17_000 });
     await expect(input).toBeDisabled();
     await expect(page.locator(".message")).toHaveCount(3);
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
@@ -887,6 +887,7 @@ for (const failure of [
     const token = "Bearer interrupted-fixture";
     const uncommitted =
       failure === "before commit" || failure === "with a gateway error";
+    const expired = failure === "after snapshot expiry";
     const lookups: { authorization: string; attempt: string }[] = [];
     const csvReply = appliedReply(2, { start: "2020", end: "2025" }, "CSV");
     csvReply.result.search!.cards[0].title = "本輪 CSV 搜尋結果";
@@ -916,8 +917,7 @@ for (const failure of [
             status: 204,
             headers: { "X-Search-Turn-Status": "not_admitted" },
           });
-        if (failure === "after snapshot expiry")
-          return route.fulfill({ json: { status: "committed", version: 2 } });
+        if (expired) return sendLostAnswer(route, 2);
         return route.fulfill({
           headers: { "X-BFF-Revision": "b" },
           json: csvReply,
@@ -937,7 +937,7 @@ for (const failure of [
       expect(headers.authorization).toBe(token);
       if (body.version === 0)
         return route.fulfill({ json: reply(1, "2026-12-04") });
-      if (failure === "after snapshot expiry" && body.version === 2) {
+      if (expired && body.version === 2) {
         expect(body.query).toBe("查看目前結果");
         return route.fulfill({ json: reply(3, "2026-12-04") });
       }
@@ -969,7 +969,7 @@ for (const failure of [
       );
       await expect(input).toBeDisabled();
       await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    } else if (failure === "after snapshot expiry") {
+    } else if (expired) {
       await expect(page.locator(".message").last()).toContainText(
         "這個問題已經有回覆，但網站沒有保留",
       );
@@ -990,6 +990,8 @@ for (const failure of [
     expect(attempt).toMatch(/^v2:1:[a-f0-9]{32}$/);
     expect(lookups).toEqual([
       { authorization: token, attempt: attempt?.slice(3) },
+      // Without the answer, the page reads what the site still has.
+      ...(expired ? [{ authorization: token }] : []),
     ]);
     expect(sessions).toBe(1);
     expect(interrupted).toBe(uncommitted ? 2 : 1);

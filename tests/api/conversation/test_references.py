@@ -1,6 +1,7 @@
 """Resolve file names against the current catalog across turns."""
 
 import asyncio
+from contextlib import nullcontext
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import quote
@@ -126,7 +127,7 @@ class FileReferenceTests(SealedSearch):
         self.assertEqual("Tide 2021.csv", card.matched_resources[0].name)
         self.assertEqual("Tide 2021.csv", preview.name)
 
-    def test_stored_match_or_bundle_error_stops_format_lookup(self):
+    def test_a_stored_match_or_a_failed_lookup_stops_the_format_lookup(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         request = TurnRequest(query="tide.csv")
         planned = SimpleNamespace(
@@ -139,17 +140,22 @@ class FileReferenceTests(SealedSearch):
         )
         with patch.object(catalog_records, "resource_links") as links:
             for result in (True, BundleError("missing"), OSError("stopped")):
-                with patch.object(
-                    catalog_records, "link_stored_files", side_effect=[result]
+                failed = result is not True
+                with (
+                    self.subTest(result=result),
+                    patch.object(
+                        catalog_records,
+                        "link_stored_files",
+                        side_effect=[result],
+                    ),
+                    self.assertRaises(EligibilityError)
+                    if failed
+                    else nullcontext(),
                 ):
-                    self.assertIs(
-                        search,
-                        self.runner.run(
-                            link_resources(
-                                self.settings, request, search, planned
-                            )
-                        ),
+                    linked = self.runner.run(
+                        link_resources(self.settings, request, search, planned)
                     )
+                    self.assertIs(search, linked)
                 links.assert_not_called()
 
     def test_stored_name_links_the_matching_file_on_each_card(self):
@@ -507,6 +513,21 @@ class FileReferenceTests(SealedSearch):
         self.assertIs(index.keys, public_keys(self.settings))
         self.assertIsInstance(index.files, MappingProxyType)
 
+    def test_a_failed_read_cannot_become_another_search(self):
+        repeat = ConditionEditRequest(
+            state=SearchState(topic=self.filename),
+            edit={"op": "repeat"},
+            previous_message=self.filename,
+            previous_dataset_ids=self.owners[1:2],
+        )
+        for request in (TurnRequest(query=self.filename), repeat):
+            with patch.object(references, "lookups", side_effect=OSError):
+                failed = self.runner.run(self.engine.turn(request, "failed"))
+            self.assertEqual("unavailable", failed.status)
+            self.assertIsNone(failed.search)
+            retry = self.runner.run(self.engine.turn(request, "retry"))
+            self.assertEqual(self.owners[1], ids(retry)[0])
+
     def test_a_failed_read_cannot_say_a_reference_is_gone(self):
         self.backend.plan = {"kind": "count"}
         for topic in (self.filename, self.owners[1]):
@@ -547,8 +568,9 @@ class FileReferenceTests(SealedSearch):
             with (
                 self.subTest(name=name, error=error),
                 patch.object(references, name, side_effect=error),
+                self.assertRaises(EligibilityError),
             ):
-                self.assertIsNone(self.reference(self.filename))
+                self.reference(self.filename)
         with (
             patch.object(references, "lookups", side_effect=TypeError),
             self.assertRaises(TypeError),

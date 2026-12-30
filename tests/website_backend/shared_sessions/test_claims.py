@@ -160,6 +160,86 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             scope={"state": {"owner": None}},
         )
 
+    async def test_failed_snapshot_write_is_audited_on_a_successful_turn(
+        self,
+    ):
+        self.store.redis.execute_command = lose_reply(
+            self.command, redis_scripts.SAVE_SNAPSHOT, after=False
+        )
+
+        async def app(scope, receive, send):
+            reply = await self.turn(Upstream(), "first", attempt="a" * 32)
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": reply.status_code,
+                    "headers": [],
+                }
+            )
+
+        audit = RequestAudit(app, {}, lambda _: self.fail("recovered"))
+        with self.assertLogs("depositar.abuse", "INFO") as logs:
+            await audit(
+                {"type": "http", "path": "/api/turn"}, None, mock.AsyncMock()
+            )
+        events = [json.loads(row.getMessage()) for row in logs.records]
+        self.assertEqual(
+            ["redis_health", "request"], [row["event"] for row in events]
+        )
+        self.assertEqual(200, events[0]["status"])
+        self.assertIsNone(self.claim)
+        self.assertIsNone(self.snapshot)
+
+    async def test_lost_snapshot_read_does_not_hide_a_committed_reply(self):
+        upstream = Upstream()
+        attempt = "a" * 32
+        sent = await self.turn(upstream, "first", attempt=attempt)
+        reads = 0
+
+        async def lose_second_read(*args):
+            nonlocal reads
+            if args[0] == "GET":
+                reads += 1
+                if reads == 2:
+                    raise RedisTimeoutError
+            return await self.command(*args)
+
+        self.other.redis.execute_command = lose_second_read
+        found = await session_status(
+            self.lookup(attempt), self.other, self.trace, upstream
+        )
+        self.assertEqual(sent.data["result"], found.data["result"])
+        self.assertEqual(1, len(upstream.calls))
+
+    async def test_a_reply_that_nobody_can_read_is_not_gone(self):
+        upstream = Upstream()
+        attempt = "a" * 32
+        sent = await self.turn(upstream, "first", attempt=attempt)
+        for error in (RedisTimeoutError(), ResponseError("LOADING")):
+
+            async def fail_read(*args, error=error):
+                if args[0] == "GET":
+                    raise error
+                return await self.command(*args)
+
+            self.other.redis.execute_command = fail_read
+            with (
+                self.subTest(error=error),
+                self.assertRaises(SessionError) as failed,
+            ):
+                await session_status(
+                    self.lookup(attempt), self.other, self.trace, upstream
+                )
+            self.assertEqual(
+                (503, "session_store_unavailable"),
+                (failed.exception.status, failed.exception.code),
+            )
+        self.other.redis.execute_command = self.command
+        found = await session_status(
+            self.lookup(attempt), self.other, self.trace, upstream
+        )
+        self.assertEqual(sent.data["result"], found.data["result"])
+
     async def test_crash_between_commit_and_reply_keeps_the_search(self):
         upstream = Upstream()
         attempt = "a" * 32
@@ -328,6 +408,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         request.headers["X-Search-Turn"] = f"0:{'c' * 32},0:{attempt}"
         other = await session_status(request, store, self.trace, Upstream())
         self.assertEqual(204, other.status_code)
+        self.assertEqual("not_admitted", other["X-Search-Turn-Status"])
         request.headers["X-Search-Turn"] = f"0:{attempt}"
         reply = await session_status(request, store, self.trace, Upstream())
         self.assertEqual(
@@ -335,6 +416,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         )
         again = await session_status(request, store, self.trace, Upstream())
         self.assertEqual(204, again.status_code)
+        self.assertNotIn("X-Search-Turn-Status", again)
 
     async def test_charged_busy_stays_fenced_across_workers(self):
         attempt = "a" * 32
@@ -361,6 +443,32 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(409, duplicate.status_code)
         self.assertEqual("attempt_failed", duplicate.data["error"]["code"])
         self.assertEqual(1, len(upstream.calls))
+
+    async def test_a_question_that_met_a_failed_store_can_be_sent_again(self):
+        """The page asks first, and gets the proof that nothing ran."""
+        attempt = "a" * 32
+        for script in (redis_scripts.READ_TURN, redis_scripts.CLAIM):
+            with self.subTest(script=script):
+                self.raw = _encode(Session(0), shared=True)
+                self.ledger = None
+                self.store.redis.execute_command = lose_reply(
+                    self.command, script, after=False
+                )
+                upstream = Upstream()
+                refused = await self.turn(upstream, "first", attempt=attempt)
+                self.assertEqual(503, refused.status_code)
+                self.assertEqual(
+                    "session_store_unavailable", refused.data["error"]["code"]
+                )
+                proof = await session_status(
+                    self.lookup(attempt), self.other, self.trace, upstream
+                )
+                self.assertEqual(
+                    "not_admitted", proof.headers["X-Search-Turn-Status"]
+                )
+                again = await self.turn(upstream, "first", attempt=attempt)
+                self.assertEqual(200, again.status_code)
+                self.assertEqual(1, len(upstream.calls))
 
     async def test_lost_claim_releases_only_the_lease(self):
         attempt = "a" * 32

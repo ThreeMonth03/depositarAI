@@ -223,6 +223,10 @@ test("undo uses only the preceding committed search across intervening replies",
   expect(
     undoTarget(selectTurns([...turns.messages, answer]), [1, 2, 4]),
   ).toBeUndefined();
+  // The changes start from a search whose answer never reached the page.
+  const lost = { id: "lost", role: "assistant" as const, text: "" };
+  const gap = selectTurns([first, second, lost, changed]);
+  expect(undoTarget(gap, [1, 2, 3, 4])).toBeUndefined();
   const expanded = { ...changed, expandedResults: "updated" as const };
   expect(undoTarget(selectTurns([second, expanded]), [2, 4])).toBeUndefined();
   const unchanged = listMessage(5);

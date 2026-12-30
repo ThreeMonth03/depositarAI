@@ -106,11 +106,12 @@ class RedisSessions(Sessions):
     ) -> Any:
         try:
             return await self.redis.execute_command(*command)
-        except (RedisTimeoutError, RedisConnectionError):
-            raise _UncertainCommandError(
-                503, "session_store_unavailable"
-            ) from None
         except RedisError as error:
+            mark_event("redis_health")
+            if isinstance(error, (RedisTimeoutError, RedisConnectionError)):
+                raise _UncertainCommandError(
+                    503, "session_store_unavailable"
+                ) from None
             code = (
                 rejected_code
                 if isinstance(error, ResponseError)
@@ -334,6 +335,8 @@ class RedisSessions(Sessions):
             )
             if saved:
                 return session, "help", SavedReply.model_validate_json(saved)
+            if saved is not None:
+                return session, "unknown", None
         if status != "committed" or session.snapshot_id is None:
             return session, status, None
         reply = await self._read_snapshot(key, session.snapshot_id)
@@ -348,10 +351,18 @@ class RedisSessions(Sessions):
         return f"{key}:reply:{snapshot_id}"
 
     async def _read_snapshot(self, key: str, snapshot_id: str):
+        """Return None only for a reply that is gone or damaged.
+
+        :raises SessionError: if nobody can tell, so that the page asks again
+        """
+        read = "GET", self._snapshot_key(key, snapshot_id)
         try:
-            raw = await self._call("GET", self._snapshot_key(key, snapshot_id))
-            if raw is None or len(raw) > MAX_SNAPSHOT_BYTES:
-                return None
+            raw = await self._call(*read)
+        except _UncertainCommandError:
+            raw = await self._call(*read)
+        if raw is None or len(raw) > MAX_SNAPSHOT_BYTES:
+            return None
+        try:
             stream = zlib.decompressobj()
             data = stream.decompress(raw, MAX_SNAPSHOT_JSON_BYTES + 1)
             if (
@@ -366,14 +377,15 @@ class RedisSessions(Sessions):
                 # JSON has only lists.
                 value["count_snapshot"] = tuple(pair)
             return SavedReply.model_validate(value)
-        except (SessionError, ValueError, RecursionError, zlib.error):
+        except (ValueError, RecursionError, zlib.error):
             return None
 
     async def _save_help(
-        self, key: str, claim: str, help_reply: tuple[str, SavedReply]
+        self, key: str, claim: str, help_reply: tuple[str, SavedReply | None]
     ):
         attempt, reply = help_reply
-        value = attempt + reply.model_dump_json()
+        # The attempt alone says that the page has read its reply.
+        value = attempt + (reply.model_dump_json() if reply else "")
         # Like a snapshot, recovery is optional for the live reply.
         with suppress(SessionError):
             await self._script(
@@ -676,16 +688,18 @@ class RedisSessions(Sessions):
     async def _restore_overview(
         self, key: str, owner: str | None, session: Session
     ):
-        raw, latest = await self._load(key, owner)
-        if (
-            latest.version
-            == latest.overview_version
-            == session.overview_version
-            and latest.overview is None
-        ):
-            await self._update(
-                key, raw, replace(latest, overview=session.overview)
-            )
+        for _ in range(2):
+            with suppress(_UncertainCommandError):
+                raw, latest = await self._load(key, owner)
+                if latest.overview is not None or not (
+                    latest.version
+                    == latest.overview_version
+                    == session.overview_version
+                ):
+                    return
+                restored = replace(latest, overview=session.overview)
+                if await self._update(key, raw, restored):
+                    return
 
     async def _return_offer(
         self,

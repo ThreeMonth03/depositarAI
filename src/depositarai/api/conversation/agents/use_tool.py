@@ -83,20 +83,9 @@ async def use_tool(
             else "no_result"
         )
         error = str(raised)[:500] or "the tool has no result"
-    except ThreadsBusyError:
-        failure = "busy"
-        error = "all threads of this tool are busy. The call did not start."
-    except ThreadTimeoutError:
-        failure = "timeout"
-        error = "the tool took too long and may still be running"
-    except TimeoutError:
-        failure = "timeout"
-        error = "the tool took too long"
     except Exception as raised:  # noqa: BLE001
-        # The code of an operator can raise anything. The log and the model
-        # get no text of it, because it can hold a message or a key.
-        failure = raised.failure if isinstance(raised, McpError) else "failed"
-        error = "the tool failed"
+        # The code of an operator can raise anything.
+        failure, error = _what_happened(raised)
         log_diagnostic(
             LOGGER,
             "conversation_tool_failed",
@@ -114,6 +103,23 @@ async def use_tool(
         tool=name, input=given, result=result, error=error, failure=failure
     )
     return step, shown
+
+
+def _what_happened(raised: Exception) -> tuple[Failure, str]:
+    """Tell the model why the tool has no result.
+
+    Neither the model nor the log gets a text of the error, because it can
+    hold a message or a key.
+    """
+    if isinstance(raised, ThreadsBusyError):
+        text = "all threads of this tool are busy. The call did not start."
+        return "busy", text
+    if isinstance(raised, ThreadTimeoutError):
+        return "timeout", "the tool took too long and may still be running"
+    if isinstance(raised, TimeoutError):
+        return "timeout", "the tool took too long"
+    failure = raised.failure if isinstance(raised, McpError) else "failed"
+    return failure, "the tool failed"
 
 
 def _end_cancelled_call():

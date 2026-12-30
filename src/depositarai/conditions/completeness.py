@@ -20,7 +20,6 @@ from depositarai.catalog.formats import declared_format, format_labels
 from depositarai.catalog.licences import LICENCE, card_licence, licence_name
 from depositarai.catalog.public_values import citation_text
 from depositarai.catalog.regions import ENGLISH_COUNTY_NAMES
-from depositarai.catalog.resources import MAX_COLUMNS
 from depositarai.catalog.search_terms import catalog_comparison_key
 from depositarai.catalog.spatial import area_name
 
@@ -299,9 +298,9 @@ def _tables(contexts: Sequence[Mapping[str, Any]]):
     for context in contexts:
         if columns := tuple(context["columns"]):
             layout = context.get("csv_layout") or {}
-            # Without a layout, the catalog may have cut the columns off.
-            known = len(columns) if len(columns) < MAX_COLUMNS else None
-            count = layout.get("column_count", known)
+            # Without a layout, the catalog can have left out columns: those
+            # without a name and those after the last one that fits.
+            count = layout.get("column_count")
             places = tuple(layout.get("positions", ()))
             key = columns, count, layout.get("header_line"), places
             groups.setdefault(key, []).append(citation_text(context["name"]))

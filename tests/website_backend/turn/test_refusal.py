@@ -123,10 +123,10 @@ class WebHTTPTests(TurnFixture):
         )
         lost = self.client.get("/api/session", headers=self.headers)
         self.assertEqual(reply, lost.json())
-        self.assertEqual(
-            204,
-            self.client.get("/api/session", headers=self.headers).status_code,
-        )
+        # A second read says that nobody knows, and not that it never arrived.
+        again = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(204, again.status_code)
+        self.assertNotIn("X-Search-Turn-Status", again.headers)
 
     def test_search_anyway_rejects_a_stale_refusal(self):
         backend = self.use_conversation_engine()

@@ -4,6 +4,7 @@ import type { Session } from "../api/endpoints";
 import type { TurnReconciliation } from "../api/turn";
 import { readTurnReply } from "../api/turn";
 import type { Attempt } from "./attempt";
+import { withSearches } from "./resume-after-reload";
 
 /** A read can run beside a reset. The reset wins as soon as it begins. */
 export function useStoppedReply(
@@ -56,10 +57,14 @@ export function useStoppedReply(
     const started = generation();
     const isCurrent = () => owns(controller, session, started);
     try {
-      const reply = await readTurnReply(
+      const reply = await withSearches(
+        await readTurnReply(
+          session.token,
+          attempt.lookup,
+          isCurrent,
+          controller.signal,
+        ),
         session.token,
-        attempt.lookup,
-        isCurrent,
         controller.signal,
       );
       if (reply && isCurrent()) apply(attempt, session, reply);

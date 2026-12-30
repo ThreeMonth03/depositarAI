@@ -3,7 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { inDistress, overviewSources } from "../api/decode-replies";
 import type { ReportInteraction, Session } from "../api/endpoints";
 import { reportInteraction } from "../api/endpoints";
-import type { PublicTurnReply as Reply } from "../generated/public-types";
+import type {
+  PublicSavedSearch,
+  PublicTurnReply as Reply,
+} from "../generated/public-types";
 import type { LocalizedText } from "../locale";
 import type { Attempt, NewAttempt } from "./attempt";
 import type { ResultExportSnapshot } from "./export";
@@ -114,6 +117,16 @@ export function useConversation() {
     setConversation((prev) => emptyConversation(prev.epoch + 1));
   }
 
+  function savedMessage(savedSearch: PublicSavedSearch): SearchMessage {
+    return {
+      id: String(++nextMessageId.current),
+      role: "assistant",
+      text: "",
+      savedSearch,
+      searchVersion: savedSearch.version,
+    };
+  }
+
   function restore(saved: ResumedSearch) {
     const { session, searches, expiresAt, reply, topK } = saved;
     const opened = { session, expiresAt, extensions: saved.extensions };
@@ -121,13 +134,7 @@ export function useConversation() {
     overviews.forget();
     open.current = opened;
     recording.restore(session.trace);
-    const messages = searches.map((savedSearch) => ({
-      id: String(++nextMessageId.current),
-      role: "assistant" as const,
-      text: "",
-      savedSearch,
-      searchVersion: savedSearch.version,
-    }));
+    const messages = searches.map(savedMessage);
     setConversation((prev) => ({
       ...prev,
       opened,
@@ -205,15 +212,25 @@ export function useConversation() {
     overviews.advance(version);
   }
 
-  function missing(current: Session, version: number) {
+  /** Only the answer is gone. The site tells which searches it still has. */
+  function missing(
+    current: Session,
+    version: number,
+    searches: PublicSavedSearch[] = [],
+  ) {
     advance(current, version);
     activeExport.current = null;
+    const saved = searches.map(savedMessage);
     const id = String(++nextMessageId.current);
     setConversation((prev) => ({
       ...prev,
-      versions: [],
+      versions: searches.map((search) => search.version),
       messages: [
         ...prev.messages,
+        ...saved.filter(
+          ({ searchVersion }) =>
+            !prev.messages.some((item) => item.searchVersion === searchVersion),
+        ),
         {
           id,
           role: "assistant",

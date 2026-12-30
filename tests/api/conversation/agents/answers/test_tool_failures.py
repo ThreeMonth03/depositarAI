@@ -36,6 +36,24 @@ def test_the_model_gets_a_fixed_failure_beside_the_tool_words(
     assert site.asked[-1]["payload"]["message"] == "氣候觀測資料的說明"
 
 
+def test_a_timeout_is_logged_even_if_the_agent_answers(monkeypatch, caplog):
+    def fail(self, request):
+        raise TimeoutError("private detail")
+
+    monkeypatch.setattr(Echo, "run", fail)
+    site = Site(use("slow"), DONE)
+    assert site.ask().answer
+    assert "private detail" not in caplog.text
+    records = [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if "conversation_tool_failed" in record.getMessage()
+    ]
+    [record] = records
+    assert record["tool"] == "echo"
+    assert record["kind"] == "TimeoutError"
+
+
 def test_two_failures_remove_only_that_tool_for_this_turn(monkeypatch):
     seen = []
 

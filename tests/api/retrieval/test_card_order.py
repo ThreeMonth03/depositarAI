@@ -134,6 +134,13 @@ class ConditionTieTests(unittest.TestCase):
         result = {"_condition_parts": parts}
         self.assertEqual(rows, _distinct_first(rows, result))
 
+    def test_full_page_needs_another_relevant_card_for_load_more(self):
+        for rest, more in [([], False), ([-15], False), ([2], True)]:
+            with self.subTest(rest=rest):
+                page, _ = _page([2] * 10 + rest)
+                self.assertEqual(10, page["relevant_count"])
+                self.assertIs(page.get("more_relevant"), more)
+
     def test_map_exchange_leaves_a_strong_card_for_load_more(self):
         states = ["match"] * 19 + ["unknown"]
         scores = [2 - 0.4 * i for i in range(10)] + [-12] * 10

@@ -88,7 +88,7 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
         turn.use_message(value)
         with observe_stage("Read"):
             ids = await references.reference(turn.settings, value.query)
-            return "read", self._read(turn, value, ids or ())
+            return "read", self._read(turn, value, ids)
 
     @staticmethod
     def read_again(

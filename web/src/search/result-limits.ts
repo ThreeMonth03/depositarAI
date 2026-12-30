@@ -17,10 +17,11 @@ function committedArea(
   messages: readonly SearchMessage[],
   edit?: ConditionEdit,
 ) {
-  if (edit?.op === "restore")
-    return searchState(searchOfVersion(messages, edit.version))?.place;
-  return [...messages].reverse().find((item) => item.result)?.result?.state
-    .place;
+  const source =
+    edit?.op === "restore"
+      ? searchOfVersion(messages, edit.version)
+      : [...messages].reverse().find(searchState);
+  return searchState(source)?.place;
 }
 
 export function resultLimit(
