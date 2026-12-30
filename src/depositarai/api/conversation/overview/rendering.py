@@ -57,6 +57,10 @@ _CHINESE = {
     "also": "另外可參考：",
     "end": "。",
 }
+# The prompt asks for an explanation that starts with such a verb.
+CHINESE_VERBS = ("收錄", "記錄", "有")
+# Such a rest needs the clause before it, or the bracket that is still open.
+_GOES_ON = re.compile(r"但|並|以及|其中|不過|[^(（]*[)）]")
 _LEADS = ("closest", "partly", "all_partly", "also")
 
 
@@ -121,9 +125,12 @@ def _explanation(text: str, title: str, english: bool):
     if english:
         return text
     text = re.sub(r"(?<=[^\x00-\x7f])\s*,\s*|,\s*(?=[^\x00-\x7f])", "，", text)
-    # Leave out a first clause that says the title again after its verb.
+    # Leave out a first clause that says only the title again. Any other word
+    # in it can change the meaning, as in 不含水質監測資料，只有站名.
     first, _, rest = text.partition("，")
-    return rest if rest and len(first) > 5 and first[2:] in title else text
+    said = re.sub(f"^(?:{'|'.join(CHINESE_VERBS)})", "", first)
+    repeats = len(said) > 3 and said in title
+    return rest if rest and repeats and not _GOES_ON.match(rest) else text
 
 
 def _short_title(title: str):

@@ -280,6 +280,8 @@ class RenderingTests(unittest.TestCase):
         )
         for explanation, expected in (
             ("收錄綠島溪流水質, 說明採樣方法", "說明採樣方法"),
+            ("有綠島溪流水質，說明採樣方法", "說明採樣方法"),
+            ("綠島溪流水質，說明採樣方法", "說明採樣方法"),
             ("收錄綠島溪流水質", "收錄綠島溪流水質"),
             ("收錄溪流的水溫，說明採樣方法", "收錄溪流的水溫，說明採樣方法"),
         ):
@@ -287,6 +289,31 @@ class RenderingTests(unittest.TestCase):
                 self.assertEqual(
                     f"〈綠島溪流水質〉{expected}。", text(explanation)
                 )
+
+    def test_a_clause_that_says_more_than_the_title_stays(self):
+        for start in ("不含", "沒有", "只有", "不是", "收錄部分", "有些"):
+            explanation = f"{start}綠島溪流水質，另有站名"
+            with self.subTest(explanation=explanation):
+                self.assertEqual(
+                    f"〈綠島溪流水質〉{explanation}。", text(explanation)
+                )
+
+    def test_a_clause_that_the_rest_needs_stays(self):
+        for rest in (
+            "但不含濁度",
+            "並附採樣方法",
+            "以及站名",
+            "其中有山區測站",
+            "不過未附座標",
+        ):
+            with self.subTest(rest=rest):
+                explanation = f"收錄綠島溪流水質，{rest}"
+                self.assertEqual(
+                    f"〈綠島溪流水質〉{explanation}。", text(explanation)
+                )
+        title = "水質監測資料（2019，2020）"
+        kept = f"收錄{title}，含站名"
+        self.assertEqual(kept, rendering._explanation(kept, title, False))
 
     def test_another_title_year_cannot_lead_a_confirmed_summary(self):
         facts = condition_document(title=("2019", "2020"))
