@@ -127,6 +127,23 @@ def connect(cluster: Cluster, api: Mapping[str, Any], *model: str):
         return f"the site's Ollama needs {model[0]}. See the handbook"
 
 
+def _saved_answers(folder: Path, fd: int):
+    """Read the saved answers, and delete the files that are in the way."""
+    from depositarai.conditions import found_facts
+
+    for rest in folder.glob(".record-*"):
+        rest.unlink()  # A kill during a save leaves such a file.
+    saved = found_facts.read_answers(folder)
+    file, limit = found_facts.ANSWERS_FILE, found_facts.MAX_ANSWERS_BYTES
+    try:
+        private_io.read_file(fd, file, mode=0o600, max_bytes=limit)
+    except FileNotFoundError:
+        pass
+    except ValueError:
+        os.unlink(file, dir_fd=fd)  # Nobody could replace such a file.
+    return saved
+
+
 def _night(config: Mapping[str, Any]):
     # Readers of the catalog need the names that the settings have just set.
     from depositarai.conditions import found_facts
@@ -151,15 +168,7 @@ def _night(config: Mapping[str, Any]):
         # Datasets with the same texts share a question.
         datasets = [(q.digest(), q) for q in asked if q]
         questions = dict(datasets)
-        for rest in folder.glob(".record-*"):
-            rest.unlink()  # A kill during a save leaves such a file.
-        saved = found_facts.read_answers(folder)
-        try:
-            private_io.read_file(fd, file, mode=0o600, max_bytes=limit)
-        except FileNotFoundError:
-            pass
-        except ValueError:
-            os.unlink(file, dir_fd=fd)  # Nobody could replace such a file.
+        saved = _saved_answers(folder, fd)
         # Forget the answers about records that have changed or are gone.
         answers = {key: saved[key] for key in questions if key in saved}
         save = partial(
