@@ -93,7 +93,7 @@ def test_dropped_topic_signs_share_one_notice(query, topic, signs):
         ("birds, without PDF and gulls", "birds", ["exclude"], []),
         ("颱風資料，不要降雨", "颱風", [], ["降雨"]),
         ("鳥類，不要燕子、麻雀", "鳥類", [], ["燕子、麻雀"]),
-        ("tides not from Bay Lab", "tides", [], []),
+        ("tides not from Bay Lab", "tides", ["exclude"], []),
         ("潮位，不要中央研究院的", "潮位", [], ["中央研究院"]),
         ("fish without PDF, excluding eels", "fish", ["exclude"], ["eels"]),
         ("魚類，不要 PDF，也不要鰻魚", "魚類", ["exclude"], ["鰻魚"]),
@@ -140,13 +140,13 @@ def test_dropped_topic_signs_share_one_notice(query, topic, signs):
     ],
 )
 def test_only_written_unapplied_exclusions(query, topic, roles, rejected):
-    state = SearchState()
-    mentions = read_mentions(
-        query, CLOCK, publisher_labels=["Bay Lab", "臺南市政府"]
-    )
+    state, publishers = SearchState(), ["Bay Lab", "臺南市政府"]
+    mentions = read_mentions(query, CLOCK, publisher_labels=publishers)
     assert len(mentions) == len(roles)
     plan = {str(n): role for n, role in enumerate(roles, 1)}
     applied = apply_roles(state, mentions, plan, topic, "new_search")
+    left_out = getattr(applied.state.publisher, "exclude", [])
+    assert left_out == [name for name in publishers if name in query]
     notices = turn_notices(query, state, mentions, applied)
     assert omitted_labels(notices) == rejected
 

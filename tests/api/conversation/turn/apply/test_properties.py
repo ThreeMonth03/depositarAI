@@ -635,8 +635,10 @@ def test_a_topic_from_the_message_hides_no_mention(message, own_topic):
         {},
         Reading(own_topic=own_topic),
     )
-    applied = apply_roles(state, mentions, read.roles, read.topic, read.kind)
-    check_visible(state, mentions, applied)
+    # A name that is only a word is no longer among them.
+    found = read.mentions
+    applied = apply_roles(state, found, read.roles, read.topic, read.kind)
+    check_visible(state, found, applied)
 
 
 def check_state_from_placements(turn, applied):

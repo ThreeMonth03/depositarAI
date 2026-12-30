@@ -204,6 +204,20 @@ def test_replay_preserves_a_publisher_collision(production):
 
 
 @pytest.mark.parametrize("production", [False, True])
+def test_replay_leaves_a_name_in_the_subject(production):
+    (turn,) = turn_roles.read_turns(['{"query": "2020年的中文教學"}'])
+    plan = {"topic": "中文教學", "roles": {"1": "include", "2": "topic"}}
+    for kind in ("new_search", "count") if production else ("new_search",):
+        planner = FakePlanner(("ok", json.dumps({"kind": kind, **plan})))
+        row = turn_roles.replay(planner, turn, production=production)
+        state = row["count_scope"] if kind == "count" else row["state"]
+        assert state["topic"] == "中文教學"
+        assert state["time"] == {"start": "2020", "end": "2020"}
+        assert row["notices"] == []
+        json.dumps(row)
+
+
+@pytest.mark.parametrize("production", [False, True])
 @pytest.mark.parametrize(
     "fields",
     [

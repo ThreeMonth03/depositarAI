@@ -26,7 +26,7 @@ from .agents import answer as agents
 from .agents.catalog_search import SEARCH_MODELS
 from .context import TurnContext
 from .flow import MessagePiece
-from .turn.mention_parts import Mention, numbered
+from .turn.mention_parts import Mention, conditions_of, numbered
 from .turn.mentions import read_mentions
 from .turn.period_mentions import committed_year
 from .turn.roles import (
@@ -53,6 +53,13 @@ class MessageReading(NamedTuple):
     condition_mentions: tuple[Mention, ...]
     edits_only: bool
     reference_ids: tuple[str, ...] = ()
+
+    def with_mentions(self, query: str, mentions: tuple[Mention, ...]):
+        """Go on with the conditions that the planner's reply leaves."""
+        return self._replace(
+            condition_mentions=mentions,
+            edits_only=only_conditions(query, mentions),
+        )
 
 
 class Judged(NamedTuple):
@@ -115,6 +122,7 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
             }
             if len(given) == 1:
                 fitting[key] = given.pop()
+        mentions, fitting = conditions_of(mentions, fitting)
         return again._replace(condition_mentions=mentions), fitting
 
     @staticmethod
@@ -172,8 +180,10 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
             ReadMessage._applicable(m, supports_place, empty_choices)
             for m in mentions
         )
+        # A bare name can be the subject until the planner has replied.
+        conditions, _ = conditions_of(applicable, {})
         return MessageReading(
-            state, applicable, only_conditions(request.query, applicable)
+            state, applicable, only_conditions(request.query, conditions)
         )
 
     @staticmethod

@@ -133,7 +133,8 @@ def test_near_one_city_does_not_include_the_ambiguous_name():
 
 
 def test_a_language_after_in_cannot_be_an_unknown_place():
-    assert not read_mentions("Rainfall in English")
+    (item,) = read_mentions("Rainfall in English")
+    assert (item.field, item.values) == ("language", ("eng",))
 
 
 @pytest.mark.parametrize(

@@ -174,9 +174,9 @@ object without spaces around it. Take every word of the topic from the
 message, not from a shown dataset.
 """,
     "unchanged": """
-Your first reply to this message changed nothing. No phrase has a number, so
-nothing in the message is a condition. Write its words that describe the data
-as the topic, or null if it has none.
+Your first reply to this message changed nothing, because it used no phrase
+as a condition. Write its words that describe the data as the topic, or null
+if it has none.
 """,
     "no_topic": """
 Your first reply to this message had no topic. Write its words that describe

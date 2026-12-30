@@ -267,7 +267,7 @@ class _Replay:
         if not isinstance(decision, PlannerDecision):
             return {**row, "kind": "unsafe"}
         if decision.plan.kind in roles.COUNT_KINDS:
-            scope = count_scope(request, self.read, decision.plan)
+            scope = count_scope(request, decision.judged.read, decision.plan)
             return {
                 **row,
                 "kind": decision.plan.kind,
@@ -364,6 +364,7 @@ def replay(
         try:
             reading = Reading(allowed, open_question=question.open_question)
             reply = read_reply(raw, query, state, mentions, shown, reading)
+            mentions = reply.mentions
         except ValueError:
             error = "planner_invalid_output"
     applied = apply_roles(

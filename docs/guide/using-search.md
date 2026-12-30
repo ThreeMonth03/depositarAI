@@ -51,7 +51,7 @@ results whether you mean the one in Taipei or the one in Keelung. Your other fil
 | Formats | "CSV only", "CSV or JSON", "no PDF", "file extension .gpkg" | "CSV only" means at least one CSV file, and "no PDF" leaves out every dataset that has a PDF file. |
 | Licences | "for commercial use", "CC BY" | "For commercial use" finds datasets with an open licence. depositar decides which licences are open. |
 | Files | "that I can download" | Some datasets have a description, but no file. Their results say so, and this filter leaves them out. |
-| Publisher | "published by Bay Lab" | You can also choose the full name under **More**. If the catalog doesn't have the name, or several names fit, the site tells you that it left this filter out. |
+| Publisher | "published by Bay Lab", "tides by Bay Lab or East Lab" | Write the full name, or choose it under **More**. If you write "published by" and the catalog doesn't have the name, or several names fit, the site tells you that it left this filter out. |
 
 The page shows the filters above the results, so you can check whether it understood you.
 

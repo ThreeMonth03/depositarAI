@@ -34,7 +34,7 @@ from .execute.shown_record import (
     earlier_search_notice,
 )
 from .flow import MessagePiece
-from .message import Judged, ReadMessage, rejected
+from .message import Judged, MessageReading, ReadMessage, rejected
 from .turn.ask import (
     Before,
     PlannerRequest,
@@ -133,7 +133,11 @@ def _doubt(
     lists_all = reply.kind == "new_search" and not state.has_search
     if not reply.topic and (
         asked.note == "no_topic"
-        or (lists_all and mentions and may_name_subject(query, mentions))
+        or (
+            lists_all
+            and mentions
+            and may_name_subject(query, reply.conditions)
+        )
     ):
         return PlannerRetry.NO_TOPIC
     if reply.reread:
@@ -144,7 +148,7 @@ def _doubt(
     # The second question asked only for a topic. 謝謝 has none.
     if asked.note == "unchanged" and reply.kind not in SEARCH_KINDS:
         return PlannerRetry.NO_CHANGE
-    changes = reply.kind != "refine" or reply.topic or mentions
+    changes = reply.kind != "refine" or reply.topic or reply.conditions
     changes = changes or reply.base or reply.left_out
     if not changes and says_more(query, state.topic, ()):
         return PlannerRetry.NO_CHANGE
@@ -242,7 +246,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         """Plan with the records already on the page."""
         request = turn.request
         try:
-            reply = await self._reply(turn, value, records)
+            read, reply = await self._reply(turn, value, records)
         except PlanUnavailableError as error:
             if value.refusal_if_no_plan:
                 # One check saw a question about data. So the site failed here.
@@ -252,11 +256,12 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             return "no_plan", NoPlan(str(error))
         if reply.kind == "unsafe":
             return "refused", rejected(turn, reply.kind)
+        value = value._replace(read=read)
         # Asking what the files say isn't a change of the search.
         about_files = (
             reply.kind == "refine"
             and records
-            and not value.read.condition_mentions
+            and not reply.conditions
             and cues.asks_file_contents(request.query)
         )
         rank = cues.stated_rank(request.query) if records else None
@@ -277,7 +282,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         turn: TurnContext[TurnRequest],
         judged: Judged,
         records: list[ShownRecord],
-    ) -> Reply:
+    ) -> tuple[MessageReading, Reply]:
         """Ask the planner. An edit that is only conditions can do without."""
         read = judged.read
         try:
@@ -289,8 +294,9 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             turn.log_failure("conversation_unplanned", cause=str(error))
             known = read.condition_mentions[:MAX_MENTIONS]
             roles = plain_roles(turn.request.query, known, read.state)
-            return Reply("refine", roles=roles)
-        return _as_edit(reply, read.state, read.edits_only)
+            return read, Reply("refine", roles=roles, mentions=known)
+        read = read.with_mentions(turn.request.query, reply.mentions)
+        return read, _as_edit(reply, read.state, read.edits_only)
 
     async def _propose(
         self,
@@ -371,6 +377,8 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             )
         except (ValueError, TypeError, KeyError):
             return None, PlannerRetry.UNREADABLE
+        read = judged.read.with_mentions(query, reply.mentions)
+        judged = judged._replace(read=read)
         if asked.search_only:
             valid = can_search(judged, reply, query)
             return reply, "" if valid else PlannerRetry.UNUSABLE_COUNT

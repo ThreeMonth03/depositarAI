@@ -36,7 +36,7 @@ from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
 from .file_polarity import may_refuse
-from .mention_parts import MAX_MENTIONS, Mention, numbered
+from .mention_parts import MAX_MENTIONS, Mention, conditions_of, numbered
 from .place_mentions import names_place
 from .prompts import (
     COUNTS,
@@ -59,8 +59,10 @@ from .roles import (
 from .topic_text import (
     corrected_words,
     linked_subject,
+    only_conditions,
     own_words,
     switched_words,
+    times_named,
     words_beside,
 )
 from .wording import (
@@ -121,6 +123,17 @@ class Reply:
     base: SearchState | None = None
     # New words that would make the subject too long for one search.
     left_out: str = ""
+    # What the roles number, without the names that are only words.
+    mentions: tuple[Mention, ...] = field(default=(), compare=False)
+
+    @property
+    def conditions(self) -> list[Mention]:
+        """Leave out the unsure names. They can still be the subject."""
+        return [
+            item
+            for key, item in numbered(self.mentions).items()
+            if not (item.bare and self.roles.get(key) == "unsure")
+        ]
 
 
 @dataclass(frozen=True)
@@ -186,12 +199,15 @@ def planner_slots(
     """Number the mentions; the rest stay unused and reach a notice.
 
     A limit that each of the searches keeps needs no role, because its
-    wording settles it.
+    wording settles it. Bare names get only the numbers that are left.
     """
+    slots = numbered(mentions)
+    first = sorted(slots, key=lambda key: slots[key].bare)[:MAX_MENTIONS]
     return {
         key: item
-        for key, item in numbered(mentions[:MAX_MENTIONS]).items()
-        if not all(keeps(search, item) for search in (state, *others))
+        for key, item in slots.items()
+        if key in first
+        and not all(keeps(search, item) for search in (state, *others))
     }
 
 
@@ -343,12 +359,62 @@ def read_reply(
     )
     if not matches_schema(raw, schema):
         raise ValueError("the reply does not match the schema")
+    raw["roles"] = _with_names_as_words(
+        raw, query, mentions, reading.own_topic
+    )
+    mentions, raw["roles"] = conditions_of(mentions, raw["roles"])
     reply = _decided(raw, query, state, mentions, shown, reading)
+    reply = replace(reply, mentions=mentions)
     topic = reply.topic or ""
     if len(topic) <= MAX_QUERY_CHARS:
         return reply
     words = topic[len((reply.base or state).topic) :].strip()
     return replace(reply, topic=None, left_out=words)
+
+
+def _with_names_as_words(
+    raw: Mapping[str, Any],
+    query: str,
+    mentions: tuple[Mention, ...],
+    own_topic: bool,
+) -> dict[str, str]:
+    """Believe the topic of a plan before its role for a bare name.
+
+    In history of Moon Lab, the name is part of the subject. A message that
+    has only conditions has no subject, so its topic just repeats them. If the
+    message itself becomes the topic, an unsure name is one of its words. A
+    name that got no number is unsure, too.
+    """
+    topic, roles = raw["topic"] or "", raw["roles"]
+    doubtful = {"unsure"}
+    if not only_conditions(query, mentions):
+        doubtful |= {"include", "also", "only"}
+    settled = {**roles}
+    for key, item in numbered(mentions).items():
+        role = roles.get(key, "keep" if item.cue == "keep" else "unsure")
+        if not item.bare or role not in doubtful:
+            continue
+        if own_topic and role == "unsure":
+            settled[key] = "topic"
+        else:
+            settled[key] = _role_beside(topic, item, role, mentions)
+    return settled
+
+
+def _role_beside(
+    topic: str, name: Mention, role: str, mentions: Sequence[Mention]
+):
+    """Settle a doubtful role by the copies of the name in the topic.
+
+    In English lessons in English, the topic can explain only one of the two.
+    A refusal is no part of the subject.
+    """
+    found = times_named(name.text, topic)
+    if not found or name.cue == "undecided":
+        return role
+    others = ", ".join(item.text for item in mentions if item is not name)
+    left = times_named(name.text, name.source) - times_named(name.text, others)
+    return "topic" if found >= left else "unsure"
 
 
 def _decided(
