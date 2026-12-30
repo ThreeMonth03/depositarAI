@@ -342,6 +342,22 @@ def test_a_later_filter_brings_no_words(site, searched, message):
     assert payload["query"] == "現場照片 吊橋那次健檢的現場照片"
 
 
+@pytest.mark.parametrize(
+    ("message", "plan"),
+    [
+        ("只要 CSV，謝謝", {"roles": {"CSV": "only"}}),
+        ("改成 CSV，感謝您", {"roles": {"CSV": "only"}}),
+        ("不要 CSV，謝謝你", {"roles": {"CSV": "exclude"}}),
+        ("謝謝", {}),
+    ],
+)
+def test_thanks_leave_the_words(site, searched, message, plan):
+    request = TurnRequest(query=message, **searched)
+    reply, (payload,) = site(request, kind="refine", **plan)
+    assert (reply.state == searched["state"]) == (not plan)
+    assert payload["query"] == "現場照片 吊橋那次健檢的現場照片"
+
+
 @pytest.mark.parametrize("message", ["Remove the PDF filter", "取消 PDF 篩選"])
 def test_naming_the_filter_when_removing_it_keeps_the_words(
     site, searched, message
@@ -451,6 +467,10 @@ def test_a_later_place_keeps_the_words(site, searched):
             "現場照片檔",
         ),
         ("不要吊橋的", {}, "現場照片"),
+        ("不要吊橋的，只要 CSV，謝謝", {}, "現場照片"),
+        ("不要之前的", {}, "現場照片"),
+        ("Not those ones, thanks", {}, "現場照片"),
+        ("想看人的現場照片，謝謝", {}, "現場照片"),
         ("不是吊橋，是涵洞", {"topic": "涵洞"}, "現場照片 涵洞"),
         ("不用限定那次健檢，都可以", {}, "現場照片"),
         ("我是說水庫的", {"kind": "replace", "topic": "水庫"}, "水庫"),
@@ -476,11 +496,12 @@ def test_a_later_message_with_another_place_ends_the_words(site):
     assert payload["query"] == "高雄市 現場照片"
 
 
-def test_a_later_filter_that_is_not_applied_ends_the_words(site, searched):
+def test_a_later_filter_that_is_not_applied_keeps_the_words(site, searched):
     request = TurnRequest(query="只要 CSV", **searched)
     reply, (payload,) = site(request, kind="refine", roles={"CSV": "unsure"})
     assert reply.notices
-    assert payload["query"] == "現場照片"
+    assert reply.state == searched["state"]
+    assert payload["query"] == "現場照片 吊橋那次健檢的現場照片"
 
 
 @pytest.mark.parametrize(
