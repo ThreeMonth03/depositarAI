@@ -148,3 +148,60 @@ for (const [width, height, font] of [
       await expect(form).toHaveCount(0);
     }
   });
+
+for (const { locale, query, text, total, isBeside } of [
+  {
+    locale: "zh-TW",
+    query: "有幾筆水質資料？",
+    text: "有 58 筆資料集符合：標題和描述合起來包含「水質」，或英文「water」和「quality」。",
+    total: "58 筆資料集",
+    isBeside: true,
+  },
+  {
+    locale: "en",
+    query: "How many datasets are about water quality?",
+    text: "58 datasets match: title or description contains “water”.",
+    total: "58 datasets",
+    isBeside: true,
+  },
+  {
+    locale: "zh-TW",
+    query: "河川水質",
+    total: "沒有完全符合的資料集，以下 5 筆較為接近",
+    isBeside: false,
+  },
+])
+  test(`on a phone, the menu leaves the heading its line (${total})`, async ({
+    page,
+  }) => {
+    const list = results({
+      cards: sampleCards(5),
+      relevant_count: text ? null : 0,
+      applied_conditions: null,
+    });
+    await fixture(page, (route) =>
+      reply(route, { ...list, ...(text && { followup_notice: { text } }) }),
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/?lang=${locale}`);
+    await search(page, query);
+    const heading = page.locator(".result-total");
+    await expect(heading).toHaveText(total);
+    const menu = page.locator(".result-export");
+    const [title, button] = [
+      (await heading.boundingBox())!,
+      (await menu.boundingBox())!,
+    ];
+    if (isBeside) {
+      // One line of text, and the button in the middle beside it.
+      expect(title.height).toBeLessThan(button.height);
+      expect(title.x + title.width).toBeLessThan(button.x);
+      const rule = (await page.locator(".count-rule").boundingBox())!;
+      expect(rule.y).toBeGreaterThanOrEqual(button.y + button.height);
+      expect(rule.width).toBeGreaterThan(340);
+    } else {
+      expect(title.width).toBeGreaterThan(340);
+      expect(button.y).toBeGreaterThanOrEqual(title.y + title.height);
+    }
+    await expectNoSidewaysScroll(page);
+  });
