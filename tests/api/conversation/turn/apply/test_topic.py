@@ -48,6 +48,13 @@ def test_a_format_that_names_the_subject_filters_nothing(role, place):
     assert bool(applied.notices) == (place == "notice")
 
 
+def test_a_format_filters_also_if_a_name_behind_it_has_the_same_word():
+    topic = "PDF readers"
+    applied = run(f"Also PDF, {topic}", ["include", "topic"], topic)
+    assert conditions(applied.state) == {"formats": "PDF"}
+    assert applied.state.topic == topic
+
+
 def test_a_copied_waiver_does_not_turn_a_format_into_a_name():
     query = "朱鷺 CSV 不限時間"
     applied = run(query, ["include", "remove"], query, "new_search")

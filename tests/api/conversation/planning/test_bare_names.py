@@ -193,7 +193,7 @@ class BareNameTests(PlannerHTTPCase):
 class TitleAsSubjectTests(PlanningCase):
     """An organization can be called like a subject of other ones."""
 
-    def planned(
+    def searched(
         self, query, *, keywords=("water quality",), first=True, **plan
     ):
         rows = {
@@ -207,21 +207,28 @@ class TitleAsSubjectTests(PlanningCase):
             "a", "b", tuple(documents), {}, rows
         )
         plan = {"kind": "new_search", **plan}
-        result = self.scripted_turn(query, plan, first_search=first)
-        publisher = result.state.publisher
-        return result.state.topic, publisher and publisher.include
+        return self.scripted_turn(query, plan, first_search=first).state
+
+    def planned(self, query, **options):
+        state = self.searched(query, **options)
+        return state.topic, state.publisher and state.publisher.include
 
     def test_the_last_subject_of_a_message_is_no_filter(self):
         name = {"Water Quality": "include"}
         expected = "Water Quality", None
         for query, roles in (
             ("Water Quality", name),
+            ("Water Quality datasets", name),
             ("Water Quality 2020", {**name, "2020": "include"}),
         ):
             for topic in (None, query):
                 with self.subTest(query, topic=topic):
                     given = self.planned(query, topic=topic, roles=roles)
                     self.assertEqual(expected, given)
+        # The year stays a filter.
+        roles = {**name, "2020": "include"}
+        state = self.searched("Water Quality 2020", topic=None, roles=roles)
+        self.assertEqual("2020", state.time.start)
         # The planner takes it for a new subject, too.
         query = "Water Quality"
         given = self.planned(query, topic=query, roles=name, first=False)
@@ -233,10 +240,11 @@ class TitleAsSubjectTests(PlanningCase):
             "tides by Water Quality", topic="tides", roles=name
         )
         self.assertEqual(("tides", ["Water Quality"]), given)
-        given = self.planned(
-            "Water Quality", kind="refine", roles=name, first=False
-        )
-        self.assertEqual((WATERBIRDS["topic"], ["Water Quality"]), given)
+        for kind in ("refine", "new_search"):
+            given = self.planned(
+                "Water Quality", kind=kind, roles=name, first=False
+            )
+            self.assertEqual((WATERBIRDS["topic"], ["Water Quality"]), given)
 
         name["1984"] = "topic"
         for query in ("1984 by Water Quality", "1984 Water Quality"):
