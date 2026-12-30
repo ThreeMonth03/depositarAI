@@ -9,6 +9,7 @@ from depositarai.api.conversation.dates.calendar_masking import DATE_CLAUSE
 from depositarai.api.conversation.format_wording import (
     _EXTENSION_WORD,
     _FORMAT_SCOPE,
+    _OR,
     _PREVIOUS_GROUP,
     _TIME_SCOPE,
     FORMAT_WORD,
@@ -18,6 +19,7 @@ from depositarai.catalog.choices import CHOICES, CatalogField
 from depositarai.catalog.names import language_names, one_of
 from depositarai.catalog.policy import INFERRED_LANGUAGES
 
+from .file_polarity import _LIST
 from .wording import _CANCEL, _KEEP, _LINK, _NEGATED, _REST, is_connecting
 
 _LIMIT = (
@@ -254,34 +256,73 @@ _LANGUAGE_CODES = {
 _PREFIX = one_of(LANGUAGES["prefix"])
 _WRITING = one_of(LANGUAGES["writing"])
 _LABEL = one_of(LANGUAGES["label"])
-_HAN_LANGUAGES = one_of(
-    word
-    for word in _LANGUAGE_NAMES
-    if not word.isascii() and word not in LANGUAGES["standalone"]
+# The catalog can't tell which datasets are in these.
+_WITHOUT_CODE = re.compile(
+    one_of(word for word, codes in _LANGUAGE_NAMES.items() if not codes), re.I
 )
-_EN_LANGUAGES = one_of(filter(str.isascii, _LANGUAGE_NAMES))
+
+
+def _choice(name: str):
+    """One language, or several as in 中文或英文 and "English or Chinese"."""
+    return rf"{name}(?:\s*(?:{_OR.pattern})\s*(?:in\s+)?{name})*"
+
+
+def _listed(name: str):
+    """Several can also be joined by 和 or "and".
+
+    A comma can start something else, as in 不要中文，英文資料.
+    """
+    return rf"{name}(?:(?!\s*,){_LIST.pattern}{name})*"
+
+
+def _open_list(name: str):
+    """A list that a subject can follow, as in "in English or Chinese, tea".
+
+    "In English and Chinese medicine" names only one language.
+    """
+    return rf"(?:{_listed(name)}(?=\s*(?:[^\w\s-]|$))|{_choice(name)})"
+
+
+_LANGUAGE_LABELS = _open_list(rf"(?:{_PREFIX}|{_WRITING}|{_LABEL})")
+_HAN_LANGUAGES = _listed(
+    one_of(
+        word
+        for word in _LANGUAGE_NAMES
+        if not word.isascii() and word not in LANGUAGES["standalone"]
+    )
+    + "(?:版本?)?"
+)
+_EN_LANGUAGE = one_of(filter(str.isascii, _LANGUAGE_NAMES))
 _LANGUAGE_CONDITION = re.compile(
-    rf"({_HAN_LANGUAGES})(?:版本?)?的?\s*"
+    rf"{_HAN_LANGUAGES}的?\s*"
     r"(?:資料集|资料集|資料|资料|數據|数据)"
-    rf"|(?:語言|语言)(?:是|為|为|要|限|限定)?\s*({_PREFIX}|{_WRITING}|{_LABEL})"
+    rf"|(?:語言|语言)(?:是|為|为|要|限|限定)?\s*{_LANGUAGE_LABELS}"
     rf"|(?:以|用)({_PREFIX}|{_WRITING})(?:撰寫|撰写|寫成|写成|書寫|描述|呈現)"
-    rf"|\b({_EN_LANGUAGES})(?:-language)?\s+"
+    rf"|\b{_listed(rf'{_EN_LANGUAGE}(?:-language)?')}\s+"
     r"(?:datasets?|data|metadata)\b"
     r"|\b(?:datasets?|data)\s+(?:written\s+)?in\s+"
-    rf"({_EN_LANGUAGES})\b",
+    rf"{_open_list(_EN_LANGUAGE)}\b",
     re.IGNORECASE,
 )
 _DATASET_LANGUAGE_PREFIX = re.compile(
     r"^(?P<request>(?:請|请)?\s*(?:幫我|帮我)?\s*(?:我?想\s*)?"
     r"(?:查找|搜尋|搜索|找)\s*)?"
-    rf"(?P<language>{_PREFIX})的\s*(?![或和及與与且、])(?=\S)"
+    rf"(?P<language>{_choice(_PREFIX)})的\s*(?![或和及與与且、])(?=\S)"
     r"(?(request)|(?=[^,;。!?]*[資资]料))"
 )
 
 
+def _language_codes(query: str, start: int, end: int):
+    return tuple(
+        code
+        for code, name in _LANGUAGE_CODES.items()
+        if name.search(query, start, end)
+    )
+
+
 def _standalone_language(query: str):
     """Read "English only" but leave requests about the reply alone."""
-    for code, name in _LANGUAGE_CODES.items():
+    for name in _LANGUAGE_CODES.values():
         if not (match := name.search(query)):
             continue
         before, after = query[: match.start()], query[match.end() :]
@@ -292,7 +333,7 @@ def _standalone_language(query: str):
         ):
             continue
         if is_connecting(before) and is_connecting(after):
-            yield match.span(), (code,)
+            yield match.span(), _language_codes(query, *match.span())
 
 
 def is_language_name(text: str):
@@ -311,11 +352,10 @@ def language_values(query: str, conditions: Iterable[tuple[int, int]]):
         yield from _standalone_language(_mask_spans(query, conditions))
         return
     for start, end in spans:
-        codes = tuple(
-            code
-            for code, name in _LANGUAGE_CODES.items()
-            if name.search(query, start, end)
-        )
+        codes = _language_codes(query, start, end)
+        # English alone would hide the datasets of "English or Japanese".
+        if _WITHOUT_CODE.search(query, start, end):
+            codes = ()
         yield (start, end), codes
 
 
