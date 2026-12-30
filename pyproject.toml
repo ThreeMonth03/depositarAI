@@ -45,8 +45,8 @@ depositarai = [
     "limits.json", "site.json", "flow.yaml",
     "words/*/*.toml", "words/*/*.txt", "words/*/*.tsv",
 ]
-"depositarai.catalog.geo_data" = ["areas.json", "boundaries-0.json.gz.b85", "regions.json"]
-"depositarai.catalog.region_data" = ["places.tsv", "features.tsv"]
+"depositarai.catalog.geo_data" = ["areas.json", "boundaries-0.json.gz.b85", "regions.json", "README.md"]
+"depositarai.catalog.region_data" = ["places.tsv", "features.tsv", "README.md"]
 "depositarai.operations.agents" = ["datasets.json"]
 "depositarai.operations.catalog" = ["chunk_unicode.txt"]
 "depositarai.operations.deployment.refresh" = ["upload_groups.json"]

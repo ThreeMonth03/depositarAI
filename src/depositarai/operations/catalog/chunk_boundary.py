@@ -1,7 +1,13 @@
 """Zero-overlap boundary search from Fess 15.8.0.
 
-Adapted from CodeLibs LengthChunker and ChunkBoundaryFinder at
-219f3b5071697bd98e8efa3d174d21c78d883dff, licensed under Apache-2.0.
+We translated the parts of LengthChunker and ChunkBoundaryFinder that we need
+from Java to Python.
+https://github.com/codelibs/fess/tree/219f3b5071697bd98e8efa3d174d21c78d883dff
+Copyright 2012-2025 CodeLibs Project and the Others. Apache License 2.0,
+https://www.apache.org/licenses/LICENSE-2.0
+
+chunk_unicode.txt lists characters of the Unicode Character Database, as Java
+21 has them. words/en/territories.txt has the notice of its Unicode License V3.
 """
 
 from __future__ import annotations

@@ -2,14 +2,9 @@
 # with tabs. Use - for no suffix and | between names. Without this file,
 # these spellings identify no area.
 
-# Reviewed query spellings. Area codes and Chinese names from the Ministry
-# of the Interior, Department of Land Administration, Taiwan place names
-# (administrative areas, 2026), Open Government Data License 1.0.
-# See catalog/region_data/README.md for source and attribution.
-# Spellings written here from the names using the systems below. The task
-# supplied Taibei, Gaoxiong, Xinzhu, Danshui, Tamsui, Jiayi and Jilong.
-# No external spelling list or separate licence.
-# The repository has no code licence. The last field lists alternatives.
+# We wrote the spellings ourselves, by the systems named below. The codes and
+# the Chinese names are from the Ministry of the Interior. The source and its
+# licence stand in catalog/region_data/README.md.
 # Code, optional administrative suffix (- for complete forms), spellings.
 # Hanyu Pinyin without tones
 63000	city	taibei|tai-bei

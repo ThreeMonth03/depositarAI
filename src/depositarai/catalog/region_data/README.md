@@ -16,6 +16,15 @@ on 2026-12-10 UTC.
 | [Taiwan place names: natural geographic features](https://data.gov.tw/dataset/40456) | `natural.csv` | `2c6ffdb9dd9286dc3e5559250606fc535046ef32a9bed3932affcd2092ca6262` |
 | [Taiwan place names: public facilities that serve as landmarks](https://data.gov.tw/dataset/40454) | `landmarks.csv` | `540999da98fb8b08aa64c791c54f46f11113383d5bf618f21e66ea38281bca1e` |
 
+The licence of this data, and of the spellings below, asks for this statement:
+
+> Department of Land Administration, Ministry of the Interior, 2026,
+> 臺灣地區地名資料: 行政區域類, 聚落類, 自然地理實體類, 具有地標意義公共設施類, and
+> 地名譯寫資料. The Open Data is made available to the public under the Open
+> Government Data License, User can make use of it when complying to the
+> condition and obligation of its terms. Open Government Data License:
+> https://data.gov.tw/license
+
 Rebuild the derived table from the repository root using the original files.
 
 ```sh

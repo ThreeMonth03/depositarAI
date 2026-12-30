@@ -1,6 +1,10 @@
 # One word per line to omit when matching card labels to the search.
 # Without this file, the cards keep every word.
 
+# From Apache Lucene, by way of Fess 15.8.0. We took out "as", "in" and "no",
+# because As, In and NO are also symbols in chemistry.
+# Copyright The Apache Software Foundation. Apache License 2.0,
+# https://www.apache.org/licenses/LICENSE-2.0
 # https://github.com/apache/lucene-solr/blob/master/lucene/analysis/common/src/java/org/apache/lucene/analysis/en/EnglishAnalyzer.java
 a
 an

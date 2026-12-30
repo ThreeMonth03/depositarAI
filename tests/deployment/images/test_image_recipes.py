@@ -160,6 +160,21 @@ def test_the_web_nginx_context_has_every_website_source():
     assert sources <= image_recipes.reviewed_recipes()["web-nginx"]["inputs"]
 
 
+def test_each_image_with_places_names_their_sources():
+    images = set()
+    for name, recipe in image_recipes.reviewed_recipes().items():
+        folders = {path.rpartition("/")[0] for path in recipe["inputs"]}
+        places = {
+            f"{folder}/README.md"
+            for folder in folders
+            if folder.endswith(("/geo_data", "/region_data"))
+        }
+        assert places <= recipe["inputs"], name
+        if places:
+            images.add(name)
+    assert images == {"conversation-api", "web"}
+
+
 def test_each_image_has_the_modules_that_its_import_check_loads():
     recipes = image_recipes.reviewed_recipes()
     images = {"conversation": "conversation-api"}
