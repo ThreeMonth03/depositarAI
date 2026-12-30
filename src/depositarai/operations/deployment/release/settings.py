@@ -30,6 +30,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any
 
+from depositarai.catalog import embedding
 from depositarai.operations.deployment import (
     entry_settings,
     gateway_config,
@@ -164,7 +165,7 @@ def merged_values(
     return strict_json(text.splitlines()[-1])
 
 
-def _reserved_paths(
+def _reserved(
     given: Mapping[str, Any],
     schema: Mapping[str, Any],
     owners: set[str],
@@ -179,16 +180,21 @@ def _reserved_paths(
         if field.get("x-owner") in owners and not (
             field.get("properties") and isinstance(value, dict) and value
         ):
-            yield path
+            yield (
+                f"{path}: the commands set this. Delete it from your settings."
+            )
         elif isinstance(value, dict):
-            yield from _reserved_paths(value, field, owners, path + ".")
+            yield from _reserved(value, field, owners, path + ".")
         elif any(
             child.get("x-owner") in owners
             for child in field.get("properties", {}).values()
             if child
         ):
             # A blank table would erase the generated names below it.
-            yield path
+            yield (
+                f"{path}: expected settings below this line. Without any, "
+                "delete it."
+            )
 
 
 def _proxy(values: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -249,13 +255,8 @@ def site_overrides(
     # A site without the listener may have its own ConfigMaps.
     if install or _uses_listener(_proxy(given)):
         owners.add("frontMachine")
-    paths = sorted(_reserved_paths(given, schema, owners))
-    if paths:
-        lines = [
-            f"{path}: the commands set this. Delete it from your settings."
-            for path in paths
-        ]
-        raise ReleaseError("\n".join(lines))
+    if reserved := sorted(_reserved(given, schema, owners)):
+        raise ReleaseError("\n".join(reserved))
     _normalize_site(given, options)
     _check_catalog(given, locations)
     _logo_path(given, options)
@@ -271,35 +272,16 @@ def site_overrides(
             CHART / "values.schema.json",
             locations=locations,
         )
+    _choose_embedding(values)
     _page(values)
     return values
 
 
-def _catalog(values: dict[str, Any]):
-    site = values.get("site")
-    if not isinstance(site, dict):
-        return
-    site.setdefault("filter", "")
-    site.setdefault("types", [])
-    site.setdefault("fields", {})
-    address = site.get("address")
-    if isinstance(address, str) and address.startswith("https://"):
-        host, slash, path = address[8:].partition("/")
-        if host.isascii():
-            site["address"] = (
-                f"https://{host.lower()}{slash}{path}".removesuffix("/")
-            )
-
-
-def catalog_settings(file: Path):
-    """Return the part `site` of a settings file, without Helm."""
-    import yaml
-
-    values = yaml.safe_load(site_yaml.checked_yaml(file)) or {}
-    if not isinstance(values, dict):
-        raise ReleaseError(f"{file.name}: expected settings such as `site:`")
-    _catalog(values)
-    return values.get("site")
+def _choose_embedding(values: dict[str, Any]):
+    """Without a choice, a site has the model that install downloads."""
+    identity = values.get("identity")
+    if identity and not identity.get("embeddingManifest"):
+        identity["embeddingManifest"] = embedding.MODEL_DIGEST
 
 
 def restart_with_site(site: str | Mapping[str, Any] | None):
@@ -328,8 +310,8 @@ def _check_catalog(values: Mapping[str, Any], locations: Mapping[str, str]):
 
 
 def _normalize_site(values: dict[str, Any], options: Sequence[str | Path]):
-    """Use the same catalog and folder names for preview and release."""
-    _catalog(values)
+    """Read each setting in the same way for preview and release."""
+    site_yaml.normalize(values)
     shared = values.get("sharedSearches")
     if isinstance(shared, dict):
         for key in ("hostPath", "directory"):
@@ -638,9 +620,11 @@ def _release_values(
     stored, installed = Path(folder, "values.json"), None
     if stored.exists():
         installed = migrate(strict_json(stored.read_bytes()))
+        site_yaml.normalize(installed)
         stored.write_bytes(canonical_json(installed))
     values = migrate(merged_values(namespace, options), installed)
     _normalize_site(values, options)
+    _choose_embedding(values)
     if values.get("sourceRevision"):
         values.setdefault("nameOverride", "")
     if installed and "nameOverride" in installed:

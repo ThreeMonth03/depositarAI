@@ -21,7 +21,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 
 from depositarai import private_io
-from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
+from depositarai.catalog.embedding import CATALOG_MANIFEST
 from depositarai.catalog.errors import CatalogError
 from depositarai.conditions.found_facts import FOLDER
 from depositarai.operations import refresh_policy
@@ -97,10 +97,6 @@ WAY_IN = " ".join(
 )
 
 
-def _embedding_manifest(values: Mapping[str, Any]) -> str:
-    return values["identity"]["embeddingManifest"] or MODEL_DIGEST
-
-
 def check_site(file: Path, *, preview: bool):
     """Check the index and full site before taking a lock or calling out."""
     _require(
@@ -112,7 +108,7 @@ def check_site(file: Path, *, preview: bool):
         values["storage"]["folder"],
         "storage.folder must name a folder of this machine",
     )
-    digest = _embedding_manifest(values)
+    digest = values["identity"]["embeddingManifest"]
     refresh_binding.require_known_model(digest)
     # The programs of the night write there, and no other claim gets made.
     for name in ("catalogDownload", "foundFacts"):
@@ -254,7 +250,7 @@ def install(file: Path, support: Support, *, rotate: str = ""):
         support.revision = revision
         # The site then has its catalog from the nightly refresh.
         has_refresh_journal = (folder / STATE).exists()
-        manifest = _embedding_manifest(values)
+        manifest = values["identity"]["embeddingManifest"]
         _check_source(folder, lock if has_refresh_journal else None, manifest)
         node = _check_models_here(folder, manifests[-1])
         made, restart = _prepare(
@@ -559,7 +555,7 @@ def _made(
         "identity": {
             "uid": os.getuid(),
             "gid": os.getgid(),
-            "embeddingManifest": _embedding_manifest(values),
+            "embeddingManifest": values["identity"]["embeddingManifest"],
         },
         "placement": {"nodeName": node},
         "refresh": {"slot": first, "firstSlot": first},

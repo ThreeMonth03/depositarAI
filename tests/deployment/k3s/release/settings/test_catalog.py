@@ -142,13 +142,23 @@ def test_a_release_takes_r07_only_with_an_index_of_r07(release, folder):
     assert (folder / "settings.json").exists()
 
 
+@pytest.mark.parametrize("blank", [None, ""])
+def test_a_release_takes_the_default_model_for_a_blank_one(
+    release, folder, blank
+):
+    give = release(embedding, "MODEL_DIGEST", BASE)
+    give(blank)
+    values = json.loads((folder / "normalized.json").read_text())
+    assert values["identity"]["embeddingManifest"] == BASE
+
+
 @pytest.mark.parametrize(
-    "digest", [C1, "a" * 64, embedding.R07_WEIGHTS_DIGEST, ""]
+    "digest", [C1, "a" * 64, embedding.R07_WEIGHTS_DIGEST]
 )
 def test_a_release_refuses_an_unknown_model_even_with_its_index(
     release, folder, digest
 ):
-    give = release(embedding, "MODEL_DIGEST", digest or BASE)
+    give = release(embedding, "MODEL_DIGEST", digest)
     with pytest.raises(ValueError, match=f"must be {BASE} .*{R07}"):
         give(digest)
     assert not (folder / "settings.json").exists()

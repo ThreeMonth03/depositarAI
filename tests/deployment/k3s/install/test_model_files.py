@@ -55,10 +55,11 @@ def test_the_unpublished_model_is_refused_without_its_file(
             blob.parent.mkdir(exist_ok=True)
             with blob.open("wb") as stream:
                 stream.truncate(record["bytes"])
-    blob.unlink()
-    assert invoke(file, "--check")[0] == 1
-    blob.write_bytes(b"")
-    assert invoke(file, "--check")[0] == 1
+    for change in (blob.unlink, blob.touch):
+        change()
+        status, _, err = invoke(file, *flags)
+        assert status == 1 and not machine.changes
+        assert err.count("blobs/") == 1 and relative in err
     with blob.open("wb") as stream:
         stream.truncate(record["bytes"])
     status, out, err = invoke(file, "--check")
@@ -87,6 +88,10 @@ def test_the_unpublished_model_is_refused_without_its_file(
             {"device": "0"},
             {"api": "ollama", "address": "http://172.20.0.4:8080"},
         ),
+        (
+            {"device": "cpu"},
+            {"api": "ollama", "address": "http://172.20.0.4:8080"},
+        ),
     ],
 )
 def test_install_gets_each_answer_model_that_runs_here(
@@ -106,7 +111,8 @@ def test_install_gets_each_answer_model_that_runs_here(
     }
     machine.nodes[0]["status"]["allocatable"] = {"nvidia.com/gpu": "2"}
     del machine.objects["secret", "model-key"]
-    assert invoke(file, "--check")[0] == 0
+    status, out, _ = invoke(file, "--check")
+    assert status == 0 and "The first install needs 74 GB" in out
     assert "bytes more for install" in refused(file, machine)
     shutil.disk_usage.return_value.free = 74_000_000_000
     fetch = unittest.mock.Mock()

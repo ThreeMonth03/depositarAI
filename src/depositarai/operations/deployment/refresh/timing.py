@@ -40,7 +40,7 @@ class RefreshWindow:
 
 def start_time(refresh: Mapping[str, Any] | None):
     """Read the start from the settings of the site or of the refresh."""
-    if not refresh or "start" not in refresh:
+    if not refresh or refresh.get("start") is None:
         return START
     _require(
         refresh["start"] in STARTS,

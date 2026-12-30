@@ -92,7 +92,6 @@ def machine(file, tmp_path):
         ),
         patch.object(embedding, "MODEL_DIGEST", BASE_MANIFEST),
         patch.object(embedding, "R07_MODEL_DIGEST", R07_MANIFEST),
-        patch.object(run, "MODEL_DIGEST", BASE_MANIFEST),
         patch.object(
             shutil,
             "disk_usage",

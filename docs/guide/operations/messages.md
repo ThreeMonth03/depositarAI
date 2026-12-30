@@ -152,7 +152,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `site is missing` | Write [the part `site`](another-ckan-site.md) into your settings. An older site can go on without it, and then searches depositar. |
 | `Under models, write scope: {use: answer}` | [Let the answer model do the subject check](models.md#let-the-answer-model-do-the-subject-check), or give `scope` a service of its own. |
 | `The reranker's files are missing or damaged in …` | [Download them](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#reranker), and start again. |
-| `Files of the Ollama store in models/api are missing or incomplete` | Restore the manifest and all its files. `install` compares only the sizes. [Get the models](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md) and start again. |
+| `Missing in …, or of the wrong size: …` | Put the named files back. `install` compares only their sizes. [Get the models](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md) and start again. |
 | `Delete …, because its size isn't … bytes` | The file belongs to the answer model but isn't whole. Delete it, and `install` downloads it again. |
 | `Kubernetes has no RuntimeClass …` | For `nvidia`, [install the NVIDIA container toolkit and restart k3s](models.md#use-your-own-card-for-the-reranker). Otherwise, check the name in `placement.gpuRuntimeClass`. |
 | `The node has no runtime handler …` | For `nvidia`, [install the NVIDIA container toolkit and restart k3s](models.md#use-your-own-card-for-the-reranker). |
@@ -193,7 +193,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `the namespace … has things of others` | This folder didn't make what is in the namespace, so the command doesn't touch it. Use the folder of that site, or another namespace. |
 | `The ConfigMaps eligibility and withdrawals differ` | Compare the two lists in the namespace. Keep all withdrawals in `withdrawals`, then remove `eligibility` and start again. |
 | `Restore the ConfigMap … before installing` | Keep the site closed. Put back the last good list of [withdrawals](withdraw-a-dataset.md#prepare-the-list) or the [entry switch](alarms.md#close-or-limit-the-entry) under the same name. Check it with `site` before you open the site. |
-| `…: the commands set this. Delete it from your settings.` | Remove the named setting from your file. For `nameOverride`, the site keeps the label that selects its running Pods. |
+| `…: the commands set this. Delete it from your settings.`, `…: expected settings below this line` | Remove the named setting from your file. The second message comes from a line such as `agents:` with nothing below it. For `nameOverride`, the site keeps the label that selects its running Pods. |
 | `the site needs a namespace of its own` | [Set the names](install.md#set-the-names) with another namespace than `default`. |
 | `… must be empty, or made for this namespace and cluster` | The folder has other files, or belongs to another site. Only the folder `models` may be there before. If it is the folder of this site, and only Kubernetes is new, [say so](#the-folder-of-a-site-on-a-new-kubernetes). |
 | `… is a link` | Copy the files to the place of the link. The command doesn't follow it. If your models are on another disk, mount it at the folder `models` instead. Links deeper in `models` stay as they are, but the site can follow them only inside this folder. |

@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from depositarai import eligibility
+from depositarai.catalog import embedding
 from depositarai.operations.deployment.install import (
     catalog,
     inputs,
@@ -186,7 +187,9 @@ def test_update_checks_the_serving_catalog_before_preparing_the_site(
         code, _, error = invoke(refresh_config)
     assert code == 1 and "catalog_embedding_mismatch" in error
     prepare.assert_not_called()
-    machine.check_embedding.assert_called_once_with(active, run.MODEL_DIGEST)
+    machine.check_embedding.assert_called_once_with(
+        active, embedding.MODEL_DIGEST
+    )
 
 
 def test_first_install_needs_room_before_claiming_the_folder(

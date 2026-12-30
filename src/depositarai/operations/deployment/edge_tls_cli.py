@@ -127,9 +127,7 @@ def _operate(options: argparse.Namespace):
         return os.execv(command[0], command)
     values = {}
     if options.site:
-        import yaml
-
-        values = yaml.safe_load(site_yaml.checked_yaml(options.site))
+        values = site_yaml.read_settings(options.site)
     sys.stdout.buffer.write(
         front_proxy_config.render_front_proxy(
             options.public_origin,
