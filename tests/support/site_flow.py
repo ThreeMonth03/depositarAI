@@ -160,9 +160,13 @@ def route(
             missing = True
             raise answer.NoAnswerError("missing agent reply") from None
 
-    async def observe_tool(turn, extensions, name, given, size):
+    async def observe_tool(turn, extensions, name, given, *room):
         calls.append((name, deepcopy(given)))
-        return await use(turn, extensions, name, given, size)
+        try:
+            return await use(turn, extensions, name, given, *room)
+        except answer.RepeatedCallError:
+            calls.pop()
+            raise
 
     with ExitStack() as stack:
         for step in site.extensions.steps.values():
