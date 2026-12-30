@@ -372,8 +372,8 @@ test("one uncertain card is not a confirmed match", async () => {
   try {
     await setLocale("en");
     expect(resultSections(search)).toMatchObject({
-      countLabel: "1 comes close",
-      farLabel: "No exact match. This one comes close:",
+      countLabel: "1 close match",
+      farLabel: "No exact match. 1 close match",
       folds: false,
       nothingClose: true,
       pending: [0],
@@ -407,11 +407,11 @@ test("datasets that match every filter are only far from the topic", async () =>
       const free = { ...search, applied_conditions: null };
       expect(resultSections(free).farLabel).toBe(getMessages().noCloseMatch(2));
       expect(resultSections(free).countLabel).toBe(
-        locale === "en" ? "2 come close" : "2 筆較為接近",
+        locale === "en" ? "2 close matches" : "2 筆較為接近",
       );
       const one = { ...free, cards: free.cards.slice(0, 1) };
       expect(resultSections(one).countLabel).toBe(
-        locale === "en" ? "1 comes close" : "1 筆較為接近",
+        locale === "en" ? "1 close match" : "1 筆較為接近",
       );
     }
   } finally {

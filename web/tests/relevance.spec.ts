@@ -76,8 +76,8 @@ for (const [locale, intro, one, two] of [
   [
     "en",
     "Search complete. ",
-    "No exact match. This one comes close:",
-    "No exact match. These 2 come close:",
+    "No exact match. 1 close match",
+    "No exact match. 2 close matches",
   ],
   [
     "zh-TW",

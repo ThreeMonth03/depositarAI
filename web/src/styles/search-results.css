@@ -21,6 +21,7 @@
 .count-rule {
   order: 1;
   margin: 0;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
@@ -39,6 +40,8 @@
   font-weight: 650;
   line-height: 1.4;
   text-wrap: balance;
+  /* A Chinese heading breaks at its comma. */
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 

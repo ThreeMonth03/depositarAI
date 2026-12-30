@@ -172,7 +172,7 @@ test("a longer count links back to the earlier weak list by keyboard", async ({
   await page.goto("/?lang=en");
   await submitWithEnter(page, "Find rivers");
   await expect(page.locator(".result-total")).toHaveText(
-    "No exact match. This one comes close:",
+    "No exact match. 1 close match",
   );
   await submitWithEnter(page, "How many CSV datasets?");
   await page.getByRole("button", { name: "Show more results" }).click();
@@ -181,7 +181,7 @@ test("a longer count links back to the earlier weak list by keyboard", async ({
   const earlier = page.locator(".assistant").first();
   await expect(
     earlier.locator(".previous-results > summary"),
-  ).toHaveAccessibleName("Earlier results (1 comes close)");
+  ).toHaveAccessibleName("Earlier results (1 close match)");
   await current.locator(".turn-heading").focus();
   for (const name of ["View previous results", "View next results"]) {
     const button = page.getByRole("button", { name });
@@ -207,7 +207,7 @@ test("a reader hears why nothing was counted, and that nothing fits", async ({
   await page.goto("/?lang=en");
   await submitWithEnter(page, "How many datasets are easy to read?");
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "I searched without counting. No exact match. These 5 come close:",
+    "I searched without counting. No exact match. 5 close matches",
   );
 });
 

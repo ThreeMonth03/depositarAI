@@ -780,12 +780,12 @@ test("the heading over a list without a match counts visible groups", async ({
   await page.goto("/?lang=en");
   await ask(page, "years");
   await expect(latest(page).locator(".result-total")).toHaveText(
-    "No exact match. These 3 come close:",
+    "No exact match. 3 close matches",
   );
   await expect(latest(page).locator(".result-card:visible")).toHaveCount(3);
   await ask(page, "mixed");
   await expect(latest(page).locator(".result-total")).toHaveText(
-    "No exact match. These 2 come close:",
+    "No exact match. 2 close matches",
   );
 });
 
