@@ -1,11 +1,52 @@
 """Check additional matches when a page has room for few cards."""
 
+import asyncio
+from unittest.mock import patch
+
+from depositarai.api.conversation.execute import search
+from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.catalog.errors import BundleError
 from tests.api.retrieval.fixtures.choices import SuggestionCase
 from tests.support.dataset_fixtures import formats
 from tests.support.sealed_catalog_fixture import _record
 
 
 class FilterSuggestionTests(SuggestionCase):
+    def test_a_failed_suggestion_keeps_the_ranked_list(self):
+        self.publish(
+            {
+                "current": {
+                    "title": "Nova 5.0 translations",
+                    "start_time": "2020",
+                    "end_time": "2020",
+                },
+                "old": {
+                    "title": "Nova 4.2 translations",
+                    "start_time": "2019",
+                    "end_time": "2019",
+                },
+            }
+        )
+        self.backend.plan = {
+            "kind": "new_search",
+            "topic": "Nova translations",
+        }
+        request = TurnRequest(
+            query="Find Nova 5.0 translations for 2020. Exclude 4.x builds."
+        )
+        # Only the read for the suggestions fails, after the search.
+        for error in (BundleError, OSError):
+            with (
+                self.subTest(error=error),
+                patch.object(search, "sealed_bundle", side_effect=error),
+            ):
+                reply = asyncio.run(self.engine.turn(request, "test"))
+                self.assertEqual("ok", reply.status)
+                assert reply.search is not None
+                (card,) = reply.search.cards
+                self.assertEqual("Nova 5.0 translations", card.title)
+                self.assertIsNone(reply.search.filter_suggestions)
+
     def test_short_list_checks_both_spellings_of_a_label(self):
         self.publish(
             {
