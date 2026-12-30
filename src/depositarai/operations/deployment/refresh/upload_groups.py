@@ -69,7 +69,8 @@ def _groups(bundle: CatalogBundle, datasets: Iterable[str]):
 def _bursts(rows: list[tuple[datetime, str]]):
     """Take out the most datasets within the period, again and again."""
     while rows:
-        times = [created for created, _ in rows]
+        # No date is after the year 9999, but a time since the first can be.
+        times = [created - rows[0][0] for created, _ in rows]
         ends = [bisect_right(times, created + PERIOD) for created in times]
         start = max(range(len(rows)), key=lambda i: ends[i] - i)
         yield tuple(dataset for _, dataset in rows[start : ends[start]])
