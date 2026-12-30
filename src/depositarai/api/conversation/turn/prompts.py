@@ -195,7 +195,8 @@ if it has none.
 Your first reply to this message had no topic. Write its words that describe
 the data as the topic, or null if it has none.
 """,
-    # It names a place and a period, and has other words.
+    # It names a place and a period, and has other words. Or it asks for data
+    # with words of its own, and the reply asked for a subject.
     "possible_search": """
 Your first reply to this message did not search for a topic. Write its words
 that describe the data as the topic. Write null if it has none, and for a

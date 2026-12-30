@@ -35,11 +35,14 @@ often it was among the first ten results, and how often it came first:
 | --- | ---: | ---: |
 | 80 everyday questions (December 26, 2026) | 79 | 72 |
 | 70 about datasets without a description (December 26) | 62 | 51 |
-| 120 of three kinds, asked for the comparison below (December 30) | 104 | 95 |
+| 120 of three kinds, asked for the comparison below (December 30, older version) | 104 | 95 |
+| 100 new ones, asked with and without the change below (December 30) | 98, without it 92 | 87, without it 70 |
 
-**Compared with the search that comes with CKAN.** We put the same catalog into CKAN's own search
-and asked it the 120 questions, too. With its delivered settings, it had 27 of the right datasets
-among the first ten. Then we took the best of 24 settings, chosen with 150 earlier questions:
+**Compared with the search that comes with CKAN.** We asked CKAN's own search the 120 questions,
+too. The two didn't search exactly the same data. CKAN had a copy of the catalog from December 28,
+without the names of the authors. Our site had a newer catalog and also searched excerpts of files.
+With its delivered settings, CKAN had 27 of the right datasets among the first ten. Then we took the
+best of 24 settings, chosen with 150 earlier questions:
 
 | Kind of question | Number | depositar AI | CKAN with the best settings |
 | --- | ---: | ---: | ---: |
@@ -49,9 +52,19 @@ among the first ten. Then we took the best of 24 settings, chosen with 150 earli
 | A whole question in Chinese | 24 | 16 | 23 |
 
 So depositar AI helps most when a visitor doesn't know the words of your catalog. If your visitors
-type keywords, better settings of CKAN may be enough. The last row shows a fault of ours, and [Issue
-#1466](https://github.com/ThreeMonth03/depositarAI/issues/1466) is about its repair. [All numbers
-and settings](https://github.com/ThreeMonth03/depositarAI/issues/1457) are on GitHub.
+type keywords, better settings of CKAN may be enough. [All numbers and
+settings](https://github.com/ThreeMonth03/depositarAI/issues/1457) are on GitHub.
+
+**Whole questions in Chinese.** The last row shows a fault of the version that we asked. One cause
+was that it searched only for the short topic of a question. From the release of December 30 on, the
+site usually also searches for the other words of the question. Shortly before, we asked 100 new
+questions without this change and with it, and 50 of them were whole questions in Chinese. There,
+the right dataset was among the first ten 46 times without the change and 49 times with it, and in
+first place 35 and 45 times. The three more among the first ten can be chance, but the ten more in
+first place hardly are. We didn't ask CKAN these questions, so these numbers can't be compared with
+the table above. [The numbers of all 100
+questions](https://github.com/ThreeMonth03/depositarAI/issues/1466#issuecomment-8221071636) are on
+GitHub.
 
 **With other catalogs.** On December 29, we took 300 records each from public catalogs in Canada,
 Australia, Germany and Japan, and asked 48 questions in English, French, German and Japanese. For 38

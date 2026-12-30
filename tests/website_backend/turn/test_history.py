@@ -8,6 +8,8 @@ from depositarai.api.conversation.wire.types import ShownRecord
 from tests.support.dataset_fixtures import (
     IDS,
     SHOWN_RECORDS,
+    formats,
+    report,
     without_first_dataset,
 )
 from tests.support.web_support import FakeUpstream
@@ -121,6 +123,45 @@ class WebHTTPTests(TurnFixture):
         self.assertEqual(
             [IDS[1]], self.upstream.calls[-1]["previous_dataset_ids"]
         )
+
+    def test_two_questions_with_one_topic_are_two_searches(self):
+        backend = self.use_conversation_engine()
+        backend.plan = {"kind": "new_search", "topic": "現場照片"}
+        looked_for = []
+        for version, query in enumerate(
+            ("吊橋健檢的現場照片", "水庫清淤的現場照片")
+        ):
+            reply = self.turn(query=query, version=version).json()
+            looked_for.append(self.store.get(self.token).retrieval_text.query)
+            # The page mustn't say that the second one changes nothing.
+            self.assertEqual([], reply["result"]["notices"])
+        self.assertEqual([1, 2], reply["search_versions"])
+        self.assertEqual("現場照片 吊橋健檢的現場照片", looked_for[0])
+        restored = self.edit({"op": "restore", "version": 1}, version=2)
+        self.assertEqual(200, restored.status_code, restored.text)
+        session = self.store.get(self.token)
+        self.assertEqual(looked_for[0], session.retrieval_text.query)
+        # The restored search takes the place of the one that it repeats.
+        self.assertEqual([2, 3], restored.json()["search_versions"])
+
+    def test_a_filter_after_an_empty_page_looks_for_the_same_words(self):
+        backend = self.use_conversation_engine()
+        backend.plan = {
+            "kind": "new_search",
+            "topic": "現場照片",
+            "roles": {"CSV": "include"},
+        }
+        backend.retrieval = report(
+            None, count=0, conditions={"formats": formats(["CSV"])}
+        )
+        empty = self.turn(query="吊橋健檢的現場照片，CSV").json()
+        self.assertEqual([], empty["result"]["search"]["cards"])
+        backend.plan = {"kind": "refine", "roles": {"1": "remove"}}
+        backend.retrieval = None
+        backend.calls.clear()
+        self.turn(query="不限格式", version=1).raise_for_status()
+        (sent,) = [p for op, p, _ in backend.calls if op == "retrieve"]
+        self.assertEqual("現場照片 吊橋健檢的現場照片", sent["query"])
 
     def test_restore_twice_and_forward(self):
         self.use_conversation_engine()

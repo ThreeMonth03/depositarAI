@@ -246,7 +246,8 @@ class TurnResponse(StrictModel):
     )
     retrieval_text: RetrievalText | None = OMITTED
     search_words: SearchWords | None = OMITTED
-    # The text that ranked the datasets, unless it is just the topic.
+    # The text that ranked the datasets, unless it is just the topic. The
+    # words of the message that followed it are only in retrieval_text.
     ranking_query: str | None = Field(
         default=None,
         min_length=1,

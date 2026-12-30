@@ -107,6 +107,32 @@ A message can mislead both models that read it, so the page always shows which c
 After a follow-up, it also says which were added, removed and kept. For this, `condition_changes`
 compares the search before and after. It doesn't look at the words.
 
+## Words that the topic lost
+
+The topic can lose the words that tell one dataset from similar ones. From 「吊橋那次健檢的現場照片」
+(the site photos from the inspection of the suspension bridge), the model may take only 「現場照片」
+(site photos) as the topic. A program compares the two. If the message has other words, the search
+looks for the topic with the message after it. The page names only the topic, its translation and
+the words that the site added, although the words of the message are also used.
+
+Conditions don't belong to these words, whether they became filters or a notice says that they were
+not applied. The search looks for the topic alone if one of these is true:
+
+- The message may refuse something. A search for 「不要水庫的」 (not those of reservoirs) would find
+  reservoirs. The program only looks for signs such as 「不」 or `without`. Words such as 「戶外」
+  (outdoors) contain one, too.
+- It names a dataset of the catalog by its link or ID.
+- It starts another search and keeps a filter of the last one, as in "find checklists, same kind of
+  file". An area that you drew on the map doesn't count.
+- It is long. The place, the topic and the message have more than 256 characters together. A story
+  around the question finds other datasets.
+
+A message that continues a search adds no words. "Show more results" keeps those of the search, and
+so does a change of the filters, by a button or by a message that says nothing else. Any other
+message ends them. So do another place and the button 「只搜尋「…」」 (Only “…”). The link to an
+earlier search brings its words back. After a message such as 「回到現場照片那次」 (back to the site
+photos), the search looks for the topic alone.
+
 ## Dates
 
 A period means the time that the data covers, not the day of the upload. All
@@ -352,6 +378,9 @@ The site can ask the answer model once more:
   「公園」 (parks), the model may take 「有遊戲場的」 (with a playground) for a condition. But a
   program finds the conditions, and it has found none. If the second reply changes nothing
   either, as after 「謝謝」 (thanks), the search stays, and a notice says so.
+- **It would ask you for a subject, although your first message has words of its own.** The check
+  before the search must have found that you ask for data. If the second reply has no topic
+  either, the page asks. After 「你好」 (hello), it asks at once.
 
 Only a message that passed the judge reaches the planner. If the subject check had refused it
 and the planner fails, nothing is searched. After `data` from the answer model, the page asks to

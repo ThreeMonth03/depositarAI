@@ -176,7 +176,12 @@ class PlanningBoundaryTests(PlanningCase):
                     "topic": "people visited Taijiang National Park",
                 },
             ),
+            planning.PlannerRetry.ASKED_BACK: (
+                "river levels",
+                {"kind": "clarify"},
+            ),
         }
+        self.backend.opinion = {"asks_for": "data"}
         self.assertEqual(set(planning.PlannerRetry), cases.keys())
         for reason, (query, first) in cases.items():
             calls = ModelCalls()
@@ -189,6 +194,7 @@ class PlanningBoundaryTests(PlanningCase):
                     in {
                         planning.PlannerRetry.NO_TOPIC,
                         planning.PlannerRetry.UNUSABLE_COUNT,
+                        planning.PlannerRetry.ASKED_BACK,
                     },
                 )
                 self.assertEqual(reason, calls.retry_reason)

@@ -44,7 +44,7 @@ class WebHTTPTests(TurnFixture):
     ):
         """Find one dataset for each title and score it by its title."""
         backend.plan = {"kind": "new_search", "topic": topic}
-        backend.retrieval = report(topic, count=len(scores))
+        backend.retrieval = report(None, count=len(scores))
         for row, title in zip(
             backend.retrieval["results"], scores, strict=True
         ):

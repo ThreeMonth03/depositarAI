@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, ClassVar
 
 from depositarai.api.conversation import (
@@ -33,7 +34,10 @@ from depositarai.api.conversation.wire.condition_edits import (
     RestoreCondition,
     SetCondition,
 )
-from depositarai.api.conversation.wire.public_replies import UNAVAILABLE
+from depositarai.api.conversation.wire.public_replies import (
+    MESSAGES,
+    UNAVAILABLE,
+)
 from depositarai.api.conversation.wire.turn_replies import (
     SearchWords,
     TurnResponse,
@@ -41,6 +45,7 @@ from depositarai.api.conversation.wire.turn_replies import (
 from depositarai.api.conversation.wire.types import (
     CountSelection,
     SearchState,
+    TurnRequest,
     translation_note,
 )
 from depositarai.api.retrieval.candidates import SearchHints
@@ -67,9 +72,12 @@ from depositarai.http_server.request_audit import log_diagnostic
 
 from .browse import CountTopic, browse_count, browse_search
 from .ranking_text import (
+    MAX_RANKED_CHARS,
+    message_words,
     missing_phrases,
     search_words,
     subject_text,
+    with_message_words,
     with_preferred_area,
 )
 from .resources import link_resources
@@ -242,6 +250,9 @@ async def _rank(
     expanded = text.expanded()
     prefixes: dict[str, str] = {}
     ranked = with_preferred_area(expanded, state.place, prefixes=prefixes)
+    if len(f"{ranked.query} {planned.message_words}") > MAX_RANKED_CHARS:
+        # A story around the question finds other datasets than its topic.
+        planned = replace(planned, message_words="")
     result = await turn.retrieval.search(
         retrieval_request(ranked, state, request.top_k),
         turn.request_id,
@@ -260,6 +271,7 @@ async def _rank(
             exclude_version=cues.version_exclusion(message)
             if message
             else None,
+            message_words=planned.message_words,
         ),
     )
     replay = result.pop("rerank_replay", None)
@@ -327,7 +339,7 @@ async def _found(
         ranking_query = None
     if refusal := withdrawn_page(turn, search):
         return refusal
-    notices = list(planned.notices)
+    notices = _true_notices(turn.request, planned)
     if "condition_filter_unavailable" in search.warnings:
         notices.insert(0, condition_notices.unchecked_area(search))
     return turn.response(
@@ -339,10 +351,27 @@ async def _found(
         reason="catalog_count" if planned.count_answer else "none",
         count_selection=planned.count_selection,
         followup_notice=followup_notice,
-        retrieval_text=text,
+        retrieval_text=text
+        and with_message_words(text, planned.message_words),
         search_words=words,
         ranking_query=ranking_query,
     )
+
+
+def _true_notices(
+    request: TurnRequest | ConditionEditRequest, planned: PlannedSearch
+):
+    """Leave out that nothing changed if only the words beside the topic did.
+
+    They are final after the check of their length.
+    """
+    notices = list(planned.notices)
+    if isinstance(request, TurnRequest):
+        words = message_words(planned.previous, request.previous_search)
+        unchanged = MESSAGES["search_unchanged"]
+        if unchanged in notices and words != planned.message_words:
+            notices.remove(unchanged)
+    return notices
 
 
 async def _suggest_removals(
@@ -417,6 +446,9 @@ async def _subject_text(
     request = turn.request
     if isinstance(request, ConditionEditRequest):
         saved = request.retrieval_text or RetrievalText(query=state.topic)
+        # The words of the message come from EditConditions.
+        subject = subject_text(state, None, []).query
+        saved = saved.model_copy(update={"query": subject})
         # Retry an empty page without changing the words of a list
         # that the visitor is expanding.
         if (

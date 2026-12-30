@@ -118,6 +118,10 @@ class SavedSearch(StrictModel):
         return self
 
 
+def _query(text: RetrievalText | None):
+    return text.query if text else ""
+
+
 @dataclass
 class Session:
     # Local expiry uses monotonic seconds so clock changes cannot extend it.
@@ -191,12 +195,14 @@ class Session:
             retrieval_text=self.retrieval_text,
             count_selection=count_selection,
         )
-        # A newer list of the same search replaces the older one.
+        # A newer list of the same search replaces the older one. Two messages
+        # with the same topic can look for other words beside it.
         others = (
             old
             for old in self.history
             if old.state != self.state
             or old.count_selection != count_selection
+            or _query(old.retrieval_text) != _query(self.retrieval_text)
         )
         self.history = (*others, saved)[-MAX_SAVED_SEARCHES:]
 
@@ -253,7 +259,6 @@ class Session:
 
     def previous_turn(self):
         """Return what a new message can go on with."""
-        found = self.has_previous_results
         # Also those of the topic on the page. Their filters tell them apart.
         # A list and a count can have the same filters.
         earlier: list[SearchState] = []
@@ -264,7 +269,7 @@ class Session:
             "earlier_topics": self._earlier_topics(),
             "earlier_searches": earlier,
             "previous_answer": self.previous_answer,
-            "previous_search": self.retrieval_text if found else None,
+            "previous_search": self.retrieval_text,
             "previous_count": self.current_count,
             "previous_dataset_ids": list(self.previous_dataset_ids),
             "focused_dataset_id": self.focused_dataset_id,
@@ -342,6 +347,7 @@ class SessionRecord(StrictModel):
         max_length=MAX_SAVED_SEARCHES,
         exclude_if=lambda value: not value,
     )
+    # Only a server of an older version reads this one.
     has_previous_results: bool
     previous_dataset_ids: tuple[DatasetId, ...] = Field(max_length=MAX_TOP_K)
     focused_dataset_id: DatasetId | None

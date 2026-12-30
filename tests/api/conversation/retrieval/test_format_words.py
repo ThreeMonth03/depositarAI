@@ -1,7 +1,7 @@
 """Check how file names and preferences become format filters and notices."""
 
 from tests.api.conversation.fixtures.search import SearchCase
-from tests.support.dataset_fixtures import PLAN, formats
+from tests.support.dataset_fixtures import PLAN, formats, report
 
 
 class ColleagueSearchTests(SearchCase):
@@ -86,6 +86,29 @@ class ColleagueSearchTests(SearchCase):
                 )
                 self.assertIsNone(reply["state"]["extensions"])
                 self.assertEqual([], reply["notices"])
+
+    def test_a_long_question_keeps_the_match_of_a_title(self):
+        park = "Cuc Phuong National Park"
+        self.backend.plan = {
+            **PLAN,
+            "topic": park,
+            "roles": {"WAV": "include"},
+        }
+        self.backend.retrieval = report(
+            None, count=2, conditions={"formats": formats(["WAV"])}
+        )
+        rows = self.backend.retrieval["results"]
+        # Only the second one has a verified WAV file here.
+        rows[0]["title"] = "Soundscape of Ba Be National Park"
+        rows[1]["title"] = f"Soundscape of {park}"
+        self.score([-18.0, -15.0])
+        reply = self.turn(
+            f"Do you know where the WAV recordings from {park} are that a "
+            "ranger made at night?",
+            top_k=2,
+        )
+        self.assertIn("ranger", reply["retrieval_text"]["query"])
+        self.assertEqual(1, reply["search"]["relevant_count"])
 
     def test_unsupported_file_word_gets_one_notice(self):
         for query, topic, label in (

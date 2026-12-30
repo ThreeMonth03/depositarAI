@@ -73,7 +73,7 @@ def _resource_month(text: str, request: TurnRequest):
 def _known_version_dataset(
     request: TurnRequest, search: RetrievalResponse, operand: str
 ):
-    if request.previous_search and cues.resource_version_followup(
+    if request.previous_dataset_ids and cues.resource_version_followup(
         request.query
     ):
         if len(request.previous_dataset_ids) != 1:

@@ -85,7 +85,9 @@ def test_topic_only_edit_keeps_the_saved_subject_and_translation():
         place="county:10002",
     )
     session.retrieval_text = RetrievalText(
-        query="Rain", query_zh="雨", search_words="water"
+        query="Rain that a school measured",
+        query_zh="雨",
+        search_words="water",
     )
     edit = {"op": "topic_only"}
     request = upstream_turn(

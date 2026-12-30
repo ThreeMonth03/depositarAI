@@ -149,6 +149,9 @@ one:
    a score. The best 20 stay. The page gets the first `top_k` of them, and the numbers beside
    the filters count only these.
 
+In its own language, the topic can have [words of the message](questions.md#words-that-the-topic-lost)
+after it. The translations don't get them.
+
 A dataset that only one search finds far down in its list can get lost in the second
 step. That is why the reranker reads more datasets than it keeps.
 

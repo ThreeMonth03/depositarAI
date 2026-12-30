@@ -367,7 +367,9 @@ class SecondOpinionTests(ConversationHTTPCase):
                     for operation, payload, _ in self.backend.calls
                     if operation == "retrieve"
                 ]
-                self.assertEqual(topic, retrieval["query"])
+                self.assertEqual(topic, overruled["state"]["topic"])
+                # The message can only add words.
+                self.assertEqual(topic, retrieval["query"][: len(topic)])
                 self.assertEqual({}, retrieval["conditions"])
                 self.backend.scope = {"decision": "search"}
                 ordinary = self.send(query=query).json()

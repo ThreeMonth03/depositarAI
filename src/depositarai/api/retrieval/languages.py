@@ -24,7 +24,9 @@ def is_chinese(text: str):
 
 
 def ranking_queries(
-    request: "RetrievalText", rows: Sequence[Mapping[str, Any]]
+    request: "RetrievalText",
+    rows: Sequence[Mapping[str, Any]],
+    message_words: str = "",
 ):
     """Return the query text that ranks each row.
 
@@ -34,10 +36,15 @@ def ranking_queries(
     or not, are therefore ranked with the query's translation when one was
     supplied: the Chinese form of a query not written in Chinese, or the
     first English form of a Chinese query. Other forms never rank.
+
+    The words of the message follow the query itself. They don't decide its
+    language, because a message can mix two.
     """
     query = unicodedata.normalize("NFKC", request.query)
     chinese = is_chinese(query)
     other = next(iter(translated_forms(request)), None)
+    words = unicodedata.normalize("NFKC", message_words)
+    query = f"{query} {words}".strip()
     if other is None:
         return [query] * len(rows)
     other = unicodedata.normalize("NFKC", other)

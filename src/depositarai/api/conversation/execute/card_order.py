@@ -24,6 +24,8 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.catalog.search_terms import search_terms, subject_terms
 from depositarai.conditions.predicates import date_bounds
 
+from .ranking_text import subject_text
+
 
 def _date_rank(card: Card):
     coverage = card.temporal_coverage
@@ -131,9 +133,12 @@ async def apply_area_preference(
         if matched is not None and not matched
         else []
     )
+    text = result.retrieval_text
+    if text:
+        subject = subject_text(result.state, None, []).query
+        text = text.model_copy(update={"query": subject})
     search = order_by_area(
-        search,
-        _with_subject(search.cards, matched or (), result.retrieval_text),
+        search, _with_subject(search.cards, matched or (), text)
     )
     applied = search.applied_conditions or Conditions()
     return search.model_copy(

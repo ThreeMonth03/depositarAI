@@ -185,8 +185,9 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
             run: SearchRun,
             found: ValidatedSearch,
             session: ScoreCacheSessionKey | None,
+            message_words: str,
         ):
-            ranked = await rank_candidates(run, found, session)
+            ranked = await rank_candidates(run, found, session, message_words)
             scores = run.result.get("_scores")
             if scores is not None:
                 candidates.extend(

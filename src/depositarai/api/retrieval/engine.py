@@ -182,7 +182,10 @@ class RetrievalEngine:
         if rank:
             # Score the filtered group afresh after losing a candidate.
             found = await self.reranker.rerank_candidates(
-                run, found, None if changed else session
+                run,
+                found,
+                None if changed else session,
+                hints.message_words,
             )
         try:
             with observe_stage("eligibility"):

@@ -179,6 +179,7 @@ API stopped after the first reply.
 | `topic from elsewhere` | The topic may have come from a title. |
 | `refused beside titles` | A title may have led to a refusal. |
 | `refinement without a change` | The plan left the search as it was. |
+| `asked for a subject` | The plan had no subject for a first message, although the message asks for data in words of its own. |
 
 The API also counts `scope`, other calls to `answer`, `embedding` and
 `rerank` separately. Calls can overlap. A failed wait counts as an attempt

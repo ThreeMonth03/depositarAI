@@ -55,6 +55,37 @@ class WebsiteFixtureTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(backend.calls, [("ready", {}, 1)])
 
+    async def test_a_prepared_answer_also_fits_a_topic_with_other_words(self):
+        from tests.support import web_fixture
+
+        backend = web_fixture.Backend()
+
+        async def found(query):
+            payload = {"query": query, "conditions": {}, "top_k": 20}
+            return (await backend.call("retrieve", payload, 1))["results"]
+
+        async def ranked(query):
+            payload = {"query": query, "passages": ["1", "2", "3"]}
+            return await backend.call("rerank", payload, 1)
+
+        for ask, topics in (
+            (
+                found,
+                (
+                    web_fixture.SHOW_MORE_TOPIC,
+                    web_fixture.CATALOG_TOPIC,
+                    web_fixture.MAP_TOPIC,
+                ),
+            ),
+            (ranked, web_fixture.RELEVANCE_TOPICS),
+        ):
+            for topic in topics:
+                with self.subTest(topic=topic):
+                    prepared = await ask(topic)
+                    self.assertNotEqual(prepared, await ask("潮位觀測"))
+                    more = f"臺北 {topic} 想找{topic}的紀錄"
+                    self.assertEqual(prepared, await ask(more))
+
 
 class FixtureImportTests(unittest.TestCase):
     def test_http_fixture_imports_do_not_load_test_suites_or_test_clients(

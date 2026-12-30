@@ -315,15 +315,12 @@ def nearby_refusal(before: str, after: str, *, is_last: bool):
         ends = is_last or DATE_CLAUSE.search(after.rstrip(" ."))
         if found := refusal(before, after if ends else ""):
             return found
-    doubt = any(
-        _REFUSAL.search(words) or _EXCEPT.search(words)
-        for words in _own_words(before, after)
-    )
+    doubt = any(map(may_refuse, _own_words(before, after)))
     return "unclear_refusal" if doubt else ""
 
 
 def may_refuse(text: str):
-    return bool(_REFUSAL.search(text))
+    return bool(_REFUSAL.search(text) or _EXCEPT.search(text))
 
 
 def refuses_run(before: str, after: str, first: str, last: str):

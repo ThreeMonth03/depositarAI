@@ -23,10 +23,13 @@ from depositarai.api.conversation.places.matching import (
 )
 from depositarai.api.conversation.places.names import names_feature
 from depositarai.catalog.query import HAN
+from depositarai.catalog.search_terms import subject_terms
 from depositarai.query_text import checked_query
 
+from .condition_names import _LIMIT
+from .file_polarity import may_refuse
 from .mention_parts import Mention, numbered
-from .wording import is_connecting, without_edits
+from .wording import A_NOT_A, is_connecting, without_edits
 
 
 def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
@@ -34,7 +37,15 @@ def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
 
     Such a message changes the search in force and never names a subject.
     """
-    return bool(mentions) and not own_words(query, mentions)
+    if not mentions:
+        return False
+    words = own_words(query, mentions)
+    if not words:
+        return True
+    # In "remove the CSV filter", the filter is the one being removed.
+    return all(item.cue == "remove" for item in mentions) and bool(
+        re.fullmatch(_LIMIT, without_edits(words), re.I)
+    )
 
 
 def may_name_subject(query: str, mentions: Sequence[Mention]) -> bool:
@@ -61,6 +72,16 @@ def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
         pattern = start + re.escape(subject) + end
         words = re.sub(pattern, "", words, flags=re.IGNORECASE).strip()
     return not is_connecting(words)
+
+
+def refuses(text: str):
+    """Whether any word could refuse something. 有沒有 only asks."""
+    return may_refuse(A_NOT_A.sub(" ", text))
+
+
+def leaves_out(topic: str, words: str):
+    """Whether the topic lost a word such as 吊橋 of 吊橋的檢查表."""
+    return bool(subject_terms(without_edits(words)) - subject_terms(topic))
 
 
 def words_beside(

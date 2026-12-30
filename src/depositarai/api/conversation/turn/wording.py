@@ -94,7 +94,7 @@ def is_connecting(text: str):
 
 def without_edits(text: str):
     """Return the words that neither change nor connect a condition."""
-    return _CONNECTING.sub("", _EDIT.sub(" ", text))
+    return " ".join(_CONNECTING.sub(" ", _EDIT.sub(" ", text)).split())
 
 
 def points_back(before: str, after: str):
@@ -149,10 +149,12 @@ _ONLY = r"[只僅仅限]|\b(?:only|just)\b"
 _ONE_REFUSAL = re.compile(
     rf"{_LEADING_REFUSAL.pattern}|(?<!是)不是|{_NOT}|{_REMOVES}", re.I
 )
+# 有沒有 and 是不是 ask.
+A_NOT_A = re.compile(r"(\w)[不沒没]\1")
 # Beside these words, 不 does not reject the value itself: 有沒有 PDF,
 # 其他不要, 不是只要 PDF.
 _NO_REFUSAL = re.compile(
-    r"(\w)[不沒没]\1|其[他它餘余]"
+    rf"{A_NOT_A.pattern}|其[他它餘余]"
     rf"|\b(?:others?|else|rest|why|if|or|limit)\b|n[’']t\s+you\b|{_ONLY}",
     re.I,
 )

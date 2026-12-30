@@ -175,12 +175,16 @@ def csv_context(
     }
 
 
-def report(query: str, count: int = TOP_K, *, conditions=None) -> dict:
-    normalized = normalize_query(query)
+def _digest(query: str):
+    return hashlib.sha256(normalize_query(query).encode("utf-8")).hexdigest()
+
+
+def report(query: str | None, count: int = TOP_K, *, conditions=None) -> dict:
+    """Write the answer of the index. Without a query, it fits every one."""
     rows = [result(index, 1.0 / index) for index in range(1, count + 1)]
     return {
         "manifest_sha256": "b" * 64,
-        "query_sha256": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
+        "query_sha256": None if query is None else _digest(query),
         "conditions": copy.deepcopy(conditions)
         if conditions is not None
         else {},
@@ -483,7 +487,10 @@ class ConversationFixture:
         if isinstance(self.retrieval, Exception):
             raise self.retrieval
         if self.retrieval is not None:
-            return copy.deepcopy(self.retrieval)
+            found = copy.deepcopy(self.retrieval)
+            if found.get("query_sha256", "") is None:
+                found["query_sha256"] = _digest(payload["query"])
+            return found
         found = report(payload["query"], conditions=payload["conditions"])
         found["manifest_sha256"] = settings.manifest_sha256
         return found

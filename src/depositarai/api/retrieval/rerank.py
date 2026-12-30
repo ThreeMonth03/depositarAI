@@ -285,6 +285,7 @@ class Reranker:
         run: SearchRun,
         found: ValidatedSearch,
         session: ScoreCacheSessionKey | None,
+        message_words: str = "",
     ):
         """Rerank verified candidates, retaining their order on failure.
 
@@ -301,7 +302,7 @@ class Reranker:
         capture = result["_rerank_capture"]
         clock = time.monotonic()
         try:
-            texts = ranking_queries(run.request, found.rows)
+            texts = ranking_queries(run.request, found.rows, message_words)
             explanation = current_explanation()
             if explanation is not None:
                 for row, text in zip(found.rows, texts, strict=True):

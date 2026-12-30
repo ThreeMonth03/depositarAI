@@ -31,6 +31,9 @@ from depositarai.catalog.search_terms import literal_text, phrase_pattern
 from depositarai.conditions.query import is_area_preference
 from depositarai.eligibility import EligibilityError
 
+# The reranker reads 512 tokens, and the text of the dataset comes last.
+MAX_RANKED_CHARS = MAX_QUERY_CHARS // 2
+
 
 def subject_text(
     state: SearchState, chinese: str | None, english: Sequence[str]
@@ -43,6 +46,22 @@ def subject_text(
         if not query or _has_room(query, date):
             query = f"{query} {date}".lstrip()
     return RetrievalText(query=query, query_zh=chinese, query_en=list(english))
+
+
+def message_words(state: SearchState, saved: RetrievalText | None):
+    """Return what stands after the subject in the text of a search."""
+    if not saved or not state.topic:
+        return ""
+    subject = subject_text(state, None, []).query + " "
+    if not saved.query.startswith(subject):
+        return ""
+    return saved.query.removeprefix(subject)
+
+
+def with_message_words(text: RetrievalText, words: str):
+    """Keep the words after the subject, for an edit of this search."""
+    query = f"{text.query} {words}".strip()
+    return text.model_copy(update={"query": query})
 
 
 def with_preferred_area(
@@ -93,7 +112,10 @@ def search_words(
     translation_failed: bool,
     missing: list[str],
 ):
-    """Show only the distinct forms that actually reach both index branches."""
+    """Show only the distinct forms that actually reach both index branches.
+
+    The words of the message aren't named, because the visitor wrote them.
+    """
     places: dict[str, None] = {}
 
     def subject(form: str):

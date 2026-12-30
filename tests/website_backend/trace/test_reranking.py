@@ -129,7 +129,8 @@ class ConsentedWebsiteTests(TraceFixture):
         )
         self.assertEqual("b" * 40, replay["release_revision"])
         self.assertEqual(
-            {"climate", "氣候"}, {entry["text"] for entry in replay["queries"]}
+            {"climate", "氣候 氣候 sentinel-q"},
+            {entry["text"] for entry in replay["queries"]},
         )
         self.assertNotIn("unused retrieval wording", json.dumps(event))
         displayed = [card["dataset_id"] for card in search["cards"]]
