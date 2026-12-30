@@ -420,6 +420,21 @@ class ComparisonTests(unittest.TestCase):
         )
         self.assertTrue(report["visible_loss"])
 
+    def test_a_copy_folded_in_an_open_list_is_lost_on_the_page(self):
+        pool = {"moss": "irrelevant", "reed": "relevant"}
+        for scores, compared in (([-11, -12], None), ([0, -9], 2)):
+            row = survey(["moss", "reed"], pool, scores=scores)
+            result = row["response"]["result"]
+            result["comparison_visible_count"] = compared
+            for card in result["search"]["cards"]:
+                card["presentation"] = {"duplicate_key": "a" * 64}
+            run = capture(row)
+            report = compare(run, run, plan_for(run))
+            turn_report = report["cases"][0]["turns"][0]
+            self.assertEqual(
+                {"reed": "page"}, turn_report["baseline_first_loss"]
+            )
+
     def test_a_list_without_a_confirmed_card_stands_open(self):
         row = turn(
             {"start": "2024", "end": "2024"},
