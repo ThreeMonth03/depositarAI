@@ -252,6 +252,23 @@ def test_a_cut_pdf_without_text_gets_a_retry_but_a_scan_does_not():
     assert waiting == [cut]
 
 
+def test_files_without_a_catalog_resource_id_do_not_take_a_turn():
+    local = file_entry(2, id="local-key")
+    good = file_entry(1)
+    due = file_turns.waiting(
+        entries([local], [good]), {}, {}, date(2026, 12, 15)
+    )
+    assert [item[2][2] for item in due] == [good]
+
+
+def test_a_shared_id_cannot_stop_the_rest_of_the_night():
+    shared = file_entry(3)
+    good = file_entry(1)
+    files = entries([shared], [dict(shared)], [good])
+    due = file_turns.waiting(files, {}, {}, date(2026, 12, 15))
+    assert [item[2][2] for item in due] == [good]
+
+
 def test_newer_file_beats_a_late_rename_of_an_older_file():
     renamed = file_entry(1, metadata_modified="2026-01-01T00:00:00")
     newer = file_entry(2, last_modified="2026-02-01T00:00:00")

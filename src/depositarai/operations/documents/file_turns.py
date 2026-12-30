@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
 from depositarai.catalog import resources
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.documents import enrichment, extractor
 from depositarai.operations.shared.digests import canonical_json_sha256
 
@@ -31,6 +32,7 @@ def fingerprint(resource: Mapping[str, Any]):
     identity = enrichment.carry_identity(resource)
     if (
         identity is None
+        or not CKAN_UUID.fullmatch(identity[0]["resource_id"])
         or not 0 < identity[0]["declared_size"] <= extractor.MAX_INPUT_BYTES
     ):
         return None
@@ -216,7 +218,10 @@ def waiting(
     :param texts: The texts that the catalog has already, by dataset.
     """
     found: list[Turn] = []
+    # The list of earlier tries knows a file only by its ID.
+    counts = Counter(key for entries in files.values() for key in entries)
     for dataset_id, entries in files.items():
+        entries = {k: item for k, item in entries.items() if counts[k] == 1}
         retained = texts.get(dataset_id, [])
         due, seen = _groups(
             dataset_id, entries, retained, tried, today, reread
