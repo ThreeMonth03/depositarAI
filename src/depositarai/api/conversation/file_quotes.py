@@ -59,9 +59,10 @@ MAX_RANKED = 4 * MAX_CANDIDATES
 # No cut runs through a word, a number, a date or a range.
 _LETTER = "[a-zA-ZÀ-ɏ]"
 _WHOLE = (
-    r"(?<!\s)(?!(?<=\d)(?:\s{0,9}[年月日號百千萬億%％°–—~～−-]|[.,:/]?\d|[eE][-+]?\d)"
-    r"|(?<=\d[.,:/])\d|(?<=[年月–—~～−-])\s{0,9}(?:\d|" + _LETTER + ")"
-    rf"|(?<={_LETTER})(?:[-\d]|{_LETTER}))"
+    r"(?<!\s)(?!\s{0,9}±"
+    r"|(?<=\d)(?:\s{0,9}[年月日號百千萬億%％°–—~～−-]|[.,:/]?\d|[eE][-+]?\d)"
+    r"|(?<=\d[.,:/])\d|(?<=[年月–—~～−±+-])\s{0,9}(?:\d|" + _LETTER + ")"
+    rf"|(?<={_LETTER})(?:[-+\d]|{_LETTER}))"
 )
 _BOX = "[■□☑☐]"
 # A form question ends with its options. Use lookbehind so the row end
