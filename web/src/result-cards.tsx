@@ -41,9 +41,12 @@ import { coverageLabel, gapSentence, unknownFields } from "./result-conditions";
 import { keepInPlace } from "./search-position";
 
 type SourceField = OverviewSentence["field"];
-const Source = createContext<Pick<OverviewSentence, "field" | "resource_id">>(
-  {},
-);
+type CitedSource = Pick<OverviewSentence, "field" | "resource_id">;
+const noSource: CitedSource = {};
+const Source = createContext(noSource);
+
+/** The citation that led to this card. Each visit has an object of its own. */
+export const useCitation = () => useContext(Source);
 
 /** Mark the fact that a sentence of the summary comes from. */
 export function useSourceField(field: SourceField, resourceId?: string) {
@@ -514,8 +517,7 @@ export function ResultCard({
   duplicates,
   heading: Heading,
   summaryHref,
-  field,
-  resource_id,
+  source = noSource,
   children,
 }: {
   card: Card;
@@ -527,8 +529,7 @@ export function ResultCard({
   duplicates?: ReactNode;
   heading: "h3" | "h4";
   summaryHref?: string;
-  field?: SourceField;
-  resource_id?: OverviewSentence["resource_id"];
+  source?: CitedSource;
   /** What the card shows after a press on its button. */
   children: ReactNode;
 }) {
@@ -540,7 +541,7 @@ export function ResultCard({
     reportDatasetOpen(report, card, rank);
   };
   return (
-    <Source value={{ field, resource_id }}>
+    <Source value={source}>
       <article
         className="result-card"
         id={id}
@@ -567,7 +568,7 @@ export function ResultCard({
         <Unconfirmed card={card} applied={applied} />
         <button
           type="button"
-          className="text-action card-toggle"
+          className="pill card-toggle"
           aria-expanded={open}
           aria-controls={details}
           aria-label={m.labelled(m.cardDetails, datasetName(card.title, m))}

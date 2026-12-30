@@ -241,6 +241,77 @@ for (const scenario of [
   });
 }
 
+for (const [language, expired, typed] of [
+  ["zh-TW", "先前的搜尋已到期，可以直接輸入新的問題。", "雨量"],
+  [
+    "en",
+    "Your previous search expired. You can type a new question.",
+    "rainfall",
+  ],
+] as const)
+  test(`the box takes a question as soon as a search has expired in ${language}`, async ({
+    page,
+  }) => {
+    const start = new Date("2026-10-16T12:00:00Z");
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1000));
+    await mockSearch(page, "expired", [], Promise.resolve());
+    await page.goto(`/?lang=${language}`);
+    await submitWithEnter(page, "河川水質");
+    await searchEnded(page, 1);
+    await page.clock.fastForward(1800_000);
+    await expect(activeAlert(page)).toHaveText(expired);
+    await expect(page.locator(".result-card")).toHaveCount(0);
+    await expect(newSearch(page, language)).toHaveCount(0);
+    await submitWithEnter(page, typed);
+    await searchEnded(page, 1);
+    await expect(activeAlert(page)).toHaveCount(0);
+    await expect(page.locator(".message").first()).toContainText(typed);
+  });
+
+for (const [place, held] of [
+  ["the question box", true],
+  ["a filter", true],
+  ["a filter in a hidden tab", true],
+  ["New search", true],
+  ["Help", false],
+  ["nothing", false],
+] as const)
+  test(`the focus after a search has expired, from ${place}`, async ({
+    page,
+  }) => {
+    const start = new Date("2026-10-16T12:00:00Z");
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1000));
+    await mockSearch(page, "expired", [], Promise.resolve());
+    await page.goto("/?lang=en");
+    await submitWithEnter(page, "river water");
+    await searchEnded(page, 1);
+    const box = page.getByRole("search").getByRole("textbox");
+    const help = page.locator(".help-link");
+    if (place === "nothing")
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    else {
+      const focused = {
+        "the question box": box,
+        "New search": newSearch(page, "en"),
+        Help: help,
+        "a filter": page.getByRole("button", { name: "Edit filter: CSV" }),
+      }[place === "a filter in a hidden tab" ? "a filter" : place];
+      await focused.focus();
+      await expect(focused).toBeFocused();
+    }
+    const isHidden = place.endsWith("hidden tab");
+    if (isHidden) await visibility(page, true);
+    await page.clock.fastForward(1800_000);
+    if (isHidden) await visibility(page, false);
+    await expect(activeAlert(page)).toContainText("expired");
+    await expect(page.locator(".result-card")).toHaveCount(0);
+    if (held) await expect(box).toBeFocused();
+    else if (place === "Help") await expect(help).toBeFocused();
+    else await expect(page.locator("body")).toBeFocused();
+  });
+
 for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
   test(`one status read after ${scenario} respects New search`, async ({
     page,
@@ -425,7 +496,7 @@ for (const order of [
     const bar = page.getByRole("group", { name: "Edit search filters" });
     const pdf = bar.getByRole("checkbox", { name: "PDF" });
     if (order !== "question") {
-      await bar.getByRole("button", { name: "Format", exact: true }).click();
+      await bar.getByRole("button", { name: "Edit filter: CSV" }).click();
       await pdf.check();
       await bar.getByRole("button", { name: "Apply and search" }).click();
       await expect.poll(() => posts.length).toBe(2);

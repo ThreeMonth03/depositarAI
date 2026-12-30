@@ -1,0 +1,5 @@
+/* The first lines of a text, up to the end of a line. */
+.short-text {
+  max-block-size: calc(var(--lines) * 1lh);
+  overflow: hidden;
+}

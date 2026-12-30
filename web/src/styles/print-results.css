@@ -3,6 +3,7 @@
     :is(
       button:not(:where(.condition-control > :first-child)),
       .condition-remove,
+      .condition-control .disclosure-caret,
       .condition-editor,
       .header-actions,
       .composer-area,
@@ -24,6 +25,14 @@
 
   .more-results-toggle > span {
     display: none;
+  }
+
+  .short-text {
+    max-block-size: none;
+  }
+
+  .overview-text > .folded {
+    opacity: 1;
   }
 
   .card-title {

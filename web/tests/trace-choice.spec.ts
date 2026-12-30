@@ -718,7 +718,6 @@ for (const reason of ["expiry", "account restoration"] as const)
         );
       });
     await expect(page.locator(".message")).toHaveCount(0);
-    if (reason === "expiry") await newSearch(page).click();
     await openTrace(page);
     await expect(choice(page)).not.toBeChecked();
   });
@@ -969,7 +968,7 @@ test("reading about the data doesn’t end a shared search", async ({ page }) =>
   );
   await opensBeside(footer("資料與隱私"), "/privacy");
   // Help covers the search, and its own footer may not end the search either.
-  await footer("使用說明").click();
+  await page.locator(".help-link").click();
   await expect(page).toHaveURL("/help");
   await opensBeside(footer("資料與隱私"), "/privacy");
   await opensBeside(footer("使用說明"), "/help");

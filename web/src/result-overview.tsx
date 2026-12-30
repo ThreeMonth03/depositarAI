@@ -1,9 +1,8 @@
-import type { RefObject } from "react";
-import { useId, useRef, useState } from "react";
+import type { CSSProperties, RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { Card, OverviewSentence } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
-import { useClipped } from "./clipped";
 import { matchingHeadings } from "./csv-preview-text";
 import { Caret } from "./foldout-label";
 import type { CsvResourceContext } from "./generated/public-types";
@@ -79,15 +78,52 @@ function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
   return "";
 }
 
-function useOverviewPreview(ready: boolean) {
+/** How many sentences fit into the closed summary, and the lines they take. */
+function wholeSentences(text: HTMLElement) {
+  const style = getComputedStyle(text);
+  const line = parseFloat(style.lineHeight);
+  const room = Number(style.getPropertyValue("--overview-lines"));
+  const { top } = text.getBoundingClientRect();
+  const ends = [...text.children].map((sentence) =>
+    Math.ceil((sentence.getBoundingClientRect().bottom - top) / line),
+  );
+  // The first one stands there as a whole, however long it is.
+  const count = Math.max(1, ends.filter((end) => end <= room).length);
+  return { count, lines: ends[count - 1] };
+}
+
+/** End a closed summary with a sentence, and not in the middle of one. */
+function useOverviewPreview(overview: OverviewView) {
   const summary = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const clipped = useClipped(summary, ready && !expanded);
+  const [preview, setPreview] = useState<ReturnType<typeof wholeSentences>>();
+  const sentences = overview.state === "ready" ? overview.sentences : undefined;
+  useLayoutEffect(() => {
+    const text = summary.current;
+    if (!text || !sentences) return undefined;
+    const measure = () => {
+      // An earlier list that is closed has no lines.
+      if (!text.clientHeight) return;
+      const next = wholeSentences(text);
+      setPreview((last) =>
+        last?.count === next.count && last.lines === next.lines ? last : next,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(text);
+    return () => {
+      observer.disconnect();
+    };
+  }, [sentences]);
+  const canExpand =
+    !!sentences && !!preview && preview.count < sentences.length;
   return {
     summary,
     expanded,
     setExpanded,
-    canExpand: ready && (expanded || clipped),
+    canExpand,
+    closed: canExpand && !expanded ? preview : undefined,
   };
 }
 
@@ -110,7 +146,7 @@ function SummaryOffer({
       {failed && localize(overview.message, m)}{" "}
       {onRetry && (
         <button
-          className="text-action overview-retry"
+          className="pill overview-retry"
           type="button"
           disabled={left > 0}
           onClick={onRetry}
@@ -176,29 +212,35 @@ function Citation({
 function SummaryText({
   overview,
   text,
+  closed,
   onHiddenSource,
   ...sources
 }: SummaryProps & {
   overview: Extract<OverviewView, { state: "ready" }>;
   text: RefObject<HTMLParagraphElement | null>;
+  closed?: { count: number; lines: number };
   onHiddenSource: () => void;
 }) {
   const pageLocale = useLocale();
   return (
     <p
-      className="overview-text"
+      className={closed ? "overview-text short-text" : "overview-text"}
       ref={text}
-      onFocus={({ target, currentTarget }) => {
-        // A source link after the last shown line opens the summary.
-        const end = currentTarget.getBoundingClientRect().bottom;
-        if (target.getBoundingClientRect().top >= end) onHiddenSource();
+      style={closed && ({ "--lines": closed.lines } as CSSProperties)}
+      onFocus={({ target }) => {
+        // A source link after the last shown sentence opens the summary.
+        if (target.closest(".folded")) onHiddenSource();
       }}
     >
       {overview.sentences.map((sentence, index) => {
         const words = sentence.text.trimEnd();
         const start = citationStart(words);
         return (
-          <span key={index} lang={overview.locale}>
+          <span
+            key={index}
+            lang={overview.locale}
+            className={closed && index >= closed.count ? "folded" : undefined}
+          >
             {words.slice(0, start)}
             <span className="overview-citation-tail">
               {words.slice(start)}
@@ -236,7 +278,7 @@ function SummaryFooter({
       {canExpand && (
         <button
           type="button"
-          className="text-action"
+          className="pill"
           aria-controls={bodyId}
           aria-expanded={expanded}
           onClick={() => {
@@ -247,7 +289,7 @@ function SummaryFooter({
           <Caret />
         </button>
       )}
-      <AnswerFeedback asks={false} />
+      {(expanded || !canExpand) && <AnswerFeedback asks={false} />}
     </div>
   );
 }
@@ -293,8 +335,8 @@ export function OverviewPanel({
   const bodyId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const ready = overview.state === "ready";
-  const { summary, expanded, setExpanded, canExpand } =
-    useOverviewPreview(ready);
+  const { summary, expanded, setExpanded, canExpand, closed } =
+    useOverviewPreview(overview);
   const boxed = hasBox(overview.state, reserved);
 
   return (
@@ -322,7 +364,6 @@ export function OverviewPanel({
         <div
           id={bodyId}
           className="overview-preview"
-          data-expanded={expanded}
           data-loading={overview.state === "loading"}
         >
           {overview.state === "ready" ? (
@@ -330,6 +371,7 @@ export function OverviewPanel({
               {...sources}
               overview={overview}
               text={summary}
+              closed={closed}
               onHiddenSource={() => {
                 setExpanded(true);
               }}

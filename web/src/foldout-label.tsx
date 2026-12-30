@@ -12,7 +12,7 @@ export function Caret() {
 /** The control of a <details> that opens in place. */
 export function FoldoutLabel({ children }: { children: ReactNode }) {
   return (
-    <summary className="text-action">
+    <summary className="pill">
       {children}
       <Caret />
     </summary>

@@ -849,7 +849,8 @@ for (const relevant_count of [2, 0]) {
     const turns: unknown[] = [];
     await fixture(page, (route) => {
       turns.push(route.request().postDataJSON());
-      return reply(route, results({ relevant_count }));
+      const applied_conditions = { ...conditions, formats: null };
+      return reply(route, results({ relevant_count, applied_conditions }));
     });
     await page.goto("/?lang=en");
     await search(page);
@@ -873,7 +874,7 @@ for (const relevant_count of [2, 0]) {
     );
     await expect(page.locator(".result-card").first()).toBeFocused();
     await expect(page.locator(".result-card").first()).toBeInViewport();
-    await expect(bar.locator(".conditions")).toContainText("CSV");
+    await expect(bar.locator(".conditions")).toContainText("2020–2025");
     await expect(advance(page)).toHaveValue("Next question");
     expect(turns).toHaveLength(1);
   });
@@ -893,7 +894,7 @@ test("a click in the box as a filter closes gets the next key", async ({
   await expect(tools).toBeVisible();
   const filters = tools.locator(".filter-disclosure");
   if (await filters.isVisible()) await filters.click();
-  await tools.getByRole("button", { name: "Format", exact: true }).click();
+  await tools.getByRole("button", { name: "Edit filter: CSV" }).click();
   await tools.getByRole("checkbox", { name: "PDF" }).check();
   const sent = page.waitForRequest("**/api/turn");
   await tools.getByRole("button", { name: "Apply and search" }).click();

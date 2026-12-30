@@ -87,14 +87,16 @@ async function checkHeaderLinks(
       Math.abs(box.y + box.height / 2 - position.y - position.height / 2),
     ).toBeLessThanOrEqual(1);
     expect(box.height).toBe(44);
-    await expect(link).toHaveCSS("border-width", "0px");
-    await expect(link).toHaveCSS("text-decoration-line", "underline");
-    await expect(link).toHaveCSS("text-decoration-thickness", "1px");
+    await expect(link).toHaveCSS("border-width", "1px");
+    await expect(link).toHaveCSS("text-decoration-line", "none");
+    const background = await link.evaluate(
+      (node) => getComputedStyle(node).backgroundColor,
+    );
     await expect(link).toBeFocused();
     await expect(link).toHaveCSS("outline-style", "solid");
     await expect(link).toHaveCSS("outline-width", "2px");
     await link.hover();
-    await expect(link).toHaveCSS("text-decoration-thickness", "2px");
+    await expect(link).not.toHaveCSS("background-color", background);
     await page.keyboard.press("Tab");
   }
 }
@@ -124,7 +126,13 @@ for (const [device, viewport] of Object.entries(sizes)) {
         exact: true,
       });
       let searchPosition: { x: number; y: number } | undefined;
-      for (const path of ["/", "/help", "/privacy"]) {
+      // The help stands once: in the header of the search page, and in the
+      // footer of the others.
+      for (const [path, total] of [
+        ["/", 2],
+        ["/help", 3],
+        ["/privacy", 3],
+      ] as const) {
         await page.goto(`${path}?lang=${locale}`);
         if (path === "/") {
           await expect(trigger).toBeVisible();
@@ -138,10 +146,10 @@ for (const [device, viewport] of Object.entries(sizes)) {
           await capture("privacy-top");
         }
         const footer = page.getByRole("contentinfo");
-        await expect(footer.getByRole("link")).toHaveCount(3);
-        await expect(
-          footer.getByRole("link", { name: copy.help, exact: true }),
-        ).toHaveAttribute("href", `/help?lang=${locale}`);
+        const help = page.getByRole("link", { name: copy.help, exact: true });
+        await expect(help).toHaveCount(1);
+        await expect(help).toHaveAttribute("href", `/help?lang=${locale}`);
+        await expect(footer.getByRole("link")).toHaveCount(total);
         await expect(
           footer.getByRole("link", { name: copy.title, exact: true }),
         ).toHaveAttribute("href", `/privacy?lang=${locale}`);

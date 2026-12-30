@@ -30,7 +30,7 @@
   --md-typeset-a-color: #7ba6f5;
 }
 
-/* As on the site, underlined text can be clicked. */
+/* As on the site, underlined text is a link. */
 .md-typeset a:not(.headerlink) {
   text-decoration: underline 1px;
   text-underline-offset: 0.18em;

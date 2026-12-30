@@ -22,6 +22,7 @@
 @import "./styles/copy-text.css";
 @import "./styles/search-feedback.css";
 @import "./styles/result-files.css";
+@import "./styles/short-text.css";
 @import "./styles/result-notices.css";
 
 /* Overview controls refine the shared feedback styles. */

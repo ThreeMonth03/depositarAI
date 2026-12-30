@@ -56,14 +56,14 @@ function fullCard(): Card {
       },
     ],
     presentation: {
-      filename_years: [2023, 2024],
+      filename_years: [2024, 2026],
       process_step: "Hourly means of the raw readings.",
       missing_links: ["old-levels.csv"],
     },
   };
 }
 
-/** A line under a text says that it can be pressed. The title needs none. */
+/** Only a link has a line under it, and the title only below a pointer. */
 async function expectUnderlines(card: Locator) {
   await card.page().mouse.move(0, 0);
   const title = card.locator(".card-title a");
@@ -73,8 +73,8 @@ async function expectUnderlines(card: Locator) {
     await expect(action).toHaveCSS("text-decoration-line", "underline");
     await expect(action).toHaveCSS("text-decoration-thickness", "1px");
   }
-  await actions.last().hover();
-  await expect(actions.last()).toHaveCSS("text-decoration-thickness", "2px");
+  await actions.first().hover();
+  await expect(actions.first()).toHaveCSS("text-decoration-thickness", "2px");
   await title.hover();
   await expect(title).toHaveCSS("text-decoration-line", "underline");
   await expect(title).toHaveCSS("text-decoration-thickness", "1px");
@@ -114,10 +114,7 @@ const texts = {
       "詳細資料",
       "在地圖上看",
       "levels.csv",
-      "看全部 2 欄",
-      "怎麼讀取這個檔案",
       "stations.pdf",
-      "檔案摘錄",
       "加入比較",
       "下載引用",
       "完整度說明",
@@ -140,10 +137,7 @@ const texts = {
       "Details",
       "Show on a map",
       "levels.csv",
-      "Show all columns (2)",
-      "How to read this file",
       "stations.pdf",
-      "File excerpt",
       "Add to comparison",
       "Download citation",
       "Description check",
@@ -191,13 +185,18 @@ for (const language of ["zh-TW", "en"] as const)
       expect(stops).toHaveLength(text.controls.length);
       for (const [index, name] of text.controls.entries())
         expect(stops[index]).toContain(name);
-      // Everything but the title has the look of a small action.
-      const others = card
-        .locator("a, button, summary")
-        .filter({ visible: true });
-      await expect(others.and(page.locator(":not(.text-action)"))).toHaveCount(
-        1,
+      // A link in the text has a line. All others are buttons in a row.
+      const others = card.locator("a").filter({ visible: true });
+      await expect(others.and(page.locator(".text-action"))).toHaveCount(2);
+      await expect(others.and(page.locator(".pill"))).toHaveCount(1);
+      await expect(card.locator(":is(button, summary):not(.pill)")).toHaveCount(
+        0,
       );
+      const actions = card.locator(".card-actions > :is(a, button)");
+      const tops = await actions.evaluateAll((nodes) =>
+        nodes.map((node) => node.getBoundingClientRect().top),
+      );
+      if (width === 1280) expect(new Set(tops).size).toBe(1);
       await expectUnderlines(card);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
@@ -211,6 +210,32 @@ for (const language of ["zh-TW", "en"] as const)
       await expect(toggle).toBeFocused();
       expect((await toggle.boundingBox())!.y).toBeCloseTo(y, 0);
     });
+
+test("a file shows its format only if its name does not", async ({ page }) => {
+  const names = [
+    ["levels.csv", "CSV"],
+    ["Stations", "PDF"],
+    ["borders.zip", "SHP"],
+  ];
+  await show(page, "en", [
+    {
+      url: address,
+      matched_resources: names.map(([name, format], index) => ({
+        name,
+        format,
+        url: `${address}/resource/${String(index)}`,
+      })),
+    },
+    {},
+  ]);
+  const card = page.locator(".result-card").first();
+  await openDetails(card);
+  await expect(card.locator(".resource-name")).toHaveText([
+    /^levels\.csv\s↗$/,
+    /^Stations\s↗PDF$/,
+    /^borders\.zip\s↗SHP$/,
+  ]);
+});
 
 test("a card without other facts opens in the same way", async ({ page }) => {
   const card = {

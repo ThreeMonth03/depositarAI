@@ -58,7 +58,7 @@ export function UndoChange({
   return (
     <RestoreButton
       {...action}
-      className="text-action restore-search undo-change"
+      className="pill restore-search undo-change"
       aria-label={m.undoChangeLabel(change)}
     >
       {m.undoChange}
@@ -87,7 +87,7 @@ export function RestoreSearch(action: RestoreAction) {
     <RestoreButton
       {...action}
       ref={trigger}
-      className="text-action restore-search"
+      className="pill restore-search"
       aria-label={m.restoreSearchLabel(
         source.searchVersion,
         describeSearch(state),
@@ -108,7 +108,7 @@ export function ViewResults({
   return (
     <button
       type="button"
-      className="text-action jump-link"
+      className="pill jump-link"
       onClick={(event) => {
         const target = event.currentTarget
           .closest(".transcript")

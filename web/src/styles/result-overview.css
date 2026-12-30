@@ -2,7 +2,8 @@
   --overview-lines: 3;
   --reserved-lines: 3;
   --overview-header: var(--space-8);
-  --overview-footer: var(--space-8);
+  /* A button of one line, with its edges and the gap above. */
+  --overview-footer: calc(1lh + var(--space-4) + 2px);
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-md);
   background: var(--tint);
@@ -23,7 +24,7 @@
     --overview-lines: 5;
     /* The warning has a line of its own, and the buttons fit a finger. */
     --overview-header: calc(2 * var(--space-8) - var(--space-1));
-    --overview-footer: calc(var(--target) + var(--space-1));
+    --overview-footer: calc(var(--target) + var(--space-2));
   }
 
   .overview-note {
@@ -75,21 +76,20 @@
   overflow-wrap: anywhere;
 }
 
-/* A closed summary ends after a whole line. */
-.overview-preview[data-expanded="false"] .overview-text {
-  display: -webkit-box;
-  overflow: clip;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--overview-lines);
+/* These sentences don't fit. They keep their place, so that the page can
+   measure them again. A screen reader still reads them. */
+.overview-text > .folded {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .overview-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 var(--space-5);
+  gap: var(--space-2);
   min-block-size: var(--overview-footer);
-  padding-block-start: var(--space-1);
+  padding-block-start: var(--space-2);
 }
 
 .overview-citation-tail {

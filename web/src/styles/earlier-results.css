@@ -13,15 +13,16 @@
   background: var(--subtle);
 }
 
-/* Both stand on one line, so that a new reply moves the page less. */
+/* Both stand on one line, so that a new reply moves the page less. Where the
+   line is too short, the second one goes below, and its words stay together. */
 .message > .restore-search {
   float: inline-end;
+  margin-block-end: var(--space-2);
   margin-inline-start: var(--space-3);
 }
 
-/* Beside the button, not under it, so that a tap anywhere opens the list. */
-.message > .restore-search + .previous-results > summary {
-  display: flow-root;
+.previous-results > summary {
+  width: max-content;
 }
 
 .previous-results > .results {

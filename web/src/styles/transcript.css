@@ -29,7 +29,7 @@
 
 .question-line {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-4);
 }
 
@@ -37,15 +37,11 @@
   min-width: 0;
 }
 
+/* The bubble stays as high as its text. */
 .question-line > button {
   flex: none;
-}
-
-@media (max-width: 40rem), (pointer: coarse) {
-  .question-line > button {
-    /* A finger needs 44 px, but the bubble stays as high as its text. */
-    margin-block: calc((1lh - var(--target)) / 2);
-  }
+  margin-block: calc((1lh - var(--target)) / 2);
+  margin-inline-end: calc(-1 * var(--space-2));
 }
 
 .turn-heading {

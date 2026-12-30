@@ -27,6 +27,8 @@ export const map = {
   applyCoordinates: "預覽座標",
   chooseCounty: "選擇縣市",
   chooseOption: "請選擇",
+  chooseArea: "請選一個地區。",
+  chooseOtherArea: "請選新的地區，或清除地區。",
   mapSelected: (area: string) => `已選取範圍：${area}。`,
   mapInvalidArea: (max: number) =>
     `請輸入有效範圍，每邊最長 ${String(max)}°，且範圍不可跨越換日線。`,

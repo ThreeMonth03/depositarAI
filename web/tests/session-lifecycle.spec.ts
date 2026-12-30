@@ -187,6 +187,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
     const hold = new Promise<void>((resolve) => {
       release = resolve;
     });
+    const answered = Promise.withResolvers<void>();
     const calls: string[] = [];
     let sessions = 0;
     const turns: {
@@ -222,19 +223,23 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       });
       if (turns.length === 2) {
         await hold;
-        if (outcome !== "success")
-          return route.fulfill({
-            status: outcome === "unavailable" ? 503 : 401,
-            json: {
-              error: {
-                code:
-                  outcome === "unavailable"
-                    ? "unavailable"
-                    : "authentication_required",
-              },
-            },
-          });
-        return route.fulfill({ json: reply(2, "2026-10-18") });
+        return route
+          .fulfill(
+            outcome === "success"
+              ? { json: reply(2, "2026-10-18") }
+              : {
+                  status: outcome === "unavailable" ? 503 : 401,
+                  json: {
+                    error: {
+                      code:
+                        outcome === "unavailable"
+                          ? "unavailable"
+                          : "authentication_required",
+                    },
+                  },
+                },
+          )
+          .finally(answered.resolve);
       }
       return route.fulfill({
         json: reply(1, sessions === 1 ? "2026-10-16" : "2026-10-17"),
@@ -274,13 +279,12 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       );
       await expect(page.locator(".result-card")).toHaveCount(0);
       const input = page.getByRole("textbox", { name: "搜尋或追問" });
-      await expect(input).toBeDisabled();
       await expect(page.locator(".search-progress")).toHaveCount(0);
       expect(
         await page.evaluate(() => sessionStorage.getItem("depositar.search")),
       ).toBeNull();
 
-      release();
+      // The old answer is still on its way, and the box is open.
       await expect(input).toBeEnabled();
       await expect(input).toHaveValue("只要 CSV");
       await expect(page.locator("button.reset")).toHaveCount(0);
@@ -304,9 +308,17 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       ]);
 
       await submit(page, "氣候");
-      await expect(activeAlert(page)).toHaveCount(0);
-      await expect(page.locator(".message")).toHaveCount(2);
-      await expect(page.locator(".result-card")).toHaveCount(1);
+      const expectNewSearch = async () => {
+        await expect(activeAlert(page)).toHaveCount(0);
+        await expect(page.locator(".message")).toHaveCount(2);
+        await expect(page.locator(".message").first()).toContainText("氣候");
+        await expect(page.locator(".result-card")).toHaveCount(1);
+        await expect(input).toHaveValue("");
+      };
+      await expectNewSearch();
+      release();
+      await answered.promise;
+      await expectNewSearch();
       await helpLink.click();
       await expect(today).toHaveText("2026 年 10 月 17 日");
       await back.click();

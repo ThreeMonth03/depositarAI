@@ -99,7 +99,7 @@
   word-break: keep-all;
 }
 
-.result-card > .text-action[href] {
+.result-card > .text-action {
   display: block;
   width: fit-content;
   align-content: center;
@@ -132,7 +132,6 @@
 }
 
 .card-toggle {
-  display: block;
   margin-block-start: var(--space-3);
 }
 
@@ -177,7 +176,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-1) var(--space-5);
+  gap: var(--space-2);
   margin-block-start: var(--space-4);
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--line);

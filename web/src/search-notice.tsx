@@ -119,7 +119,7 @@ function NoticeActions(
                 labelByHand={m.copyQuestionByHand}
               />
             )}
-            <OutsideLink className="text-action" href={getSiteAddress()}>
+            <OutsideLink className="pill" href={getSiteAddress()}>
               {m.openSourceCatalog}
             </OutsideLink>
           </>

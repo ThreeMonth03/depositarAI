@@ -80,7 +80,7 @@ function ResultNavigation({ view }: { view: ResultView }) {
   return (
     <>
       {view.summaryLink && (
-        <a className="text-action jump-link" href={view.summaryLink}>
+        <a className="pill jump-link" href={view.summaryLink}>
           {m.goToOverview}
         </a>
       )}
@@ -206,7 +206,7 @@ function EditQuestion({
   return (
     <button
       type="button"
-      className="text-action"
+      className="pill"
       aria-label={m.editThisQuestion}
       disabled={disabled}
       onClick={() => {

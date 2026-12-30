@@ -19,7 +19,7 @@ export function BusyNotice({ stop }: { stop: () => void }) {
   return (
     <>
       {m.progressBusy}{" "}
-      <button type="button" className="text-action" onClick={stop}>
+      <button type="button" className="pill" onClick={stop}>
         {m.progressStop}
       </button>
     </>
@@ -73,12 +73,7 @@ export function SearchProgress({
         <span className="elapsed" role="timer" aria-live="off">
           {messages.progressElapsed(seconds)}
         </span>
-        <button
-          ref={stop}
-          type="button"
-          className="text-action"
-          onClick={onStop}
-        >
+        <button ref={stop} type="button" className="pill" onClick={onStop}>
           {messages.progressStop}
         </button>
       </div>

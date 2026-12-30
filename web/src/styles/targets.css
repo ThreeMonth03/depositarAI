@@ -24,6 +24,7 @@
   }
 
   .trace-close,
+  .condition-control button,
   .condition-control .condition-remove {
     min-width: var(--target);
   }

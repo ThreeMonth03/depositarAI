@@ -25,6 +25,8 @@ export const map: typeof chinese = {
   pickPlace: (name) => `Which place do you mean by “${name}”?`,
   chooseCounty: "Choose a city or county",
   chooseOption: "Select one",
+  chooseArea: "Choose an area.",
+  chooseOtherArea: "Choose a new area, or clear it.",
   mapSelected: (area) => `Area selected: ${area}.`,
   mapInvalidArea: (max) =>
     `Each side must be ${String(max)}° or less. The area can’t cross the antimeridian.`,

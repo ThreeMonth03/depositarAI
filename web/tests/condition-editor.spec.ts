@@ -835,7 +835,8 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
 
   const csv = byName(page, "修改條件：CSV");
   await pressEnter(csv);
-  await expect(toolbar(page).getByLabel("符合方式")).toBeFocused();
+  await expect(toolbar(page).getByLabel("格式條件")).toBeFocused();
+  await expect(toolbar(page).getByLabel("符合方式")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(csv).toBeFocused();
   await csv.press("Enter");
@@ -847,7 +848,7 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
     .check();
   expectFormats(await apply(page), ["JSON"], []);
 
-  await byName(page, "格式").click();
+  await byName(page, "修改條件：JSON").click();
   await toolbar(page)
     .getByRole("combobox", { name: /^格式條件/ })
     .selectOption("exclude");
@@ -1000,12 +1001,10 @@ test("the toolbar combines flat format groups with one ordered time interval", a
     applied.getByRole("button", { name: "修改條件：2024 年" }),
   ).toBeVisible();
   await expect(byName(page, "修改條件：CSV 或 JSON")).toBeVisible();
-  await byName(page, "時間").click();
-  await expect(toolbar(page).getByRole("form")).toHaveAccessibleName(
-    "修改時間條件",
-  );
+  await byName(page, "修改條件：2024 年").click();
+  await expect(toolbar(page).getByRole("form")).toHaveAccessibleName("時間");
   await expect(toolbar(page).getByLabel("起始年份")).toHaveValue("2024");
-  await byName(page, "格式").click();
+  await byName(page, "修改條件：CSV 或 JSON").click();
   await expect(toolbar(page).getByLabel("起始年份")).toHaveCount(0);
   await toolbar(page)
     .getByRole("combobox", { name: /^格式條件/ })
@@ -1041,7 +1040,7 @@ test("an excluded year is named beside the searched range", async ({
   for (const name of ["CSV", "JSON"])
     await toolbar(page).getByRole("checkbox", { name, exact: true }).check();
   await apply(page);
-  await byName(page, "格式").click();
+  await byName(page, "修改條件：CSV 或 JSON").click();
   await toolbar(page)
     .getByRole("combobox", { name: /^格式條件/ })
     .selectOption("exclude");
@@ -1224,7 +1223,9 @@ test("a format can already be added from the site's list", async ({ page }) => {
     .check();
   const first = await apply(page);
   expect(first.result.search?.cards).toHaveLength(3);
-  await byName(page, "格式").click();
+  // The label of the format stands in place of the button.
+  await expect(byName(page, "格式")).toHaveCount(0);
+  await byName(page, "修改條件：TIFF").click();
   await toolbar(page)
     .getByRole("checkbox", { name: "CSV", exact: true })
     .check();
@@ -1571,9 +1572,7 @@ for (const [device, viewport] of Object.entries({
         ["language", "語言"],
       ]) {
         await byName(page, name).click();
-        const editor = toolbar(page).getByRole("form", {
-          name: `新增${name}條件`,
-        });
+        const editor = toolbar(page).getByRole("form", { name });
         await expect(editor).toBeVisible();
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),

@@ -71,57 +71,17 @@ figure.resource-context,
   max-width: 100%;
 }
 
-.resource-columns {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1);
-  /* The first name starts below the text above. */
-  margin: var(--space-1) 0 0 calc(-1 * var(--space-1));
-  padding: var(--space-1);
-  max-height: 12rem;
-  overflow: auto;
-}
-
-.resource-columns code {
-  padding-inline: var(--space-1);
-  border-radius: var(--radius-sm);
-  background: var(--subtle);
-  font: inherit;
-  white-space: pre-wrap;
-}
-
-.resource-columns mark {
-  border-radius: var(--radius-sm);
-}
-
-.resource-columns mark code {
-  background: transparent;
-}
-
-.csv-example {
-  margin-block: var(--space-2);
-}
-
-.csv-example button {
-  margin-inline-end: var(--space-3);
-}
-
-.csv-example pre {
-  padding: var(--space-2);
-  overflow: auto;
-  background: var(--subtle);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .resource-context p {
   margin: var(--space-1) 0 0;
   white-space: pre-wrap;
 }
 
-.card-details summary {
-  margin-block-start: var(--space-1);
+:is(.card-details summary, .resource-context > .pill) {
+  margin-block-start: var(--space-2);
+}
+
+.card-details [open] > summary {
+  margin-block-end: var(--space-2);
 }
 
 .matching-columns {

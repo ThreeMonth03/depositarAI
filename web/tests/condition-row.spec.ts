@@ -221,31 +221,70 @@ test("search and a set filter stay visible in forced colors", async ({
   await expect(remove).toHaveCSS("outline-width", "2px");
 });
 
-test("a condition that is set keeps its button", async ({ page }) => {
+test("a condition that is set stands once, and its label changes it", async ({
+  page,
+}) => {
   await firstSearch(page, "樣本觀測");
-  await openList(page, "語言");
-  await toolbar(page).getByRole("checkbox", { name: "英文 3 筆" }).check();
+  const publisher = "測試氣候中心";
+  await openList(page, "發布者");
+  await toolbar(page)
+    .getByRole("checkbox", { name: publisher + " 2 筆" })
+    .check();
   await apply(page);
-  if ((await more(page).getAttribute("aria-expanded")) === "true")
-    await more(page).click();
-  await expectButtons(
-    page,
-    [...always, "更多", "語言"],
-    ["發布者", "資料類型"],
-  );
-
+  const rest = ["資料類型", "語言"];
+  const label = byName(page, "修改條件：發布者 " + publisher);
+  await expect(label).toBeVisible();
+  await expect(more(page)).toHaveAttribute("aria-expanded", "false");
+  await expectButtons(page, [...always, "更多"], others);
   await more(page).click();
-  await byName(page, "語言").click();
-  const mode = toolbar(page).getByRole("combobox", { name: "語言條件" });
-  await mode.selectOption("exclude");
+  await expectButtons(page, [...always, "更多", ...rest], ["發布者"]);
   await more(page).click();
-  await expect(mode).toBeVisible();
-  await expect(mode).toHaveValue("exclude");
-  await mode.press("Escape");
 
-  // Its button goes when the condition goes, and the keyboard goes on.
-  const chip = byName(page, "移除條件：語言 英文");
-  await turn(page, () => chip.press("Enter"));
+  // The label is the first stop of the keyboard, and the cross the next one.
+  await label.focus();
+  await page.keyboard.press("Tab");
+  await expect(byName(page, "移除條件：發布者 " + publisher)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(label).toHaveAttribute("aria-expanded", "true");
+  const list = toolbar(page).getByRole("form");
+  await expect(list).toHaveAccessibleName("發布者");
+  const own = list.getByRole("checkbox", { name: publisher });
+  await expect(own).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(label).toBeFocused();
+
+  // The same panel also takes what the search leaves out.
+  await label.press("Enter");
+  const side = list.getByRole("combobox", { name: "發布者條件" });
+  await side.selectOption("exclude");
+  await expect(own).toHaveCount(0);
+  await side.selectOption("include");
+  await expect(own).toBeChecked();
+  await side.selectOption("exclude");
+  const other = list.getByRole("checkbox", { name: "觀測研究室" });
+  await other.check();
+  const both = await apply(page);
+  expect(both.result.state.publisher).toMatchObject({
+    include: [publisher],
+    exclude: ["觀測研究室"],
+  });
+  const labels = toolbar(page).getByRole("button", { name: /^修改條件/ });
+  await expect(labels).toHaveCount(2);
+  await expect(byName(page, "發布者")).toHaveCount(0);
+
+  // Each label opens the side that it names.
+  await labels.last().click();
+  await expect(side).toHaveValue("exclude");
+  await expect(other).toBeChecked();
+  await page.keyboard.press("Escape");
+
+  // The button comes back with the last label, and the keyboard goes on.
+  for (const left of [1, 0]) {
+    const cross = toolbar(page).getByRole("button", { name: /^移除條件/ });
+    await turn(page, () => cross.first().press("Enter"));
+    await expect(labels).toHaveCount(left);
+  }
   await expectButtons(page, [...always, "更多"], others);
   await expect(
     page.getByRole("heading", { name: "搜尋結果" }).last(),
@@ -370,19 +409,28 @@ for (const language of ["zh-TW", "en"] as const)
             phone ? 44 : 28,
           );
 
-        // The button of a condition that is set stays, also without "More".
+        // The label of a condition that is set takes the place of its button.
         await other.click();
         await row.getByRole("checkbox").first().check();
         const submit = row.locator(".primary-action");
         await expect(submit).toBeEnabled();
         await turn(page, () => submit.press("Enter"));
         await expect(row.locator(".condition-control")).toHaveCount(1);
+        const set = row.locator(".condition-control button");
+        await expect(set).toHaveCount(2);
+        await expect(set.first()).toHaveAccessibleName(
+          /^(修改條件|Edit filter)/,
+        );
+        for (const target of await set.all()) {
+          const { width: across, height } = (await target.boundingBox())!;
+          expect(Math.min(across, height)).toBeGreaterThanOrEqual(
+            phone ? 44 : 24,
+          );
+        }
         const toggle = row.getByRole("button", { name, exact: !phone });
-        if ((await toggle.getAttribute("aria-expanded")) === "true")
+        if ((await toggle.getAttribute("aria-expanded")) === "false")
           await toggle.click();
-        await expect(other).toHaveCount(phone ? 0 : 1);
-        await expect(
-          row.getByRole("button", { name: /^(修改條件|Edit filter)/ }),
-        ).toHaveCount(1);
+        await expect(other).toHaveCount(0);
+        await toggle.click();
         await capture("set");
       });

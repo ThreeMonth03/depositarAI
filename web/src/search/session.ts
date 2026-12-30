@@ -261,9 +261,7 @@ export function useSearchSession(
   function stopWaiting() {
     const pending = work.current();
     if (!pending) return;
-    const active = work.owns(pending);
     work.cancel();
-    if (!active) return;
     if (pending.kind === "resume") {
       stopRecovery();
       return;
@@ -433,16 +431,22 @@ export function useSearchSession(
 
   function expireSession() {
     const held = notice?.retry?.afterExpiry;
-    work.expire();
+    // An answer that is still on its way has lost its search.
+    work.cancel();
     clearSession();
     if (held) {
       const { message, tone, retry } = notice;
       const until = retry?.until ?? null;
       setNotice({ message, tone, retry: { query: held, until } });
-    } else if (box.isFilled())
-      setNotice({ message: (m) => m.previousSearchExpired, tone: "info" });
-    else
-      setNotice({ tone: "error", message: (m) => m.sessionExpired, reset: {} });
+      return;
+    }
+    // The page is empty again, so the box takes the next question at once.
+    const kept = box.isFilled();
+    setNotice({
+      tone: "info",
+      message: (m) =>
+        kept ? m.previousSearchExpired : m.previousSearchExpiredEmpty,
+    });
   }
 
   const deadline = useDeadlineCheck(history, !!reload, {

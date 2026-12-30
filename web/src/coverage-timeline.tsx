@@ -2,6 +2,7 @@ import type { Card } from "./api/endpoints";
 import { datasetName } from "./card-facts";
 import { coverageAxis } from "./coverage-axis";
 import { useMessages } from "./locale";
+import { followHere } from "./plain-click";
 import { cardAnchor, textLanguage } from "./result-cards";
 import { coverageLabel } from "./result-conditions";
 
@@ -23,19 +24,20 @@ export function CoverageTimeline({
     const card = cards[index];
     const rank = index + 1;
     const title = datasetName(card.title, m);
+    const target = cardAnchor(anchor, rank);
     const period = card.temporal_coverage;
     return (
       <div className="coverage-row" key={rank}>
-        <button
-          type="button"
+        <a
           className="text-action"
+          href={`#${target}`}
           lang={textLanguage(card, title)}
-          onClick={() => {
-            reveal(cardAnchor(anchor, rank));
+          onClick={(event) => {
+            if (followHere(event)) reveal(target);
           }}
         >
           {rank}. {title}
-        </button>
+        </a>
         <span>{coverageLabel(period) ?? m.timeGaps[period.status]}</span>
         {mark && (
           <span className="coverage-track" aria-hidden="true">

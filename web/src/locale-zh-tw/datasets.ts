@@ -1,6 +1,7 @@
 export const datasets = {
   csvExcerpt: "CSV 欄位（節錄）",
-  fileExcerpt: "檔案摘錄",
+  fileExcerpt: "摘錄",
+  wholeExcerpt: "看完整摘錄",
   sourceField: {
     title: "來源：標題",
     description: "來源：描述",
@@ -18,53 +19,25 @@ export const datasets = {
   namesShown: (n: number, partial?: boolean) =>
     `${partial ? "只" : ""}顯示 ${String(n)} 個欄名`,
   showColumns: (shown: number, total?: number) =>
-    total === undefined
-      ? `看 ${String(shown)} 個欄名`
-      : shown === total
-        ? `看全部 ${String(total)} 欄`
-        : `看其中 ${String(shown)} 欄（共 ${String(total)} 欄）`,
-  readCsv: "怎麼讀取這個檔案",
-  csvSeparators: { ",": "逗號", ";": "分號", "\t": "定位字元" },
-  csvSettings: (file: {
-    separator: string | null;
-    line: number;
-    heading: string;
-    position?: number;
-    big5: boolean;
-    tentative: boolean;
-  }) => {
-    const { separator, line, heading, position, big5, tentative } = file;
-    const settings = [
-      big5 && "使用 Big5 編碼",
-      separator && `以${separator}分隔`,
-    ].filter(Boolean);
-    const maybe = tentative ? "可能" : "";
-    const use = settings.length
-      ? `匯入時${tentative ? "可以試著" : "請"}${settings.join("，並")}。`
-      : "";
-    return (
-      `欄位名稱${maybe}在檔案的第 ${String(line)} 行，` +
-      (position
-        ? `「${heading}」${maybe}是第 ${String(position)} 欄。`
-        : `其中一欄是「${heading}」。`) +
-      `${use}開頭是零的代碼請匯入為文字。` +
-      (tentative ? "" : "下方程式讀取的檔名是 data.csv。")
-    );
-  },
-  csvRows: (count: string) => `前 ${count} 列，欄數正確：`,
-  csvHeadingCheck: "欄名和卡片不同（卡片、檔案）：",
-  csvReadError: "無法這樣讀取檔案，請確認是目錄中的那個檔案。",
-  csvWidthError: "檔案的欄位數量和目錄記錄的不同。",
-  csvShortError: "檔案的資料少於兩列。",
-  copyCode: (language: string) => `複製 ${language} 程式碼`,
-  codeCopied: "已複製",
-  copyCodeByHand: "無法自動複製，請選取程式碼後自行複製。",
-  csvExcerptLabel: "CSV 欄位節錄",
+    shown === total
+      ? `看全部 ${String(total)} 欄`
+      : `看 ${String(shown)} 個欄名`,
+  unusualCsv: (big5: boolean, separator: string | null, line: number) =>
+    [
+      big5 && "Big5 編碼",
+      separator === ";" && "以分號分隔",
+      separator === "\t" && "以定位字元分隔",
+      line > 1 && `欄名在第 ${String(line)} 列`,
+    ]
+      .filter(Boolean)
+      .join("，"),
+  copied: "已複製",
   matchingColumn: "符合的欄位：",
-  matchingColumns: (names: string[]) => `符合的欄位：${names.join("、")}`,
   fittingFile: "符合的檔案：",
   fittingColumns: (names: string[]) => `，欄位：${names.join("、")}`,
-  columnNames: "欄位名稱：",
+  /** With the number of columns, if some of their names are missing. */
+  columnNames: (total?: number) =>
+    total ? `欄位名稱（共 ${String(total)} 欄）：` : "欄位名稱：",
   noLicence: "沒有標示授權",
   publisherPage: "發布者的頁面",
   publisherPageOf: (name: string) => `發布者的頁面：${name}`,
@@ -117,7 +90,7 @@ export const datasets = {
   withNote: (text: string, note: string) => `${text}（${note}）`,
   yearsInNames: "檔名年份",
   namesMention: (years: string) => `檔名提到 ${years} 年`,
-  inferredLanguage: (label: string) => `${label}（推測）`,
+  inferred: (text: string) => `${text}（推測）`,
   duplicates: (count: number) => `另有 ${String(count)} 筆相同資料`,
   openFileSource: "查看檔案來源",
   viewDataset: "查看資料集",
@@ -129,7 +102,7 @@ export const datasets = {
   },
   formatReason: {
     archive: (format: string, declared: string) =>
-      `${format} 壓縮檔，目錄標示 ${declared}`,
+      (format && `${format} 壓縮檔，`) + `目錄標示 ${declared}`,
     conflict: (format: string, declared: string) =>
       `資料集目錄標示 ${declared}，從連結的副檔名看來是 ${format}`,
     read: (format: string) => `已讀出 ${format} 內容`,

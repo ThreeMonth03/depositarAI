@@ -32,10 +32,23 @@ export function fileTitle(name: string, url: string | undefined, m: Messages) {
   return fileName(label, m);
 }
 
+/** The format of a file, unless its name already ends in it. */
+export function addedFormat(name: string, format: string) {
+  const text = name.trim().toLowerCase();
+  if (!text.endsWith(format.toLowerCase())) return format;
+  // "methods" doesn't end in ODS.
+  const before = text.slice(0, text.length - format.length);
+  return /[a-z0-9]$/.test(before) ? format : "";
+}
+
+/** Why a file has the chosen format although the catalog differs. */
 export function formatMatch(card: Card, m: Messages) {
   const match = card.format_match;
   if (!match) return undefined;
-  const { name, reason, format, declared } = match;
+  const { name, reason, declared } = match;
+  const format =
+    reason === "conflict" ? match.format : addedFormat(name, match.format);
+  if (reason === "read" && !format) return undefined;
   return {
     name: fileName(name, m),
     text: m.formatReason[reason](format, declared ?? ""),
@@ -67,10 +80,19 @@ export function cardPreviews(card: Card) {
   return cardFiles(card).filter((file) => "resource_id" in file);
 }
 
+/** The years in the names of the files, unless the period has all of them. */
+export function otherYears({ presentation, temporal_coverage }: Card) {
+  const years = presentation?.filename_years ?? [];
+  const { status, start, end } = temporal_coverage;
+  if (status !== "complete" || !start || !end) return years;
+  const [first, last] = [start, end].map((day) => Number(day.slice(0, 4)));
+  return years.every((year) => first <= year && year <= last) ? [] : years;
+}
+
 export function cardPeriod(card: Card, m: Messages) {
   const coverage = coverageLabel(card.temporal_coverage);
-  const years = card.presentation?.filename_years;
-  if (!years?.length) return { coverage };
+  const years = otherYears(card);
+  if (!years.length) return { coverage };
   const names = years.join(m.listSeparator);
   return coverage
     ? { coverage: coverage + " · " + m.namesMention(names) }
@@ -127,7 +149,7 @@ export function datasetLanguage(card: Card, m: Messages) {
   if (card.language?.length)
     return card.language.map(languageLabel).join(m.listSeparator);
   if (card.inferred_language)
-    return m.inferredLanguage(languageLabel(card.inferred_language));
+    return m.inferred(languageLabel(card.inferred_language));
   return undefined;
 }
 

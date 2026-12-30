@@ -38,14 +38,10 @@ export function CopyText({
   const { outcome, value, copy } = useCopy();
   return (
     <div className="copy-text">
-      <button
-        type="button"
-        className="text-action"
-        onClick={() => void copy(text)}
-      >
+      <button type="button" className="pill" onClick={() => void copy(text)}>
         {label}
       </button>
-      <span aria-live="polite">{outcome === "copied" && m.codeCopied}</span>
+      <span aria-live="polite">{outcome === "copied" && m.copied}</span>
       {outcome === "refused" && (
         <CopyByHand value={value} label={labelByHand} rows={5} />
       )}

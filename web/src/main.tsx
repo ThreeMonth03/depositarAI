@@ -7,7 +7,7 @@ import { useMessages } from "./locale";
 import { useSearchSession } from "./search/session";
 import { selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
-import { useSearchFocus } from "./search-focus";
+import { KeepFocus, useSearchFocus } from "./search-focus";
 import {
   followMovedChapter,
   SearchHelp,
@@ -108,17 +108,18 @@ function SearchApp() {
     const siteNotice = accessInfo?.site_notice;
     return (
       <>
-        <a
-          className="skip-search"
-          href="#search-input"
-          hidden={search.disabled && !drafting}
-          onClick={(event) => {
-            event.preventDefault();
-            composer.current?.focus();
-          }}
-        >
-          {m.skipSearch}
-        </a>
+        {(!search.disabled || drafting) && (
+          <a
+            className="pill skip-search"
+            href="#search-input"
+            onClick={(event) => {
+              event.preventDefault();
+              composer.current?.focus();
+            }}
+          >
+            {m.skipSearch}
+          </a>
+        )}
         <SiteHeader
           hasBrand={hasConversation}
           mainAction={showReset && resetButton()}
@@ -139,7 +140,7 @@ function SearchApp() {
             />
           )}
           <a
-            className="text-action help-link"
+            className="pill help-link"
             href={siteHref(helpPath)}
             ref={helpLink}
             onClick={openHelp}
@@ -220,7 +221,7 @@ function SearchApp() {
   }
 
   return (
-    <>
+    <KeepFocus epoch={epoch} composer={composer}>
       <div
         className={`app-shell ${hasConversation ? "has-conversation" : "home"}`}
         hidden={showHelp}
@@ -251,7 +252,7 @@ function SearchApp() {
             </div>
           </div>
         </main>
-        <SiteFooter openHelp={openHelp} hasSearch={hasConversation} />
+        <SiteFooter hasSearch={hasConversation} hasHelp={false} />
       </div>
       {showHelp && (
         <SearchHelp
@@ -261,7 +262,7 @@ function SearchApp() {
           returnToSearch={returnToSearch}
         />
       )}
-    </>
+    </KeepFocus>
   );
 }
 

@@ -113,7 +113,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   overviewLoading: "Summarizing relevant datasets…",
   overviewWarning: "Can be wrong. Check the original data.",
   overviewNote: "Written by AI. It may be wrong. Check the sources.",
-  overviewExpand: "Show full summary",
+  overviewExpand: "Full summary",
   overviewCollapse: "Show less",
   overviewRequest: "Generate AI summary",
   whereToLook: "Where to look",
@@ -266,6 +266,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   stoppedUnsent: "Stopped waiting.",
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
+  previousSearchExpiredEmpty:
+    "Your previous search expired. You can type a new question.",
   sessionExpired: "This search expired. Start a new search.",
   turnUnavailable: "Your search started but didn’t finish.",
   turnNotAdmitted: "The site didn’t get your question. You can send it again.",

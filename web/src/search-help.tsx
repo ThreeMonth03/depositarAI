@@ -27,7 +27,6 @@ export function followMovedChapter() {
 }
 
 type SearchPosition = {
-  footer: boolean;
   scroll: number;
   card?: ReturnType<typeof visibleCard>;
 };
@@ -95,21 +94,13 @@ export function useHelpNavigation() {
 
   useLayoutEffect(() => {
     document.title = showHelp ? `${m.help} | ${m.siteTitle}` : m.siteTitle;
-    if (previousView.current && !showHelp) {
-      const footer = searchPosition()?.footer
-        ? document.querySelector<HTMLAnchorElement>(
-            ".site-footer a[href^='/help']",
-          )
-        : null;
-      focusLink(footer ?? helpLink.current);
-    }
+    if (previousView.current && !showHelp) focusLink(helpLink.current);
     previousView.current = showHelp;
   }, [showHelp, focusLink, m.help, m.siteTitle]);
 
   function openHelp(event: MouseEvent<HTMLAnchorElement>) {
     if (!followHere(event)) return;
     const position: SearchPosition = {
-      footer: !!event.currentTarget.closest("footer"),
       scroll: window.scrollY,
       card: visibleCard(),
     };

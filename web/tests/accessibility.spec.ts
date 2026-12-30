@@ -563,7 +563,7 @@ async function cardContrast(card: Locator) {
     (node) => getComputedStyle(node).backgroundColor,
   );
   const words = card.locator(
-    ".card-rank, .card-title a, .card-facts, .card-toggle, dt, .text-action",
+    ".card-rank, .card-title a, .card-facts, .pill, dt, .text-action",
   );
   const colors = await words.evaluateAll((nodes) =>
     nodes.map((node) => getComputedStyle(node).color),
@@ -595,8 +595,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     );
     await expect(control).toHaveAccessibleName("修改條件：CSV");
 
-    const format = page.getByRole("button", { name: "格式", exact: true });
-    const { border, canvas, tint } = await format.evaluate((element) => {
+    const pill = page.getByRole("button", { name: "時間", exact: true });
+    const { border, canvas, tint } = await pill.evaluate((element) => {
       const style = getComputedStyle(element);
       const root = getComputedStyle(document.documentElement);
       // Resolve the actual RGB values, including when design tokens change.
