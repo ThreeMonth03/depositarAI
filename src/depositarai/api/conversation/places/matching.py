@@ -276,9 +276,8 @@ def _turn_place_names():
 @_memoize_for_turn
 def _place_words(text: str):
     names = _turn_place_names()
-    text = place_names.mask_historical_places(
-        without_quoted_titles(text), names
-    )
+    text = place_names.mask_across_words(without_quoted_titles(text))
+    text = place_names.mask_historical_places(text, names)
     masked = list(text)
     for match in names.finditer(text):
         end = _name_end(text, match)

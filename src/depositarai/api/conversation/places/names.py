@@ -73,10 +73,20 @@ _WORDS_BEFORE = {
     *(name[:-1] for name, _ in areas().values() if len(name) == 3),
     *("沿海", "近海", "外海", "國中"),
 } - {"和美", "南澳", *_TERRITORIES}
+_TOWNS_IN_PING = "".join(n[0] for n in _WORDS_BEFORE if n[1:] == "平")
+# Two other words can meet in the characters of a place: 東海地區, 相關島嶼
+# and 平台中的資料. In 想看海地區劃圖, no sea ends before 地. In 太平台中線,
+# 平 ends a town.
+_ACROSS_WORDS = (
+    r"(?<=[東东南北內内濱滨臨临])海地(?=[區区形帶带])"
+    r"|(?<=[相有])[關关][島岛](?=[嶼屿])"
+    rf"|(?<=平)(?<![{_TOWNS_IN_PING}]平)[台臺]中(?!市)"
+)
 _FOREIGN_WORD = re.compile(
     rf"(?<!\w){one_of(_ENGLISH_TERRITORIES)}(?!\w)"
     # 琉球 is abroad, and 琉球鄉 a township in Taiwan.
-    rf"|(?!琉球[鄉乡]){one_of(_TERRITORIES - _ENGLISH_TERRITORIES)}",
+    rf"|(?!琉球[鄉乡]|{_ACROSS_WORDS})"
+    rf"{one_of(_TERRITORIES - _ENGLISH_TERRITORIES)}",
     re.I,
 )
 
@@ -128,6 +138,10 @@ def historical_mentions(
 
 def mask_historical_places(text: str, places: re.Pattern[str]) -> str:
     return historical_places(places).sub(lambda m: " " * len(m[0]), text)
+
+
+def mask_across_words(text: str) -> str:
+    return re.sub(_ACROSS_WORDS, lambda m: " " * len(m[0]), text)
 
 
 _LITERAL_NAME_PREFIX = re.compile(
