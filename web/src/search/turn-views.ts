@@ -276,7 +276,10 @@ function precedingSearch(messages: SearchMessage[]) {
   const previous = messages
     .slice(0, -1)
     .reverse()
-    .find((item) => item.savedSearch || item.result?.search);
+    // Without a result, it is a saved search or an answer that got lost.
+    .find(({ role, result }) =>
+      result ? result.search : role === "assistant",
+    );
   // A recovered reply may also appear in the server's list of searches.
   if (previous?.searchVersion !== messages.at(-1)?.searchVersion)
     return previous;
