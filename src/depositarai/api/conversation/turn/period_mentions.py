@@ -108,6 +108,14 @@ _RELATIVE_TO_NOW = re.compile(
     re.I,
 )
 _FROM = re.compile(r"(?:\bfrom|[從从自])\s*$", re.I)
+_OF_YEAR = (
+    r"\s+(?:of\s+)?(?P<year>(?:1[6-9]|20)\d\d)(?![a-z\d]|\s*年|[-–~/]\d)"
+)
+_QUARTERS = re.compile(
+    rf"(?<![a-z0-9])Q(?P<first>[1-4])(?P<link>{_RANGE_LINK.pattern})"
+    rf"Q(?P<last>[1-4]){_OF_YEAR}",
+    re.I,
+)
 # Each wording has a plain form that the shared readers know.
 _PLAIN_FORMS = tuple(
     (re.compile(pattern, re.I), form)
@@ -124,8 +132,7 @@ _PLAIN_FORMS = tuple(
         (r"\b(?:the\s+)?year\s+before\s+last\b", "2 years ago"),
         (r"\bcurrent\s+year\b", "this year"),
         (
-            r"(?<![a-z0-9])Q(?P<quarter>[1-4])\s+(?:of\s+)?"
-            r"(?P<year>(?:1[6-9]|20)\d\d)(?![a-z\d]|\s*年|[-–~/]\d)",
+            rf"(?<![a-z0-9])Q(?P<quarter>[1-4]){_OF_YEAR}",
             r"\g<year> Q\g<quarter>",
         ),
         *(
@@ -275,6 +282,24 @@ def plain_forms(query: str):
                 start < last and first < end for first, last in years
             ):
                 yield (start, end), match.expand(form)
+    yield from _shared_years(query)
+
+
+def _shared_years(query: str):
+    """Give the year behind a range to both quarters: Q2 to Q4 of 2020.
+
+    "Q4 to Q1 2021" is in two years. A year before the range, in any form, can
+    be that of the first quarter, and "or earlier" leaves one end open.
+    """
+    for match in _QUARTERS.finditer(query):
+        before, after = query[: match.start()], query[match.end() :]
+        if (
+            match["first"] <= match["last"]
+            and not (names_year(before) or re.search(r"\d{3}|年", before))
+            and not any(open_bound_parts(_FROM.sub("", before), after))
+        ):
+            form = r"\g<year> Q\g<first>\g<link>\g<year> Q\g<last>"
+            yield match.span(), match.expand(form)
 
 
 def era_forms(query: str, years: Sequence[int]):
