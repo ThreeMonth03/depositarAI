@@ -70,6 +70,7 @@ def names_place(mention: Mention) -> bool:
 
 
 def read_places(text: str):
+    text = places.with_township(text)
     words = places._place_words(text)
     decision, nearest, anchors, word = places.read_area(words)
     area, omission, choices = decision

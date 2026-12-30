@@ -4,11 +4,11 @@ from depositarai.catalog.names import WORDS, one_of, register, word_lines
 from depositarai.catalog.regions import COUNTY_SOURCES, county_key
 from depositarai.catalog.spatial import areas
 
-_PUNCTUATION = str.maketrans("’‘ʻ‐‑–", "'''---")
+PLAIN_PUNCTUATION = str.maketrans("’‘ʻ‐‑–", "'''---")
 
 
 def _key(word: str):
-    return " ".join(word.casefold().translate(_PUNCTUATION).split())
+    return " ".join(word.casefold().translate(PLAIN_PUNCTUATION).split())
 
 
 def _row(source: str, row: str):

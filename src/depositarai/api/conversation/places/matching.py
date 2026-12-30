@@ -105,6 +105,9 @@ _COORD_LEAD = re.compile(r"座[標标]|[經经][緯纬]|北[緯纬]|coordinates?
 _ADMIN_PREFIX = re.compile(r"[\u3400-\u9fff]{2,12}")
 _ADMIN_SUFFIX = re.compile(r"[市縣县鄉乡鎮镇區区](?![域間间段])")
 _PLACE_JOIN = re.compile(r"\s*(?:和|跟|與|与|及|或|、|\band\b|\bor\b)", re.I)
+_SMALL_ISLAND = re.compile(
+    r"(?<![和跟與与及或、])(?:屏東縣?)?小琉球(?![和跟與与及或、])"
+)
 _NAMED_PLACE = re.compile(cues._KNOWN_PLACE)
 _EN_SEARCH_PREFIX = re.compile(
     r"^(?:please\s+)?(?:find|search for|look for|show me|give me)\s+", re.I
@@ -348,6 +351,17 @@ def _measured_from_feature(text: str, place: re.Match[str]):
         return False
     spatial = cues._SPATIAL_WORDING.match(text[feature.end() :].lstrip())
     return bool(spatial and spatial["spatial"] and _radius(spatial[0]))
+
+
+def with_township(text: str):
+    """Write 小琉球 as 琉球鄉, its township, unless the text has other places.
+
+    Every character keeps its position. In 馬祖和小琉球, 馬祖 has no area, and
+    the search would prefer one of the two islands.
+    """
+    if _turn_place_names().search(_SMALL_ISLAND.sub("", text)):
+        return text
+    return text.replace("小琉球", "琉球鄉")
 
 
 def _place_tokens(text: str):

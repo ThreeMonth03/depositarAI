@@ -80,6 +80,7 @@ YEARLESS = re.compile(
     rf"|(?:the\s+)?(?P<english_half>{_HALVES})\s+half{OF_THAT_YEAR}",
     re.I,
 )
+_OTHER_NUMBER = re.compile(r"\d|[一二三四五六七八九十][日號号]")
 _TO_MONTH = re.compile(
     rf"(?:\s*\d{{1,2}}\s*[日號号])?{_RANGE_LINK.pattern}", re.I
 )
@@ -324,11 +325,34 @@ def bound_noun(before: str, after: str):
     return None
 
 
-def committed_year(time: Interval | None) -> str | None:
-    """Return the year in force, when the period lies in a single year."""
-    if time and time.start and time.end and time.start[:4] == time.end[:4]:
-        return time.start[:4]
-    return None
+def committed_year(time: Interval | None, query: str) -> str | None:
+    """Return the year of the period in force.
+
+    If the period crosses New Year, only a month alone gets a year from it.
+    January of 2021-12 to 2022-02 is January 2022. A list, a range, a day or
+    a month that the period has twice or never gets none.
+    """
+    if not (time and time.start and time.end):
+        return None
+    first, last = time.start[:4], time.end[:4]
+    if first == last:
+        return first
+    parts = [*YEARLESS.finditer(without_titles(query))]
+    if int(last) - int(first) > 1 or len(parts) != 1:
+        return None
+    [part] = parts
+    around = f"{query[: part.start()]} {query[part.end() :]}"
+    if _OTHER_NUMBER.search(around) or _TO_MONTH.match(query, part.end()):
+        return None
+    start, end = time.start[:7], time.end[:7]
+    years = [
+        year
+        for year in (first, last)
+        if (month := checked_calendar(_part_of_year(part, year)).exact)
+        and start <= month
+        and month[: len(end)] <= end
+    ]
+    return years[0] if len(years) == 1 else None
 
 
 def names_year(text: str):

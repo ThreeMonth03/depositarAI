@@ -618,7 +618,7 @@ def messages(draw):
     parts = draw(st.lists(words, min_size=1, max_size=5))
     query = draw(st.sampled_from(("", " ", "，", "的", "和"))).join(parts)
     state = draw(STATES)
-    mentions = read_mentions(query, CLOCK, committed_year(state.time))
+    mentions = read_mentions(query, CLOCK, committed_year(state.time, query))
     roles = {
         key: draw(st.sampled_from(allowed_roles(mention, state)))
         for key, mention in numbered(mentions[:MAX_MENTIONS]).items()

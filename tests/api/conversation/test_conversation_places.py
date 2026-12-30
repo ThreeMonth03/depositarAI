@@ -223,6 +223,15 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 ],
             ),
             (
+                "找山脊圖，最好是英文",
+                "山脊圖",
+                {},
+                [
+                    "未套用的條件：偏好英文。"
+                    + MESSAGES["preference_unapplied"],
+                ],
+            ),
+            (
                 "找台北市政府發布的空氣品質資料",
                 "台北市政府 空氣品質",
                 {"台北市政府發布": "include"},

@@ -83,7 +83,6 @@ def test_the_township_is_not_a_foreign_place_in_either_script():
 @pytest.mark.parametrize(
     ("text", "county"),
     [
-        ("屏東小琉球的雨量", "10013"),
         ("臺中國小學區", "66000"),
         ("台南非都市土地", "67000"),
         ("屏東加油站", "10013"),
@@ -96,6 +95,33 @@ def test_the_township_is_not_a_foreign_place_in_either_script():
 def test_two_words_can_spell_a_foreign_name(text, county):
     [mention] = read_mentions(text)
     assert mention.values == (f"county:{county}",)
+
+
+@pytest.mark.parametrize(
+    ("text", "place"),
+    [
+        ("小琉球的海龜", "prefer:10013220"),
+        ("小琉球附近的海龜", "near:10013220"),
+        ("屏東小琉球的海龜", "prefer:10013220"),
+        ("只看屏東縣小琉球的海龜", "county:10013220"),
+        # Beside another place, the search doesn't prefer the island alone.
+        ("馬祖及小琉球的海龜", None),
+        ("東港和小琉球的海龜", None),
+        ("高雄小琉球的海龜", "prefer:64000"),
+        ("屏東縣和屏東縣小琉球的海龜", "prefer:10013"),
+        ("只看屏東的小琉球", "county:10013"),
+        ("琉球群島的海龜", None),
+        ("琉球王國的史料", None),
+    ],
+)
+def test_an_island_is_read_as_its_township(text, place):
+    mentions = read_mentions(text)
+    roles = {
+        key: "near" if mention.cue == "nearby" else "include"
+        for key, mention in numbered(mentions).items()
+    }
+    applied = apply_roles(SearchState(), mentions, roles, "海龜", "new_search")
+    assert applied.state.place == place
 
 
 def test_a_foreign_name_beside_other_words_stays_abroad():
