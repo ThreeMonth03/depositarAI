@@ -250,6 +250,17 @@ def test_unconfirmed_year_agrees_with_the_title_on_the_dataset_page():
     )
 
 
+@pytest.mark.parametrize("language", ["en", "zh-TW"])
+def test_a_dataset_without_a_date_has_no_line_for_it(language):
+    record = {**RECORDS[0], "metadata_modified": ""}
+    with closing(DescribedDatasets(records=[record], files={})) as catalog:
+        check = dataset_check._check(catalog.bundle, COMPLETE)
+    assert check is not None
+    html = dataset_page._Page(language, "/").check(check).decode()
+    [line] = re.findall(r'<p class="meta">(.*?)</p>', html, re.S)
+    assert line.startswith("<a ") and "·" not in line
+
+
 def test_texts_of_the_catalog_are_escaped_and_cut(site):
     html = site.get(f"/dataset/{LONG}?lang=en").text
     assert "&quot;unverified&quot;" in html

@@ -165,15 +165,17 @@ class _Page:
     def check(self, check: DatasetCheck):
         kind = self.say("完整度說明", "Description check")
         title = check.title or self.say("未命名資料集", "Untitled dataset")
-        updated = self.say("最後更新", "Last updated")
+        updated = ""
+        if check.modified:
+            updated = self.say("最後更新", "Last updated")
+            updated += f" {escape(check.modified)}{_NO_BREAK}·\n"
         source = self.say(f"在 {self.site} 開啟", f"Open on {self.site}")
         size = ' class="long"' if len(title) > _LONG_TITLE else ""
         return self.html(
             f"{title} · {kind}",
             f"""<p class="kind">{kind}</p>
 <h1{size}>{escape(title)}</h1>
-<p class="meta">{updated} {escape(check.modified)}{_NO_BREAK}·
-{_outside(check.url, source)}</p>
+<p class="meta">{updated}{_outside(check.url, source)}</p>
 {self._score(check)}
 {"".join(self._group(check, *group) for group in _GROUPS)}
 {self._files(check)}""",
