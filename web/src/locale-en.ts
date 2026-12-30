@@ -306,8 +306,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchBusy: "Search is busy, so this request wasn’t processed.",
   busyCatalog:
     "You can also download the catalog and search it on your computer",
-  searchAnywayExpired:
-    "“Search anyway” has expired. Enter your question again.",
+  searchAnywayExpired: "That button has expired. Enter your question again.",
   conditionExpired: "Your filters changed or expired.",
   invalidCondition:
     "This filter couldn’t be applied. Check what you changed, and try again.",
