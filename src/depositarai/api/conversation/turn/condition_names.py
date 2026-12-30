@@ -13,7 +13,7 @@ from depositarai.api.conversation.format_wording import (
     _PREVIOUS_GROUP,
     _TIME_SCOPE,
     FORMAT_WORD,
-    _mask_spans,
+    mask_spans,
 )
 from depositarai.catalog.choices import CHOICES, CatalogField
 from depositarai.catalog.names import language_names, one_of
@@ -365,7 +365,7 @@ def language_values(query: str, conditions: Iterable[tuple[int, int]]):
     ):
         spans.insert(0, prefix.span("language"))
     if not spans:
-        yield from _standalone_language(_mask_spans(query, conditions))
+        yield from _standalone_language(mask_spans(query, conditions))
         return
     for start, end in spans:
         codes = _language_codes(query, start, end)

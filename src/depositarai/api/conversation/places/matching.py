@@ -14,7 +14,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
 from depositarai.api.conversation.dates.civil_dates import stated_years
 from depositarai.api.conversation.format_wording import (
     _exclusion_clauses,
-    _mask_spans,
+    mask_spans,
 )
 from depositarai.catalog import spatial
 from depositarai.catalog.formats import EXTENSION_FORMATS
@@ -792,7 +792,7 @@ def resolve_area(text: str):
 
 def read_area(words: str):
     """Read the area, nearest cues and names that also belong to the topic."""
-    words = _mask_spans(
+    words = mask_spans(
         words, [edit.span() for edit in _exclusion_clauses(words)]
     )
     clauses = re.split(r"([,，。！？?!;；])", words)

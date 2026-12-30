@@ -406,6 +406,27 @@ def test_the_other_conditions_of_a_name_keep_their_numbers():
     ]
 
 
+@pytest.mark.parametrize(
+    ("query", "places"),
+    [
+        ("宜蘭縣漁會在宜蘭縣的調查", [("宜蘭縣", "")]),
+        ("宜蘭縣漁會在宜蘭縣以外的調查", [("宜蘭縣", "exclude")]),
+        ("tides by Tainan Lab in Tainan", [("Tainan", "")]),
+        ("tides by Tainan Lab or Moon Lab in Tainan", [("Tainan", "")]),
+        # Each copy of the title has the place, and nothing else does.
+        ("宜蘭縣漁會的調查，只要宜蘭縣漁會", []),
+        ("tides by Tainan Lab, Tainan Lab only", []),
+    ],
+)
+def test_a_place_beside_a_title_with_its_name_gets_a_number(query, places):
+    titles = ["宜蘭縣漁會", "Tainan Lab", "Moon Lab"]
+    publisher, *rest = read_mentions(query, publisher_labels=titles)
+    assert publisher.field == "publisher"
+    assert [(item.text, item.cue) for item in rest] == places
+    for item in rest:
+        assert item.span[0] == query.rindex(item.text)
+
+
 def test_an_alternative_with_its_own_refusal_is_no_wish():
     found = read_mentions(
         "tides by Moon Lab or not by East Lab",

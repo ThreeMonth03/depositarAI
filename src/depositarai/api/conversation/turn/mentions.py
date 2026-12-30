@@ -13,7 +13,10 @@ from depositarai.api.conversation.dates.calendar_masking import (
     same_clause,
     with_breaks,
 )
-from depositarai.api.conversation.format_wording import paired_fields
+from depositarai.api.conversation.format_wording import (
+    mask_spans,
+    paired_fields,
+)
 from depositarai.api.conversation.places import matching as places
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.publishers import names_from_labels
@@ -179,6 +182,7 @@ def _found(
     others = [*phrases, *conditions, *asked, *languages]
     bare = joined(text, standing(text, names, others))
     phrases += [item for item in bare if item.bare]
+    places_named = _beside_titles(text, places_named, names, phrases)
     # A place or format inside the label belongs to the publisher.
     found = unread(found, phrases)
     found += phrases
@@ -196,6 +200,30 @@ def _found(
     found = [_without_owned_doubt(text, item, found) for item in found]
     found += _without_values(unknown_limits(unquoted), found, "other")
     return found + [*standing(text, languages, found)]
+
+
+def _beside_titles(
+    text: str,
+    named: Sequence[Found],
+    names: Sequence[Found],
+    phrases: Sequence[Found],
+):
+    """Read a place again if a publisher has it: 宜蘭縣漁會在宜蘭縣的調查.
+
+    A repeated place has one number, and its first copy can be in the title.
+    """
+    hidden = {
+        text[slice(*item.span)]
+        for item in named
+        if not unread([item], phrases)
+    }
+    if not hidden:
+        return named
+    titles = {value for item in phrases for value in item.values}
+    copies = [item for item in names if titles.issuperset(item.values)]
+    rest = mask_spans(text, [item.span for item in (*phrases, *copies)])
+    again, _ = read_places(rest)
+    return [*named, *(i for i in again if rest[slice(*i.span)] in hidden)]
 
 
 def _without_owned_doubt(text: str, item: Found, found: Sequence[Found]):
