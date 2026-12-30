@@ -105,11 +105,16 @@ def _keep_csv_layout(
     """Prefer a checked layout or a recovered table after a tentative title."""
     old = previous.get("csv_layout")
     new = current.get("csv_layout")
-    if not old or not new:
+    if not new:
+        return None
+    if previous["columns"] == current["columns"]:
+        # The names alone don't say in which line they stand. A fresh warning
+        # must also withdraw the old recipe.
+        return old == new
+    if not old:
         return None
     if old["certain"] != new["certain"]:
-        # A fresh warning on the same names must withdraw the old recipe.
-        return old["certain"] and previous["columns"] != current["columns"]
+        return old["certain"]
     if old["certain"] or not new["separator"]:
         return None
     if new["header_line"] > old["header_line"]:

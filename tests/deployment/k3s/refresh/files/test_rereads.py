@@ -498,3 +498,10 @@ def test_csv_layout_evidence_precedes_text_length_for_the_same_bytes():
     assert not keep(fixed, reading(["site", "level"], 2, False))
     assert keep(old, reading(["site", "level"], 1, False))
     assert keep(old, None)
+    # The names can be the same in another line, or without any layout.
+    assert not keep(reading(["site", "level"], 4, True), fixed)
+    unplaced = reading(["site", "level"], 1, False)
+    del unplaced["context"]["csv_layout"]
+    assert not keep(unplaced, fixed)
+    assert keep(fixed, unplaced)
+    assert keep(fixed, fixed)
