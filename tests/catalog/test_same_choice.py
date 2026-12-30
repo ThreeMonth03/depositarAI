@@ -85,6 +85,10 @@ DATASETS: dict[str, dict[str, Any]] = {
             {"key": "organization", "value": "Water Office"},
         ],
     },
+    "a title named like another ID": {
+        "license_id": "cc-zero",
+        "license_title": "CC-BY",
+    },
     "a title named open": {
         "license_id": "local",
         "license_title": "Open",
@@ -242,7 +246,7 @@ def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
         licence="cc-by", include_uncertain=True
     )
     assert by_licence["uncertain_by_reason"] == {
-        "licence_missing": len(DATASETS) - 6
+        "licence_missing": len(DATASETS) - 7
     }
     result = program["search_datasets"](
         publisher="Water Office", licence="cc-by", include_uncertain=True
@@ -259,6 +263,7 @@ def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
         ({"licence": "cc-by"}, "unknown", "unknown"),
         ({"licence": "cc-by"}, "blank", "unknown"),
         ({"licence": "cc-by"}, "nothing", "unknown"),
+        ({"licence": "cc-by"}, "a title named like another ID", "outside"),
         ({"licence": "open"}, "the open flag", "match"),
         ({"licence": "open"}, "just the open flag", "match"),
         ({"licence": "open"}, "an extra with the open flag", "outside"),

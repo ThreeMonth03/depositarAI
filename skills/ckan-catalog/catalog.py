@@ -287,6 +287,11 @@ def read_catalog():
                     labels[key][name].append(record[name])
             item["labels"] = dict(labels[key])
             items.append(item)
+        ids = {label(item["license_id"]) for item in items}
+        for item in items:
+            # A title that is the ID of another licence finds nothing.
+            title = {label(item["licence"])} - ids
+            item["licences"] = title | {label(item["license_id"])}
         return site, snapshot, items
 
 
@@ -356,6 +361,7 @@ def inspect_dataset(ref, read=read_catalog, *, allow_id=False):
             allow_id and written_id(item["id"]) == written_id(ref)
         ):
             item = dict(item, built=site.get("built"))
+            del item["licences"]
             item["unknown"] = [
                 k
                 for k in FIELDS
@@ -401,12 +407,12 @@ def overlap(wanted, item):
 
 def compared(item, key):
     """Return the names by which a filter finds the dataset."""
+    if key == "licence":
+        # Only CKAN's flag says that a licence is open, never its name.
+        names = item["licences"] - {"", "open"}
+        return names | {"open"} if item["isopen"] else names
     values = [item[key]] if key in item else item["labels"].get(key, [])
-    if key != "licence":
-        return {label(v) for v in values} - {""}
-    names = {label(v) for v in (*values, item["license_id"])} - {"", "open"}
-    # Only CKAN's flag says that a licence is open, never its name.
-    return names | {"open"} if item["isopen"] else names
+    return {label(v) for v in values} - {""}
 
 
 def dataset_filters(item, query):
