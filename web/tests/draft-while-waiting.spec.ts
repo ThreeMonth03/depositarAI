@@ -897,6 +897,9 @@ test("a second question waits while the site confirms the search", async ({
   expect(site.turns.slice(1)).toEqual([{ query: "Rivers", version: 1 }]);
   await expect(box).toHaveValue(draft);
   await expect(activeAlert(page)).toHaveText(notSent);
+  await box.press("Enter");
+  await searchEnded(page, 3);
+  expect(site.turns.slice(2)).toEqual([{ query: draft, version: 2 }]);
 });
 
 test("a refused filter leaves the buttons that send nothing", async ({
