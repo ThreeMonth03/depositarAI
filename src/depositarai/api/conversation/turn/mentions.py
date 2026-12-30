@@ -178,6 +178,9 @@ def _found(
         for span, codes in language_words(unquoted)
     ]
     asked = [*_other_conditions(unquoted, conditions)]
+    # "In Japanese" can look like a place, so such a list goes before it.
+    unknown = [item for item in languages if not item.values]
+    languages = [item for item in languages if item.values]
     phrases = read_publishers(unquoted, conditions, names)
     others = [*phrases, *conditions, *asked, *languages]
     bare = joined(text, standing(text, names, others))
@@ -186,7 +189,7 @@ def _found(
     # A place or format inside the label belongs to the publisher.
     found = unread(found, phrases)
     found += phrases
-    found += unread([*chosen, *asked], found)
+    found += unread([*chosen, *asked, *unknown], found)
     named = unread(places_named, [*found, *kept])
     lifted = lifted_fields(unquoted, [item.span for item in named])
     found += named

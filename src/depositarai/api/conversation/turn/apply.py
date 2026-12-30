@@ -335,7 +335,8 @@ def _is_held(state: SearchState, mention: Mention, role: str | None):
     name is not the filter that lets it in.
     """
     group = getattr(state, mention.field, None)
-    if not (mention.bare and group and role in {None, "unsure"}):
+    named = mention.bare and mention.values and role in {None, "unsure"}
+    if not (named and group):
         return False
     if may_refuse(mention.source):
         refused = mention.cue == "undecided"

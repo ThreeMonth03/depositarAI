@@ -140,6 +140,28 @@ def test_the_subject_keeps_its_name_beside_a_notice(
     assert [item.text for item in applied.named] == [name]
 
 
+@pytest.mark.parametrize(
+    ("query", "topic"),
+    [
+        ("日文和英文的教材，不要英文版", "日文和英文的教材"),
+        (
+            "English and Japanese lessons, no English",
+            "English and Japanese lessons",
+        ),
+    ],
+)
+def test_a_subject_keeps_a_language_that_the_message_refuses(query, topic):
+    found = read_mentions(query)
+    roles = {"1": "topic", "2": "exclude"}
+    raw = {"topic": topic, "kind": "new_search", "roles": roles}
+    reply = read_reply(json.dumps(raw), query, SearchState(), found, {})
+    applied = apply_roles(
+        SearchState(), reply.mentions, reply.roles, reply.topic, reply.kind
+    )
+    assert applied.state.topic == topic
+    assert applied.state.language.exclude == ["eng"]
+
+
 def test_the_other_conditions_get_their_numbers_before_a_name():
     formats = "CSV, PDF, KML, JSON, GPX, XLSX, ZIP, ODS, PNG, TIFF, TXT"
     roles = conditions(f"tides in English, {formats}, CC BY", "tides")

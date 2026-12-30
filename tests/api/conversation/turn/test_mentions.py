@@ -69,6 +69,62 @@ def test_a_bare_language_is_only_offered(query, expected):
         assert {"include", "topic"} <= {*allowed_roles(item, SearchState())}
 
 
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("中英文版的地層圖", [("中英文", ("zho", "eng"))]),
+        (
+            "Harbour maps in Chinese or English",
+            [("Chinese", ("zho",)), ("English", ("eng",))],
+        ),
+        # English alone would hide the datasets in Japanese.
+        ("日文或英文的山徑圖", [("日文或英文", ())]),
+        ("英文版和日文版的山徑圖", [("英文版和日文", ())]),
+        ("Harbour maps in Japanese or English", [("Japanese or English", ())]),
+        (
+            "English, Chinese or Japanese maps",
+            [("English, Chinese or Japanese", ())],
+        ),
+        # Two refusals, or a language that also stands elsewhere.
+        ("不要日文或英文的地圖", [("英文", ("eng",))]),
+        ("Maps, not in Japanese or English", [("Japanese or English", ())]),
+        ("日文和英文的教材，英文版", [("英文", ("eng",))]),
+        ("日文或英文的教材，不要日文", [("英文", ("eng",))]),
+        ("日文和英文的教材，不要英文版", [("英文", ("eng",))] * 2),
+        # A comma alone starts something else, and "of" joins no list.
+        ("不要中文，日文或英文", [("中文", ("zho",)), ("日文或英文", ())]),
+        ("English maps of Japanese gardens", [("English", ("eng",))]),
+        ("Japanese gardens", []),
+    ],
+)
+def test_a_list_of_languages_keeps_each_of_them(query, expected):
+    found = read_mentions(query)
+    assert [(item.text, item.values) for item in found] == expected
+    assert all(item.field == "language" and item.bare for item in found)
+
+
+def test_a_publisher_wins_over_a_list_of_languages():
+    (item,) = read_mentions(
+        "Japanese or English Heritage castles",
+        publisher_labels=["English Heritage"],
+    )
+    assert (item.field, item.text) == ("publisher", "English Heritage")
+
+
+def test_a_list_with_an_unknown_language_gets_a_notice():
+    query = "Harbour maps in Japanese or English"
+    found = read_mentions(query)
+    refused = {"language": {"mode": "any", "include": [], "exclude": ["eng"]}}
+    for filters in ({}, refused):
+        for role in ("include", "unsure"):
+            state = SearchState.model_validate({"topic": "piers"} | filters)
+            applied = apply_roles(
+                state, found, {"1": role}, "harbour maps", "refine"
+            )
+            assert applied.state == state.updated({"topic": "harbour maps"})
+            assert applied.named == found
+
+
 @pytest.mark.parametrize("name", ["Englİsh", "Englısh", "ENGLISH"])
 def test_a_language_with_another_letter_i_is_the_same_language(name):
     (item,) = read_mentions(f"{name} lessons")
