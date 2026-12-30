@@ -12,7 +12,7 @@ from pathlib import Path
 from depositarai.api.retrieval.relevance import relevance_cutoff
 from depositarai.operations.evaluation import quality
 from depositarai.quality.comparison import compare
-from tests.quality.fixtures import capture, plan_for, turn
+from tests.quality.fixtures import capture, non_search, plan_for, turn
 from tests.support.dataset_fixtures import condition_document
 
 
@@ -52,6 +52,30 @@ def paired(before, after, judgments):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_a_count_without_a_list_has_no_ranking_to_compare(self):
+        first = survey(["reed"], {"reed": "relevant"})
+        state = first["response"]["result"]["state"]
+        count = non_search("ok", "catalog_count", version=2, state=state)
+        count["query"] = "How many?"
+        count["response"]["result"]["message"] = "No dataset matches: rain."
+        run = capture(first, count)
+        result = compare(run, run, plan_for(run))
+        self.assertEqual("tie", result["verdict"])
+        self.assertEqual([1], [r["turn"] for r in result["cases"][0]["turns"]])
+
+        listed = survey(["reed"], {"reed": "relevant"}, 2)
+        listed |= {"query": "How many?", "expected": count["expected"]}
+        result = listed["response"]["result"]
+        result |= {
+            "reason": "catalog_count",
+            "followup_notice": "The catalog has 1 datasets.",
+        }
+        result["search"].update(
+            ranking="catalog-selection", rerank_status="not_run"
+        )
+        with self.assertRaisesRegex(ValueError, "only one capture"):
+            compare(run, capture(first, listed), plan_for(run))
+
     def test_comparison_reports_different_capture_dates(self):
         before = capture(survey(["reed"], {"reed": "relevant"}))
         after = capture(survey(["reed"], None))
