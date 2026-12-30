@@ -9,7 +9,7 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     excludes_period,
 )
 from depositarai.api.conversation.places import matching as places
-from depositarai.api.conversation.places.matching import _ADJACENT
+from depositarai.api.conversation.places.coordinates import ADJACENT, NOT_NEAR
 from depositarai.catalog.names import read_names
 from depositarai.catalog.search_terms import word_edges
 
@@ -47,7 +47,7 @@ INFORMAL_REGION = re.compile(
 
 # Near something that is no place name: 安平周邊, around that site's area.
 NEAR_OTHER = re.compile(
-    rf"(?<=\w)(?:{_ADJACENT})|\b(?:near|around)\s+(?=(?:the|that|this)\b)"
+    rf"(?<=\w)(?:{ADJACENT})|\b(?:near|around)\s+(?=(?:the|that|this)\b)"
     rf"\w+(?P<other>(?:\s+(?!(?:{_CONNECTING.pattern})(?!['’]))[\w'’-]+)+)",
     re.I,
 )
@@ -129,7 +129,7 @@ def _refused(
     distance or a point beside a name is such a place, too.
     """
     found = names + distances
-    lead = places.NOT_NEAR.search(text)
+    lead = NOT_NEAR.search(text)
     if not lead or (names and distances):
         return found
     end = lead.end()

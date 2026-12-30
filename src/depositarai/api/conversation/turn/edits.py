@@ -6,10 +6,8 @@ from functools import partial
 from itertools import pairwise
 
 from depositarai.api.conversation.format_wording import _OR
-from depositarai.api.conversation.places.matching import (
-    supported_anchor,
-    two_points,
-)
+from depositarai.api.conversation.places.coordinates import two_points
+from depositarai.api.conversation.places.matching import supported_anchor
 from depositarai.api.conversation.wire.catalog_edits import Group
 from depositarai.api.conversation.wire.types import (
     PLACE_FIELDS,
