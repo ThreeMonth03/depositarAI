@@ -508,14 +508,23 @@ export function Transcript({
     return previousResults(source, available, view);
   }
 
+  /** After a reload, the topic and the filters are all that a search shows. */
+  function savedLine({ savedSearch }: SearchMessage) {
+    return savedSearch && describeSearch(savedSearch.state);
+  }
+
   function previousResults(
     source: SearchMessage,
     available: boolean,
     view?: ResultView,
   ) {
+    const line = savedLine(source);
     return (
       <EarlierResults
         source={source}
+        isRepeated={messages.some(
+          (other) => other !== source && line && savedLine(other) === line,
+        )}
         count={shortCount(view, m)}
         available={available}
         disabled={disabled}

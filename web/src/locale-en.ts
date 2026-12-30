@@ -20,6 +20,7 @@ import {
 
 const restoreSearch = "Go back to this search";
 const undoChange = "Undo";
+const searchNumber = (version: number) => ` (number ${String(version)})`;
 
 function duration(value: number) {
   const divisor = value < 60 ? 1 : value < 3600 ? 60 : 3600;
@@ -393,7 +394,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   openCount: "Show these datasets",
   restoreSearch,
   restoreSearchLabel: (version: number, description: string) =>
-    `${restoreSearch} (number ${String(version)}): ${description}`,
+    `${restoreSearch}${searchNumber(version)}: ${description}`,
+  numberedSearch: (version: number, description: string) =>
+    `${description}${searchNumber(version)}`,
   restoredSearch: (description: string) =>
     `Back to the earlier search: ${description}`,
   earlierSearch: "Earlier search",
