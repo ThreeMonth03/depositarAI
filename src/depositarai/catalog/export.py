@@ -189,7 +189,7 @@ def add_dataset(
         name,
         record.get("title", ""),
         record.get("notes", ""),
-        f"{site}/dataset/{quote(str(name))}",
+        f"{site}/dataset/{quote(str(name), safe='')}",
         organization,
         record.get("author"),
         record.get("license_title") or record.get("license_id"),

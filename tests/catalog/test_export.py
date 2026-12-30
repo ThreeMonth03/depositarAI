@@ -153,6 +153,12 @@ def test_no_shape_of_a_field_stops_the_file(tmp_path, value):
     assert count == len(fields) + 2
 
 
+def test_a_link_has_the_whole_name_of_a_dataset_in_one_part(tmp_path):
+    output = write(tmp_path, package(1, name="rain/wind"))
+    [(link,)] = rows(output, "SELECT link FROM datasets")
+    assert link == "https://ckan.example.test/dataset/rain%2Fwind"
+
+
 def test_a_text_that_is_no_string_is_written_as_json(tmp_path):
     title = {"key": "title", "value": "From an extra"}
     output = write(
