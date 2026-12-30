@@ -92,6 +92,75 @@ test("without protection, a lost question is never sent again", async () => {
   }
 });
 
+const wasMissing = new Response(null, {
+  status: 204,
+  headers: { "X-Search-Turn-Status": "not_admitted" },
+});
+const refusal = (status: number, code: string) =>
+  Response.json(
+    { error: { code } },
+    { status, headers: { "Retry-After": "1" } },
+  );
+for (const [name, lookups, methods, outcome] of [
+  [
+    "still runs",
+    [refusal(429, "busy"), Response.json({ version: 1 })],
+    ["GET", "GET"],
+    { reply: { version: 1 } },
+  ],
+  [
+    "can't be looked up at first, and never arrived",
+    [new TypeError("no connection"), wasMissing],
+    ["GET", "GET", "POST"],
+    { reply: { version: 2 } },
+  ],
+  [
+    "failed",
+    [Response.json({ status: "failed" })],
+    ["GET", "POST"],
+    { reply: { version: 2 } },
+  ],
+  [
+    "had a reply that is gone",
+    [new Response(null, { status: 204 })],
+    ["GET"],
+    { uncommitted: "unknown" },
+  ],
+  [
+    "lost its place to another tab",
+    [refusal(409, "session_changed")],
+    ["GET"],
+    { code: "session_changed" },
+  ],
+] as const)
+  test(`a retry of a question that ${name}`, async () => {
+    const original = globalThis.fetch;
+    const sent: string[] = [];
+    const replies = lookups.values();
+    globalThis.fetch = async (_, init) => {
+      sent.push(init!.method!);
+      if (init?.method === "POST") return Response.json({ version: 2 });
+      const reply = replies.next().value!;
+      if (reply instanceof Error) throw reply;
+      return reply.clone();
+    };
+    try {
+      const result: unknown = await sendTurn(
+        { ...submission, attempt: "b".repeat(32), earlier: ["a".repeat(32)] },
+        "session",
+        () => true,
+        () => {},
+        undefined,
+        undefined,
+        false,
+      ).catch((error: unknown) => error);
+      expect(result).toMatchObject(outcome);
+      expect(sent).toEqual(methods);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
 test("a busy session is checked before repeating a turn", async () => {
   const original = globalThis.fetch;
   const methods: string[] = [];
@@ -220,6 +289,51 @@ for (const when of ["before", "during"] as const)
     // Each question counts for a guest.
     expect(posts).toBe(when === "before" ? 1 : 2);
   });
+
+test("a visitor can stop a retry and still get the first answer", async ({
+  page,
+}) => {
+  const lookups: string[] = [];
+  let posts = 0;
+  let arrive = () => Promise.resolve();
+  const isHeld = Promise.withResolvers<void>();
+  await pauseClock(page);
+  await serveAccess(page, anonymousAccess);
+  await page.route("**/api/turn", async (route) => {
+    posts++;
+    const request = route.request();
+    const headers = await request.allHeaders();
+    arrive = async () => {
+      const late = await page.request.fetch(request, { headers });
+      expect(late.status()).toBe(200);
+    };
+    return route.abort("connectionreset");
+  });
+  await page.route("**/api/session", (route) => {
+    const attempt = route.request().headers()["x-search-turn"];
+    if (!attempt) return route.continue();
+    if (lookups.push(attempt) !== 2) return route.continue();
+    isHeld.resolve();
+    return undefined;
+  });
+  await page.goto("/");
+  await submit(page, "氣候資料");
+  await reconnect(page, 625);
+  await page.getByRole("button", { name: "重試這次搜尋" }).click();
+  await isHeld.promise;
+  await page.getByRole("button", { name: "停止等待" }).click();
+  await expect(activeAlert(page)).toContainText("已停止等待");
+  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  await check.click();
+  // The next retry asks for the lost question alone. No other was sent.
+  await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
+  await arrive();
+  await page.getByRole("button", { name: "重試這次搜尋" }).click();
+  await expect(page.locator(".results")).toHaveCount(1);
+  await composerReady(page);
+  expect(posts).toBe(1);
+  expect(lookups).toEqual(Array.from({ length: 4 }, () => lookups[0]));
+});
 
 test("a visitor can go back to the search whose answer got lost", async ({
   page,
