@@ -270,18 +270,8 @@ def test_a_hosted_planner_can_retry_an_unreadable_wrapper(error):
             return_value=service,
         ),
         patch(
-            "depositarai.api.shared.model_service.strict_json",
-            side_effect=[
-                {
-                    "choices": [
-                        {
-                            "finish_reason": "length",
-                            "message": {"content": content},
-                        }
-                    ]
-                },
-                error,
-            ],
+            "depositarai.api.shared.service_schema.strict_json",
+            side_effect=error,
         ),
     ):
         if error is RuntimeError:
