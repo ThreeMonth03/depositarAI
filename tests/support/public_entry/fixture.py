@@ -528,6 +528,7 @@ def audit_api():
     from depositarai.api.conversation.app import create_app
     from depositarai.api.shared.config import Settings
     from tests.support.dataset_fixtures import ConversationFixture
+    from tests.support.empty_catalog import readable_catalog
 
     settings = Settings(
         "a" * 40, "b" * 64, Path("/catalog"), Path("/fixture/api-key")
@@ -535,7 +536,16 @@ def audit_api():
     backend = ConversationFixture()
     # A topic consists of words of the message, here the probe's AUDIT_QUERY.
     backend.plan = {"kind": "new_search", "topic": "synthetic_audit_query"}
-    return create_app(settings, backend)
+    app = create_app(settings, backend)
+
+    async def with_catalog(scope, receive, send):
+        if scope["type"] == "lifespan":
+            with readable_catalog():
+                await app(scope, receive, send)
+        else:
+            await app(scope, receive, send)
+
+    return with_catalog
 
 
 def observed_web_app():
