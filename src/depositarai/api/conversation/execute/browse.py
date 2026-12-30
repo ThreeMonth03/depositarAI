@@ -45,7 +45,7 @@ from depositarai.api.shared.catalog import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import current_explanation
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.choices import CHOICES, empty_choices
+from depositarai.catalog.choices import CHOICES_BY_NAME, empty_choices
 from depositarai.catalog.errors import BundleError, ProtocolError
 from depositarai.catalog.search_terms import mentions_topic, topic_patterns
 from depositarai.conditions.predicates import combine
@@ -111,7 +111,6 @@ def _browse_selection(
     return bundle, filters, excluded, groups
 
 
-_PUBLISHER = next(choice for choice in CHOICES if choice.name == "publisher")
 _LIMIT = 10
 
 
@@ -119,7 +118,7 @@ def _publishers(rows: list[Mapping[str, Any]], lang: int):
     counts: Counter[str] = Counter()
     missing = 0
     for row in rows:
-        labels = set(_PUBLISHER.values(row))
+        labels = set(CHOICES_BY_NAME["publisher"].values(row))
         counts.update(labels)
         missing += not labels
     if not counts:

@@ -22,7 +22,7 @@ from depositarai.api.conversation.wire.types import (
     PlaceOptions,
     SearchState,
 )
-from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.choices import CHOICES_BY_NAME
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import is_area_preference
 
@@ -61,7 +61,6 @@ from .topic_text import (
 # "topic" and "text" only look for the phrase, "text" because no filter can
 # hold the place, and "ended" ends a limit that the search cannot exclude.
 Placement = Literal["state", "topic", "text", "ended", "order", "notice"]
-_CHOICES = {choice.name: choice for choice in CHOICES}
 # The other conditions are one field each.
 _KEPT_NAMES = {"time": ("time", "unapplied_time"), "place": PLACE_FIELDS}
 _NO_LIMITS: Mapping[str, str] = {}
@@ -404,7 +403,10 @@ def _other_notices(
     others = (
         searched_as_text_notice(searched),
         omitted_notice(omitted),
-        *(unset_choice_notice(_CHOICES[name], unset[name]) for name in unset),
+        *(
+            unset_choice_notice(CHOICES_BY_NAME[name], unset[name])
+            for name in unset
+        ),
         excluded_places_notice(places),
         omitted_notice(ended, "removed"),
     )
@@ -454,6 +456,7 @@ def _shown(state: SearchState, mention: Mention, place: Placement):
     return place in {"state", "order"}
 
 
+# What the planner's "include" means beside such wording.
 _WRITTEN_ROLES = {
     "nearby": "near",
     "from": "from",
@@ -499,7 +502,7 @@ def _settled_role(mention: Mention, role: str | None, state: SearchState):
 
 def _can_set(mention: Mention, role: str | None):
     """Whether the table lets a question include or exclude this value."""
-    choice = _CHOICES.get(mention.field)
+    choice = CHOICES_BY_NAME.get(mention.field)
     side = "exclude" if role == "exclude" else "include"
     return choice is None or role == "remove" or side in choice.from_question
 
