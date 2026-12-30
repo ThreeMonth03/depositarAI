@@ -66,10 +66,12 @@ export async function observeRequests(
 }
 
 /** Wait for the reconnect timer to be scheduled before advancing the page. */
-export async function reconnect(page: Page, delay: number) {
-  await expect(page.locator(".turn-announcement")).toContainText(
-    "正在重新連線",
-  );
+export async function reconnect(
+  page: Page,
+  delay: number,
+  said = "正在重新連線",
+) {
+  await expect(page.locator(".turn-announcement")).toContainText(said);
   await page.clock.runFor(delay);
 }
 

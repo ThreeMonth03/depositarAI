@@ -130,6 +130,7 @@ export function ViewResults({
 
 export function EarlierResults({
   source,
+  isRepeated,
   count,
   available,
   disabled,
@@ -138,6 +139,8 @@ export function EarlierResults({
   children,
 }: {
   source: SearchMessage;
+  /** Another search with the same line looked for other words beside it. */
+  isRepeated: boolean;
   count?: string;
   available: boolean;
   disabled: boolean;
@@ -151,13 +154,17 @@ export function EarlierResults({
   const action = available && (
     <RestoreSearch source={source} disabled={disabled} onEdit={onEdit} />
   );
-  if (!children)
+  if (!children) {
+    const line = describeSearch(state);
     return (
       <div className="previous-results">
-        <p>{describeSearch(state)}</p>
+        <p>
+          {isRepeated ? m.numberedSearch(source.searchVersion, line) : line}
+        </p>
         {action}
       </div>
     );
+  }
   return (
     <>
       {action}

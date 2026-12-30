@@ -18,7 +18,7 @@ from depositarai.catalog.choices import CHOICES_BY_NAME, Text
 from depositarai.catalog.coordinates import points
 from depositarai.catalog.formats import declared_format, format_labels
 from depositarai.catalog.licences import LICENCE, card_licence, licence_name
-from depositarai.catalog.public_values import citation_text
+from depositarai.catalog.public_values import citation_text, link_labels
 from depositarai.catalog.regions import ENGLISH_COUNTY_NAMES
 from depositarai.catalog.search_terms import catalog_comparison_key
 from depositarai.catalog.shortening import cut_text
@@ -113,7 +113,7 @@ def _short(text: str):
 def _stated(text: str):
     if not text:
         return Item("missing")
-    short = _short(text)
+    short = _short(link_labels(text))
     return Item("stated", Text(short, short) if short else _GIVEN)
 
 

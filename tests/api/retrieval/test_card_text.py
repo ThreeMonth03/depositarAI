@@ -508,6 +508,20 @@ class CardTextTests(CardPresentationFixture):
                     shown, self.presentation().get("process_step")
                 )
 
+    def test_a_reference_without_its_link_is_not_a_description(self):
+        self.document["notes"] = ""
+        self.metadata["remarks"] = "參考資料: 1. https://example.test/rain"
+        self.document["resource_context"] = [
+            {"columns": [], "excerpt": "Daily observations."}
+        ]
+        summary = self.presentation()["summary"]
+        self.assertEqual(summary["text"], "Daily observations.")
+        self.metadata["remarks"] = (
+            "雨量逐日統計。參考資料: 1. https://example.test/rain"
+        )
+        summary = self.presentation()["summary"]
+        self.assertEqual(summary["text"], "雨量逐日統計。")
+
     def test_repeated_steps_do_not_repeat_the_description_or_remarks(self):
         self.metadata["process_step"] = "逐月彙整。"
         self.document["notes"] = "逐月彙整"

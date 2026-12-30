@@ -392,13 +392,13 @@ async def _suggest_removals(
     conditions = executable_conditions(search.applied_conditions.model_dump())
     if not conditions or not topic:
         return
-    withdrawn = frozenset(withdrawals(turn.settings).ids)
-    excluded = []
-    if excludes := cues.version_exclusion(turn.request.message or ""):
-        # A search without the filter leaves this version out, too.
-        rows = sealed_bundle(turn.settings).by_id
-        excluded = [key for key in rows if excludes(rows[key]["title"])]
     try:
+        withdrawn = frozenset(withdrawals(turn.settings).ids)
+        excluded = []
+        if excludes := cues.version_exclusion(turn.request.message or ""):
+            # A search without the filter leaves this version out, too.
+            rows = sealed_bundle(turn.settings).by_id
+            excluded = [key for key in rows if excludes(rows[key]["title"])]
         with before_deadline(end):
             result = await turn.call(
                 "filter_suggestions",
@@ -419,7 +419,7 @@ async def _suggest_removals(
             search.filter_suggestions = RemovalCounts.model_validate(
                 result
             ).suggestions
-    except (RuntimeError, ValueError, TypeError, KeyError, TimeoutError):
+    except (RuntimeError, ValueError, TypeError, KeyError, OSError):
         return
 
 

@@ -20,6 +20,7 @@ type ResultSuffix = (count: number) => string;
 
 const restoreSearch = "回到這個搜尋";
 const undoChange = "復原";
+const searchNumber = (version: number) => `（第 ${String(version)} 次）`;
 
 function civilDate(value: string) {
   return value
@@ -341,7 +342,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   openCount: "看這些資料集",
   restoreSearch,
   restoreSearchLabel: (version: number, description: string) =>
-    `${restoreSearch}（第 ${String(version)} 次）：${description}`,
+    `${restoreSearch}${searchNumber(version)}：${description}`,
+  numberedSearch: (version: number, description: string) =>
+    `${description}${searchNumber(version)}`,
   restoredSearch: (description: string) => `回到先前的搜尋：${description}`,
   earlierSearch: "先前的搜尋",
   resumedSearch: "頁面已重新整理。你可以接著提問，或回到先前的搜尋。",

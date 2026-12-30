@@ -237,6 +237,35 @@ for (const [name, failure, methods, outcome] of [
     }
   });
 
+for (const [status, code] of [
+  [429, "session_busy"],
+  [409, "session_changed"],
+  [409, "attempt_failed"],
+] as const)
+  test(`a guest whose question gets "${code}" has no lost connection`, async () => {
+    const original = globalThis.fetch;
+    const waits: (string | undefined)[] = [];
+    globalThis.fetch = async (_, init) =>
+      init?.method === "POST"
+        ? refusal(status, code)
+        : Response.json({ status: "committed", version: 1 });
+    try {
+      const result = await sendTurn(
+        { ...submission },
+        "session",
+        () => true,
+        (wait) => waits.push(wait?.kind),
+        undefined,
+        undefined,
+        false,
+      );
+      expect(result).toEqual({ committedVersion: 1 });
+      expect(waits).toEqual(["recover", undefined]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
 test("a lookup names the newest question first", async () => {
   // The site looks for a help text only for the first one.
   const original = globalThis.fetch;
@@ -393,7 +422,8 @@ for (const when of ["before", "during"] as const)
     await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
     if (when === "before") await arrive();
     await page.getByRole("button", { name: "重試這次搜尋" }).click();
-    if (when === "during") await reconnect(page, 625);
+    // The site refuses the second question, so the connection isn't lost.
+    if (when === "during") await reconnect(page, 625, "正在確認這次搜尋");
     await expect(page.locator(".results")).toHaveCount(1);
     await composerReady(page);
     await expect(activeAlert(page)).toHaveCount(0);

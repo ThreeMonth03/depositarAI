@@ -115,11 +115,13 @@ const ready = {
   trace: { isWithdrawing: false, isBlocked: false },
 } as const;
 
-test("a saved search that waits for the end of maintenance names the notice about it", () => {
+test("a saved search that can’t load yet names the notice about it", () => {
   const reload = { token: "session", expiresAt: 0 };
   for (const [status, reason] of [
     ["maintenance", "access-text"],
     ["ready", "notice-text"],
+    // Without the site, the page only shows the notice about the saved search.
+    ["unavailable", "notice-text"],
   ] as const) {
     const access = { status, verification: null };
     expect(sendingState({ ...ready, access, reload })).toEqual({

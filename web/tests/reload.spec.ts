@@ -971,3 +971,30 @@ test("a question that another tab held up can move to a new search", async ({
   await expect(advance(page)).toHaveValue(question);
   await composerReady(page);
 });
+
+test("searches with the same line show their numbers", async ({ page }) => {
+  const searches = ["Rivers", "Birds", "Rivers"].map((topic, index) => ({
+    version: index + 1,
+    state: { ...results().state, topic, time: null, formats: null },
+  }));
+  await fixture(page, (route) => route.abort());
+  await page.route("**/api/session", (route) =>
+    route.fulfill({
+      json: {
+        trace,
+        resume: { version: 3, expires_in: 1700, max_turns: 20, searches },
+      },
+    }),
+  );
+  await page.goto("/?lang=en");
+  await page.addInitScript(() => {
+    const expires = Date.now() + 60_000;
+    sessionStorage.setItem("depositar.search", `${expires}:session`);
+  });
+  await page.reload();
+  await expect(page.locator(".previous-results p")).toHaveText([
+    "Rivers (number 1)",
+    "Birds",
+    "Rivers (number 3)",
+  ]);
+});
