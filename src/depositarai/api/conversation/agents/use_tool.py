@@ -214,11 +214,17 @@ def _short_fields(data: dict[str, Any], size: int):
     longest = max(data, key=lambda name: json_size(data[name]))
     value = data[longest]
     if isinstance(value, list):
-        for count in range(len(value) - 1, 0, -1):
+
+        def first(count: int):
             note = f"{longest}: the first {count} of {len(value)}"
-            cut = {**data, longest: value[:count], "cut": note}
-            if json_size(cut) <= size:
-                return cut
+            return {**data, longest: value[:count], "cut": note}
+
+        # The search takes a few looks, even at a list of 200,000 items.
+        count = bisect_right(
+            range(1, len(value)), size, key=lambda n: json_size(first(n))
+        )
+        if count:
+            return first(count)
     cut = {**data, longest: "", "cut": f"{longest}: only its start"}
     if (left := size - json_size(cut)) < 1:
         return None

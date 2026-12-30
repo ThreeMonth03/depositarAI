@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from depositarai.api.conversation.agents import use_tool
+from depositarai.api.conversation.agents.ask import json_size
 from depositarai.api.conversation.agents.use_tool import as_data
 from depositarai.extension import Item, List, Table
 
@@ -89,6 +91,20 @@ def test_a_cut_page_keeps_the_longest_whole_prefix_that_fits(count):
     assert as_data({"description": text}, size)["start"].startswith('{"desc')
     raw = as_data("水" * 100, 80)
     assert len(json.dumps(raw, ensure_ascii=False)) == 80
+
+
+def test_a_very_long_list_is_measured_only_a_few_times(monkeypatch):
+    page = {"items": ["x" * 21] * 200_000, "next": 2}
+    sizes = []
+
+    def measure(value):
+        sizes.append(json_size(value))
+        assert len(sizes) < 25
+        return sizes[-1]
+
+    monkeypatch.setattr(use_tool, "json_size", measure)
+    cut = as_data(page, 8000)
+    assert (len(cut["items"]), cut["next"]) == (317, 2)
 
 
 def test_a_long_table_keeps_whole_rows():
