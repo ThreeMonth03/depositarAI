@@ -447,3 +447,29 @@ def test_an_excluded_limit_ends_and_the_person_is_told(query, field):
     assert getattr(applied.state, field) is None
     assert applied.placed == {"1": "ended"}
     assert applied.notices
+
+
+@pytest.mark.parametrize(
+    "period", [{"start": "2020", "end": None}, {"start": None, "end": "2023"}]
+)
+@pytest.mark.parametrize("verb", ["remove", "exclude"])
+def test_a_period_with_two_ends_does_not_end_an_open_one(period, verb):
+    state = SearchState(topic="water", time=period)
+    query = f"{verb} 2020 to 2023"
+    applied = run(query, [verb], state=state.model_dump())
+    assert applied.state == state
+    assert applied.placed == {"1": "notice"}
+    assert "2020 to 2023" in applied.notices[0]
+
+
+@pytest.mark.parametrize(
+    "query", ["取消2020年至今", "取消2020年到現在", "Remove 2020 to now"]
+)
+def test_a_period_until_today_names_the_period_from_its_start(query):
+    since = {"start": "2020", "end": None}
+    state = SearchState(topic="water", time=since)
+    applied = run(query, ["remove"], state=state.model_dump())
+    assert applied.state.time is None
+    assert not applied.notices
+    until = SearchState(topic="water", time={"start": None, "end": "2020"})
+    assert run(query, ["remove"], state=until.model_dump()).state == until

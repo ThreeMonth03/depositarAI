@@ -15,6 +15,7 @@ from depositarai.conditions.predicates import date_bounds
 
 from .file_polarity import may_refuse
 from .mention_parts import Mention, numbered
+from .period_mentions import UNTIL_NOW
 from .topic_text import words_beside
 from .wording import is_connecting
 
@@ -252,11 +253,17 @@ def holds(state: SearchState, mention: Mention) -> bool:
         areas = {key.partition(":")[2] for key in mention.values}
         return condition.partition(":")[2] in areas
     if mention.field == "time":
+        bounds = condition.start, condition.end
+        # "2020" and "2020 to now" can name the period from 2020 on. "2020
+        # to 2023" can't.
+        from_start = condition.start and UNTIL_NOW.search(mention.text)
+        if None in bounds and len({*mention.values}) > 1 and not from_start:
+            return False
         return all(
             not bound
             or date_bounds(bound)[side]
             == date_bounds(mention.values[side])[side]
-            for side, bound in enumerate((condition.start, condition.end))
+            for side, bound in enumerate(bounds)
         )
     held = {*condition.include, *condition.exclude}
     return not held.isdisjoint(mention.values)

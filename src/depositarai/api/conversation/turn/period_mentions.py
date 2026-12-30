@@ -98,6 +98,8 @@ _TO_NOW = (
     r"|\b(?:to|until|till|through)\s+(?:now|(?:the\s+)?present)\b"
     r"|\bto\s+date\b(?!\s+of\b))"
 )
+# The last words of a period that ends today.
+UNTIL_NOW = re.compile(rf"(?:{_TO_NOW}|[到至]今[天日]|\btoday)\s*$", re.I)
 # Only "from" makes a period of "last year on". 去年到現在的比較 can compare
 # two moments.
 _RELATIVE_TO_NOW = re.compile(
