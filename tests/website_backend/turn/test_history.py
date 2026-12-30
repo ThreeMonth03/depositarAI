@@ -144,6 +144,24 @@ class WebHTTPTests(TurnFixture):
         # The restored search takes the place of the one that it repeats.
         self.assertEqual([2, 3], restored.json()["search_versions"])
 
+    def test_a_year_from_a_message_or_a_button_is_one_search(self):
+        backend = self.use_conversation_engine()
+        backend.plan["roles"] = {"2020 年": "include"}
+        reply = self.turn(query="找氣候資料，2020 年").json()
+        for version, year in enumerate((2021, 2020), start=1):
+            edit = {
+                "op": "update",
+                "id": reply["condition_editor"]["ids"]["time"],
+                "value": {
+                    "group": "time",
+                    "start_year": year,
+                    "end_year": year,
+                },
+            }
+            reply = self.edit(edit, version).json()
+        # The first answer had the year 2020 too.
+        self.assertEqual([2, 3], reply["search_versions"])
+
     def test_a_filter_after_an_empty_page_looks_for_the_same_words(self):
         backend = self.use_conversation_engine()
         backend.plan = {
