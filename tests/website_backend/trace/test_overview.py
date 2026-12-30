@@ -210,29 +210,45 @@ class ConsentedWebsiteTests(TraceFixture):
             self.assertEqual("evidence_unavailable", stage["reason"])
             self.assertNotIn("dataset_cited", stage)
 
-    def test_overview_503_without_internal_error_is_unmeasured(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            backend = StageBackend()
-            backend.overview_unavailable = True
-            client, bridge, store = self._stage_website(
-                Path(temporary), backend=backend
-            )
-            with patch(
-                "depositarai.website_backend.upstream.httpx.AsyncClient",
-                bridge.client,
+    def test_a_summary_that_failed_is_recorded_as_asked_for(self):
+        """Without an update, the record says that nobody asked for one."""
+
+        async def lose(_):
+            raise httpx.ReadTimeout("")
+
+        for is_lost, reason in (
+            (False, "unavailable"),
+            (True, "evidence_unavailable"),
+        ):
+            with (
+                self.subTest(reason=reason),
+                tempfile.TemporaryDirectory() as temporary,
             ):
-                session, headers = self.session(client)
-                self.assertEqual(200, self.turn(client, headers).status_code)
-                outcome = client.post(
-                    "/api/overview", json={"version": 1}, headers=headers
+                backend = StageBackend()
+                backend.overview_unavailable = True
+                client, bridge, store = self._stage_website(
+                    Path(temporary), backend=backend
                 )
-                self.assertEqual(503, outcome.status_code)
-                self.assertEqual("unmeasured", bridge.stage_reply["status"])
-            client.close()
-            event = store.export(session["trace"]["shared_search_id"])[
-                "events"
-            ][0]
-            self.assertEqual("unmeasured", event["overview"]["status"])
+                with patch(
+                    "depositarai.website_backend.upstream.httpx.AsyncClient",
+                    bridge.client,
+                ):
+                    session, headers = self.session(client)
+                    first = self.turn(client, headers)
+                    self.assertEqual(200, first.status_code)
+                    if is_lost:
+                        bridge.request = lose
+                    outcome = client.post(
+                        "/api/overview", json={"version": 1}, headers=headers
+                    )
+                    self.assertEqual(503, outcome.status_code)
+                client.close()
+                (event,) = store.export(session["trace"]["shared_search_id"])[
+                    "events"
+                ]
+                stage = event["overview"]
+                self.assertEqual("unmeasured", stage["status"])
+                self.assertEqual(reason, stage["reason"])
 
     def test_a_withdrawal_after_the_checks_keeps_a_consistent_trace(self):
         with tempfile.TemporaryDirectory() as temporary:
