@@ -625,6 +625,16 @@ class AddressTests(ModelsCase):
                 "models.answer.address needs https://",
                 outside("answer", address="http://localhost:4000/v1"),
             ),
+            *(
+                (
+                    f"models.{role}.address: leave out /chat/completions",
+                    outside(role, address=f"http://a.b.svc/v1{end}"),
+                )
+                for role, end in (
+                    ("answer", "/chat/completions"),
+                    ("summary", "/chat/completions/"),
+                )
+            ),
             (
                 "models.scope.address must be a private IP address",
                 setting("scope", address="https://ollama.example"),

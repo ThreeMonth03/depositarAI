@@ -68,6 +68,7 @@ _LIMITS = (
 )
 # A service gets a range with fewer values as a list of them.
 _LONG_RANGE = 100
+WRONG_FORM = "the reply doesn't follow the JSON schema"
 _pauses: dict[tuple[str, str], tuple[float, str]] = {}
 _pause_lock = Lock()
 _REFUSALS = {
@@ -225,10 +226,12 @@ class ModelService:
                 fault = "the service says that the model refused to answer"
                 raise ValueError(fault)
             text = choice["message"]["content"] or ""
-            usage = value.get("usage") or {}
+            usage = dict(value.get("usage") or {})
             if type(text) is not str:
                 raise TypeError("the content is no text")
             reason = choice["finish_reason"]
+            # The service is right. Now only the model can be wrong.
+            fault = WRONG_FORM
             # Keep the size of an oversized reply visible to the client.
             if "anyOf" in asked["format"] and (
                 reason == "stop"

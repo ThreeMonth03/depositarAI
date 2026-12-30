@@ -207,9 +207,16 @@ it goes on where it was. If it stops with the same message, look here:
 
 The test of a model can also fail because of its reply:
 
-- **The reply is incomplete:** the service allows too few output tokens. Raise its limit.
-- **It isn't in the OpenAI format, or doesn't follow the JSON schema:** this service or model
-  can't do the work. Take one that supports strict JSON schemas.
+- **It was cut off:** the model thinks too long, or the service allows fewer tokens than the 4,096
+  that we ask for. Set a lower `effort`, raise that limit, or take another model.
+- **The reply is incomplete:** it is far too long, or the service stopped the model. Take another
+  one.
+- **Without a temperature, it answered:** the model refuses our temperature 0. Write the line of the
+  message into your settings. If the message names another fault instead, look that up too.
+- **It isn't in the OpenAI format:** something else answers at this address. Compare it with [the
+  table of the services](models.md#what-we-know-about-each-service).
+- **It doesn't follow the JSON schema:** the service answers, but fields are missing or wrong. This
+  model can't do the work. Take one that supports strict JSON schemas.
 - **It gives no usable search:** the form is right, but the model didn't understand the question.
   [Try another model](models.md#test-the-models).
 

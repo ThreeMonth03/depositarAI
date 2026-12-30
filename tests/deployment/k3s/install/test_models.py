@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import unittest
 from hashlib import sha256
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -14,7 +15,11 @@ import yaml
 from depositarai import model_policy
 from depositarai.api import check_model_service
 from depositarai.api.shared import model_service
-from depositarai.operations.deployment.install import inputs, models
+from depositarai.operations.deployment.install import (
+    inputs,
+    models,
+    network,
+)
 from depositarai.operations.deployment.refresh.record import FOLDER_LABEL
 from depositarai.operations.models import preparation
 from depositarai.operations.shared import kubernetes_yaml
@@ -33,8 +38,10 @@ from tests.api.shared.test_model_service import (
 )
 from tests.deployment.k3s.chart.render import validate
 from tests.support.handbook import commands_under
+from tests.support.service_forms import good_reply, strict_reply
 
 from .stand_in_machine import (
+    FORMS,
     RELEASE,
     as_new,
     installed,
@@ -49,16 +56,14 @@ from .stand_in_machine import (
     tree,
 )
 
-GOOD = completion('{"reply":{"kind":"new_search","topic":"rain","roles":{}}}')
-COLOUR = completion('{"colour": "green"}')
 OFF = {"api": "ollama", "address": "", "model": "", "effort": ""}
 
 
 class Pod:
     """Do here what the Pod of the installation does in the cluster."""
 
-    def ask(self, role, service):
-        return check_model_service.fault(role, service, UrllibTransport())
+    def ask(self, roles, service):
+        return check_model_service.fault(roles, service, UrllibTransport())
 
 
 class Service:
@@ -68,6 +73,7 @@ class Service:
 
     def __init__(self):
         self.requests = []
+        # What it gives first. Then it replies as it should.
         self.answers = []
 
     def send(self, request: HTTPRequest, **limits):
@@ -78,7 +84,8 @@ class Service:
                 json.loads(request.body),
             )
         )
-        answer = self.answers.pop(0)
+        body = self.requests[-1][-1]
+        answer = self.answers.pop(0) if self.answers else good_reply(body)
         if isinstance(answer, OSError):
             raise answer
         headers = tuple(
@@ -124,44 +131,167 @@ def test_a_truncated_reply_with_valid_json_fails_preflight(monkeypatch):
         "address": "https://models.example/v1",
         "model": MODEL,
     }
-    with pytest.raises(ValueError, match="incomplete"):
+    with pytest.raises(ValueError, match="the reply was cut off"):
         models.check({"answer": answer}, {}, Pod())
 
 
-def test_a_good_service_gets_one_question(service, capsys):
-    check(service, GOOD)
-    [(path, headers, body)] = service.requests
-    assert path == "/v1/chat/completions"
-    assert headers["Authorization"] == f"Bearer {SECRET}"
-    assert (body["model"], body["reasoning_effort"]) == (MODEL, "low")
-    assert body["response_format"]["json_schema"]["strict"]
-    assert "kind" in str(body["response_format"])
-    assert "colour" not in str(body["response_format"])
+def test_a_good_service_gets_one_question_for_each_form(service, capsys):
+    check(service)
+    for path, headers, body in service.requests:
+        assert path == "/v1/chat/completions"
+        assert headers["Authorization"] == f"Bearer {SECRET}"
+        assert (body["model"], body["reasoning_effort"]) == (MODEL, "low")
+        assert body["temperature"] == 0
+    assert [fields(body) for _, _, body in service.requests] == [
+        "reply",
+        "topic kind back_to record roles",
+        "asks_for",
+        "topic_en",
+        "status passages",
+        "status citations order",
+        "datasets",
+    ]
     assert capsys.readouterr().out.splitlines() == [
         "Each question of a visitor will go to models.example.",
-        "Asking the model of answer a question.",
+        "Testing the model of answer.",
     ]
+
+
+def fields(body):
+    form = body["response_format"]["json_schema"]["schema"]
+    return " ".join(form["properties"])
+
+
+@pytest.mark.parametrize(
+    ("form", "name"),
+    [
+        ("reply", "a search"),
+        ("topic kind back_to record roles", "a follow-up"),
+        ("asks_for", "the purpose of a message"),
+        ("topic_en", "a translation"),
+        ("status passages", "a quote"),
+        ("status citations order", "the choice of a file"),
+        ("datasets", "a summary"),
+        ("decision public_lookup", "the subject check"),
+    ],
+)
+def test_each_refused_form_stops_the_installation(monkeypatch, form, name):
+    asked = []
+
+    def refuse(_, request, **limits):
+        body = json.loads(request.body)
+        asked.append(fields(body))
+        return refusal(400) if asked[-1] == form else good_reply(body)
+
+    monkeypatch.setattr(UrllibTransport, "send", refuse)
+    answer = role(Service())
+    for settings, times in (({}, 2), ({"temperature": "none"}, 1)):
+        given = answer | settings
+        asked.clear()
+        with pytest.raises(
+            ValueError, match=f"asked for {name}, .*HTTP 400\\)$"
+        ):
+            models.check({"answer": given, "scope": given}, {}, Pod())
+        # The second time is without a temperature.
+        assert (
+            asked[-times:]
+            == [form] * times
+            == [one for one in asked if one == form]
+        )
+
+
+def test_the_message_has_the_line_for_the_temperature(monkeypatch):
+    """A service like Anthropic refuses every temperature below 1."""
+
+    def strict(_, request, **limits):
+        return strict_reply(json.loads(request.body))
+
+    monkeypatch.setattr(UrllibTransport, "send", strict)
+    given = role(Service())
+    for name in ("answer", "scope", "summary"):
+        with pytest.raises(ValueError) as stopped:
+            models.check({name: given}, {}, Pod())
+        assert str(stopped.value).endswith(
+            "the service refused the model or the form of the request (HTTP "
+            "400). Without a temperature, it answered. Try `temperature: "
+            f"none` under models.{name}"
+        )
+        models.check({name: given | {"temperature": "none"}}, {}, Pod())
+
+
+@pytest.mark.parametrize("status", [400, 422])
+@pytest.mark.parametrize(
+    ("second", "words"),
+    [
+        (completion('{"reply":', "length"), "the reply was cut off"),
+        (completion("Green."), "doesn't follow the JSON schema"),
+        (refusal(429, Retry_After="90"), "(HTTP 429) and says to wait 90 s"),
+    ],
+)
+def test_a_second_fault_does_not_hide_the_first(
+    service, status, second, words
+):
+    with pytest.raises(ValueError) as stopped:
+        check(service, refusal(status), second)
+    first, _, rest = str(stopped.value).partition(". Without a temperature, ")
+    assert first.endswith(f"form of the request (HTTP {status})")
+    assert words in rest
+    assert rest.endswith("Try `temperature: none` under models.answer")
+    assert len(service.requests) == 2
+
+
+def test_a_short_pause_is_kept_once_for_each_question(service, monkeypatch):
+    clock = SimpleNamespace(now=0, slept=[])
+
+    def sleep(seconds):
+        clock.slept.append(seconds)
+        clock.now += seconds
+
+    monkeypatch.setattr(model_service.time, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(check_model_service.time, "sleep", sleep)
+    busy = refusal(429, Retry_After="40")
+    good = completion(
+        '{"reply":{"kind":"new_search","topic":"rain","roles":{}}}'
+    )
+    check(service, busy, good, busy)
+    assert clock.slept == [40, 40]
+    assert len(service.requests) == FORMS + 3
+    for answers in ([busy, busy], [refusal(429, Retry_After="61")]):
+        with pytest.raises(ValueError, match="HTTP 429"):
+            check(service, *answers)
+        clock.now += 100
+    assert clock.slept == [40, 40, 40]
+
+
+def test_the_pod_waits_for_the_slowest_answers():
+    """A question can take 90 seconds, and a pause of a minute before."""
+    each = 90 + check_model_service.MAX_PAUSE_SECONDS
+    asked = check_model_service.QUESTIONS
+    answer = len(asked["answer"]) + len(asked["summary"])
+    assert answer * each <= network.ASK_SECONDS
+    assert (answer + len(asked["scope"])) * each <= network.POD_SECONDS
 
 
 @pytest.mark.parametrize(
     ("answer", "fault"),
     [
-        (refusal(400), "refused the model or the form of the request"),
         (
             Answer(404, b'{"error":{"code":"model_not_found"}}'),
             "has no such model",
         ),
         (refusal(401), "refused the key (HTTP 401)"),
         (refusal(404), "has no such address or model"),
-        (refusal(429, Retry_After="7"), "no quota left (HTTP 429) and says"),
+        (refusal(429, Retry_After="90"), "no quota left (HTTP 429) and says"),
         (
             completion('{"kind":"new_search","topic":"rain","roles":{}}'),
-            "doesn't reply in the OpenAI format",
+            "the reply doesn't follow the JSON schema",
         ),
-        (completion("Green."), "doesn't reply in the OpenAI format"),
+        (completion("Green."), "doesn't follow the JSON schema"),
         (completion('{"reply":{"colour":"blue"}}'), "JSON schema"),
-        (completion('["colour"]'), "doesn't reply in the OpenAI format"),
-        (completion(None), "doesn't reply in the OpenAI format"),
+        (completion('["colour"]'), "doesn't follow the JSON schema"),
+        (completion(None), "doesn't follow the JSON schema"),
+        (Answer(body=b"<html>"), "doesn't reply in the OpenAI format"),
+        (completion(None, "length"), "asked for a search, the reply was cut"),
         (completion("{}", choices=2), "doesn't reply in the OpenAI format"),
     ],
 )
@@ -179,23 +309,31 @@ def test_a_service_that_is_away_or_silent(service):
         check(service, TimeoutError(SECRET), scope=role(service))
 
 
-def test_each_service_is_asked_once(monkeypatch):
-    asked = []
+def test_a_shared_service_gets_the_forms_of_each_role(service):
+    answer, small = role(service), role(service, model="small")
+    check(service, answer=answer, scope=answer, summary=small)
+    asked = [
+        (body["model"], fields(body).split()[0])
+        for _, _, body in service.requests
+    ]
+    assert asked[FORMS:] == [
+        (MODEL, "decision"),
+        (MODEL, "asks_for"),
+        ("small", "datasets"),
+    ]
+    assert (MODEL, "datasets") not in asked
 
-    def reply(_, request, **options):
-        asked.append(json.loads(request.body)["model"])
-        return GOOD if asked[-1] == MODEL else COLOUR
 
-    monkeypatch.setattr(UrllibTransport, "send", reply)
-    answer = {
-        "api": "openai",
-        "address": "https://models.example/v1",
-        "model": MODEL,
-    }
-    small = {**answer, "model": "small"}
-    roles = {"answer": answer, "scope": small, "summary": answer}
-    models.check(roles, {}, Pod())
-    assert asked == [MODEL, "small"]
+@pytest.mark.parametrize("off", ["the reranker", "nothing"])
+def test_the_answer_model_writes_a_summary_only_with_the_reranker(
+    service, off
+):
+    reranker = {"enabled": off == "nothing"}
+    check(service, answer=role(service), reranker=reranker)
+    written = [
+        f for _, _, b in service.requests if (f := fields(b)) == "datasets"
+    ]
+    assert len(written) == reranker["enabled"]
 
 
 @pytest.mark.parametrize("host", ["llm.models.svc", "a.b.svc.cluster.local"])
@@ -204,15 +342,15 @@ def test_a_service_in_the_cluster_is_asked(monkeypatch, host):
 
     def reply(_, request, **options):
         requests.append(request)
-        return GOOD
+        return good_reply(json.loads(request.body))
 
     monkeypatch.setattr(UrllibTransport, "send", reply)
     address = f"http://{host}:8080/v1"
     inside = {"api": "openai", "address": address, "model": MODEL}
     models.check({"answer": inside}, {}, Pod())
-    [request] = requests
-    assert request.url == address + "/chat/completions"
-    assert "Authorization" not in dict(request.headers)
+    for request in requests:
+        assert request.url == address + "/chat/completions"
+        assert "Authorization" not in dict(request.headers)
 
 
 @pytest.mark.parametrize(
@@ -225,27 +363,12 @@ def test_a_service_in_the_cluster_is_asked(monkeypatch, host):
         ('{"reply":{"kind":"new_search","topic":"fog","roles":{}}}', "usable"),
     ],
 )
-def test_the_answer_must_plan_a_search(monkeypatch, content, reason):
-    from depositarai.api.conversation.turn.ask import planner_request
-    from depositarai.api.conversation.wire.types import SearchState
-    from depositarai.api.shared.model_service import ModelService
-
-    questions = []
-
-    def answer(_, request, **limits):
-        questions.append(json.loads(request.body))
-        return completion(content)
-
-    monkeypatch.setattr(UrllibTransport, "send", answer)
-    service = ModelService("https://models.example/v1", MODEL)
-    found = Pod().ask("answer", service)
+def test_the_answer_must_plan_a_search(service, content, reason):
+    service.answers.append(completion(content))
+    asked = model_service.ModelService(service.address + "/v1", MODEL)
+    found = Pod().ask(["answer"], asked)
     assert reason in found if reason else not found
-    [question] = questions
-    query = json.loads(question["messages"][-1]["content"])["message"]
-    expected = planner_request(query, SearchState(), (), {}).reply_schema
-    schema = question["response_format"]["json_schema"]["schema"]
-    sent = schema["properties"]["reply"]["anyOf"]
-    assert len(sent) == len(expected["anyOf"])
+    assert len(service.requests) == (1 if reason else FORMS)
 
 
 def test_the_hosted_installation_stand_in_can_plan(monkeypatch):
@@ -266,7 +389,7 @@ def test_the_hosted_installation_stand_in_can_plan(monkeypatch):
         "keySecret": "model-key",
     }
     models.check({"answer": role}, {"model-key": KEY}, Pod())
-    assert len(stand_in.requests) == 1
+    assert len(stand_in.requests) == FORMS + 1
 
 
 def test_install_without_an_answer_then_add_one(
@@ -430,7 +553,7 @@ def test_disabled_summary_needs_no_key_or_question(machine, file, tmp_path):
     replace_key(machine, "summary-key", "example")
     assert "models.summary has no effect" in installed(file)
     assert not any("summary-key" in words for words in machine.programs)
-    assert len(machine.questions) == 1
+    assert len(machine.questions) == FORMS
     assert "summary-key" not in machine.values["inputs"]["serviceKeys"]
     assert "summary-model-key" not in str(templates(machine, tmp_path, file))
 
@@ -584,7 +707,7 @@ def test_restart_clears_only_the_previous_check(machine, file, monkeypatch):
     old["other"] = {"kind": "Pod", "metadata": {"labels": {}}}
     installed(file)
     assert list(old) == ["other"]
-    assert len(machine.asked) == 2
+    assert len(machine.asked) == 2 * FORMS
 
 
 def test_model_image_guard_uses_the_site_image_disk(

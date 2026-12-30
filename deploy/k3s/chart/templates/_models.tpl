@@ -62,6 +62,10 @@
     "models.%s has an address and a device, but the chart starts no"
     "model that has an address") $role) true -}}
 {{- end -}}
+{{- if regexMatch "/chat/completions/?$" $model.address -}}
+{{- $_ := set $.faults (printf
+    "models.%s.address: leave out /chat/completions at the end" $role) true -}}
+{{- end -}}
 {{- $near := include "depositarai.nearAddress" $model.address -}}
 {{- if and (hasPrefix "http://" $model.address) (not $near) -}}
 {{- $_ := set $.faults (printf (cat

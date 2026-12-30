@@ -126,8 +126,8 @@ def summary(model):
     return [sentence["text"] for sentence in reply["sentences"]]
 
 
-def of_install(role, model):
-    if found := check_model_service.fault(role, SERVICE, model):
+def of_install(*roles, model):
+    if found := check_model_service.fault(roles, SERVICE, model):
         raise ValueError(found)
 
 
@@ -156,8 +156,10 @@ KINDS = {
     "choice of a list": which_list,
     "choice of an agent": choice_of_an_agent,
     "summary": summary,
-    "install, answer": partial(of_install, "answer"),
-    "install, scope": partial(of_install, "scope"),
+    "install, answer": lambda model: of_install(
+        "answer", "summary", model=model
+    ),
+    "install, scope": lambda model: of_install("scope", model=model),
 }
 AGENTS = dict(agent_requests())
 # These steps drop only the part of a reply that breaks a limit.

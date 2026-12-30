@@ -123,16 +123,23 @@ def answer_payload(
     }
 
 
-def generate(payload: Mapping[str, Any]):
-    # Lines and evidence are bounded by the calling engine and transport.
+def reply_schema(payload: Mapping[str, Any]):
     schema = Selection.model_json_schema()
     schema["$defs"]["Citation"]["properties"]["resource"] = {
         "type": "integer",
         "enum": list(range(1, len(payload["resources"]) + 1)),
     }
+    return schema
+
+
+def generate(payload: Mapping[str, Any]):
+    # Lines and evidence are bounded by the calling engine and transport.
     try:
         reply = ask(
-            "conversation_catalog_answer", PROMPT, dict(payload), schema
+            "conversation_catalog_answer",
+            PROMPT,
+            dict(payload),
+            reply_schema(payload),
         )
         return Selection.model_validate(reply).model_dump()
     except (ReplyError, ValidationError):

@@ -44,7 +44,6 @@ from depositarai.operations.models.preparation import (
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.serialization import compact_json
 from depositarai.transport.http import HTTPResponse
-from tests.api.shared.test_model_service import completion
 from tests.deployment.k3s.chart.render import (
     CHART,
     DEPLOY,
@@ -52,10 +51,13 @@ from tests.deployment.k3s.chart.render import (
     KUBERNETES_VERSION,
 )
 from tests.support.handbook import commands_under
+from tests.support.service_forms import good_reply
 
 EXAMPLE = DEPLOY / "k3s/my-site/site.yaml"
 [REFRESH] = re.findall("^refresh: .*", EXAMPLE.read_text(), re.M)
 OFF = "refresh: {enabled: false}"
+# The questions of the installer to an answer model that writes no summary
+FORMS = 6
 REVISION = "c" * 40
 RECORD = {
     "bundle_id": "1" * 64,
@@ -122,9 +124,7 @@ class Machine:
         self.settings = "{}"  # the file of the installed release
         self.asked = []  # the address of each model service that was asked
         self.questions = []
-        self.reply = completion(
-            '{"reply":{"kind":"new_search","topic":"rain","roles":{}}}'
-        )
+        self.reply = None  # another one than that of a good service
         self.probe_objects = {}
         self.probe_history = []
         self.releases = []
@@ -178,9 +178,7 @@ class Machine:
         """Answer the question to a model service."""
         self.asked.append(request.url)
         self.questions.append(request)
-        reply = self.reply
-        if "colour" in str(json.loads(request.body)["response_format"]):
-            reply = completion('{"colour":"green"}')
+        reply = self.reply or good_reply(json.loads(request.body))
         return HTTPResponse(reply.status, (), reply.body, request.url)
 
     def htpasswd_(self, words, options):
@@ -342,9 +340,10 @@ class Machine:
             assert rest[0] == "-i" and rest[1] in self.probe_objects
             program = "python", "-m", check_model_service.__name__
             assert tuple(rest[2:]) == ("--", *program)
-            role, settings = data
+            roles, settings = data
             service = ModelService(**settings)
-            return compact_json(check_model_service.fault(role, service, self))
+            found = check_model_service.fault(roles, service, self)
+            return compact_json(found)
         name = data["metadata"]["name"]
         if action == "create":
             assert name not in self.probe_objects

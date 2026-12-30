@@ -9,7 +9,6 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from depositarai.api import check_model_service
 from depositarai.operations.deployment.install import inputs
 from depositarai.operations.deployment.refresh.record import (
     SLOT,
@@ -17,8 +16,11 @@ from depositarai.operations.deployment.refresh.record import (
 )
 from depositarai.transport.http import HTTPResponse
 from tests.api.shared.test_model_service import completion, refusal
+from tests.support.service_forms import strict_reply
 
+from . import stand_in_machine
 from .stand_in_machine import (
+    FORMS,
     RELEASE,
     as_new,
     installed,
@@ -131,7 +133,7 @@ def test_with_the_refresh_an_ended_certificate_stops(
 def test_a_model_that_cannot_do_the_work_stops_first(machine, folder, file):
     machine.reply = refusal(401)
     assert (
-        "models.answer failed: the service refused the key"
+        "models.answer failed: asked for a search, the service refused the key"
         in refused_probe(file, machine)
     )
     assert (folder / "mark").exists()
@@ -139,16 +141,59 @@ def test_a_model_that_cannot_do_the_work_stops_first(machine, folder, file):
     assert not (folder / "private/api_key").exists()
 
 
+def test_one_line_leaves_out_the_temperature(
+    machine, file, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(stand_in_machine, "good_reply", strict_reply)
+    line = "temperature: none"
+    assert f"Try `{line}` under models.answer" in refused_probe(file, machine)
+    assert not machine.copy.called
+    settings = yaml.safe_load(file.read_text())
+    settings["models"]["answer"] |= yaml.safe_load(line)
+    file.write_text(yaml.safe_dump(settings))
+    installed(file)
+    pod = templates(machine, tmp_path, file)["conversation-api"]["spec"]
+    [container] = pod["containers"]
+    setting = {"name": "SEARCH_API_ANSWER_TEMPERATURE", "value": "none"}
+    assert setting in container["env"]
+
+
 def test_only_other_models_are_asked_again(machine, file):
     installed(file)
     # The certificates can be renewed while the service is away.
     machine.reply = refusal(500)
     installed(file)
-    assert machine.asked == ["https://models.example/v1/chat/completions"]
+    assert set(machine.asked) == {"https://models.example/v1/chat/completions"}
+    assert len(machine.asked) == FORMS
     text = file.read_text().replace("name-of-the-model", "another-model")
     file.write_text(text)
     assert "the service failed (HTTP 500)" in invoke(file)[2]
-    assert len(machine.asked) == 2
+    assert len(machine.asked) == FORMS + 1
+
+
+def test_a_new_setting_without_a_value_asks_nobody(machine, file, monkeypatch):
+    installed(file)
+    values = machine.all_values()
+    del values["models"]["answer"]["temperature"]  # as in an older version
+    monkeypatch.setattr(machine, "all_values", lambda: values)
+    machine.reply = refusal(500)
+    installed(file)
+    assert len(machine.asked) == FORMS
+
+
+def test_the_answer_model_is_asked_again_for_a_new_step(machine, file):
+    installed(file)
+    settings = yaml.safe_load(file.read_text())
+    settings["models"]["reranker"]["enabled"] = True
+    file.write_text(yaml.safe_dump(settings))
+    installed(file)
+    assert len(machine.questions) == 2 * FORMS + 1
+    assert (
+        "datasets"
+        in json.loads(machine.questions[-1].body)["response_format"][
+            "json_schema"
+        ]["schema"]["properties"]
+    )
 
 
 @pytest.mark.parametrize("role", ["answer", "scope", "summary"])
@@ -169,13 +214,16 @@ def test_only_the_api_restarts_with_the_tested_key(
     replace_key(machine, name, key + "\n")
     machine.questions.clear()
     out = installed(file)
-    [question] = machine.questions
-    assert dict(question.headers)["Authorization"] == f"Bearer {key}"
-    body = json.loads(question.body)
-    if role == "answer":
-        assert "kind" in str(body["response_format"])
-    else:
-        assert body["messages"] == check_model_service.QUESTION["messages"]
+    questions = [*machine.questions]
+    count, last = {
+        "answer": (FORMS, "citations"),
+        "scope": (2, "asks_for"),
+        "summary": (1, "datasets"),
+    }[role]
+    assert len(questions) == count
+    for question in questions:
+        assert dict(question.headers)["Authorization"] == f"Bearer {key}"
+    assert last in str(json.loads(questions[-1].body)["response_format"])
     after = templates(machine, tmp_path, file)
     assert {n for n in before if before[n] != after[n]} == {"conversation-api"}
     volumes = after["conversation-api"]["spec"]["volumes"]
@@ -192,7 +240,7 @@ def test_only_the_api_restarts_with_the_tested_key(
         replace_key(machine, name, same)
         installed(file)
         assert templates(machine, tmp_path, file) == after
-    assert machine.questions == [question]
+    assert machine.questions == questions
 
 
 @pytest.mark.parametrize("status", [401, 403])
@@ -370,8 +418,8 @@ def test_api_network_check_is_isolated_and_removed(machine, file, upgrade):
     assert not deny.get("egress")
     assert all(p["policyTypes"] == ["Egress"] for p in policies if p != deny)
     assert "models" in str(policies)
-    assert machine.asked == [
+    assert set(machine.asked) == {
         "http://ollama.models.svc:11434/v1/chat/completions"
-    ]
+    }
     assert "Bearer" not in str(machine.programs)
     assert "Bearer" not in str(machine.probe_history)

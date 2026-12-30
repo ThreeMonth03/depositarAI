@@ -215,8 +215,10 @@ One file has all settings of your site:
    knows almost only the titles.
 3. Under `models`, write the address, the name of the model and who runs the service. [Use a service
    on the internet](models.md#use-a-service-on-the-internet)
-   says which addresses are allowed. You need nothing else from that page now. The model must be able
-   to reply in a JSON schema. It does all the work of a language model here, and the comments in the
+   says which addresses are allowed. [The table of the
+   services](models.md#what-we-know-about-each-service) has examples, and what we know about
+   `effort` and `temperature`. You need nothing else from that page now. The model must be able to
+   reply in a JSON schema. It does all the work of a language model here, and the comments in the
    file say which other entries there are. The page **Data and privacy** of your site names the
    service and says what it gets.
 
@@ -267,10 +269,11 @@ It checks only the form of a field path. To see where the paths lead, [try them 
 catalog](another-ckan-site.md#the-fields-of-your-site).
 
 The preview shows who can open the site, where questions go and when the catalog changes. It has
-the names, addresses and limits of your site, so that you can check them, but never a password, key
-or token. Compare the CPU and memory requests with your machine. For the disks, it measures the
-folders that it names, so start it on the machine of the site. If a line surprises you, change the
-settings before you install.
+the title of the page, the name and address of the catalog, the operator, the limits for visitors,
+and who runs each model service. It doesn't show the address or the name of a model, and never a
+password, key or token. Compare the CPU and memory requests with your machine. For the disks, it
+measures the folders that it names, so start it on the machine of the site. If a line surprises you,
+change the settings before you install.
 
 If it stops, correct the named settings and try again. [Messages and codes](messages.md)
 explains the errors. The installation repeats these checks before it changes the site.
@@ -295,11 +298,11 @@ After that, `Computing` shows how far the vectors have come. If nothing new appe
 minutes, the machine is downloading images, or it waits for the index.
 
 The first time, and after you change a service or its key, the command says where the questions of
-visitors will go, and asks that service one invented question. It asks from a Pod that it starts
-for this and removes again. The Pod has the same network rules as the search, so a service that
-passes this test can also be reached by your site. The answer model has to plan a search for
-datasets about rain. A service that only checks the subject or writes the summary gets a simpler
-question.
+visitors will go, and asks that service invented questions about rain. It asks from a Pod that it
+starts for this and removes again. The Pod has the same network rules as the search, so a service
+that passes this test can also be reached by your site. The answer model gets six or seven
+questions, which are samples of what a search asks. A service that only checks the subject gets
+two, and one that only writes the summary gets one.
 
 If the test fails, a site that already runs keeps its settings. [Messages and
 codes](messages.md#the-installation-stops) says what to do. With [two cards](models.md#use-two-cards-in-one-machine), it checks the local

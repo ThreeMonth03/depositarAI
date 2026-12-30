@@ -90,6 +90,19 @@ def test_upgrade_reports_only_the_fixed_cause(
             "models.answer.address needs a port",
         ),
         (
+            "models.answer.address="
+            "https://example.org/MARKER_MARKER/chat/completions",
+            "models.answer.address: leave out /chat/completions at the end",
+        ),
+        (
+            "models.answer.temperature=MARKER_MARKER",
+            "models.answer.temperature: use `none`, or leave it empty.",
+        ),
+        (
+            "page.language=MARKER_MARKER",
+            "page.language: use `en` or `zh-TW`.",
+        ),
+        (
             "models.summary.model=MARKER_MARKER",
             "models.summary: set api too.",
         ),
