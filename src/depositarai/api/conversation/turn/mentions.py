@@ -55,6 +55,7 @@ from .publisher_mentions import (
 from .time_cues import asks_only_for_period
 from .wording import exclusion_spans
 
+_NOT_THE_NAME = re.compile(r"^偏好(?:(?:in|by)\s+)?|版$", re.I)
 _QUOTED_VALUE = re.compile(r"\s*[「『“\"][^」』”\"]{1,16}[」』”\"]")
 
 
@@ -113,7 +114,7 @@ def read_mentions(
         and separates_values(text[first.span[1] : last.span[0]])
         for first, last in pairwise(found)
     ]
-    return tuple(
+    mentions = tuple(
         Mention(
             item.field,
             query[origin[item.span[0]] : origin[item.span[1] - 1] + 1],
@@ -132,6 +133,30 @@ def read_mentions(
             and bool(calendar_text(text[slice(*item.span)]).reversed_range),
         )
         for index, item in enumerate(found)
+    )
+    return _without_wishes(query, mentions)
+
+
+def _without_wishes(query: str, mentions: tuple[Mention, ...]):
+    """In "preferably English", the name is no filter. A notice says so.
+
+    The wish must be nothing but this name, and the message must have no other
+    language or publisher.
+    """
+    wishes = {
+        _NOT_THE_NAME.sub("", wish).casefold()
+        for wish in cues.preferences(query)
+    }
+    fields = [mention.field for mention in mentions]
+    return tuple(
+        mention
+        for mention in mentions
+        if mention.field not in {"language", "publisher"}
+        or mention.text.casefold() not in wishes
+        or mention.cue
+        or len(mention.values) != 1
+        or fields.count(mention.field) > 1
+        or query.casefold().count(mention.text.casefold()) > 1
     )
 
 

@@ -635,6 +635,41 @@ def test_a_publisher_after_but_is_noticed_without_a_comma():
     ]
 
 
+@pytest.mark.parametrize(
+    ("query", "filters"),
+    [
+        ("Ridge maps, preferably English", []),
+        ("Ridge maps, English if possible", []),
+        ("Ridge maps, ideally in English", []),
+        ("山脊圖，最好有英文版", []),
+        ("English maps, preferably by Ridge Lab", ["English"]),
+        ("山脊圖，最好是山脊研究室", []),
+        # The wish holds more than the name.
+        (
+            "Maps, preferably in English and only from Ridge Lab",
+            ["English", "Ridge Lab"],
+        ),
+        (
+            "Maps, preferably by Ridge Lab but must be in English",
+            ["Ridge Lab", "English"],
+        ),
+        ("山脊圖，最好有座標而且只要英文但不要PDF", ["英文", "PDF"]),
+        ("Maps, preferably not by Ridge Lab", ["not by Ridge Lab"]),
+        ("Find English maps if possible", ["English"]),
+        ("Ridge maps, preferably English CSV", ["English", "CSV"]),
+        ("山脊圖，最好是山脊研究室或水利署", ["山脊研究室或水利署"]),
+        # The message also names a language elsewhere.
+        ("山脊圖，最好有英文，中文也可以", ["英文", "中文"]),
+        ("English maps, preferably English", ["English"]),
+        ("English maps, preferably 2020", ["English", "2020"]),
+    ],
+)
+def test_a_name_that_is_the_whole_wish_is_no_filter(query, filters):
+    labels = ["Ridge Lab", "山脊研究室", "水利署"]
+    found = read_mentions(query, CLOCK, publisher_labels=labels)
+    assert [item.text for item in found] == filters
+
+
 def test_each_publishing_verb_looks_up_its_words_once():
     class Names(dict):
         lookups = 0
