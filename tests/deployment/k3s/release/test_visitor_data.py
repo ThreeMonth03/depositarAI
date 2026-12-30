@@ -82,7 +82,9 @@ class VisitorDataTests(ReleaseFixture):
 
     def test_broken_history_cannot_silently_reuse_the_old_days(self):
         unknown = {"at": "2027-01-19", "unknown": True, "namespace": "fixture"}
-        for rows in (["{"], [[]], [unknown]):
+        nothing = {**unknown, "at": "2027-01-19T12:00:00+00:00"}
+        empty = {**nothing, "commit": None}
+        for rows in (["{"], [[]], [unknown], [nothing], [empty]):
             status, _, err = self.show(20, rows)
             self.assertEqual(1, status)
             self.assertEqual("Missing or unreadable history\n", err)
@@ -98,6 +100,8 @@ class VisitorDataTests(ReleaseFixture):
         ]
         for day, expected, note in [
             (17, [], "Missing"),
+            # Nobody wrote down what was in force before noon.
+            (18, [200], "No line is from before this day"),
             (20, [365, 7, 1], ""),
             (22, [30], ""),
         ]:
@@ -120,7 +124,24 @@ class VisitorDataTests(ReleaseFixture):
         older = row(19, "c")
         status, shown, err = self.show(20, [ours, older])
         self.assertEqual((1, [older]), (status, shown))
-        self.assertIn("a line without a namespace", err)
+        self.assertIn("A line doesn't name its site.", err)
+        for damaged in ({"namespace": None}, {"namespace": ""}):
+            status, shown, _ = self.show(20, [ours, older | damaged])
+            self.assertEqual((1, [older | damaged]), (status, shown))
+
+    def test_the_time_decides_and_not_the_order_of_the_lines(self):
+        def row(at, commit):
+            return {"commit": commit, "at": at, "namespace": "fixture"}
+
+        old = row("2027-01-18T12:00:00+00:00", "a")
+        # This is still the evening of the 19th in UTC.
+        new = row("2027-01-20T04:00:00+08:00", "b")
+        for rows in ([old, new], [new, old]):
+            self.assertEqual((0, [new], ""), self.show(20, rows))
+        for at in ("2027-01-19", "2027-01-19T12:00:00", "", None, 5):
+            status, shown, err = self.show(20, [old, row(at, "b")])
+            self.assertEqual((1, []), (status, shown))
+            self.assertEqual("Missing or unreadable history\n", err)
 
     def test_the_history_needs_the_name_of_the_site(self):
         with (

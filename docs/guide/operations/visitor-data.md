@@ -100,8 +100,9 @@ the monitoring:
 
 | Message | Why |
 | --- | --- |
-| `Missing or unreadable history` | There is no line, a line is damaged, or a release couldn't read the settings. |
-| `An older version wrote a line without a namespace` | If only one site has ever run on this machine, the line is about that one. Otherwise it can be about another site. |
+| `Missing or unreadable history` | There is no line, a line is damaged or has no time, or a release couldn't read the settings. |
+| `No line is from before this day` | The first line holds only from the time in `at`. The journal has deleted the one before it, or nobody had written one yet. |
+| `A line doesn't name its site` | Older versions didn't write the `namespace`. If only one site has ever run on this machine, the line is about that one. Otherwise it can be about another site. |
 
 **Write the settings down yourself** after `install`, after a change of the monitoring alone, and
 after you have gone back by hand. Wait until the privacy page shows them, and then run this in Bash:

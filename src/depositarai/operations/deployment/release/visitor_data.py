@@ -6,6 +6,7 @@ import os
 import re
 import sys
 from datetime import date, datetime, timezone
+from operator import itemgetter
 
 from depositarai.environment import trace_ttl_seconds
 from depositarai.limits import DEFAULT_TRACE_TTL
@@ -17,6 +18,14 @@ from depositarai.website_backend.visitor_data import (
 )
 
 from .commands import get
+
+UNREADABLE = (
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    RecursionError,
+)
 
 
 def _snapshot(namespace: str):
@@ -43,7 +52,7 @@ def _snapshot(namespace: str):
 def record(namespace: str):
     try:
         facts = _snapshot(namespace)
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+    except UNREADABLE:
         facts = {"unknown": True}
     entry = dict(
         facts, namespace=namespace, at=datetime.now(timezone.utc).isoformat()
@@ -54,34 +63,48 @@ def record(namespace: str):
 
 def _history(day: date, namespace: str):
     """Return the lines of the day after the last one from before it."""
-    rows = []
+    lines = []
     for line in sys.stdin:
         row = strict_json(line.encode())["visitor_data"]
-        written = datetime.fromisoformat(row["at"]).date()
+        site = row.get("namespace")
         # Before December 2026, a line didn't name its site.
-        if row.get("namespace", namespace) != namespace or written > day:
+        if site and isinstance(site, str) and site != namespace:
             continue
-        if written < day:
-            rows = []
-        rows.append(row)
-    return rows
+        at = datetime.fromisoformat(row["at"])
+        if at.tzinfo is None:
+            raise ValueError
+        lines.append((at.astimezone(timezone.utc), row))
+    # Somebody can have put a file together from several copies.
+    lines.sort(key=itemgetter(0))
+    rows, before = [], False
+    for at, row in lines:
+        if at.date() < day:
+            rows, before = [], True
+        if at.date() <= day:
+            rows.append(row)
+    return rows, before
 
 
 def show(day: date, namespace: str):
     """Print what was in force, and say what the lines leave open."""
     try:
-        rows = _history(day, namespace)
-    except (ValueError, KeyError, TypeError, RecursionError):
-        rows = []
+        rows, before = _history(day, namespace)
+    except (*UNREADABLE, OverflowError):
+        rows, before = [], False
     for row in rows:
         print(json.dumps(row))
     problems = []
-    if not rows or any("commit" not in row for row in rows):
+    if not rows or not all(row.get("commit") for row in rows):
         problems.append("Missing or unreadable history")
-    if any("namespace" not in row for row in rows):
+    elif not before:
         problems.append(
-            "An older version wrote a line without a namespace. If this "
-            "machine has several sites, compare its commit with your notes."
+            "No line is from before this day. Look at your notes for what "
+            "was in force until the first one."
+        )
+    if any(row.get("namespace") != namespace for row in rows):
+        problems.append(
+            "A line doesn't name its site. If this machine has several sites, "
+            "compare its commit with your notes."
         )
     for problem in problems:
         print(problem, file=sys.stderr)
