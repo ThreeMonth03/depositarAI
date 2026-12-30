@@ -422,6 +422,24 @@ def test_an_alternative_with_its_own_refusal_is_no_wish():
     assert item.field == "other"
 
 
+@pytest.mark.parametrize("joined", [" and ", ", and "])
+def test_only_a_format_is_no_second_publisher(joined):
+    found = read_mentions(
+        f"rain published by Bay Lab{joined}CSV only",
+        publisher_labels=["Bay Lab"],
+    )
+    assert [(item.field, item.values) for item in found] == [
+        ("publisher", ("Bay Lab",)),
+        ("formats", ("CSV",)),
+    ]
+    # The second publisher can begin like a format.
+    (item,) = read_mentions(
+        f"rain published by Bay Lab{joined}CSV Lab only",
+        publisher_labels=["Bay Lab"],
+    )
+    assert item.field == "other"
+
+
 def test_publisher_label_can_include_a_comma_and_a_place():
     name = "Department of Health, Taipei City Government"
     query = f"datasets published by {name}"

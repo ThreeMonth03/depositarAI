@@ -283,7 +283,7 @@ def _english_publisher(
         None,
     )
     stop = item.span[1] if item else limit
-    if link := _ALTERNATIVE.match(text, stop):
+    if link := _another(text, stop, conditions):
         end = _list_end(text, link, limit, conditions)
         return Found((start, end), "other")
     if (
@@ -296,6 +296,21 @@ def _english_publisher(
     if match["not"] and not re.search(r"\bor\b", name, re.I):
         return None
     return Found((start, limit), "other")
+
+
+def _another(text: str, stop: int, conditions: Sequence[Found]):
+    """Find what joins a second publisher. "And CSV only" names none."""
+    link = _ALTERNATIVE.match(text, stop)
+    if not link or not re.search(r"\band\b", link[0], re.I):
+        return link
+    only_format = any(
+        item.field in {"formats", "extensions"}
+        and not text[link.end() : item.span[0]].strip()
+        and re.match(r"\s+only\b", text[item.span[1] :], re.I)
+        for item in conditions
+        if item.span[0] >= link.end()
+    )
+    return None if only_format else link
 
 
 def _list_end(
