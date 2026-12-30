@@ -85,9 +85,20 @@ groups:
           - <<: *prometheus
             model:
               <<: *instant
-              expr: >
-                sum(rate(depositar_edge_turn_responses_total{status_class="5"}[2m]))
-                / sum(rate(depositar_edge_turn_responses_total[2m]))
+              # A counter begins with the first response of its Pod and
+              # status, and increase() ignores this value. Add it, as the
+              # dashboards do, if there was no counter before the window.
+              expr: >-
+                sum((increase(depositar_edge_turn_responses_total{status_class="5"}[2m])
+                or 0 * first_over_time(depositar_edge_turn_responses_total{status_class="5"}[2m]))
+                + (first_over_time(depositar_edge_turn_responses_total{status_class="5"}[2m])
+                unless depositar_edge_turn_responses_total{status_class="5"} offset 2m
+                or 0 * first_over_time(depositar_edge_turn_responses_total{status_class="5"}[2m])))
+                / sum((increase(depositar_edge_turn_responses_total[2m])
+                or 0 * first_over_time(depositar_edge_turn_responses_total[2m]))
+                + (first_over_time(depositar_edge_turn_responses_total[2m])
+                unless depositar_edge_turn_responses_total offset 2m
+                or 0 * first_over_time(depositar_edge_turn_responses_total[2m])))
                 >= bool 0.5 or vector(0)
         labels:
           severity: critical

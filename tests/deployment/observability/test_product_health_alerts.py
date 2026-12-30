@@ -500,6 +500,19 @@ class ProductHealthAlertTests(unittest.TestCase):
         uid = "depositar-search-edge-errors"
         self.run_fixture(
             [
+                # The counter of errors begins with the first two of them.
+                scenario(
+                    [
+                        (f'{EDGE}{{status_class="5"}}', "_ 2+2x8"),
+                        (f'{EDGE}{{status_class="2"}}', "0+2x9"),
+                    ],
+                    [("2m", uid, []), ("150s", uid, self.alert(uid))],
+                ),
+                # One error alone is over before the alarm.
+                scenario(
+                    [(f'{EDGE}{{status_class="5"}}', "_ 1x11")],
+                    [(f"{at}s", uid, []) for at in range(30, 361, 30)],
+                ),
                 scenario(
                     [
                         (f'{EDGE}{{status_class="5"}}', "0+12x8 96+0x10"),
