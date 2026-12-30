@@ -194,7 +194,30 @@ class AlertRuleTests(RenderedChart):
             ],
             "promql_expr_test": checks,
         }
-        path.write_text(yaml.safe_dump({"tests": [fixture]}))
+        # Two failed checks are still in the window after the card has
+        # become empty.
+        expr = group["rules"][1]["data"][0]["model"]["expr"]
+        card = {
+            "interval": "10s",
+            "input_series": [
+                {"series": f"depositar_model_{key}", "values": values}
+                for key, values in (
+                    ("off_gpu", "1 1 stale"),
+                    ("gpu_expected", "1 1 0"),
+                )
+            ],
+            "promql_expr_test": [
+                {"expr": expr, "eval_time": at, "exp_samples": samples}
+                for at, samples in (
+                    ("10s", [{"labels": "{}", "value": 1}]),
+                    ("20s", []),
+                )
+            ],
+        }
+        # promtool loads samples only up to the last evaluation, and
+        # evaluates once a minute unless told otherwise.
+        rules = {"evaluation_interval": "10s", "tests": [fixture, card]}
+        path.write_text(yaml.safe_dump(rules))
         test = command("promtool", "test", "rules", str(path))
         self.assertEqual(test.returncode, 0, test.stdout + test.stderr)
 
