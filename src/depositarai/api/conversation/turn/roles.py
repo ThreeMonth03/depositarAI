@@ -4,6 +4,7 @@ Each enum starts with the value that changes nothing. The planner reads only
 the prompt, so the order of the values does not change its choice.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
@@ -15,6 +16,7 @@ from depositarai.conditions.predicates import date_bounds
 from .file_polarity import may_refuse
 from .mention_parts import Mention, numbered
 from .topic_text import words_beside
+from .wording import is_connecting
 
 COUNT_KINDS = ("count", "top_publisher", "years")
 SEARCH_KINDS = ("new_search", "refine")
@@ -185,6 +187,14 @@ def plain_roles(
     return roles
 
 
+def _alternatives(one: Mention, other: Mention):
+    """Whether "or" joins them, as in "CC BY or for commercial use"."""
+    first, last = sorted((one.span, other.span))
+    between = one.source[first[1] : last[0]]
+    _, *after = re.split(r"\bor\b|或", between, flags=re.I)
+    return bool(after) and is_connecting(after[-1])
+
+
 def narrowed(
     mentions: Sequence[Mention],
     roles: Mapping[str, str],
@@ -194,7 +204,8 @@ def narrowed(
 
     The values of one condition mean "or", so the wider phrase would bring
     back every open licence. It takes the values of the narrower one, which
-    already fulfils it. A phrase that finds no dataset decides nothing.
+    already fulfils it. A phrase that finds no dataset decides nothing, and
+    with "or" between two phrases each keeps its values.
     """
     found = {
         item: {
@@ -211,7 +222,9 @@ def narrowed(
         within = (
             value
             for other in values
-            if other.field == item.field and set() < found[other] < found[item]
+            if other.field == item.field
+            and set() < found[other] < found[item]
+            and not _alternatives(other, item)
             for value in values[other]
         )
         values[item] = tuple(within) or item.values

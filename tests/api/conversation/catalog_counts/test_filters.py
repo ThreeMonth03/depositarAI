@@ -11,6 +11,41 @@ from tests.api.conversation.fixtures.catalog_counts import (
 
 
 class CatalogQuestions(CatalogCase):
+    def test_a_count_takes_the_narrower_of_two_licences_like_a_search(self):
+        self.rows[0]["licence"] = ["open", "cc-by"]
+        for row in self.rows[1:]:
+            row["licence"] = ["open", "pd"]
+        first = self.bundle.documents[0]["dataset_id"]
+        for query, count in (
+            ("有幾筆可以商用的 CC BY 資料集？", "有 1 筆"),
+            (
+                "How many CC BY datasets can be used commercially?",
+                "1 dataset matches",
+            ),
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, roles={"1": "include", "2": "include"})
+                self.assertEqual(["cc-by"], reply.state.licence.include)
+                self.assertIn(count, answer(reply))
+                self.assertEqual(
+                    [first], [card.dataset_id for card in reply.search.cards]
+                )
+
+    def test_a_count_takes_each_of_two_licences_with_or(self):
+        self.rows[0]["licence"] = ["open", "cc-by"]
+        for row in self.rows[1:]:
+            row["licence"] = ["open", "pd"]
+        for query in (
+            "How many datasets are CC BY or for commercial use?",
+            "有幾筆可以商用或 CC BY 的資料集？",
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, roles={"1": "include", "2": "include"})
+                self.assertCountEqual(
+                    ["cc-by", "open"], reply.state.licence.include
+                )
+                self.assertIn(str(len(self.rows)), answer(reply))
+
     def test_a_count_names_the_unapplied_exclusion(self):
         for query, topic, value in (
             ("How many bird datasets except gulls?", "bird", "gulls"),

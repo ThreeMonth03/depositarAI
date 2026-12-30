@@ -109,7 +109,7 @@ def test_replay_uses_the_sites_area_choices(
     _, read = asyncio.run(ReadMessage().run(context, request))
     judged = Judged(read, catalog_kinds(read.state, []))
     _, decision = asyncio.run(PlanSearch().decide(context, judged, []))
-    site = apply_plan(request, decision, {}).state
+    site = apply_plan(request, decision).state
     assert (site.place, site.topic) == (place, topic)
 
     ((_, sent, _),) = backend.calls
