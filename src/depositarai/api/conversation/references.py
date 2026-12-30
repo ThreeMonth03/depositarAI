@@ -75,8 +75,8 @@ async def looked_up(
     if not message or not shown:
         return []
     if name := filename(message):
-        return list(await _file_owners(settings, name) or ())
-    keys = await _public_keys(settings, message) or ()
+        return list(await _file_owners(settings, name))
+    keys = await _public_keys(settings, message)
     found = dict.fromkeys(key.dataset_id for key in keys)
     found = [key for key in found if key in shown]
     # The answer to a single ID leads the page. If it doesn't, the message
