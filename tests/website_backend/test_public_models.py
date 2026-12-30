@@ -48,7 +48,7 @@ from depositarai.website_backend.public_reply import (
 )
 from depositarai.website_backend.session_status import (
     _condition_editor,
-    has_catalog_total,
+    needs_same_catalog,
     session_status,
 )
 from depositarai.website_backend.sessions import (
@@ -368,19 +368,21 @@ class PublicModelTests(unittest.TestCase):
                 reply.model_dump() | {"status": "clarification_required"}
             )
 
-    def test_only_a_page_with_a_total_depends_on_the_whole_catalog(self):
+    def test_a_count_or_an_agent_depends_on_the_whole_catalog(self):
         """Any other page can come back while its own datasets are shown."""
         browse = {"ranking": "catalog-selection"}
         found = {"ranking": "opensearch-haystack-rrf"}
         notice = {"followup_notice": "5 datasets match."}
-        for result, total in (
+        for result, whole in (
             ({"catalog_count": True}, True),
+            ({"reason": "agent_answer"}, True),
+            ({"reason": "catalog_metadata"}, False),
             ({"search": browse, **notice}, True),
             ({"search": browse}, False),
             ({"search": found, **notice}, False),
         ):
             with self.subTest(result=result):
-                self.assertEqual(total, has_catalog_total(result))
+                self.assertEqual(whole, needs_same_catalog(result))
 
     def test_a_count_can_open_at_the_first_supported_contract(self):
         upstream = Upstream(SETTINGS)

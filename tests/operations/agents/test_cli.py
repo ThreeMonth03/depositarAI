@@ -392,6 +392,43 @@ def test_check_names_every_mistake_in_a_line_of_its_own(folder, run):
     ]
 
 
+@pytest.mark.parametrize(
+    ("line", "words"),
+    [
+        ("purpose = 3", "the class has no purpose"),
+        ("purpose = ' '", "the class has no purpose"),
+        ("Input = RootModel[str]", "Input is a RootModel"),
+        ("Input = RootModel[Measure.Input]", "Input is a RootModel"),
+        ("def run(self, request): yield 1", "use return instead of yield"),
+    ],
+)
+def test_check_names_a_tool_that_can_not_work(folder, run, line, words):
+    source = folder / "my_code.py"
+    source.write_text(
+        f"{source.read_text()}\n"
+        "from pydantic import RootModel\n"
+        f"class Broken(Today):\n    {line}\n"
+    )
+    settings = SETTINGS.replace("my_code.Today", "my_code.Broken")
+    (folder / "extensions.yaml").write_text(settings)
+    code, shown = run("check")
+    assert code == 1
+    assert shown.startswith("wrong: tools.today: ")
+    assert shown.count("\n") == 1
+    assert words in shown
+
+
+def test_check_names_a_tool_that_an_agent_has_twice(folder, run):
+    settings = SETTINGS.replace("[measure, ", "[measure, measure, ")
+    (folder / "extensions.yaml").write_text(settings)
+    code, shown = run("check")
+    assert code == 0
+    assert (
+        "   Its tools: measure, measure, catalog_search\n"
+        "   More than once in this list: measure\n" in shown
+    )
+
+
 @pytest.mark.parametrize("package", ["httpx", "hypothesis"])
 def test_the_code_finds_no_package_that_the_image_lacks(folder, run, package):
     code = folder / "my_code.py"

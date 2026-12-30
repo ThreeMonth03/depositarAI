@@ -86,6 +86,33 @@ def test_lost_name(catalog, tmp_path, name):
     assert search(columns_any=["site"])["matched"] == 1
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Depth <mean> m",
+        "<b>Depth</b><br/>(m)",
+        "A&amp;B",
+        "a < b",
+        "depth <5 m",
+        "水 溫",
+        "水溫 ［°C］",
+        "編號\u200b ．𠮷 野",
+        "A&amp;lt;b&amp;gt; m",
+        "<i>水</i>溫",
+        "Sea\n level",
+    ],
+)
+def test_a_name_as_it_stands_in_the_file(catalog, tmp_path, name):
+    write_header(tmp_path, ["site", name])
+    search = catalog["search_datasets"]
+    result = search(columns_any=[name])
+    assert (result["matched"], result["uncertain"]) == (1, 0)
+    [saved] = result["items"][0]["files"][0]["columns_matched"]
+    assert search(columns_all=[saved, "site"])["matched"] == 1
+    absent = search(columns_any=["absent"])
+    assert (absent["matched"], absent["uncertain"]) == (0, 0)
+
+
 def test_uncertain_reading(catalog, tmp_path):
     write_header(tmp_path, ["site", "date", "depth"], certain=False)
     result = catalog["search_datasets"](columns_any=["absent"])
@@ -107,12 +134,12 @@ def test_old_summary_without_layout(catalog, tmp_path):
 
 
 def test_search_names(catalog, tmp_path):
-    write_header(tmp_path, ["ＰＨ", "PH", "站號"])
+    write_header(tmp_path, ["Ｐ Ｈ", "PH", "站號"])
     search = catalog["search_datasets"]
     result = search(columns_any=[" ｐｈ "], terms=["ＰＨ"])
     assert result["matched"] == 1
     item = result["items"][0]
-    assert item["files"][0]["columns_matched"] == ["PH", "PH"]
+    assert item["files"][0]["columns_matched"] == ["P H", "PH"]
     assert item["files"][0]["hits"] == {"columns": ["ph"]}
     assert item["files"][0]["column_collisions"] == [[1, 2]]
     detail = catalog["inspect_dataset"](item["ref"])

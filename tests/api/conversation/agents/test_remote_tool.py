@@ -416,12 +416,22 @@ def test_the_model_reads_why_a_tool_failed_but_no_other_words(use, caplog):
     failed = {"content": [{"type": "text", "text": "no such place"}]}
     step, shown, _ = use(result({**failed, "isError": True}))
     assert (step.error, shown) == ("no such place", None)
+    data = {"structuredContent": {"error": "no database"}, "isError": True}
+    for blank in ({}, {"content": [{"type": "text", "text": " \n"}]}):
+        step, _, _ = use(result(data | blank))
+        assert step.error == '{"error": "no database"}'
     refused = {"error": {"code": -32603, "message": "Pond is a secret"}}
     with caplog.at_level(logging.WARNING):
         step, _, _ = use(reply(refused))
     assert step.error == "the tool failed"
     assert json.loads(caplog.messages[-1])["kind"] == "McpError"
     assert "secret" not in caplog.text
+
+
+def test_a_broken_character_from_a_server_ends_only_the_tool(use):
+    content = [{"type": "text", "text": "no \ud800"}]
+    step, _, _ = use(result({"content": content, "isError": True}))
+    assert (step.error, step.failure) == ("the tool failed", "failed")
 
 
 def test_a_server_that_hangs_ends_like_a_slow_tool(use):

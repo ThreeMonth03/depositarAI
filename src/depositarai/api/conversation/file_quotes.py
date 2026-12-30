@@ -41,7 +41,11 @@ from . import catalog_records, cues
 from .context import TurnContext
 from .execute.search import kept_forms, topic_forms
 from .translation import needs_translation
-from .wire.turn_replies import MAX_CITATIONS, MAX_QUOTES, FileQuote
+from .wire.turn_replies import (
+    MAX_CITATIONS,
+    MAX_QUOTES,
+    FileQuote,
+)
 from .wire.types import ShownRecord
 
 LOGGER = logging.getLogger(__name__)
@@ -59,9 +63,10 @@ MAX_RANKED = 4 * MAX_CANDIDATES
 # No cut runs through a word, a number, a date or a range.
 _LETTER = "[a-zA-ZÀ-ɏ]"
 _WHOLE = (
-    r"(?<!\s)(?!(?<=\d)(?:\s{0,9}[年月日號百千萬億%％°–—~～−-]|[.,:/]?\d|[eE][-+]?\d)"
-    r"|(?<=\d[.,:/])\d|(?<=[年月–—~～−-])\s{0,9}(?:\d|" + _LETTER + ")"
-    rf"|(?<={_LETTER})(?:[-\d]|{_LETTER}))"
+    r"(?<!\s)(?!\s{0,9}±"
+    r"|(?<=\d)(?:\s{0,9}[年月日號百千萬億%％°–—~～−-]|[.,:/]?\d|[eE][-+]?\d)"
+    r"|(?<=\d[.,:/])\d|(?<=[年月–—~～−±+-])\s{0,9}(?:\d|" + _LETTER + ")"
+    rf"|(?<={_LETTER})(?:[-+\d]|{_LETTER}))"
 )
 _BOX = "[■□☑☐]"
 # A form question ends with its options. Use lookbehind so the row end
@@ -168,6 +173,28 @@ class Candidate(NamedTuple):
         return "、".join(names) or self.quote.text
 
 
+def _shown_names(columns: Sequence[str]):
+    """Leave out the names that the note about a hidden contact makes longer.
+
+    The header could otherwise get too long for a quote.
+    """
+    pairs = zip(columns, public_value(columns), strict=True)
+    return [shown for name, shown in pairs if len(shown) <= len(name)]
+
+
+def _parts(names: Sequence[str], columns: Sequence[str], text: str):
+    """Return a header as one passage, or the passages of a text."""
+    if names:
+        words = set().union(*map(column_search_terms, names))
+        return [("、".join(names), words)]
+    if columns:
+        return []  # No name of this table can be shown.
+    return [
+        (part, search_terms(part))
+        for part in _PASSAGE.findall(public_value(text))
+    ]
+
+
 def _read(
     settings: Settings,
     records: Sequence[ShownRecord],
@@ -193,19 +220,13 @@ def _read(
                 url=context["url"],
             )
             label = f"{record.title} {file.name} {file.format}"
-            names: Sequence[str] = public_value(context["columns"])
+            names = _shown_names(context["columns"])
             if names:
                 label += _COLUMN_WORDS
-                words = set().union(*map(column_search_terms, names))
-                parts = [("、".join(names), words)]
-            else:
-                parts = [
-                    (part, search_terms(part))
-                    for part in _PASSAGE.findall(public_value(text))
-                ]
             label_words = search_terms(label)
             layout = context.get("csv_layout") or {}
             counts = layout.get("column_count", 0), len(names)
+            parts = _parts(names, context["columns"], text)
             for place, (part, words) in enumerate(parts):
                 quote = FileQuote(
                     dataset_id=record.dataset_id,

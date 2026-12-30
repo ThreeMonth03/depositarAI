@@ -423,7 +423,12 @@ def test_reader_five_revisits_uncertain_csv_layouts(
             "columns": ["site", "score"],
             "csv_layout": {"certain": certain},
         }
-    texts = {"dataset-0": [{"context": context, "index_text": "A" * 60}]}
+    text = {
+        "context": context,
+        "index_text": "A" * 60,
+        "profile_sha256": "a" * 64,
+    }
+    texts = {"dataset-0": [text]}
     due = file_turns.waiting(
         entries([file]), texts, {file["id"]: tried}, date(2026, 12, 15)
     )
@@ -493,3 +498,10 @@ def test_csv_layout_evidence_precedes_text_length_for_the_same_bytes():
     assert not keep(fixed, reading(["site", "level"], 2, False))
     assert keep(old, reading(["site", "level"], 1, False))
     assert keep(old, None)
+    # The names can be the same in another line, or without any layout.
+    assert not keep(reading(["site", "level"], 4, True), fixed)
+    unplaced = reading(["site", "level"], 1, False)
+    del unplaced["context"]["csv_layout"]
+    assert not keep(unplaced, fixed)
+    assert keep(fixed, unplaced)
+    assert keep(fixed, fixed)

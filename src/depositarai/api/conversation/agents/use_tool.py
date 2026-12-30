@@ -25,6 +25,7 @@ from depositarai.extension import (
     ToolError,
 )
 from depositarai.http_server.request_audit import log_diagnostic
+from depositarai.serialization import compact_json
 
 from .ask import json_size
 from .catalog_search import CatalogSearch
@@ -44,6 +45,10 @@ def outcome(step: Step):
     return {"result": step.result}
 
 
+class RepeatedCallError(Exception):
+    """The tool has already had the same input for this message."""
+
+
 class _WrongInputError(ToolError):
     """The form failed before the tool could run."""
 
@@ -54,10 +59,13 @@ async def use_tool(
     name: str,
     given: dict[str, Any],
     size: int,
+    seen: set[bytes] | None = None,
 ):
     """Return the step, and what the page shows of it.
 
     :param size: how many characters of the result the model reads.
+    :param seen: the calls so far. A tool that starts adds its own.
+    :raises RepeatedCallError: if the tool has had the same input.
     """
     tool = extensions.tools[name]
     result, shown, error = None, None, ""
@@ -72,10 +80,19 @@ async def use_tool(
         else:
             end = min(parent_deadline.get(), started + tool.seconds)
             found, result = await tool.threads.run(
-                _run_tool, tool.code, given, size, end, seconds=tool.seconds
+                _run_tool,
+                tool.code,
+                given,
+                size,
+                end,
+                name,
+                seen,
+                seconds=tool.seconds,
             )
         if isinstance(found, Text | Table | List):
             shown = found
+    except RepeatedCallError:
+        raise
     except ToolError as raised:
         failure = (
             "wrong_input"
@@ -128,7 +145,32 @@ def _end_cancelled_call():
         raise asyncio.CancelledError from None
 
 
-def _run_tool(code: Tool, given: dict[str, Any], size: int, end: float):
+def _add_call(name: str, request: Form, seen: set[bytes] | None):
+    """Compare what the tool gets, so that a default is the same as its value.
+
+    :raises RepeatedCallError: if the tool has had the same input.
+    """
+    try:
+        given = request.model_dump(mode="json", by_alias=True, warnings=False)
+        key = compact_json({"tool": name, "input": given})
+    except Exception:  # noqa: BLE001
+        # A field of the operator can be no JSON. The agent has already
+        # compared what the model wrote.
+        return
+    if seen is not None:
+        if key in seen:
+            raise RepeatedCallError
+        seen.add(key)
+
+
+def _run_tool(
+    code: Tool,
+    given: dict[str, Any],
+    size: int,
+    end: float,
+    name: str,
+    seen: set[bytes] | None,
+):
     """Run all code of the operator, in a thread that nobody else needs.
 
     The fields of a form can have checks of the operator, and a huge result
@@ -140,13 +182,17 @@ def _run_tool(code: Tool, given: dict[str, Any], size: int, end: float):
         else code.Input.model_validate
     )
     request = _input(validate, given)
+    _add_call(name, request, seen)
     try:
         if isinstance(code, RemoteTool):
             found = code.run(request, deadline=end)
         else:
             found = code.run(request)
     except ToolError as error:
-        raise ToolError(str(error)) from None
+        words = str(error)
+        # The next request has these words, too.
+        words.encode()
+        raise ToolError(words) from None
     for kind in (Text, Table, List):
         if isinstance(found, kind):
             # A tool can add rows after the checks of its table.
@@ -178,6 +224,7 @@ def as_data(result: Any, size: int):
     """Return a result as JSON data, or its start if it is long.
 
     :raises TypeError: for a result that JSON can't hold.
+    :raises UnicodeEncodeError: for a text with a broken character.
     """
     is_table = isinstance(result, Table)
     is_list = isinstance(result, List)
@@ -187,6 +234,8 @@ def as_data(result: Any, size: int):
             mode="json", exclude={"kind"} if display else None
         )
     text = json.dumps(result, ensure_ascii=False, allow_nan=False)
+    # Python can hold a broken character, but no request can.
+    text.encode()
     if len(text) <= size:
         return json.loads(text)
     if is_table:
@@ -214,11 +263,17 @@ def _short_fields(data: dict[str, Any], size: int):
     longest = max(data, key=lambda name: json_size(data[name]))
     value = data[longest]
     if isinstance(value, list):
-        for count in range(len(value) - 1, 0, -1):
+
+        def first(count: int):
             note = f"{longest}: the first {count} of {len(value)}"
-            cut = {**data, longest: value[:count], "cut": note}
-            if json_size(cut) <= size:
-                return cut
+            return {**data, longest: value[:count], "cut": note}
+
+        # The search takes a few looks, even at a list of 200,000 items.
+        count = bisect_right(
+            range(1, len(value)), size, key=lambda n: json_size(first(n))
+        )
+        if count:
+            return first(count)
     cut = {**data, longest: "", "cut": f"{longest}: only its start"}
     if (left := size - json_size(cut)) < 1:
         return None

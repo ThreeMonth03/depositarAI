@@ -105,11 +105,16 @@ def _keep_csv_layout(
     """Prefer a checked layout or a recovered table after a tentative title."""
     old = previous.get("csv_layout")
     new = current.get("csv_layout")
-    if not old or not new:
+    if not new:
+        return None
+    if previous["columns"] == current["columns"]:
+        # The names alone don't say in which line they stand. A fresh warning
+        # must also withdraw the old recipe.
+        return old == new
+    if not old:
         return None
     if old["certain"] != new["certain"]:
-        # A fresh warning on the same names must withdraw the old recipe.
-        return old["certain"] and previous["columns"] != current["columns"]
+        return old["certain"]
     if old["certain"] or not new["separator"]:
         return None
     if new["header_line"] > old["header_line"]:
@@ -522,6 +527,7 @@ class PendingExtraction:
         built: Mapping[str, Any],
         texts: dict[str, list[dict[str, Any]]],
     ):
+        self._drop_replaced(texts)
         # The last night read files, but its catalog didn't get to the site.
         # Tonight goes without, in case the files were the reason.
         if self.memory.pop("catalog", None) == self.manifest_sha256:
@@ -592,6 +598,21 @@ class PendingExtraction:
             if key in tried
             and tried[key]["fingerprint"] == file_turns.fingerprint(resource)
         }
+
+    def _drop_replaced(self, texts: dict[str, list[dict[str, Any]]]):
+        """Leave out the text of a file that has other bytes by now.
+
+        The night that found this out can have lost its catalog.
+        """
+        tried = self.memory["tried"]
+        for dataset_id, known in list(texts.items()):
+            for item in known.copy():
+                entry = tried.get(item["context"]["resource_id"], {})
+                digest = item["content_sha256"]
+                if entry.get("content_sha256", digest) != digest:
+                    known.remove(item)
+            if not known:
+                del texts[dataset_id]
 
     def _begin(
         self,
@@ -710,7 +731,7 @@ class PendingExtraction:
         # A terminal result sets tries to NO_MORE_TRIES even on its first
         # night. The actual count belongs to the observation, not the queue.
         attempts = attempt_count(before) if same else 0
-        self.memory["tried"][identifier] = {
+        entry = self.memory["tried"][identifier] = {
             "fingerprint": fingerprint,
             "reader_version": file_turns.READER_VERSION,
             "reread": reread,
@@ -722,6 +743,9 @@ class PendingExtraction:
             else 1,
             "day": self.today.isoformat(),
         }
+        if "content_sha256" in before:
+            entry["content_sha256"] = before["content_sha256"]
+        self._was_read = before.get("status") == "read"
         self.memory["catalog"] = self.manifest_sha256
         self.save()
 
@@ -758,6 +782,7 @@ class PendingExtraction:
         entry = self.memory["tried"][resource["id"]]
         entry.pop("reason")
         digest = hashlib.sha256(raw).hexdigest()
+        entry["content_sha256"] = digest
         dataset_id = dataset["dataset_id"]
         previous = self._previous(texts, dataset_id, resource["id"], digest)
         file_format = resource["format"].strip().upper()
@@ -791,6 +816,9 @@ class PendingExtraction:
             normalize.resource_enrichment(dataset, known, {}, sealed=True)
             texts[dataset_id] = known
             entry["profile_sha256"] = text["profile_sha256"]
+            if not self._was_read:
+                # The tries that failed don't count if this catalog is lost.
+                entry["tries"] = 1
             if entry.get("time_cut"):
                 self.counts["time_cut"] += 1
             if entry.get("may_require_ocr"):

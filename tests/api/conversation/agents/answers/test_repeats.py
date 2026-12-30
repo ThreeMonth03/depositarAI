@@ -1,6 +1,9 @@
 """Check which calls can be repeated after a failure or timeout."""
 
+from pydantic import Field
+
 from depositarai.api.conversation.agents.foreign_code import ThreadsBusyError
+from depositarai.extension import Form
 from tests.api.conversation.fixtures.agents import (
     DONE,
     Echo,
@@ -51,3 +54,35 @@ def test_a_python_tool_that_acted_before_timeout_runs_once(monkeypatch):
     site.replies.extend((use("a", "a"), use("a", "b"), DONE))
     assert site.ask().answer
     assert effects == ["a", "b", "a", "b"]
+
+
+def test_a_default_written_out_is_the_same_call(monkeypatch):
+    class Place(Form):
+        name: str
+        radius: int = 5
+
+    class Input(Form):
+        place: Place
+        days: list[int] = Field(default_factory=list)
+
+    seen = []
+
+    def act(self, request):
+        seen.append((request.place.radius, request.days))
+
+    monkeypatch.setattr(Echo, "Input", Input)
+    monkeypatch.setattr(Echo, "run", act)
+    short = {"place": {"name": "Pond"}}
+    long = {"place": {"name": "Pond", "radius": 5}, "days": []}
+    calls = [
+        {"tool": "echo", "input": given}
+        for given in (short, long, {**short, "days": [1]})
+    ]
+    for first, second in (calls[:2], calls[1::-1]):
+        site = Site({"uses": [first]}, {"uses": [second]}, DONE)
+        assert site.ask().answer
+        assert seen == [(5, [])]
+        seen.clear()
+    site = Site({"uses": calls}, DONE)
+    assert site.ask().answer
+    assert seen == [(5, []), (5, [1])]

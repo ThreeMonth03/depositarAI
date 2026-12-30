@@ -45,7 +45,7 @@ from .ask import (
 )
 from .load import Extensions, LoadedTool, include_inputs
 from .remote_tool import RemoteTool
-from .use_tool import outcome, use_tool
+from .use_tool import RepeatedCallError, outcome, use_tool
 
 LOGGER = logging.getLogger(__name__)
 CHOOSE_S = 10
@@ -244,24 +244,31 @@ async def _run_batch(
                 space -= json_size(unavailable)
                 continue
             size = (space - reserved) // (len(batch) - index)
-            step, shown = await use_tool(
-                turn, extensions, use["tool"], use["input"], size
-            )
+            try:
+                step, shown = await use_tool(
+                    turn, extensions, use["tool"], use["input"], size, seen
+                )
+            except RepeatedCallError:
+                continue
             if step.failure != "busy":
                 seen.add(key)
-            if step.error and step.failure != "no_result":
-                failures[name] += 1
-                if failures[name] == MAX_FAILURES:
-                    step = replace(
-                        step,
-                        error=f"{step.error}\n{unavailable}",
-                    )
-            if step.error:
-                step = replace(step, error=fit_text(step.error, size))
+            step = _count_failure(step, failures, unavailable, size)
             data = step.error or step.result
             space -= json_size(data)
             results.append((step, shown))
     return results, space
+
+
+def _count_failure(
+    step: Step, failures: Counter[str], unavailable: str, size: int
+):
+    """Tell the model when a tool has failed too often, and fit the error."""
+    error = step.error
+    if error and step.failure != "no_result":
+        failures[step.tool] += 1
+        if failures[step.tool] == MAX_FAILURES:
+            error = f"{error}\n{unavailable}"
+    return replace(step, error=fit_text(error, size)) if error else step
 
 
 def _for_model(step: Step):

@@ -118,6 +118,8 @@ def test_without_a_file_nothing_is_added(monkeypatch):
     ("base", "method", "definition"),
     [
         ("Tool", "run", "async def run(self, request): pass"),
+        ("Tool", "run", "def run(self, request): yield request"),
+        ("Tool", "run", "async def run(self, request): yield request"),
         ("Agent", "answer", "async def answer(self, turn): pass"),
         ("Tool", "run", "def run(self, *, request): pass"),
         ("Agent", "answer", "def answer(self): pass"),

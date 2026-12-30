@@ -113,6 +113,8 @@ decade of its period.
   unless the header is complete. `column_collisions` lists names that look
   the same to the search, by their position among the saved names from 1.
   Read the original header before you join tables on such a name.
+- A column filter ignores case, spaces and HTML in a name, because we save a
+  name without its HTML and without the spaces between Chinese characters.
 - Only up to three files per dataset were read, with up to 32 CSV column
   names or 8,192 characters from the start of a PDF.
   The catalog has no rows or values.

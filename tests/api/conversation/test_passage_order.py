@@ -65,6 +65,20 @@ def test_column_words_and_the_number_of_missing_names(table):
     assert "names of 3" in file_quotes._unnamed_columns([passage], True)
 
 
+def test_a_full_header_stays_short_enough_without_its_contacts(table):
+    rank, _, files = table
+    context, _ = files[0]
+    names = ["waterTempC", *["x" * 65] * 30, "y" * 70 + " tel 02-2789-0000"]
+    context |= {"columns": names, "csv_layout": {"column_count": 32}}
+    passage = rank("water temperature")
+    assert passage.quote.text == "、".join(names[:-1])
+    note = "“survey.csv” has 32 columns. We have the names of 31."
+    assert note in file_quotes._unnamed_columns([passage], True)
+    context["columns"] = names[-1:]
+    with pytest.raises(IndexError):
+        rank("water temperature")
+
+
 def test_the_reranker_also_reads_prose(table):
     rank, _, files = table
     row = entry("dataset-1", 2, "survey.pdf", "PDF", "Water depth.")

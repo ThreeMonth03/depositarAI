@@ -93,6 +93,23 @@ def test_two_failures_remove_only_that_tool_for_this_turn(monkeypatch):
     assert seen == ["first", "second"] * 2
 
 
+@pytest.mark.parametrize("raised", [False, True])
+def test_a_broken_character_ends_only_the_tool(monkeypatch, raised):
+    # Python reads a file name in another encoding like this.
+    broken = b"M\xfcnchen".decode("utf-8", "surrogateescape")
+
+    def read(self, request):
+        if raised:
+            raise KnownError(broken)
+        return {"name": broken}
+
+    monkeypatch.setattr(Echo, "run", read)
+    site = Site(use("name"), DONE)
+    assert site.ask().answer
+    [step] = site.last_steps()
+    assert (step["error"], step["failure"]) == ("the tool failed", "failed")
+
+
 def test_a_withdrawn_tool_leaves_room_for_the_last_result(monkeypatch):
     def fail(self, request):
         raise TimeoutError

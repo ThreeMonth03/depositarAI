@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import html
 import json
+import re
 import shutil
 import sqlite3
 import sys
@@ -207,8 +208,15 @@ def label(value):
 def collisions(columns):
     positions = defaultdict(list)
     for index, column in enumerate(columns, 1):
-        positions[search_name(column)].append(index)
+        positions[column_name(column)].append(index)
     return [group for group in positions.values() if len(group) > 1]
+
+
+def column_name(value):
+    """Leave out what the site changes in a name, such as HTML and spaces."""
+    text = unicodedata.normalize("NFKC", html.unescape(html.unescape(value)))
+    text = "".join(re.sub(r"</?[A-Za-z!][^>]*>?", "", text).split())
+    return "".join(filter(str.isprintable, text)).casefold()
 
 
 def hits(terms, **fields):
@@ -413,7 +421,7 @@ def matching_columns(columns, query):
         return []
     matched, seen = [], set()
     for column in columns:
-        name = search_name(column)
+        name = column_name(column)
         if name in wanted:
             matched.append(column)
             seen.add(name)
@@ -527,7 +535,8 @@ def normalize(name, value):
             isinstance(v, str) and v.strip() for v in value
         ):
             raise ValueError("Use a list of nonempty words for " + name)
-        return sorted({search_name(v) for v in value})
+        clean = search_name if name == "terms" else column_name
+        return sorted({clean(v) for v in value})
     if name not in (*FIELDS, "format"):
         raise ValueError("Use only the filters in search_datasets.")
     wanted = label(value) if isinstance(value, str) else ""
