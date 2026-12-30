@@ -43,7 +43,7 @@ from .execute.browse import (
     count_catalog,
     scan_count,
 )
-from .execute.ranking_text import area_names, quoted_phrases
+from .execute.ranking_text import quoted_phrases
 from .execute.search import topic_forms
 from .flow import MessagePiece
 from .message import Judged, MessageReading
@@ -621,12 +621,7 @@ def _filters_basis(state: SearchState, lang: int):
     if state.time:
         yield _period_basis(state.time, lang)
     if state.place:
-        area = state.place
-        name = area_label(area)
-        if lang and area.startswith("county:"):
-            _, english = area_names(area.partition(":")[2])
-            name = english or name
-        yield name
+        yield area_label(state.place, english=bool(lang))
     if state.formats:
         yield from _group_basis(state.formats, ("格式", "format")[lang], lang)
     if state.extensions:

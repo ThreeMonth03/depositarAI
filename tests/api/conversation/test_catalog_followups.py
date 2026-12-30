@@ -195,18 +195,18 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         row = self.bundle.condition_metadata[IDS[0]]
         row["inferred_county"] = "63000"
-        for question in (
-            "第一筆有涵蓋臺北市嗎？",
-            "Does the first dataset cover Taipei City?",
+        for question, name in (
+            ("第一筆有涵蓋臺北市嗎？", "臺北市"),
+            ("Does the first dataset cover Taipei City?", "Taipei"),
         ):
             with self.subTest(question=question):
                 reply = await self.turn(question)
-                self.assertIn("臺北市", reply.message)
+                self.assertIn(f"{name}{'。.'[name.isascii()]}", reply.message)
                 self.assertEqual([], reply.catalog_sources)
                 self.assert_calls("scope", "conversation_plan")
         row["inferred_county"] = "64000"
         reply = await self.turn("Does it cover Tamsui District?")
-        self.assertIn("it doesn’t cover 新北市淡水區", reply.message)
+        self.assertIn("it doesn’t cover 淡水區, New Taipei", reply.message)
 
     async def test_a_record_question_checks_the_town_before_selecting_files(
         self,
@@ -214,7 +214,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         row = self.bundle.condition_metadata[IDS[0]]
         for code, answer in (
-            (None, "The catalog only says"),
+            (None, "The catalog only says New Taipei."),
             ("65000230", "it doesn’t cover"),
             ("65000100", "it covers at least part"),
         ):

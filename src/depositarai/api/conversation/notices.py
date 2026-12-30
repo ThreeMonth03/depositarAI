@@ -7,6 +7,7 @@ from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.catalog import spatial
 from depositarai.catalog.choices import Choice
 from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.regions import ENGLISH_COUNTY_NAMES
 from depositarai.conditions.query import is_area_preference
 from depositarai.query_text import checked_query
 
@@ -20,7 +21,9 @@ from .wire.public_replies import MESSAGES
 from .wire.types import SearchState
 
 
-def area_label(key: str):
+def area_label(key: str, *, english: bool = False):
+    if english:
+        return _english_area(key)
     if key.startswith("county:"):
         return spatial.area_name(key.removeprefix("county:"))
     if key.startswith("bbox:"):
@@ -29,6 +32,30 @@ def area_label(key: str):
         code = key.removeprefix("prefer:")
         return f"{spatial.area_name(code)}（優先排序）"
     return spatial.area_definition(key)[0]
+
+
+def _english_area(key: str):
+    """Name an area like the English page, where a town has no English name."""
+    kind, _, value = key.partition(":")
+    if kind == "bbox":
+        return "map selection"
+    if kind == "radius":
+        lon, lat, radius = map(float, value.split(","))
+        label = f"within {radius:g} km of {lon:g}, {lat:g}"
+        limited = radius == spatial.MAX_RADIUS_KM
+        return f"{label} (the search limit)" if limited else label
+    if kind in {"near", "region"}:
+        codes = spatial.area_codes(key)
+        names = " / ".join(map(_english_name, codes))
+        if kind == "region":
+            return names
+        return f"near {_english_area(f'county:{codes[0]}')} ({names})"
+    county = _english_name(value[:5])
+    return f"{_english_name(value)}, {county}" if len(value) == 8 else county
+
+
+def _english_name(code: str):
+    return ENGLISH_COUNTY_NAMES.get(code) or spatial.areas()[code][0]
 
 
 def period_label(start: str | None, end: str | None):

@@ -13,6 +13,7 @@ from depositarai.api.conversation import (
 )
 from depositarai.api.conversation.catalog_records import Evidence
 from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.notices import area_label
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.turn.mention_parts import Mention
 from depositarai.api.conversation.turn.mentions import read_mentions
@@ -22,7 +23,6 @@ from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import ShownRecord, TurnRequest
 from depositarai.api.retrieval.results import coverage_counties, place_relation
 from depositarai.api.retrieval.schemas import ResourceLink
-from depositarai.catalog import spatial
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.search_terms import literal_text
 from depositarai.conditions.clock import normalize_context
@@ -210,11 +210,12 @@ async def _place_answer(turn: TurnContext, record: ShownRecord, question: str):
 
 def _area_text(metadata: Mapping[str, Any], place: str, lang: int):
     code = place.partition(":")[2]
-    name = spatial.area_name(code)
+    name = area_label(place, english=bool(lang))
     relation = place_relation(metadata, place)
     counties = coverage_counties(metadata)
     if relation == "county_only":
-        county = spatial.area_name(metadata["inferred_county"])
+        key = f"county:{metadata['inferred_county']}"
+        county = area_label(key, english=bool(lang))
         return (
             f"目錄只記載{county}，無法確認是否涵蓋{name}。",
             f"The catalog only says {county}. "

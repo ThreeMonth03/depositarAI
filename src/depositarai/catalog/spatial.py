@@ -543,6 +543,19 @@ def _circle(lon: float, lat: float, radius: float):
     return {"type": "Polygon", "coordinates": [[*points, points[0]]]}
 
 
+def area_codes(key: str) -> list[str]:
+    """List the areas of a region, or a place and then its neighbors."""
+    kind, _, value = key.partition(":")
+    if kind == "region":
+        return regions()[value]
+    if kind == "near":
+        from .regions import current_place_code
+
+        value = current_place_code(value)
+        return [value, *areas()[value][1]]
+    raise ValueError("unknown area")
+
+
 def area_definition(key: str) -> tuple[str, Any]:
     """Return an area's label and either township codes or a WGS84 circle."""
     kind, _, value = key.partition(":")
@@ -554,21 +567,10 @@ def area_definition(key: str) -> tuple[str, Any]:
         if radius == MAX_RADIUS_KM:
             label += f"（搜尋上限為 {MAX_RADIUS_KM} 公里）"
         return label, _circle(lon, lat, radius)
-    table = areas()
-    if kind == "region":
-        codes = regions()[value]
-        label = value + "（" + "、".join(table[c][0] for c in codes) + "）"
-    elif kind == "near":
-        from .regions import current_place_code
-
-        value = current_place_code(value)
-        name, neighbors = table[value]
-        codes = [value, *neighbors]
-        label = "、".join(table[c][0] for c in codes) if neighbors else name
-        label = f"{area_name(value)}附近（{label}）"
-    else:
-        raise ValueError("unknown area")
-    return label, townships(codes)
+    codes = area_codes(key)
+    name = value if kind == "region" else f"{area_name(codes[0])}附近"
+    names = "、".join(areas()[code][0] for code in codes)
+    return f"{name}（{names}）", townships(codes)
 
 
 def area_name(code: str):

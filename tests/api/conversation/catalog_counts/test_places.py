@@ -51,7 +51,7 @@ class CatalogQuestions(CatalogCase):
                 "water quality",
                 "near:10008",
                 "10008090",
-                "南投縣",
+                "near Nantou (Nantou / Changhua / ",
             ),
             (
                 "How many noise datasets near Kaohsiung Station in 2020, CSV?",
@@ -94,6 +94,25 @@ class CatalogQuestions(CatalogCase):
                     self.bundle.documents[2]["dataset_id"],
                     page.search.cards[0].dataset_id,
                 )
+
+    def test_an_english_count_names_areas_like_the_english_page(self):
+        near = "near Tainan (Tainan / Chiayi County / Kaohsiung)"
+        south = "Chiayi City / Chiayi County / Tainan / Kaohsiung / Pingtung"
+        for place, name in (
+            ("in Tainan City", "Tainan"),
+            ("near Tainan", near),
+            ("in southern Taiwan", south),
+            ("within 10 km of 23.0, 120.2", "within 10 km of 120.2, 23"),
+            (
+                "within 80 km of 23.0, 120.2",
+                "within 50 km of 120.2, 23 (the search limit)",
+            ),
+        ):
+            with self.subTest(place=place):
+                reply = self.ask(
+                    f"How many datasets {place}?", roles={"1": "include"}
+                )
+                self.assertIn(f": {name}.", answer(reply))
 
     def test_a_nearby_count_adds_the_place_to_the_saved_subject(self):
         state = SearchState(topic="water quality")
@@ -172,7 +191,7 @@ class CatalogQuestions(CatalogCase):
         count = self.ask(
             "How many datasets are about 淡水區?", roles={"1": "include"}
         )
-        self.assertIn("1 dataset matches: 新北市淡水區", answer(count))
+        self.assertIn("1 dataset matches: 淡水區, New Taipei.", answer(count))
         self.assertIn("2 more can’t be checked", answer(count))
         self.backend.plan = {
             "kind": "new_search",
