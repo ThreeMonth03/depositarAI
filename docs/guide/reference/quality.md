@@ -88,12 +88,12 @@ sha256sum "$REFRESH_ROOT"/cache/bundles/*/bundle-manifest.json | grep "$manifest
 | ---: | --- |
 | 0 | All is right (`passed`), or the plan is well formed (`plan_valid`). |
 | 1 | Something is wrong (`failed`), or something couldn't be checked (`incomplete`). The command that reads a [shared search](logs.md#read-a-record) ends with 0 for `incomplete`. |
-| 2 | The files can't be read (`invalid_input`). |
+| 2 | The files can't be read, or the capture names another catalog than `--bundle` (`invalid_input`). |
 
-The report compares the conditions after each message, each card with the catalog, and
-the counts, order and warnings with each other. It can't say which datasets the search
-should have found. `failed` doesn't always mean a fault in the search. Your expectation
-can be wrong too, or the replies come from another catalog.
+The report compares the conditions after each message, the period and formats of each
+card with the catalog, and the counts, order and warnings with each other. It can't say
+which datasets the search should have found. `failed` doesn't always mean a fault in the
+search. Your expectation can be wrong too.
 
 To compare two versions, use the same plan and the same catalog for both. If an
 expectation turns out to be wrong, correct it and capture both versions again. If you
