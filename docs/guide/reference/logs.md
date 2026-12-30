@@ -272,8 +272,9 @@ The code is in [app_events.py].
   for each `previous_action`.
 
 With the [monitoring chart], Loki stores these lines, and Grafana shows the counts.
-For turns, second plans and summaries, Grafana includes the first sample of
-a new series. Events lost before the first scrape cannot be recovered.
+Grafana includes the first sample of a new series, except in the shares of
+five minutes, as their descriptions say. Events lost before the first scrape
+cannot be recovered.
 
 ## Shared searches
 

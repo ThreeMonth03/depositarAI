@@ -543,8 +543,8 @@ loki.process "defense_metrics" {
 
     stage.metrics {
       metric.gauge {
-        // The edge and gateway report shared totals per Pod. Replacing
-        // the Pod starts its counts over.
+        // The edge and gateway report shared totals per Pod. A new Pod
+        // starts over and reports 0 at once, so increase() misses nothing.
         name = "defense_requests_count"
         prefix = "depositar_"
         description = "Cumulative count by defense event, including passed challenges"
