@@ -283,6 +283,16 @@ def _replies():
     )
 
 
+def empty_search_reply():
+    return next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse)
+        and item.search
+        and not item.search.cards
+    )
+
+
 def _sent(reply, version=None):
     headers = {OVERVIEW_PUBLISHER_HEADER: "1"}
     if version is not None:

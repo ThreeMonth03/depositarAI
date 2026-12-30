@@ -156,10 +156,7 @@ class CatalogBundleTests(BundleFixture):
         source = self.write_jsonl([_dataset()])
         with mock.patch.object(normalize, "fess_document", fess_document):
             built = builder.build_bundle(source, self.output)
-        return CatalogBundle.load(
-            built["bundle_path"],
-            expected_manifest_sha256=built["manifest_sha256"],
-        )
+        return self.load_built(built)
 
     def test_catalog_labels_must_be_a_list_of_texts(self):
         for field, label in (("language", "eng"), ("data_type", "影像")):
@@ -226,10 +223,7 @@ class CatalogBundleTests(BundleFixture):
             self.output,
             resource_context={UUID_1: [resource_enrichment()]},
         )
-        bundle = CatalogBundle.load(
-            Path(result["bundle_path"]),
-            expected_manifest_sha256=result["manifest_sha256"],
-        )
+        bundle = self.load_built(result)
         metadata = bundle.condition_metadata[UUID_1]
         self.assertNotIn("resource_declared_formats", metadata)
         evidence = {
@@ -318,10 +312,7 @@ class CatalogBundleTests(BundleFixture):
         ]
         source = self.write_jsonl([package])
         result = builder.build_bundle(source, self.output)
-        bundle = CatalogBundle.load(
-            Path(result["bundle_path"]),
-            expected_manifest_sha256=result["manifest_sha256"],
-        )
+        bundle = self.load_built(result)
         doc = bundle.documents[0]
         self.assertEqual(
             ("CSV", "GEOTIFF", "JPEG", "PDF", "SHP"), doc["resource_formats"]
@@ -348,10 +339,7 @@ class CatalogBundleTests(BundleFixture):
             {"format": "Excel XLSX"},
         ]
         built = builder.build_bundle(self.write_jsonl([package]), self.output)
-        bundle = CatalogBundle.load(
-            built["bundle_path"],
-            expected_manifest_sha256=built["manifest_sha256"],
-        )
+        bundle = self.load_built(built)
         self.assertEqual(
             ("NC", "XLSX"), bundle.documents[0]["resource_formats"]
         )

@@ -14,7 +14,6 @@ import uvicorn
 
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.shared.admission import RERANK_REPLAY_FIELD
-from depositarai.api.shared.config import Settings
 from depositarai.trace.contract import validate_event
 from depositarai.trace.store import TraceStore
 from depositarai.website_backend.app import create_app
@@ -27,7 +26,7 @@ from tests.support.dataset_fixtures import (
 )
 from tests.support.private_files import private_text
 
-from .fixtures import TraceFixture
+from .fixtures import TraceFixture, api_settings
 
 
 def local_tls_server(test, app, directory):
@@ -103,16 +102,7 @@ class ConsentedWebsiteTests(TraceFixture):
 
         backend.call = translated
         key = private_text(directory / "key", KEY + "\n")
-        api = create_api(
-            Settings(
-                "b" * 40,
-                "b" * 64,
-                Path("/catalog") / ("sha256-" + "1" * 64),
-                key,
-                rerank_enabled=True,
-            ),
-            backend,
-        )
+        api = create_api(api_settings(key, rerank_enabled=True), backend)
         upstream, ca = local_tls_server(self, api, directory)
         settings = replace(
             self.settings,

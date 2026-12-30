@@ -29,10 +29,7 @@ class ConsentedWebsiteTests(TraceFixture):
                 client, bridge, store = self._stage_website(
                     Path(temporary), backend=backend
                 )
-                with patch(
-                    "depositarai.website_backend.upstream.httpx.AsyncClient",
-                    bridge.client,
-                ):
+                with bridge.mock_client():
                     identifier, result, _ = self._turn_and_overview(
                         client, True, top_k=8, query=query
                     )
@@ -68,10 +65,7 @@ class ConsentedWebsiteTests(TraceFixture):
                 Path(temporary), backend=backend
             )
             with (
-                patch(
-                    "depositarai.website_backend.upstream.httpx.AsyncClient",
-                    bridge.client,
-                ),
+                bridge.mock_client(),
                 patch(
                     "depositarai.website_backend.turn.utc_now",
                     return_value="2026-12-07T00:00:00Z",
@@ -175,10 +169,7 @@ class ConsentedWebsiteTests(TraceFixture):
     def test_unrequested_stages_are_rejected_on_turn_and_overview(self):
         with tempfile.TemporaryDirectory() as temporary:
             client, bridge, _ = self._stage_website(Path(temporary))
-            with patch(
-                "depositarai.website_backend.upstream.httpx.AsyncClient",
-                bridge.client,
-            ):
+            with bridge.mock_client():
                 _, headers = self.session(client, capture=False)
                 self.assertEqual(200, self.turn(client, headers).status_code)
                 bridge.extra_stage = True
@@ -199,10 +190,7 @@ class ConsentedWebsiteTests(TraceFixture):
         with tempfile.TemporaryDirectory() as temporary:
             client, bridge, store = self._stage_website(Path(temporary))
             setattr(bridge, field, True)
-            with patch(
-                "depositarai.website_backend.upstream.httpx.AsyncClient",
-                bridge.client,
-            ):
+            with bridge.mock_client():
                 identifier, _, overview = self._turn_and_overview(client, True)
             self.assertEqual("ok", overview["overview"]["status"])
             client.close()
@@ -229,10 +217,7 @@ class ConsentedWebsiteTests(TraceFixture):
                 client, bridge, store = self._stage_website(
                     Path(temporary), backend=backend
                 )
-                with patch(
-                    "depositarai.website_backend.upstream.httpx.AsyncClient",
-                    bridge.client,
-                ):
+                with bridge.mock_client():
                     session, headers = self.session(client)
                     first = self.turn(client, headers)
                     self.assertEqual(200, first.status_code)
@@ -254,10 +239,7 @@ class ConsentedWebsiteTests(TraceFixture):
         with tempfile.TemporaryDirectory() as temporary:
             client, bridge, store = self._stage_website(Path(temporary))
             with (
-                patch(
-                    "depositarai.website_backend.upstream.httpx.AsyncClient",
-                    bridge.client,
-                ),
+                bridge.mock_client(),
                 patch.object(AppEventSink, "submit") as submit,
                 patch(
                     "depositarai.api.conversation.overview.reply.require_eligible",
@@ -292,10 +274,7 @@ class ConsentedWebsiteTests(TraceFixture):
             client, bridge, store = self._stage_website(
                 Path(temporary), max_turns=2
             )
-            with patch(
-                "depositarai.website_backend.upstream.httpx.AsyncClient",
-                bridge.client,
-            ):
+            with bridge.mock_client():
                 session, headers = self.session(client)
                 self._interleave_overviews(client, bridge, headers)
             client.close()

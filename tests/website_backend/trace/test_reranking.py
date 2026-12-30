@@ -14,7 +14,6 @@ from depositarai.api.conversation.wire.turn_replies import (
 )
 from depositarai.api.retrieval.relevance import CALIBRATED_RELEVANCE_FLOOR
 from depositarai.api.shared.admission import MAX_REPLAY_BYTES
-from depositarai.api.shared.config import Settings
 from depositarai.api.shared.rerank_replay import rebuild_replay
 from depositarai.api.shared.stages import MAX_STAGE_BYTES
 from depositarai.reranker.contract import (
@@ -36,6 +35,7 @@ from .fixtures import (
     LargeReplayBackend,
     ReplayHTTPBridge,
     TraceFixture,
+    api_settings,
 )
 
 
@@ -160,25 +160,13 @@ class ConsentedWebsiteTests(TraceFixture):
             key = private_text(Path(directory) / "key", KEY + "\n")
             source = LargeReplayBackend()
             source.plan["roles"] = {"2024": "include", "CSV": "include"}
-            api = create_api(
-                Settings(
-                    "b" * 40,
-                    "b" * 64,
-                    Path("/catalog") / ("sha256-" + "1" * 64),
-                    key,
-                    rerank_enabled=True,
-                ),
-                source,
-            )
+            api = create_api(api_settings(key, rerank_enabled=True), source)
             client = self.start(
                 settings=replace(self.settings, key_file=key),
                 upstream=Upstream(replace(self.settings, key_file=key)),
             )
             bridge = ReplayHTTPBridge(api)
-            with patch(
-                "depositarai.website_backend.upstream.httpx.AsyncClient",
-                bridge.client,
-            ):
+            with bridge.mock_client():
                 self._check_replay_response_sizes(client, source, bridge)
 
     def _check_replay_response_sizes(self, client, source, bridge):

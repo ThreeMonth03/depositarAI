@@ -147,10 +147,7 @@ class CatalogBundleTests(BundleFixture):
             ),
             self.assertRaisesRegex(BundleError, "repeated descriptions"),
         ):
-            CatalogBundle.load(
-                result["bundle_path"],
-                expected_manifest_sha256=result["manifest_sha256"],
-            )
+            self.load_built(result)
 
     def test_a_sealed_artifact_has_one_complete_record_per_line(self):
         path = self.base / "artifact.gz"
@@ -199,10 +196,7 @@ class CatalogBundleTests(BundleFixture):
             mock.patch.object(bundle, "verify_row", side_effect=repeat_id),
             self.assertRaisesRegex(BundleError, "duplicate datasets"),
         ):
-            CatalogBundle.load(
-                result["bundle_path"],
-                expected_manifest_sha256=result["manifest_sha256"],
-            )
+            self.load_built(result)
 
     def test_a_sealed_artifact_must_have_the_declared_size_and_rows(self):
         result = builder.build_bundle(
@@ -260,10 +254,7 @@ class CatalogBundleTests(BundleFixture):
         source = self.write_jsonl([_dataset()])
         report = builder.build_bundle(source, self.output)
         report["manifest"]["policy"]["selection"]["private"] = True
-        CatalogBundle.load(
-            Path(report["bundle_path"]),
-            expected_manifest_sha256=report["manifest_sha256"],
-        )
+        self.load_built(report)
         second = self.base / "second"
         second.mkdir(mode=0o700)
         again = builder.build_bundle(source, second)

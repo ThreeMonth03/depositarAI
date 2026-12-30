@@ -1,12 +1,5 @@
 """Check how a turn commits state or preserves the previous search."""
 
-from pathlib import Path
-from typing import Any
-from unittest.mock import patch
-
-from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.wire.types import TurnRequest
-from depositarai.api.shared.config import Settings
 from depositarai.website_backend.upstream import UpstreamError
 from tests.support.dataset_fixtures import formats
 
@@ -54,28 +47,18 @@ class WebHTTPTests(TurnFixture):
     def test_off_topic_after_search_does_not_repeat_the_cards(self):
         from tests.support.web_fixture import Backend
 
-        engine = ConversationEngine(
-            Settings(
-                "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
-            ),
-            Backend(),
+        self.use_conversation_engine(
+            Backend(), rerank_enabled=True, rerank_candidates=20
         )
-
-        async def run(payload: dict[str, Any], *_keys: Any):
-            return await engine.turn(
-                TurnRequest.model_validate(payload), "test"
-            )
-
         query = "請用目前的主題幫我想一個咖啡店名"
         forged = self.turn(query=query, previous_search={"query": "颱風路徑"})
         self.assertEqual(422, forged.status_code)
-        with patch.object(self.upstream, "turn", side_effect=run) as upstream:
-            first = self.turn(query="颱風路徑")
-            self.assertEqual(200, first.status_code, first.text)
-            repeated = self.turn(query=query, version=1)
-            self.assertEqual(200, repeated.status_code, repeated.text)
-        self.assertNotIn("previous_search", upstream.call_args_list[0].args[0])
-        self.assertIn("previous_search", upstream.call_args_list[1].args[0])
+        first = self.turn(query="颱風路徑")
+        self.assertEqual(200, first.status_code, first.text)
+        repeated = self.turn(query=query, version=1)
+        self.assertEqual(200, repeated.status_code, repeated.text)
+        self.assertNotIn("previous_search", self.upstream.calls[0])
+        self.assertIn("previous_search", self.upstream.calls[1])
         value = repeated.json()
         self.assertEqual(2, value["version"])
         self.assertEqual("rejected", value["result"]["status"])

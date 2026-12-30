@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import SavedReply, Session
@@ -17,18 +16,12 @@ from tests.website_backend.search_replies import (
     recovery_request,
 )
 
-from .fixtures import _replies
+from .fixtures import empty_search_reply
 
 
 @pytest.mark.parametrize("eligible", [True, False, None])
 def test_recovery_checks_only_offers_with_examples(eligible):
-    result = next(
-        item
-        for item in _replies()
-        if isinstance(item, TurnResponse)
-        and item.search
-        and not item.search.cards
-    )
+    result = empty_search_reply()
     saved = SavedReply(
         revision=result.revision,
         result=result.model_dump(),

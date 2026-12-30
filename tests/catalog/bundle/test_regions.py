@@ -33,10 +33,7 @@ class CatalogBundleTests(BundleFixture):
         result = builder.build_bundle(source, self.output)
         with mock.patch.object(regions, "infer_regions", return_value=[]):
             legacy = builder.build_bundle(source, self.output)
-            comparable = CatalogBundle.load(
-                legacy["bundle_path"],
-                expected_manifest_sha256=legacy["manifest_sha256"],
-            )
+            comparable = self.load_built(legacy)
         path, before = (Path(row["bundle_path"]) for row in (result, legacy))
         self.assertEqual(
             (before / "source.jsonl.gz").read_bytes(),
@@ -71,9 +68,7 @@ class CatalogBundleTests(BundleFixture):
         for field in ("content", "important_content"):
             self.assertEqual(prefix + before_doc.pop(field), doc.pop(field))
         self.assertEqual(before_doc, doc)
-        loaded = CatalogBundle.load(
-            path, expected_manifest_sha256=result["manifest_sha256"]
-        )
+        loaded = self.load_built(result)
         metadata = dict(loaded.condition_metadata[UUID_1])
         del metadata["inferred_regions"]
         self.assertEqual(comparable.condition_metadata[UUID_1], metadata)
@@ -118,10 +113,7 @@ class CatalogBundleTests(BundleFixture):
                 ):
                     result = builder.build_bundle(source, self.output)
                 with self.assertRaisesRegex(BundleError, error):
-                    CatalogBundle.load(
-                        Path(result["bundle_path"]),
-                        expected_manifest_sha256=result["manifest_sha256"],
-                    )
+                    self.load_built(result)
 
 
 class InferredRegionTests(unittest.TestCase):

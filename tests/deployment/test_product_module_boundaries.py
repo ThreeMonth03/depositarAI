@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import ast
 import json
-import subprocess
-import sys
 import unittest
 from pathlib import Path
 
@@ -17,12 +15,8 @@ from scripts.ci.images.source_imports import (
     module_context,
     source_dependencies,
 )
+from tests.deployment.fixtures.isolated import ROOT, run_isolated
 
-ROOT = next(
-    parent
-    for parent in Path(__file__).resolve().parents
-    if (parent / "src/depositarai").is_dir() and (parent / "deploy").is_dir()
-)
 NEUTRAL_SOURCES = (
     "src/depositarai/transport/__init__.py",
     "src/depositarai/transport/http.py",
@@ -190,22 +184,7 @@ class ProductModuleBoundaryTests(unittest.TestCase):
         script = Path(__file__).with_name("fixtures") / "neutral_imports.py"
         for module in sorted(NEUTRAL_MODULES):
             with self.subTest(module=module):
-                completed = subprocess.run(
-                    [
-                        sys.executable,
-                        "-I",
-                        "-S",
-                        "-B",
-                        str(script),
-                        str(ROOT),
-                        module,
-                    ],
-                    cwd=ROOT,
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                )
+                completed = run_isolated(str(script), str(ROOT), module)
                 self.assertEqual(0, completed.returncode, completed.stderr)
                 self.assertEqual("", completed.stderr)
                 result = json.loads(completed.stdout)
@@ -231,14 +210,7 @@ class HostToolBoundaryTests(unittest.TestCase):
                     "if (name + '.').startswith('depositarai.api.'))\n"
                     "assert not loaded, loaded\n"
                 )
-                completed = subprocess.run(
-                    [sys.executable, "-I", "-S", "-B", "-c", script],
-                    cwd=ROOT,
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                )
+                completed = run_isolated("-c", script)
                 self.assertEqual(0, completed.returncode, completed.stderr)
                 self.assertEqual("", completed.stdout)
                 self.assertEqual("", completed.stderr)

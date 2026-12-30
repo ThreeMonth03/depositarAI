@@ -96,10 +96,7 @@ class ConsentedWebsiteTests(TraceFixture):
                 Path(temporary), sessions=sessions
             )
             with (
-                patch(
-                    "depositarai.website_backend.upstream.httpx.AsyncClient",
-                    bridge.client,
-                ),
+                bridge.mock_client(),
                 patch.object(AppEventSink, "submit", autospec=True) as submit,
             ):
                 session, headers = self.session(client)

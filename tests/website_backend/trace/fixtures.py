@@ -9,6 +9,7 @@ import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import httpx
@@ -117,17 +118,16 @@ class RecordingHandler(logging.Handler):
         self.messages.append(self.format(record))
 
 
+def api_settings(key: Path, **options: Any):
+    bundle = Path("/catalog") / ("sha256-" + "1" * 64)
+    return Settings("b" * 40, "b" * 64, bundle, key, **options)
+
+
 class EngineUpstream:
     def __init__(self, *, rerank_enabled=False):
         self.backend = ConversationFixture()
         self.engine = ConversationEngine(
-            Settings(
-                "b" * 40,
-                "b" * 64,
-                Path("/catalog") / ("sha256-" + "1" * 64),
-                Path("/unused"),
-                rerank_enabled=rerank_enabled,
-            ),
+            api_settings(Path("/unused"), rerank_enabled=rerank_enabled),
             self.backend,
         )
         self.number = 0
@@ -260,6 +260,13 @@ class ReplayHTTPBridge:
             stage["dataset_cited"] = [False, True, False, False, False]
             return httpx.Response(response.status_code, json=value)
         return response
+
+    def mock_client(self):
+        """Send the requests of the website to the API in this process."""
+        return patch(
+            "depositarai.website_backend.upstream.httpx.AsyncClient",
+            self.client,
+        )
 
     def client(self, **options):
         return self.async_client(
@@ -454,14 +461,7 @@ class TraceFixture(unittest.TestCase):
             ),
         )
         api = create_api(
-            Settings(
-                "b" * 40,
-                "b" * 64,
-                Path("/catalog") / ("sha256-" + "1" * 64),
-                key,
-                rerank_enabled=True,
-            ),
-            backend or StageBackend(),
+            api_settings(key, rerank_enabled=True), backend or StageBackend()
         )
         bridge = ReplayHTTPBridge(api)
         client = ASGITestClient(

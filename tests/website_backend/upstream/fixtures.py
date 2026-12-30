@@ -4,6 +4,7 @@ import asyncio
 import ssl
 import unittest
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,6 +16,26 @@ from depositarai.api.shared.config import Settings
 from depositarai.website_backend.upstream import Upstream
 from tests.support.dataset_fixtures import ConversationFixture
 from tests.support.web_support import SETTINGS
+
+
+@contextmanager
+def mock_upstream(handler: Callable[[httpx.Request], httpx.Response]):
+    """Answer what the website asks the API with this handler."""
+    transport = httpx.MockTransport(handler)
+    factory = httpx.AsyncClient
+    with (
+        patch(
+            "depositarai.website_backend.upstream.read_secret",
+            return_value="1" * 64,
+        ),
+        patch(
+            "depositarai.website_backend.upstream.httpx.AsyncClient",
+            side_effect=lambda **kwargs: factory(
+                transport=transport, **kwargs
+            ),
+        ) as constructor,
+    ):
+        yield constructor
 
 
 class TransportFixture(unittest.TestCase):
@@ -35,19 +56,7 @@ class TransportFixture(unittest.TestCase):
     def invoke(
         self, handler: Callable[[httpx.Request], httpx.Response], payload=None
     ):
-        factory = httpx.AsyncClient
-        with (
-            patch(
-                "depositarai.website_backend.upstream.read_secret",
-                return_value="1" * 64,
-            ),
-            patch(
-                "depositarai.website_backend.upstream.httpx.AsyncClient",
-                side_effect=lambda **kwargs: factory(
-                    transport=httpx.MockTransport(handler), **kwargs
-                ),
-            ) as constructor,
-        ):
+        with mock_upstream(handler) as constructor:
             value = asyncio.run(
                 Upstream(SETTINGS).turn(payload or {"query": "氣候"})
             )

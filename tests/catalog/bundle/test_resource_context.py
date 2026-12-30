@@ -10,7 +10,6 @@ from depositarai.catalog.build import (
     normalize,
     policy,
 )
-from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.layout import DOCUMENTS_NAME
 from depositarai.conditions import index_fields
 from tests.support.catalog_bundle import (
@@ -35,9 +34,7 @@ class CatalogBundleTests(BundleFixture):
             [{"schema_version": 1, "dataset_id": UUID_1, "resources": []}],
             self.read_jsonl(path / "resource-context.v1.jsonl.gz"),
         )
-        bundle = CatalogBundle.load(
-            path, expected_manifest_sha256=result["manifest_sha256"]
-        )
+        bundle = self.load_built(result)
         self.assertEqual((), bundle.documents[0]["resource_context"])
         self.assertEqual(
             {
@@ -91,9 +88,7 @@ class CatalogBundleTests(BundleFixture):
         self.assertEqual(["CSV"], corpus["resource_formats"])
         self.assertEqual("2020-01-01", corpus["temporal"]["start"])
         self.assertEqual("complete", corpus["bbox"]["status"])
-        loaded = CatalogBundle.load(
-            path, expected_manifest_sha256=result["manifest_sha256"]
-        )
+        loaded = self.load_built(result)
         context = loaded.documents[0]["resource_context"][0]
         with self.assertRaises(TypeError):
             context["name"] = "mutated"
@@ -129,9 +124,7 @@ class CatalogBundleTests(BundleFixture):
         self.assertEqual(entry["profile_sha256"], saved["profile_sha256"])
         self.assertEqual(entry["content_sha256"], saved["content_sha256"])
         self.assertIn("@", entry["index_text"])
-        CatalogBundle.load(
-            path, expected_manifest_sha256=result["manifest_sha256"]
-        )
+        self.load_built(result)
 
     def test_cjk_file_whitespace_is_removed_between_supported_characters(self):
         cases = (

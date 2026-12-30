@@ -87,10 +87,7 @@ class CatalogBundleTests(BundleFixture):
             for i, (name, description) in enumerate(rows)
         ]
         built = builder.build_bundle(self.write_jsonl([package]), self.output)
-        bundle = CatalogBundle.load(
-            built["bundle_path"],
-            expected_manifest_sha256=built["manifest_sha256"],
-        )
+        bundle = self.load_built(built)
         doc = bundle.by_id[UUID_1]
         self.assertNotIn("resource_descriptions", doc)
         facts = bundle.condition_metadata[UUID_1]
