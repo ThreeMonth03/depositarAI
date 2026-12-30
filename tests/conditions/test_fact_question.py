@@ -169,10 +169,21 @@ def test_a_passage_can_be_understood_alone(quote, changes, passage):
     assert _found(quote, **changes) == passage
 
 
-def test_a_date_alone_says_nothing():
-    for title in ("2021/05/01 - 2021/05/31", "民國110年5月至6月"):
-        assert _found(title, title=title) is None
-        assert _found(title, title=title, item="place") == title
+@pytest.mark.parametrize(
+    "title",
+    [
+        "2021/05/01 - 2021/05/31",
+        "民國110年5月至6月",
+        "2020–2021",
+        "2020年。",
+    ],
+)
+def test_a_date_alone_says_nothing(title):
+    assert _found(title, title=title) is None
+    assert _found(title, title=title, item="place") == title
+    # An older version of this program can have saved it.
+    asked = Question(("time",), {**_record(), "title": title})
+    assert asked.accepted({"time": title}) == {}
 
 
 def test_a_column_name_is_sent_but_never_quoted():

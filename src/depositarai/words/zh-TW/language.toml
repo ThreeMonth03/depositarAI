@@ -1,7 +1,8 @@
 [zho]
 prefix = ["中文"]
 label = ["華語"]
-names = ["华语", "漢語", "汉语"]
+# 中英文 means both, because 英文 is read in it too.
+names = ["华语", "漢語", "汉语", "中英文"]
 # These mixed-script spellings count only outside a dataset phrase.
 standalone = ["华語", "華语", "漢语", "汉語"]
 match = "找中文資料"

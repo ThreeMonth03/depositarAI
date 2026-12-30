@@ -68,6 +68,7 @@ The site underlines one matching word or phrase in the title and one in the desc
 looks for your words first, then for the translation that this search used. If neither appears,
 nothing is underlined.
 When you search for 「台北」, the site also matches 「臺北」.
+In titles and descriptions, a single Chinese character or a very short English word is never marked.
 
 ## Why a result is "unconfirmed"
 

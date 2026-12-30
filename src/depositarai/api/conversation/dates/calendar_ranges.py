@@ -261,17 +261,32 @@ def english_date_mentions(query: str):
 def _english_range_mentions(
     match: re.Match[str], used: Sequence[tuple[int, int]]
 ):
-    first = match["first_year"] or match["last_year"]
-    if first is None:
+    years = _month_range_years(match)
+    if years is None:
         return
-    last = match["last_year"] or first
-    for side, year in (("first", first), ("last", last)):
+    for side, year in zip(("first", "last"), years):
         start = match.start(side)
         if _within_any(start, used):
             continue
         end = match.end(side + "_year")
         span = start, match.end(side) if end == -1 else end
         yield span, _english_month_value(match[side], year)
+
+
+def _month_range_years(match: re.Match[str]):
+    """Give a month without a year the one that puts both in order.
+
+    December 2020 to February and December to February 2021 are one winter.
+    """
+    first, last = match["first_year"], match["last_year"]
+    if not (first or last):
+        return None
+    months = [_ENGLISH_MONTHS[word_key(match[s])] for s in ("first", "last")]
+    crosses = months[0] > months[1]
+    return (
+        first or f"{int(last) - crosses:04d}",
+        last or f"{int(first) + crosses:04d}",
+    )
 
 
 def _within_any(position: int, spans: Sequence[tuple[int, int]]):
@@ -300,11 +315,9 @@ def english_month_text(query: str) -> str:
         return english_month_text(query)
     edits = []
     for match in _month_matches(_ENGLISH_MONTH_RANGE, unquoted):
-        first = match["first_year"] or match["last_year"]
-        last = match["last_year"] or first
-        if first:
-            low = _english_month_value(match["first"], first)
-            high = _english_month_value(match["last"], last)
+        if years := _month_range_years(match):
+            low = _english_month_value(match["first"], years[0])
+            high = _english_month_value(match["last"], years[1])
             edits.append((*match.span(), f"{low} 到 {high}"))
     edits.extend(_english_mixed_edits(unquoted))
     for match in _month_matches(_ENGLISH_MONTH_DATE, unquoted):

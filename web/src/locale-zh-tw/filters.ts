@@ -76,6 +76,8 @@ export const filters = {
   checkConditions: (names: string[]) => `${names.join("與")}待確認`,
   someConditionsUnknown: "部分條件待確認",
   timeTitleOnly: "只有標題寫了年份",
+  yearsOutsidePeriod: (years: string[]) =>
+    `檔名標示 ${years.join("、")} 年，但資料期間不含${years.length === 1 ? "這一年" : "這些年份"}`,
   placeMissing: "資料沒有標示可確認的地區",
   placeFromText: "資料只提到地名，沒有說明確切位置",
   someFormatsMissing: "有檔案無法判定格式",

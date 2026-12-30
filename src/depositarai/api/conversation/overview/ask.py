@@ -28,6 +28,7 @@ from depositarai.site import SITE
 
 from .evidence import Preview, require_eligible, select_datasets
 from .record_text import absent_words
+from .rendering import CHINESE_VERBS
 from .reply import SummaryReply
 from .sentences import (
     MAX_EXPLANATION_CHARS,
@@ -84,7 +85,7 @@ fertiliser and harvest", "match": "partly"}""",
 _CHINESE = {
     "style": (
         "用臺灣的繁體中文寫一句自然順口的話，二十五字以內，"
-        "以「收錄」、「記錄」、「有」這類動詞開頭。"
+        f"以「{'」、「'.join(CHINESE_VERBS)}」這類動詞開頭。"
     ),
     "examples": """\
 需求是「南投茶園土壤」時的例子：

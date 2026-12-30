@@ -465,7 +465,8 @@ function Unconfirmed({
   if (!reasons.length && card.condition_status === "unknown")
     reasons.push(m.incompleteMetadata);
   const years = card.presentation?.filename_years;
-  if (years?.length && fields.includes("time"))
+  const undated = card.temporal_coverage.status === "absent";
+  if (undated && years?.length && fields.includes("time"))
     reasons.push(m.namesMention(years.join(m.listSeparator)));
   return reasons.map((reason) => (
     <p className="card-note unknown" key={reason}>

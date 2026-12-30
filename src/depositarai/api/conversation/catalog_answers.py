@@ -13,6 +13,7 @@ from depositarai.api.retrieval.card_fields import (
     SUMMARY_LABELS,
 )
 from depositarai.api.shared.answer_model import ReplyError, ask
+from depositarai.api.shared.catalog import filename
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.search_terms import (
     catalog_comparison_key,
@@ -281,7 +282,24 @@ def _named_resource(question: str, resources: Sequence[Resource]):
             for label in _labels(row.name)
         )
     ]
+    matches = matches or [
+        row for row in resources if _names_stem(text, row.name)
+    ]
     return matches[0] if len(matches) == 1 else None
+
+
+def _names_stem(text: str, name: str):
+    """Whether the text names rain_2020.csv without its ending.
+
+    A stem without a number, or with nothing else, can be the subject.
+    """
+    stem = filename(name).rpartition(".")[0]
+    pattern = rf"(?<![a-z0-9_.-]){re.escape(stem)}(?![_.-]?[a-z0-9])"
+    return bool(
+        re.search(r"\d", stem)
+        and re.search(r"[^\W\d_]", stem)
+        and re.search(pattern, text)
+    )
 
 
 def _ambiguous_format(

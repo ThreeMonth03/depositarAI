@@ -120,6 +120,7 @@ def test_reads_conditions_that_the_state_cannot_hold(query, expected):
         ("datasets in English", [("datasets in English", ("eng",), "")]),
         # The catalog has no code for this one.
         ("日文資料", [("日文資料", (), "")]),
+        ("Japanese or English data", [("Japanese or English data", (), "")]),
         ("取消語言限制", [("取消語言限制", (), "any")]),
         ("英文能力測驗", []),
         ("English education only", []),
@@ -140,6 +141,49 @@ def test_reads_conditions_that_the_state_cannot_hold(query, expected):
 )
 def test_reads_the_language_of_a_dataset(query, expected):
     assert read(query) == [("language", *item) for item in expected]
+
+
+@pytest.mark.parametrize(
+    ("query", "phrase"),
+    [
+        ("有幾筆中文或英文資料？", "中文或英文資料"),
+        ("英文、中文的資料", "英文、中文的資料"),
+        ("英文版和中文版資料", "英文版和中文版資料"),
+        ("找中文或英文的地圖", "中文或英文"),
+        ("潮位，語言是英文或中文", "語言是英文或中文"),
+        (
+            "How many Chinese or English datasets?",
+            "Chinese or English datasets",
+        ),
+        ("datasets in English and Chinese", "datasets in English and Chinese"),
+        (
+            "datasets in Chinese or in English about tea",
+            "datasets in Chinese or in English",
+        ),
+        ("有幾筆中英文資料？", "中英文資料"),
+        ("只要中英文", "中英文"),
+    ],
+)
+def test_two_languages_are_one_choice_in_either_order(query, phrase):
+    assert read(query) == [("language", phrase, ("zho", "eng"), "")]
+
+
+@pytest.mark.parametrize(
+    ("query", "phrases"),
+    [
+        ("datasets in English and Chinese medicine", ["datasets in English"]),
+        ("語言是英文、中文古籍", ["語言是英文"]),
+        ("語言是英文，中文老街地圖", ["語言是英文"]),
+        ("不要中文，英文資料", ["英文資料"]),
+        ("not Chinese, English data", ["English data"]),
+        ("中文和英文的對照資料", []),
+    ],
+)
+def test_a_language_of_the_subject_or_after_a_comma_is_not_listed(
+    query, phrases
+):
+    expected = [("language", phrase, ("eng",), "") for phrase in phrases]
+    assert read(query) == expected
 
 
 @pytest.mark.parametrize(

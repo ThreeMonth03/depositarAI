@@ -3,6 +3,7 @@
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 
 from depositarai.api.conversation.wire.notice_codes import coded
 from depositarai.catalog.names import one_of, read_names, word_key
@@ -576,7 +577,7 @@ def _compact_months(query: str, match: re.Match[str], year: int):
         first, last = number(months["first"]), number(months["month"])
     except ValueError:
         return None
-    if 1 <= first <= last <= 12:
+    if 1 <= first <= 12 and 1 <= last <= 12:
         return months.end(), _month_bounds(year, first, last)
     return None
 
@@ -601,9 +602,12 @@ def _shared_end(query: str, match: re.Match[str]):
 
 
 def _shared_end_value(match: re.Match[str], end: re.Match[str], year: int):
+    start = _civil_value(match, year)
     if end.re is _SHARED_YEAR_MONTH:
-        return _civil_value(end, year)
-    month = _civil_value(match, year).rsplit("-", 1)[0]
+        # 2020年12月到2月 ends in the next year.
+        first = date.fromordinal(date_bounds(start)[0]).month
+        return _civil_value(end, year + (number(end["month"]) < first))
+    month = start.rsplit("-", 1)[0]
     return f"{month}-{number(end['day']):02d}"
 
 

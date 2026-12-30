@@ -34,6 +34,19 @@ class CatalogQuestions(CatalogCase):
             answer(self.ask("How many datasets?", locale="zh-TW")),
         )
 
+    def test_two_languages_count_the_datasets_of_both(self):
+        languages = (["zho"], ["zho"], ["eng"], ["zho", "eng"], ["jpn"])
+        for row, codes in zip(self.rows, languages, strict=True):
+            row["language"] = codes
+        for query, expected in (
+            ("How many Chinese or English datasets?", "4 datasets match"),
+            ("有幾筆英文和中文的資料？", "有 4 筆資料集符合"),
+            ("How many English datasets?", "2 datasets match"),
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(query, roles={"1": "include"})
+                self.assertIn(expected, answer(reply))
+
     def test_dataset_classifiers_do_not_become_a_subject(self):
         for query in (
             "有幾個資料集是CSV？",

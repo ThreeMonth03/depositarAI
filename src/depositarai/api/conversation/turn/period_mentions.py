@@ -6,7 +6,7 @@ from dataclasses import replace
 from itertools import pairwise
 
 from depositarai.api.conversation import cues
-from depositarai.api.conversation.dates.calendar import calendar_text
+from depositarai.api.conversation.dates.calendar import checked_calendar
 from depositarai.api.conversation.dates.calendar_masking import (
     catalog_date_clause,
     same_clause,
@@ -27,13 +27,11 @@ from depositarai.api.conversation.dates.civil_dates import (
 )
 from depositarai.api.conversation.dates.time import (
     _E,
-    _FROM_YEAR,
     _N,
     _NAMED_RE,
     _PERIODS,
     _TO_DATE,
     RelativeTime,
-    _year_to_present,
     literal_spec,
     relative_spans,
     resolve_relative,
@@ -44,7 +42,6 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.names import one_of, word_key
-from depositarai.catalog.query import MAX_QUERY_CHARS
 
 from .condition_names import lifts_value
 from .file_polarity import continues_list
@@ -83,6 +80,9 @@ YEARLESS = re.compile(
     rf"|(?:the\s+)?(?P<english_half>{_HALVES})\s+half{OF_THAT_YEAR}",
     re.I,
 )
+_TO_MONTH = re.compile(
+    rf"(?:\s*\d{{1,2}}\s*[日號号])?{_RANGE_LINK.pattern}", re.I
+)
 _WITHIN = r"\s*(?:以?[內内]|[間间]?以?[來来])"
 _YEAR_NAMES = one_of(_PERIODS["year_part"]).replace(r"\ ", r"\s+")
 _NAMED_YEAR = rf"(?:{_YEAR_NAMES}|(?:1[6-9]|20)\d\d)"
@@ -93,6 +93,19 @@ _ROC_YEAR = re.compile(r"(?<![\d國国])(?<![國国]\s)1\d\d(?!\d)")
 _ROC_RANGE_START = re.compile(
     rf"{_ROC_YEAR.pattern}(?:{_RANGE_LINK.pattern})$", re.I
 )
+_TO_NOW = (
+    r"\s*(?:[至迄]今(?![天年月週周])|[到至]\s*(?:[現现]在|目前)"
+    r"|\b(?:to|until|till|through)\s+(?:now|(?:the\s+)?present)\b"
+    r"|\bto\s+date\b(?!\s+of\b))"
+)
+# Only "from" makes a period of "last year on". 去年到現在的比較 can compare
+# two moments.
+_RELATIVE_TO_NOW = re.compile(
+    rf"(?P<unsure>\s+on(?=\s*(?:[,.!?;]|$))|{_TO_NOW}(?=\s*的?\s*比[較较]))"
+    rf"|{_TO_NOW}",
+    re.I,
+)
+_FROM = re.compile(r"(?:\bfrom|[從从自])\s*$", re.I)
 # Each wording has a plain form that the shared readers know.
 _PLAIN_FORMS = tuple(
     (re.compile(pattern, re.I), form)
@@ -108,6 +121,11 @@ _PLAIN_FORMS = tuple(
         (r"\ba\s+year\s+ago\b", "1 year ago"),
         (r"\b(?:the\s+)?year\s+before\s+last\b", "2 years ago"),
         (r"\bcurrent\s+year\b", "this year"),
+        (
+            r"(?<![a-z0-9])Q(?P<quarter>[1-4])\s+(?:of\s+)?"
+            r"(?P<year>(?:1[6-9]|20)\d\d)(?![a-z\d]|\s*年|[-–~/]\d)",
+            r"\g<year> Q\g<quarter>",
+        ),
         *(
             (
                 rf"\b(?:the\s+)?{re.escape(ordinal)}\s+quarter\s+of\s+"
@@ -147,11 +165,9 @@ _PLAIN_FORMS = tuple(
             r"\g<month> ",
         ),
         (
-            r"(?P<last>\d(?:\s*[年月日號号])?)\s*"
-            r"(?:[至迄]今(?![天年月週周])|[到至]\s*(?:[現现]在|目前)"
-            r"|\b(?:to|until|till|through)\s+(?:now|(?:the\s+)?present)\b"
-            r"|\bto\s+date\b(?!\s+of\b))",
-            r"\g<last>到今天",
+            r"(?:(?<=\d)|(?<=\d[年月日號号])|(?<=\d\s[年月日號号]))"
+            rf"{_TO_NOW}",
+            "到今天",
         ),
         (
             r"(?<!\d)(?P<ten>[12]\d\d)0(?:\s*年代|s\b)"
@@ -288,6 +304,14 @@ def committed_year(time: Interval | None) -> str | None:
     return None
 
 
+def names_year(text: str):
+    """Whether a month or a quarter takes its year from the text itself.
+
+    Even an unsupported period such as 明年 owns its quarter.
+    """
+    return bool(relative_spans(text) or stated_years(text))
+
+
 def _with_civil_dates(
     query: str, context: dict[str, str] | None, year: str | None
 ):
@@ -296,37 +320,63 @@ def _with_civil_dates(
     One reader then serves every wording. Also return the original offset
     of every character.
     """
-    unchanged = query, range(len(query))
-    text, origin = _rewritten(*unchanged, sorted(plain_forms(query)))
+    text, origin = query, range(len(query))
+    text, origin = _rewritten(text, origin, sorted(plain_forms(query)))
     text, origin = _rewritten(text, origin, era_forms(text, _YEARS))
     text, origin = _rewritten(text, origin, _civil_forms(text, context, year))
-    if len(text) > MAX_QUERY_CHARS:
-        return unchanged
     return text, origin
 
 
 def _civil_forms(text: str, context: dict[str, str] | None, year: str | None):
-    relative = relative_spans(text)
-    for match in relative:
-        literal = _civil_literal(match[0], context, text[: match.start()])
-        if literal and not _year_to_present(text, match):
-            yield match.span(), literal
-    # Even an unsupported period such as 明年 owns its quarter.
-    dated = relative or stated_years(text)
+    for match in relative_spans(text):
+        end, literal = _relative_form(text, match, context)
+        if literal:
+            yield (match.start(), end), literal
     # Without a year in force, a quarter is one of this year.
-    parts = YEARLESS if year else YEAR_PART
-    unquoted = "" if dated else without_titles(text)
+    pattern = YEARLESS if year else YEAR_PART
+    unquoted = "" if names_year(text) else without_titles(text)
     period = next(periods(unquoted), None)
-    for part in parts.finditer(unquoted):
-        if period and period.end() <= part.start():
-            continue
+    parts = [
+        part
+        for part in pattern.finditer(unquoted)
+        if not period or part.start() < period.end()
+    ]
+    if year:
+        yield from _parts_of_year(text, parts, year)
+        return
+    for part in parts:
         before = text[: part.start()]
-        if year:
-            yield part.span(), _part_of_year(part, year)
-        elif re.search(rf"{THAT_YEAR}$", before):
+        if re.search(rf"{THAT_YEAR}$", before):
             continue
-        elif literal := _civil_literal("今年", context, before):
+        if literal := _civil_literal("今年", context, before):
             yield part.span(), literal + part[0]
+
+
+def _relative_form(
+    text: str, match: re.Match[str], context: dict[str, str] | None
+):
+    before = text[: match.start()]
+    now = _RELATIVE_TO_NOW.match(text, match.end())
+    if not now or (now["unsure"] and not _FROM.search(before)):
+        return match.end(), _civil_literal(match[0], context, before)
+    bounds = _relative_bounds(match[0], context, match[0])
+    today = _relative_bounds("今天", context, "今天")
+    if not (bounds and today):
+        return now.end(), None
+    return now.end(), f" {bounds[0]}到{today[0]}"
+
+
+def _parts_of_year(text: str, parts: Iterable[re.Match[str]], year: str):
+    end = None
+    for part in parts:
+        # A quarter, a half and a range of months have groups.
+        month = part.lastgroup is None
+        if month and end and _TO_MONTH.fullmatch(text, end, part.start()):
+            # The reader of 12月25日到1月5日 finds the second year itself.
+            end = None
+            continue
+        yield part.span(), _part_of_year(part, year)
+        end = part.end() if month else None
 
 
 def _part_of_year(part: re.Match[str], year: str):
@@ -342,7 +392,7 @@ def _part_of_year(part: re.Match[str], year: str):
         return f"{text} {year}"
     if first := part["first_month"]:
         last = text.partition(part["link"])[2].strip()
-        return f"{literal}{first}月到{literal}{last}"
+        return f"{literal}{first}月到{last}"
     return literal + text
 
 
@@ -421,7 +471,7 @@ def _times(
     found += _dates(text, unquoted, dates[:MAX_MENTIONS])
     # Keep a number for every other period, without reading its wording.
     spans = [item.span for item in dates[MAX_MENTIONS:]]
-    if calendar_text(text).reason in {"ambiguous_era", "invalid_date"}:
+    if checked_calendar(text).reason in {"ambiguous_era", "invalid_date"}:
         spans += (m.span() for m in _date_matches(without_titles(text)))
     return found + _without_values([*spans, *months, *ranges], found)
 
@@ -465,10 +515,7 @@ def _relative_periods(text: str, context: dict[str, str] | None):
                 if other is not match:
                     alone[slice(*other.span())] = " " * len(other[0])
             bounds = _relative_bounds(match[0], context, "".join(alone))
-        start, end = match.span()
-        if now := _year_to_present(text, match):
-            start, end = len(_FROM_YEAR.sub("", text[:start])), now.end()
-        yield Operand("time", (start, end), text[start:end], bounds)
+        yield Operand("time", match.span(), match[0], bounds)
 
 
 def _time(text: str, item: Operand, singles: int = 0):

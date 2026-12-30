@@ -88,6 +88,10 @@ export const filters: typeof chinese = {
     `Unconfirmed: ${names.map((name) => name.toLowerCase()).join(", ")}`,
   someConditionsUnknown: "Some filters couldn’t be confirmed",
   timeTitleOnly: "Only the title gives a year",
+  yearsOutsidePeriod: (years) =>
+    years.length === 1
+      ? `A file name says ${years[0]}, but the data period doesn’t include it`
+      : `File names say ${years.join(", ")}, but the data period doesn’t include them`,
   placeMissing: "No place is listed that could be confirmed",
   placeFromText: "Only a place name is given, not where exactly",
   someFormatsMissing: "Some file formats are unknown",

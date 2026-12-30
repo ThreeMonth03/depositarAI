@@ -26,7 +26,14 @@ def calendar_text(
     query: str, *, coverage_years: tuple[int, int] | None = None
 ) -> CalendarText:
     """Read one date, or say why the text does not settle one."""
-    query = english_month_text(checked_query(query))
+    return checked_calendar(checked_query(query), coverage_years)
+
+
+def checked_calendar(
+    query: str, coverage_years: tuple[int, int] | None = None
+) -> CalendarText:
+    """Read a checked message, also when its written-out dates are longer."""
+    query = english_month_text(query)
     unquoted = without_titles(query)
     # A calendar name may be the subject, so only a written lunar date counts.
     lunar_mentioned = bool(re.search(_LUNAR, unquoted, re.IGNORECASE))

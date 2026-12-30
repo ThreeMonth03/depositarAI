@@ -292,7 +292,9 @@ def adjacent_resources(
         if (evidence := _resource_interval(row))
     ]
     named_period = next((part for row, part in dated if row == named), None)
-    anchor = _anchor_period(metadata, dated, named_period)
+    # Nothing else can say what follows a named file without a clear period.
+    unclear = named is not None and named_period is None
+    anchor = None if unclear else _anchor_period(metadata, dated, named_period)
     year = unit in {"年", "年度", "year"}
     if (
         not year

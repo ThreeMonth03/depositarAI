@@ -77,6 +77,45 @@ class ResourceMatchingTests(unittest.TestCase):
                     )
                     self.assertEqual(expected, [row for row, _ in matches])
 
+    def test_a_file_with_two_years_has_no_next_period(self):
+        """The dataset is of 2019, but that says nothing about the file."""
+        rows = [
+            Resource(
+                name=name,
+                format="CSV",
+                link=None,
+                has_file_url=False,
+                description="",
+                created="",
+                modified="",
+                size=None,
+                version_date=None,
+                version_tag=None,
+                family="rain",
+            )
+            for name in (
+                "rain_2020-01_to_2021-02.csv",
+                "rain_2020.csv",
+                "rain_2021.csv",
+            )
+        ]
+        metadata = {"temporal": {"start": "2019", "end": "2019"}}
+        for query, expected in (
+            ("next year after rain_2020-01_to_2021-02.csv", []),
+            ("rain_2020-01_to_2021-02.csv 的下一期", []),
+            ("next year after rain_2020-01_to_2021-02", []),
+            ("next year after rain_2020", ["rain_2021.csv"]),
+            ("next year after rain_2020.csv", ["rain_2021.csv"]),
+            ("next year", ["rain_2020.csv"]),
+        ):
+            with self.subTest(query=query):
+                direction = adjacent_request(query)
+                assert direction is not None
+                matches = adjacent_resources(
+                    query, rows, metadata, [], *direction
+                )
+                self.assertEqual(expected, [row.name for row, _ in matches])
+
     def test_latest_keeps_both_formats_and_their_requested_fields(self):
         doc = result(1, 1.0)
         rows = []

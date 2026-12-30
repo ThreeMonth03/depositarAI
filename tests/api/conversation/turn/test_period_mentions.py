@@ -254,6 +254,7 @@ ROLLING = ("最近", "近期", "過去", "近")
 
 
 ENGLISH_ROLLING = ("past ", "last ", "recent ")
+LAST_WEEK = ("2025-06-09", "2025-06-15")
 
 
 @pytest.mark.parametrize("sentence", ["{}", "{} 的蜂箱", "hives, {}"])
@@ -276,7 +277,7 @@ ENGLISH_ROLLING = ("past ", "last ", "recent ")
         ("本月|這個月|this month", ("2025-06", "2025-06")),
         ("上個月|上月|上一個月|前一個月|last month", ("2025-05", "2025-05")),
         ("本週|本周|this week", ("2025-06-16", "2025-06-22")),
-        ("上週|上周|前一週|前1周|last week", ("2025-06-09", "2025-06-15")),
+        ("上週|上周|前一週|前1周|last week", LAST_WEEK),
         ("今天|today", ("2025-06-18", "2025-06-18")),
         ("昨天|yesterday", ("2025-06-17", "2025-06-17")),
         ("前天", ("2025-06-16", "2025-06-16")),
@@ -310,13 +311,16 @@ ENGLISH_ROLLING = ("past ", "last ", "recent ")
         ("本月至今|month-to-date", ("2025-06-01", "2025-06-18")),
         ("本週截至今天|本周至今|week to date", ("2025-06-16", "2025-06-18")),
         (
-            "從去年到現在|from last year to now|from last year to the present",
+            "去年至今|去年度到現在|last year to now|last year to the present",
             ("2024-01-01", "2025-06-18"),
         ),
         (
-            "從前年至今|from two years ago through present",
+            "前年至今|two years ago through present",
             ("2023-01-01", "2025-06-18"),
         ),
+        ("上個月到現在|last month to now", ("2025-05-01", "2025-06-18")),
+        ("上週到目前|last week until now", ("2025-06-09", "2025-06-18")),
+        ("近三年至今", ("2022-06-18", "2025-06-18")),
     ],
 )
 def test_relative_periods_end_where_the_clock_says(
@@ -399,6 +403,20 @@ def test_a_quarter_takes_the_clock_year_only_without_another(query, values):
         ("只要3月的", "3月", ("2016-03", "2016-03")),
         ("改成十二月", "十二月", ("2016-12", "2016-12")),
         ("3月到5月", "3月到5月", ("2016-03", "2016-05")),
+        ("3月到第三季", "3月到第三季", ("2016-03", "2016-09")),
+        ("雨量12月到2月", "12月到2月", ("2016-12", "2017-02")),
+        ("12到2月", "12到2月", ("2016-12", "2017-02")),
+        ("12月25日到1月5日", "12月25日到1月5日", ("2016-12-25", "2017-01-05")),
+        (
+            "rain December to February",
+            "December to February",
+            ("2016-12", "2017-02"),
+        ),
+        (
+            "January to March to May",
+            "January to March to May",
+            ("2016-01", "2016-05"),
+        ),
         ("only March", "March", ("2016-03", "2016-03")),
         ("May to July", "May to July", ("2016-05", "2016-07")),
         ("2020年3月", "2020年3月", ("2020-03", "2020-03")),
@@ -670,6 +688,10 @@ def test_a_year_and_its_months_are_one_condition():
         ("June 1 2021", ("2021-06-01",) * 2),
         ("15 March 2024", ("2024-03-15",) * 2),
         ("the second quarter of 2018", ("2018-04", "2018-06")),
+        ("Q2 2020", ("2020-04", "2020-06")),
+        ("Q4 of 2019", ("2019-10", "2019-12")),
+        ("Q3 2019 to Q1 2020", ("2019-07", "2020-03")),
+        ("Q2 2020 to now", ("2020-04", "2025-06-18")),
         ("first half of 2020", ("2020-01", "2020-06")),
         ("second half of 2019", ("2019-07", "2019-12")),
         ("2018 to date", ("2018", "2025-06-18")),
@@ -678,6 +700,32 @@ def test_a_year_and_its_months_are_one_condition():
 )
 def test_english_civil_period_is_one_condition(query, bounds):
     assert read(f"Rainfall in {query}") == [("time", query, bounds, "")]
+
+
+@pytest.mark.parametrize(
+    ("query", "bounds"),
+    [
+        ("Q2 2020", ("2020-04", "2020-06")),
+        ("去年到現在", ("2024-01-01", "2025-06-18")),
+        ("last year to now", ("2024-01-01", "2025-06-18")),
+    ],
+)
+def test_the_longest_message_keeps_a_period_at_its_end(query, bounds):
+    message = query.rjust(MAX_QUERY_CHARS, "雨")
+    assert read(message) == [("time", query, bounds, "")]
+
+
+@pytest.mark.parametrize(
+    ("query", "values"),
+    [
+        ("Q2 2020-05", [(), ("2020-05", "2020-05")]),
+        ("Q2 2020–21", [(), ("2020", "2021")]),
+        ("Q2 2020s", [(), ("2020", "2029")]),
+        ("FAQ2 2020", [("2020", "2020")]),
+    ],
+)
+def test_a_quarter_needs_a_whole_year_behind_it(query, values):
+    assert [item[2] for item in read(query)] == values
 
 
 @pytest.mark.parametrize(
@@ -722,7 +770,8 @@ def test_a_message_full_of_dates_is_read_once(monkeypatch, unit):
     mentions = read_mentions(query, CLOCK)
     # Every date is numbered or named, and only a few are examined.
     assert "".join(m.text for m in mentions).count(unit[0]) > 50
-    assert sum(parsed["stated_range_parts"]) <= 3 * MAX_QUERY_CHARS
+    written_out = query.replace("去年", " 2024年")
+    assert sum(parsed["stated_range_parts"]) <= 3 * len(written_out)
     assert len(parsed["_excluded_date"]) <= MAX_MENTIONS
     assert not any(m.values for m in mentions[MAX_MENTIONS:])
 
@@ -886,6 +935,20 @@ def test_a_repeated_period_is_read_once_in_a_turn(monkeypatch):
     assert sorted(phrases) == ["今天", "去年"]
 
 
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("去年到現在的比較", ("去年", ("2024", "2024"), "unclear_bound")),
+        ("last week until Friday", ("last week", LAST_WEEK, "unclear_bound")),
+        ("last year on owls", ("last year", ("2024", "2024"), "")),
+    ],
+)
+def test_other_words_after_a_relative_period_do_not_end_it_today(
+    query, expected
+):
+    assert read(query) == [("time", *expected)]
+
+
 def test_a_long_run_of_pointing_words_finishes():
     """Reading the whole run again from each word would take minutes."""
     assert not list(periods("那" * 50_000))
@@ -902,6 +965,11 @@ def test_a_long_run_of_pointing_words_finishes():
         ("去年6月到今年3月的雨量", ("2024-06", "2025-03")),
         ("2020年迄今的雨量", ("2020", "2025-06-18")),
         ("2020年12月至今日的雨量", ("2020-12", "2025-06-18")),
+        ("去年至今年2月的雨量", ("2024", "2025-02")),
+        ("上個月至今天的雨量", ("2025-05", "2025-06-18")),
+        ("自去年至今的雨量", ("2024-01-01", "2025-06-18")),
+        ("從去年到現在為止的雨量", ("2024-01-01", "2025-06-18")),
+        ("rain from last year on", ("2024-01-01", "2025-06-18")),
     ],
 )
 def test_the_present_ends_a_period_only_where_no_date_follows(query, values):

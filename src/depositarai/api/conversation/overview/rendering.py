@@ -6,11 +6,13 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from depositarai.api.conversation.dates.civil_dates import stated_civil_periods
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
 )
 from depositarai.api.retrieval.card_fields import coverage_status
 from depositarai.catalog.formats import canonical_format
+from depositarai.conditions.predicates import query_years
 
 from .publisher_text import clean_publisher_label
 from .record_text import _YEAR, _normal
@@ -57,6 +59,10 @@ _CHINESE = {
     "also": "另外可參考：",
     "end": "。",
 }
+# The prompt asks for an explanation that starts with such a verb.
+CHINESE_VERBS = ("收錄", "記錄", "有")
+# Such a rest needs the clause before it, or the bracket that is still open.
+_GOES_ON = re.compile(r"但|並|以及|其中|不過|[^(（]*[)）]")
 _LEADS = ("closest", "partly", "all_partly", "also")
 
 
@@ -121,9 +127,12 @@ def _explanation(text: str, title: str, english: bool):
     if english:
         return text
     text = re.sub(r"(?<=[^\x00-\x7f])\s*,\s*|,\s*(?=[^\x00-\x7f])", "，", text)
-    # Leave out a first clause that says the title again after its verb.
+    # Leave out a first clause that says only the title again. Any other word
+    # in it can change the meaning, as in 不含水質監測資料，只有站名.
     first, _, rest = text.partition("，")
-    return rest if rest and len(first) > 5 and first[2:] in title else text
+    said = re.sub(f"^(?:{'|'.join(CHINESE_VERBS)})", "", first)
+    repeats = len(said) > 3 and said in title
+    return rest if rest and repeats and not _GOES_ON.match(rest) else text
 
 
 def _short_title(title: str):
@@ -209,7 +218,17 @@ def _other_file_years(
         return years
     first, last = start or "0", end or "9"
     asked = _YEAR.findall(request)
-    return [y for y in years if y in asked and not first[:4] <= y <= last[:4]]
+    # 2019 to 2021 also asks for 2020, and 民國109年 is 2020.
+    spans = [query_years(*days) for days in stated_civil_periods(request)]
+    return [
+        year
+        for year in years
+        if not first[:4] <= year <= last[:4]
+        and (
+            year in asked
+            or any(low <= int(year) <= high for low, high in spans)
+        )
+    ]
 
 
 def _open_period(start: str | None, end: str | None, english: bool):

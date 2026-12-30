@@ -45,7 +45,7 @@ _WITHIN = (
 )
 _END = re.compile(r"[。;!?；！？\n\r]|\.\s")
 # A date alone doesn't say what happened then.
-_DATE = re.compile(r"[\d\s年月日度至到民國中華西元上下()/.~,:-]*")
+_DATE = re.compile(r"[\d\s年月日度至到民國中華西元上下()/.~,:。–—-]*")
 
 
 class Found(NamedTuple):
@@ -114,14 +114,23 @@ class Question(NamedTuple):
         }
         passages = {
             item: _whole(fact, self.record)
-            for item, fact in self.accepted(quotes).items()
+            for item, fact in self._found(quotes).items()
         }
-        if _DATE.fullmatch(passages.get("time", "")):
-            passages.pop("time", None)
-        return passages
+        return {
+            item: fact.quote for item, fact in self.accepted(passages).items()
+        }
 
-    def accepted(self, quotes: Mapping[str, str]) -> dict[str, Found]:
-        """Keep the quotes that stand in the record."""
+    def accepted(self, passages: Mapping[str, str]) -> dict[str, Found]:
+        """Keep the passages that stand in the record and say something.
+
+        The page also checks the saved ones, so that a new rule reaches them.
+        """
+        found = self._found(passages)
+        if "time" in found and _DATE.fullmatch(found["time"].quote):
+            del found["time"]
+        return found
+
+    def _found(self, quotes: Mapping[str, str]) -> dict[str, Found]:
         found = {
             item: find(quote, self.record)
             for item, quote in quotes.items()

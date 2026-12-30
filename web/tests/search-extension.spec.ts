@@ -25,6 +25,7 @@ import {
   search,
 } from "./english-fixture";
 import { sendAccess } from "./fixture-replies";
+import { observeRequests } from "./late-reply";
 
 async function mockSearch(
   page: Page,
@@ -281,6 +282,7 @@ for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
     page.on("request", (request) => {
       if (request.url().endsWith("/api/turn")) posts.push(request.method());
     });
+    const status = await observeRequests(page, "GET", "/api/session");
     await page.goto("/?lang=zh-TW");
     const box = page.getByRole("textbox", { name: "搜尋或追問" });
     await submitWithEnter(page, "河川水質");
@@ -312,14 +314,13 @@ for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
       await expect(activeAlert(page)).toContainText("先前的搜尋已到期");
       await expect(cards).toHaveCount(0);
     } else if (scenario !== "reset") {
-      await expect(page.locator(".result-expiry")).toHaveCount(0);
-      // The page may still be reading the reply: go on in steps that are
-      // shorter than the two minutes of the notice.
-      await expect(async () => {
-        await page.clock.fastForward(100_000);
-        const notice = page.locator(".result-expiry");
-        await expect(notice).toBeVisible({ timeout: 100 });
-      }).toPass({ intervals: [0] });
+      const notice = page.locator(".result-expiry");
+      await status.finished(1);
+      await expect(notice).toHaveCount(0);
+      // The notice comes 780 seconds after the read began. The search ends
+      // after 900, so a slow page still has 100 seconds to show it.
+      await page.clock.fastForward(800_000);
+      await expect(notice).toBeVisible();
       await expect(cards).toHaveCount(1);
     }
     await expect(box).toHaveValue(scenario === "reset" ? "" : "更新的草稿");

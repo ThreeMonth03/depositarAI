@@ -8,6 +8,17 @@ from depositarai.catalog.search_terms import column_words
 
 
 class RetrievalTests(unittest.TestCase):
+    def test_a_name_of_one_character_matches_only_as_a_whole(self):
+        for request in (
+            RetrievalRequest(query="砷", query_en=["arsenic"]),
+            RetrievalRequest(query="arsenic", query_zh="砷"),
+        ):
+            with self.subTest(query=request.query):
+                match = ColumnQuery(request.query, request)
+                headers = ["砷", "砷化物", "Arsenic (mg/L)", "鉛"]
+                self.assertEqual([0, 2], match.matches(headers))
+                self.assertEqual([], match.matches(["砷化物", "總砷量"]))
+
     def test_column_matches_keep_letters_and_marks(self):
         columns = ["cafè", "cafe\u0301", "हिन्दी", "हिंदी", "Ελληνικά"]
         self.assertEqual(column_words("हिन्दी"), ("हिन्दी",))
