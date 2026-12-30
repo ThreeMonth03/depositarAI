@@ -417,6 +417,7 @@ for (const [name, end] of Object.entries(endings))
     await box.press("Enter");
     await expect(line).toBeFocused();
     await expectHeardOnce(heard, "Start a new search.");
+    await expect(line).toHaveCSS("border-radius", "8px");
     await expectAboveBox(page, keepQuestion(page));
     // A key that is held down presses nothing.
     await page.keyboard.press("Enter");
