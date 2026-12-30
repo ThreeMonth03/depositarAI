@@ -64,6 +64,8 @@ def choice_labels(
 
 def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
     corpus = row.corpus
+    # Validates each resource as a mapping before names are read.
+    evidence = _resource_evidence(corpus, row.document["resource_context"])
     if not isinstance(corpus.get("temporal"), dict):
         raise BundleError("condition metadata shape is invalid")
     return MappingProxyType(
@@ -90,10 +92,7 @@ def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
                 )
                 for choice in CKAN_CHOICES
             },
-            # Validates each resource as a mapping before names are read.
-            "resource_evidence": _resource_evidence(
-                corpus, row.document["resource_context"]
-            ),
+            "resource_evidence": evidence,
             "resource_names": tuple(
                 (name, fmt)
                 for resource in corpus["resources"]
@@ -107,8 +106,15 @@ def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
                 for file in corpus["resources"]
                 if file["description"]
             ),
+            # The latest CSV is the latest file that a card calls CSV.
             "dated_versions": coverage.dated_versions(
-                corpus["url"], corpus["resources"]
+                corpus["url"],
+                [
+                    {**file, "format": formats.display_format(found) or ""}
+                    for file, found in zip(
+                        corpus["resources"], evidence, strict=True
+                    )
+                ],
             ),
             "file_years": coverage.file_years(
                 [resource.get("name") for resource in corpus["resources"]],

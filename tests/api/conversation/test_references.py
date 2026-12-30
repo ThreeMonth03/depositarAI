@@ -81,6 +81,30 @@ class FileReferenceTests(SealedSearch):
             + segment,
         }
 
+    def test_the_latest_csv_is_the_one_that_the_card_calls_csv(self):
+        files = [
+            self.upload("shore.csv", "shore_v20251203"),
+            # The publisher calls this PDF a CSV file, too.
+            self.upload("shore.pdf", "shore_v20260108")
+            | {"mimetype": "application/pdf"},
+            self.upload("notes", "shore_v20260201") | {"format": ""},
+        ]
+        self.publish({"east": {"title": "沿岸植物清冊", "resources": files}})
+        self.backend.plan = {
+            "kind": "new_search",
+            "topic": "沿岸植物清冊",
+            "roles": {"最新": "include", "CSV": "include"},
+        }
+        reply = self.runner.run(
+            self.engine.turn(
+                TurnRequest(query="沿岸植物清冊的最新版想拿 CSV 檔"), "test"
+            )
+        )
+        [card] = reply.search.cards
+        [link] = card.matched_resources
+        self.assertEqual("shore_v20251203", link.name)
+        self.assertEqual(link.url, reply.version_resource.url)
+
     def test_stored_names_need_one_letter(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         names = ("tide2019.csv", "H29.pdf", "水.csv")
