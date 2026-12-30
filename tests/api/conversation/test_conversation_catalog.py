@@ -649,6 +649,8 @@ VERSIONS = [
         # Two formats, or two datasets, leave open which file is meant.
         ("最新版本", 1, None, None),
         ("最新版本 CSV", 2, None, None),
+        # After an empty page, it is the one relevant dataset of this page.
+        ("最新版本 CSV", 0, None, "pond_v20260108"),
         ("What is in the file?", 1, None, None),
     ],
 )
@@ -663,6 +665,7 @@ def test_a_follow_up_names_the_file_of_the_dataset_on_the_page(
             turn.request, "test"
         )
     ).model_copy(update={"state": state})
+    page.search.relevant_count = 1
     key, url = page.search.cards[0].dataset_id, page.search.cards[0].url
     versions = {"dated_versions": dated_versions(url, VERSIONS)}
     files = [{**row, "url": "https://example.test/pond"} for row in VERSIONS]

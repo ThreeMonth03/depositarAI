@@ -82,7 +82,8 @@ class RankReplayTests(ConversationHTTPCase):
     def test_an_edited_area_leaves_the_subject_and_its_translations(self):
         topic = "kite launch counts in Northern Taiwan"
         saved = {
-            "query": topic,
+            # The words of the message can name the old area, too.
+            "query": topic + " from the festival up north",
             "query_zh": "北臺灣的紙鳶放飛次數",
             "query_en": ["Northern Taiwan kite launches"],
         }
@@ -92,10 +93,16 @@ class RankReplayTests(ConversationHTTPCase):
             "query_en": ["kite launches"],
         }
         moved = {"group": "place", "area": KAOHSIUNG_FILTER}
-        for edit, area, expected in (
-            ({"op": "update", "value": moved}, KAOHSIUNG_FILTER, cleaned),
-            ({"op": "remove", "group": "place"}, None, cleaned),
-            ({"op": "repeat"}, NORTH, saved),
+        short = cleaned["query"]
+        for edit, area, subject, expected in (
+            (
+                {"op": "update", "value": moved},
+                KAOHSIUNG_FILTER,
+                short,
+                cleaned,
+            ),
+            ({"op": "remove", "group": "place"}, None, short, cleaned),
+            ({"op": "repeat"}, NORTH, topic, saved),
         ):
             with self.subTest(edit=edit):
                 reply = self.client.post(
@@ -111,5 +118,5 @@ class RankReplayTests(ConversationHTTPCase):
                 self.assertEqual(200, reply.status_code, reply.text)
                 result = reply.json()
                 self.assertEqual(area, result["state"].get("place"))
-                self.assertEqual(expected["query"], result["state"]["topic"])
+                self.assertEqual(subject, result["state"]["topic"])
                 self.assertEqual(expected, result["retrieval_text"])

@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import ClassVar
 
+from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.backend import (
     BackendFailure,
     observe_stage,
@@ -17,10 +18,13 @@ from depositarai.catalog.errors import BundleError
 from . import references
 from .commit import (
     PlannedSearch,
+    dropped_signs,
     pack_notices,
     turn_notices,
+    without_unread_clauses,
 )
 from .context import TurnContext
+from .execute.ranking_text import message_words
 from .flow import MessagePiece
 from .notices import omitted_notice, place_notices
 from .planning import PlannerDecision
@@ -28,8 +32,10 @@ from .turn.apply import (
     Applied,
     apply_roles,
 )
+from .turn.mention_parts import Mention
 from .turn.roles import SEARCH_KINDS
 from .turn.subjects import without_area, without_open_names
+from .turn.topic_text import leaves_out, own_words, refuses
 from .wire.condition_edits import (
     ChoosePlace,
     ConditionEdit,
@@ -121,8 +127,54 @@ def apply_plan(
         omitted,
         latest_first="order" in applied.placed.values(),
         exact_ids=value.judged.exact_ids,
+        message_words=_first_words(request, value, mentions, applied)
+        if reply.kind == "new_search"
+        else _later_words(request, value, applied),
         reference=bool(value.judged.read.reference_ids),
     )
+
+
+def _first_words(
+    request: TurnRequest,
+    value: PlannerDecision,
+    mentions: Sequence[Mention],
+    applied: Applied,
+):
+    """Return the words of the message that a new search looks for, too.
+
+    The planner can keep the thing asked for and lose the project, the event
+    or the study that tells it from similar data. So the message is searched
+    for after its topic, without its conditions.
+    """
+    query, roles = request.query, value.plan.roles
+    # A search for the message would find what it refuses. The words of a
+    # link or an ID say nothing about the data.
+    refused = refuses(query) or dropped_signs(query, mentions)
+    if refused or value.judged.exact_ids:
+        return ""
+    keep = {key for key, role in roles.items() if role == "topic"}
+    words = without_unread_clauses(own_words(query, mentions, keep=keep))
+    return words if leaves_out(applied.state.topic, words) else ""
+
+
+def _later_words(
+    request: TurnRequest, value: PlannerDecision, applied: Applied
+):
+    """Keep the words of the search in force if a message only filters it."""
+    only_filters = value.judged.read.edits_only and not applied.named
+    if not only_filters or value.plan.base:
+        return ""
+    return _kept_words(request.state, applied.state, request.previous_search)
+
+
+def _kept_words(
+    before: SearchState, after: SearchState, saved: RetrievalText | None
+):
+    """Keep them unless the topic or the place changes. They can name both."""
+    same_place = before.place in (None, after.place)
+    if before.topic != after.topic or not same_place:
+        return ""
+    return message_words(before, saved)
 
 
 class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
@@ -146,6 +198,9 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
                 plan,
                 value.state,
                 notices=place_notices(value.edit.state),
+                message_words=message_words(
+                    value.edit.state, value.retrieval_text
+                ),
                 count_selection=value.count_selection,
             )
         exact_ids: Sequence[str] = ()
@@ -174,6 +229,9 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
             previous,
             notices=place_notices(state),
             exact_ids=exact_ids,
+            message_words=_kept_words(
+                value.state, state, value.retrieval_text
+            ),
             count_selection=value.count_selection,
         )
 

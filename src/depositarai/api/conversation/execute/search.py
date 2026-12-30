@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, ClassVar
 
 from depositarai.api.conversation import (
@@ -67,9 +68,11 @@ from depositarai.http_server.request_audit import log_diagnostic
 
 from .browse import CountTopic, browse_count, browse_search
 from .ranking_text import (
+    MAX_RANKED_CHARS,
     missing_phrases,
     search_words,
     subject_text,
+    with_message_words,
     with_preferred_area,
 )
 from .resources import link_resources
@@ -242,6 +245,9 @@ async def _rank(
     expanded = text.expanded()
     prefixes: dict[str, str] = {}
     ranked = with_preferred_area(expanded, state.place, prefixes=prefixes)
+    if len(f"{ranked.query} {planned.message_words}") > MAX_RANKED_CHARS:
+        # A story around the question finds other datasets than its topic.
+        planned = replace(planned, message_words="")
     result = await turn.retrieval.search(
         retrieval_request(ranked, state, request.top_k),
         turn.request_id,
@@ -260,6 +266,7 @@ async def _rank(
             exclude_version=cues.version_exclusion(message)
             if message
             else None,
+            message_words=planned.message_words,
         ),
     )
     replay = result.pop("rerank_replay", None)
@@ -339,7 +346,8 @@ async def _found(
         reason="catalog_count" if planned.count_answer else "none",
         count_selection=planned.count_selection,
         followup_notice=followup_notice,
-        retrieval_text=text,
+        retrieval_text=text
+        and with_message_words(text, planned.message_words),
         search_words=words,
         ranking_query=ranking_query,
     )
@@ -417,6 +425,9 @@ async def _subject_text(
     request = turn.request
     if isinstance(request, ConditionEditRequest):
         saved = request.retrieval_text or RetrievalText(query=state.topic)
+        # The words of the message come from EditConditions.
+        subject = subject_text(state, None, []).query
+        saved = saved.model_copy(update={"query": subject})
         # Retry an empty page without changing the words of a list
         # that the visitor is expanding.
         if (

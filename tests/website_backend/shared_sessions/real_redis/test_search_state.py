@@ -149,7 +149,9 @@ class SharedSessionsTests(SharedSessionsFixture):
         )
         self.assertEqual([], second.json()["result"]["search"]["cards"])
         self.assertEqual(200, (await self.turn(self.a, token, 2)).status_code)
-        self.assertNotIn("previous_search", self.upstream_a.calls[-1])
+        self.assertEqual(
+            text.model_dump(), self.upstream_a.calls[-1]["previous_search"]
+        )
 
     async def test_feedback_is_replaced_across_servers(self):
         token = await self.start(self.a)

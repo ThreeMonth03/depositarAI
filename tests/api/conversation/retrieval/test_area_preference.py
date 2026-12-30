@@ -52,7 +52,7 @@ class ColleagueSearchTests(SearchCase):
             "topic": "河川水質",
             "roles": {"花蓮縣": "include"},
         }
-        self.backend.retrieval = report("花蓮 河川水質", count=4)
+        self.backend.retrieval = report(None, count=4)
         self.score([4, 3, 2, -13])
         reply = self.turn("找花蓮縣的河川水質監測資料", top_k=4)
         self.assertEqual("ok", reply["status"])
@@ -88,6 +88,31 @@ class ColleagueSearchTests(SearchCase):
                     MESSAGES["no_preferred_area_match"], reply["notices"]
                 )
 
+    def test_the_words_of_a_message_do_not_keep_an_area_down(self):
+        reply = self.preferred_area_turn(
+            "潮位測站", "10015010", "花蓮縣的潮位測站，颱風時碼頭淹水的高度"
+        )
+        self.assertIn("碼頭淹水", reply["retrieval_text"]["query"])
+        self.assert_preference_order(reply, (0, 3, 1, 2, 4))
+
+    def test_the_place_takes_room_from_the_words_of_a_message(self):
+        subject = "花蓮 潮位測站"
+        for length in (256, 257):
+            words = "的潮位測站".ljust(length - len(subject) - 1, "浪")
+            with self.subTest(length=length):
+                self.preferred_area_turn(
+                    "潮位測站", "10015010", "花蓮縣" + words
+                )
+                (sent,) = [
+                    p for op, p, _ in self.backend.calls if op == "retrieve"
+                ]
+                looked_for = f"{subject} {words}"
+                self.assertEqual(length, len(looked_for))
+                fits = length == 256
+                self.assertEqual(
+                    looked_for if fits else subject, sent["query"]
+                )
+
     def test_no_verified_area_keeps_topic_order_and_emits_notice(self):
         for topic in ("Tidal gauges", "潮位測站"):
             with self.subTest(topic=topic):
@@ -103,7 +128,7 @@ class ColleagueSearchTests(SearchCase):
 
     preference_scores = (4.03, -3.75, -3.85, -3.90, -4.00)
 
-    def preferred_area_turn(self, topic: str, match_code: str):
+    def preferred_area_turn(self, topic: str, match_code: str, message=""):
         outside = {"provenance": "geometry", "codes": ["10002040"]}
         inside = {"provenance": "geometry", "codes": [match_code]}
         unknown = {"provenance": "unknown"}
@@ -121,11 +146,13 @@ class ColleagueSearchTests(SearchCase):
             self.fixture = ConversationHTTPFixture(self)
             self.backend = self.fixture.backend
             self.backend.plan = {**PLAN, "kind": "refine", "topic": topic}
-            county = "Hualien" if topic.isascii() else "花蓮"
-            self.backend.retrieval = report(f"{county} {topic}", count=5)
+            self.backend.retrieval = report(None, count=5)
             for row in self.backend.retrieval["results"]:
                 row["title"] = topic
             self.score(self.preference_scores)
+            if message:
+                self.backend.plan["kind"] = "new_search"
+                return self.turn(message, top_k=5)
             return self.turn(
                 topic,
                 state={"topic": topic, "place": TAIPEI_PREFERENCE},

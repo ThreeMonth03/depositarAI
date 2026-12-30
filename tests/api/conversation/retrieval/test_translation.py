@@ -33,7 +33,7 @@ class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
         backend = ConversationFixture()
         engine = ConversationEngine(backend.retrieval_settings, backend)
         backend.plan = {**PLAN, "topic": "PM2"}
-        backend.retrieval = report("PM2", count=1)
+        backend.retrieval = report(None, count=1)
         row = backend.retrieval["results"][0]
         row["resource_context"] = [
             csv_context(row["url"], IDS[0], "air.csv", ["PM2", "PM2.5"])

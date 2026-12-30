@@ -76,7 +76,7 @@ class ColleagueSearchTests(SearchCase):
                 "estuary surveys",
             ),
         ):
-            self.backend.retrieval = report(topic, count=2)
+            self.backend.retrieval = report(None, count=2)
             for row, year in zip(
                 self.backend.retrieval["results"],
                 ("2020", "2024"),

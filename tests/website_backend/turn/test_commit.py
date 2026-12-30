@@ -83,7 +83,9 @@ class WebHTTPTests(TurnFixture):
         self.assertNotIn("followup_notice", value["result"])
         self.assertEqual("颱風路徑", self.store.get(self.token).state.topic)
         self.turn(query="找降雨資料", version=2).raise_for_status()
-        self.assertNotIn("previous_search", self.upstream.calls[-1])
+        self.assertEqual(
+            "颱風路徑", self.upstream.calls[-1]["previous_search"]["query"]
+        )
 
     def test_error_does_not_advance_or_poison_state(self):
         self.upstream.error = UpstreamError()

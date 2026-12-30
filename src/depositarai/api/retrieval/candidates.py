@@ -27,6 +27,9 @@ class SearchHints:
     column_subject: RetrievalText | None = None
     # Before preferred places and extra search words are added for ranking.
     facet_topic: RetrievalText | None = None
+    # What the visitor wrote beside the topic. Only recall and the reranker
+    # read it, after the query and never after a translation.
+    message_words: str = ""
 
 
 def _without_withdrawn(found: ValidatedSearch, withdrawn: Collection[str]):
@@ -48,8 +51,9 @@ async def request_candidates(
 ):
     """Exclude withdrawals at recall and again before verifying conditions."""
     request = run.request
+    query = f"{request.query} {hints.message_words}".strip()
     payload = {
-        "query": normalize_query(request.query),
+        "query": normalize_query(query),
         "top_k": recall_limit,
         "conditions": conditions,
         "withdrawn": sorted(withdrawals(run.settings).ids),
@@ -62,7 +66,7 @@ async def request_candidates(
         payload["exact_ids"] = list(hints.exact_ids)
     envelope = await run.call("retrieve", payload, RETRIEVAL_TIMEOUT_S)
     found = ValidatedSearch.from_report(
-        request.query,
+        query,
         envelope,
         conditions=conditions,
         manifest_sha256=run.settings.manifest_sha256,

@@ -198,4 +198,5 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertEqual(
                     TurnRequest(query=query).query, calls["scope"]["query"]
                 )
-                self.assertEqual(topic, calls["retrieve"]["query"])
+                # The question can only add words to the topic.
+                self.assertIn(topic, calls["retrieve"]["query"])

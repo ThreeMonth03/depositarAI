@@ -353,17 +353,36 @@ def _yearly_files_report(payload):
     return envelope
 
 
+_RETRIEVED_TOPICS = (
+    LANGUAGE_TOPIC,
+    _FILE_CARD_TOPIC,
+    _YEARLY_FILES_TOPIC,
+    SHOW_MORE_TOPIC,
+    *CATALOG_QUERY_IDS,
+)
+
+
+def _topic_of(query, topics):
+    """Find the topic of a search among those with a prepared answer.
+
+    A preferred area can stand before the topic, and the other words of the
+    message after it.
+    """
+    return next((t for t in topics if f"{t} " in f"{query} "), None)
+
+
 def _catalog_retrieve_fixture(payload, built):
-    if built is not None and payload["query"] == LANGUAGE_TOPIC:
+    topic = _topic_of(payload["query"], _RETRIEVED_TOPICS)
+    if built is not None and topic == LANGUAGE_TOPIC:
         value = language_report(built, payload)
         return {**value, "manifest_sha256": "b" * 64}
-    if payload["query"] == _FILE_CARD_TOPIC:
+    if topic == _FILE_CARD_TOPIC:
         return _file_card_report(payload)
-    if payload["query"] == _YEARLY_FILES_TOPIC:
+    if topic == _YEARLY_FILES_TOPIC:
         return _yearly_files_report(payload)
-    if payload["query"] == SHOW_MORE_TOPIC:
-        return report(SHOW_MORE_TOPIC, 20, conditions=payload["conditions"])
-    if ids := CATALOG_QUERY_IDS.get(payload["query"]):
+    if topic == SHOW_MORE_TOPIC:
+        return report(payload["query"], 20, conditions=payload["conditions"])
+    if ids := CATALOG_QUERY_IDS.get(topic):
         return _catalog_report(payload, ids)
     conditions = payload["conditions"]
     if (conditions.get("time") or {}).get("start") == "2090-01-01":
@@ -476,8 +495,7 @@ def _map_parts(key, place, conditions):
 
 
 def _geo_topic(query):
-    """Read the subject after the name of a preferred area."""
-    return next((_GEO_TOPICS[t] for t in _GEO_TOPICS if query.endswith(t)), "")
+    return _GEO_TOPICS.get(_topic_of(query, _GEO_TOPICS), "")
 
 
 def _map_fixture(operation, payload):
@@ -565,7 +583,7 @@ class Backend(ConversationFixture):
         query = payload["query"]
         if ORDER_FALLBACK_TOPIC in query:
             raise BackendTimeout("reranking fixture timeout")
-        score = RELEVANCE_TOPICS.get(query)
+        score = RELEVANCE_TOPICS.get(_topic_of(query, RELEVANCE_TOPICS))
         if score is not None:
             return ranked_with_digests(
                 [score(i) for i in range(len(payload["passages"]))]

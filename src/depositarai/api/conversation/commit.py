@@ -61,6 +61,10 @@ class PlannedSearch:
 
     The topic, one space and added_words must fit in 512 characters.
     If replace raises ValueError, return the original value.
+
+    ApplyPlan and EditConditions set message_words, what the visitor wrote
+    beside the topic. Search looks for them, too, if there is room. The page
+    doesn't show them again.
     """
 
     plan: TurnPlan
@@ -71,6 +75,7 @@ class PlannedSearch:
     latest_first: bool = False
     exact_ids: Sequence[str] = ()
     added_words: str = ""
+    message_words: str = ""
     reference: bool = False
     count_selection: CountSelection | None = None
     # A new question has a full answer. An edit only has the selection.
@@ -105,7 +110,7 @@ def turn_notices(
         query, mentions, applied.state.topic, previous.topic
     ):
         notices.append(condition_notices.omitted_notice(rejected))
-    if signs := _dropped_signs(query, mentions):
+    if signs := dropped_signs(query, mentions):
         notices.append(condition_notices.omitted_notice(signs))
     lunar = applied.state.unapplied_time
     if lunar and lunar != previous.unapplied_time:
@@ -157,7 +162,7 @@ _TOPIC_SIGN = re.compile(
 )
 
 
-def _dropped_signs(query: str, mentions: Sequence[Mention]):
+def dropped_signs(query: str, mentions: Sequence[Mention]):
     """Only subject signs lose their meaning in literal retrieval.
 
     A connector between two file values still means a choice of formats.
@@ -191,6 +196,17 @@ def _is_without_effect(
         if keeps_value(before, after):
             return False
     return says_more(query, previous.topic, mentions)
+
+
+def without_unread_clauses(words: str):
+    """Leave out the wishes and size limits that _unread_clauses names."""
+    parts = [*split_clauses(words), ""]
+    read = (
+        clause + end
+        for clause, end in zip(parts[::2], parts[1::2], strict=True)
+        if not cues.preferences(clause) and not compares_quantities(clause)
+    )
+    return "".join(read).strip(" ,，;；")
 
 
 def _unread_clauses(query: str, mentions: tuple[Mention, ...]):

@@ -122,5 +122,5 @@ class ColleagueSearchTests(SearchCase):
                 (retrieval,) = [
                     p for op, p, _ in self.backend.calls if op == "retrieve"
                 ]
-                self.assertEqual(topic, retrieval["query"])
+                self.assertTrue(retrieval["query"].startswith(topic))
                 self.assertNotIn("place", retrieval["conditions"])

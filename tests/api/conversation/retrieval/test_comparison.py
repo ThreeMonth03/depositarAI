@@ -110,7 +110,7 @@ class ColleagueSearchTests(SearchCase):
     ):
         full_topic = f"{topic} {missing}"
         self.backend.plan = {**PLAN, "topic": full_topic, "roles": roles or {}}
-        self.backend.retrieval = report(full_topic, count=3)
+        self.backend.retrieval = report(None, count=3)
         rows = self.backend.retrieval["results"]
         rows[0]["title"] = first_title
         rows[1]["title"] = second_title
@@ -123,7 +123,8 @@ class ColleagueSearchTests(SearchCase):
         (retrieval,) = [
             p for op, p, _ in self.backend.calls if op == "retrieve"
         ]
-        self.assertEqual(full_topic, retrieval["query"])
+        # The words of the comparison can follow both names.
+        self.assertTrue(retrieval["query"].startswith(full_topic))
         self.assertEqual(
             1, sum(op == "conversation_plan" for op, *_ in self.backend.calls)
         )
@@ -158,7 +159,7 @@ class ColleagueSearchTests(SearchCase):
         for query, topic, first_title, second_title in cases:
             with self.subTest(query=query):
                 self.backend.plan = {**PLAN, "topic": topic}
-                self.backend.retrieval = report(topic, count=3)
+                self.backend.retrieval = report(None, count=3)
                 rows = self.backend.retrieval["results"]
                 rows[0]["title"] = first_title
                 rows[1]["title"] = second_title
@@ -172,7 +173,7 @@ class ColleagueSearchTests(SearchCase):
         self.backend.plan = {**PLAN, "topic": topic}
         for rank, expected in ((10, 10), (11, None), (20, None)):
             with self.subTest(rank=rank):
-                self.backend.retrieval = report(topic, count=20)
+                self.backend.retrieval = report(None, count=20)
                 rows = self.backend.retrieval["results"]
                 rows[0]["title"] = "東灣港區"
                 rows[rank - 1]["title"] = "北灣港區"
