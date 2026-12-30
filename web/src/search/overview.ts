@@ -11,7 +11,7 @@ import {
   ApiError,
   isPublicEntryMaintenance,
   maintenanceMessage,
-  messageWithWait,
+  withReference,
 } from "../api/errors";
 import { currentPage, fetchApi } from "../api/http";
 import type { LocalizedText } from "../locale";
@@ -62,33 +62,32 @@ function superseded(error: unknown) {
 
 /** Only a request the website did not accept can be sent again. */
 function failureOf(err: unknown) {
-  if (
-    err instanceof ApiError &&
-    err.status === 429 &&
-    err.code === "rate_limited"
-  ) {
+  const until = manualRetryUntil(err);
+  if (err instanceof ApiError && err.status === 429) {
+    const limited = err.code === "rate_limited";
+    const waiting = (left: number) =>
+      withReference(
+        (m) =>
+          (limited ? m.rateLimit : m.overviewBusy) +
+          (left > 0 ? m.retryHint(left) : ""),
+        limited ? err.requestId : undefined,
+      );
     return {
       state: "failed" as const,
-      message: messageWithWait(err),
+      message: waiting(err.retryAfterSeconds ?? 0),
+      waiting,
       retry: true,
-      until: manualRetryUntil(err),
+      until,
     };
   }
   const maintenance = isPublicEntryMaintenance(err);
-  const isBusy = err instanceof ApiError && err.status === 429;
-  const until = manualRetryUntil(err);
   const message: LocalizedText = maintenance
     ? maintenanceMessage(err)
-    : isBusy
-      ? (m) => {
-          const left = until ? Math.ceil((until - Date.now()) / 1000) : 0;
-          return m.overviewBusy + (left > 0 ? m.retryHint(left) : "");
-        }
-      : (m) => m.overviewFailed;
+    : (m) => m.overviewFailed;
   return {
     state: "failed" as const,
     message,
-    retry: maintenance || isBusy || isUnsent(err),
+    retry: maintenance || isUnsent(err),
     until,
   };
 }

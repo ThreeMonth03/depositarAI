@@ -168,7 +168,16 @@ def _request_body(
             )
         limit = MAX_PAGE_BYTES if limit is None else limit
         raw = bytearray() if received is None else received
-        return response_body(response, deadline, kind, limit, raw)
+        response_body(response, deadline, kind, limit, raw)
+        lengths = {"content-length", "transfer-encoding"}
+        named = lengths.intersection(map(str.lower, response.headers))
+        if kind is None and not raw and not named:
+            # An empty file looks the same as a connection that broke off.
+            raise MetadataSourceError(
+                "file has no length and no contents",
+                code="source_length_missing",
+            )
+        return raw
 
 
 def read_page(

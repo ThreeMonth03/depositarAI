@@ -21,6 +21,8 @@ export type OverviewView =
   | {
       state: "failed";
       message: LocalizedText;
+      /** The same message when only so many seconds are left. */
+      waiting?: (left: number) => LocalizedText;
       retry: boolean;
       until?: number | null;
     };

@@ -378,8 +378,10 @@ def _first_loss(ranking: Ranking, key: str):
     if key in ranking.shown.visible:
         return "shown"
     if key in ranking.cards:
+        # A visible card can stand for this copy.
         if (
-            ranking.count is not None
+            ranking.shown.found_on[key] is None
+            and ranking.count is not None
             and ranking.cards.index(key) >= ranking.count
         ):
             return "reranking"

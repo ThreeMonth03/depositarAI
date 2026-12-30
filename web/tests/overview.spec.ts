@@ -426,12 +426,26 @@ test("an entry limit on a summary leaves the cards usable", async ({
   await expect(retry).toBeDisabled();
   await expect(retry).toHaveAccessibleDescription(/約 1 分鐘後可以再試。$/);
   await expect(live).toBeEmpty();
-  await page.clock.fastForward(59_000);
+  const news = await summaryNews(page).textContent();
+  expect(news).toMatch(/約 1 分鐘後可以再試。$/);
+  await page.clock.fastForward(30_000);
+  await expect(panel).toContainText("約 30 秒後可以再試。");
+  // Another part of the page changes, and nothing is read again.
+  await page.getByRole("textbox").fill("水獺");
+  await expect(summaryNews(page)).toHaveText(news!);
+  await page.clock.fastForward(29_000);
   await expect(live).toBeEmpty();
   await page.clock.fastForward(1_000);
   await expect(retry).toBeEnabled();
   await expect(retry).toHaveAccessibleDescription("");
   await expect(live).toHaveText("現在可以重新產生 AI 摘要了。");
+  await expect(panel).not.toContainText("後可以再試。");
+  // The hint stays away, even if the clock is set back and the page redrawn.
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.setSystemTime(now - 5_000);
+  await page.getByRole("textbox").fill("");
+  await expect(retry).toBeEnabled();
+  await expect(panel).not.toContainText("後可以再試。");
   await requests.expectStarted(1);
   expect(calls).toBe(1);
   await retry.click();
