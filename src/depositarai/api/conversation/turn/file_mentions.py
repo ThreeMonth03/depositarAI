@@ -129,13 +129,14 @@ def _files(text: str, operands: Sequence[Operand], others: Sequence[Found]):
     for index, (items, polarity, refused) in enumerate(
         zip(lists, polarities, refusals, strict=True), 1
     ):
+        sides = _past_commas(gaps, index) if _THIRD_LANGUAGE else None
         for item in items:
             cue = polarity or _group_cue(item, groups) or refused
             if item.values and cue in {None, "", "keep"}:
                 # In "add CSV without dropping PDF", only PDF is to stay.
                 cue = _direction(text, item, end, ends=cue != "keep") or cue
-            sides = _past_commas(gaps, index)
-            cue = _unread_format(cue, item, items, sides, original)
+            if sides:
+                cue = _unread_format(cue, item, items, sides, original)
             end = item.span[1]
             yield Found(item.span, item.field, item.values, cue)
 
@@ -155,7 +156,7 @@ def _unread_format(
     text: str,
 ) -> Cue:
     """In PDFまたはCSV、XLSX以外 the planner must decide about CSV."""
-    if not _THIRD_LANGUAGE or item.field != "formats" or not item.values:
+    if item.field != "formats" or not item.values:
         return cue
     if _signed(text, Found(item.span, item.field, item.values), None).signed:
         return cue
