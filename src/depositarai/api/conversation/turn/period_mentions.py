@@ -118,6 +118,11 @@ _PLAIN_FORMS = tuple(
         (r"\ba\s+year\s+ago\b", "1 year ago"),
         (r"\b(?:the\s+)?year\s+before\s+last\b", "2 years ago"),
         (r"\bcurrent\s+year\b", "this year"),
+        (
+            r"(?<![a-z0-9])Q(?P<quarter>[1-4])\s+(?:of\s+)?"
+            r"(?P<year>(?:1[6-9]|20)\d\d)(?![a-z\d]|\s*年|[-–~/]\d)",
+            r"\g<year> Q\g<quarter>",
+        ),
         *(
             (
                 rf"\b(?:the\s+)?{re.escape(ordinal)}\s+quarter\s+of\s+"
@@ -157,8 +162,9 @@ _PLAIN_FORMS = tuple(
             r"\g<month> ",
         ),
         (
-            rf"(?P<last>\d(?:\s*[年月日號号])?){_TO_NOW}",
-            r"\g<last>到今天",
+            r"(?:(?<=\d)|(?<=\d[年月日號号])|(?<=\d\s[年月日號号]))"
+            rf"{_TO_NOW}",
+            "到今天",
         ),
         (
             r"(?<!\d)(?P<ten>[12]\d\d)0(?:\s*年代|s\b)"

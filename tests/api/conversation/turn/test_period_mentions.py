@@ -674,6 +674,10 @@ def test_a_year_and_its_months_are_one_condition():
         ("June 1 2021", ("2021-06-01",) * 2),
         ("15 March 2024", ("2024-03-15",) * 2),
         ("the second quarter of 2018", ("2018-04", "2018-06")),
+        ("Q2 2020", ("2020-04", "2020-06")),
+        ("Q4 of 2019", ("2019-10", "2019-12")),
+        ("Q3 2019 to Q1 2020", ("2019-07", "2020-03")),
+        ("Q2 2020 to now", ("2020-04", "2025-06-18")),
         ("first half of 2020", ("2020-01", "2020-06")),
         ("second half of 2019", ("2019-07", "2019-12")),
         ("2018 to date", ("2018", "2025-06-18")),
@@ -687,6 +691,7 @@ def test_english_civil_period_is_one_condition(query, bounds):
 @pytest.mark.parametrize(
     ("query", "bounds"),
     [
+        ("Q2 2020", ("2020-04", "2020-06")),
         ("去年到現在", ("2024-01-01", "2025-06-18")),
         ("last year to now", ("2024-01-01", "2025-06-18")),
     ],
@@ -694,6 +699,19 @@ def test_english_civil_period_is_one_condition(query, bounds):
 def test_the_longest_message_keeps_a_period_at_its_end(query, bounds):
     message = query.rjust(MAX_QUERY_CHARS, "雨")
     assert read(message) == [("time", query, bounds, "")]
+
+
+@pytest.mark.parametrize(
+    ("query", "values"),
+    [
+        ("Q2 2020-05", [(), ("2020-05", "2020-05")]),
+        ("Q2 2020–21", [(), ("2020", "2021")]),
+        ("Q2 2020s", [(), ("2020", "2029")]),
+        ("FAQ2 2020", [("2020", "2020")]),
+    ],
+)
+def test_a_quarter_needs_a_whole_year_behind_it(query, values):
+    assert [item[2] for item in read(query)] == values
 
 
 @pytest.mark.parametrize(
