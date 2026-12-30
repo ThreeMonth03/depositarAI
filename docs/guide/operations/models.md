@@ -141,6 +141,12 @@ the date, the time and the time zone of the visitor, and what the tools of the a
 Visitors have to know that before they ask, so the page **Data and privacy** then names the service
 and says what it receives.
 
+If you change from your own model to a service, searches that are open at that moment go on. With
+the next question in such a search, the service also receives its subjects and filters from before
+the change. The visitor wrote them when **Data and privacy** didn't name this service yet. To
+prevent this, [close the site](../operations.md#close-the-site-for-a-day) 40 minutes before the
+change. All open searches have then expired.
+
 1. Put the key into a file with one line, and the file into a Secret. If you follow [Install the
    site](install.md#store-the-key), you have done this already:
 
@@ -198,12 +204,32 @@ Anthropic and Azure says. The addresses are those of the documentation. If the l
 | [OpenAI](https://developers.openai.com/api/docs/guides/structured-outputs) | `https://api.openai.com/v1` | It takes our form. A model that thinks first can refuse the temperature 0. | Nothing |
 | [Azure OpenAI](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/structured-outputs) | `https://NAME.openai.azure.com/openai/v1` | It takes no limits for texts, numbers and lists in a form, so we send none. A form can have 100 fields and five levels. A model that thinks first can [refuse the temperature 0](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/reasoning). | Nothing |
 | [Anthropic](https://platform.claude.com/docs/en/api/openai-sdk) | `https://api.anthropic.com/v1` | It takes a form only with `strict: true`, as we send it. From Claude 4.7 on, a model refuses a temperature below 1, so write `temperature: none`. It ignores `effort`. From Claude 5 on, it normally thinks first, but the reply doesn't show that. A form can have [no ranges and almost no limits for lists](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules), so we send none. | Nothing |
-| [Google](https://ai.google.dev/gemini-api/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` | It takes `effort`. It [ignores some limits](https://ai.google.dev/gemini-api/docs/structured-output) in a form, so we send none. | One question to `gemini-3.5-flash-lite`, with our earlier form, which still had these limits. The reply was right. |
+| [Google](https://aistudio.google.com/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` | It takes `effort`. It [ignores some limits](https://aistudio.google.com/docs/structured-output) in a form, so we send none. | One question to `gemini-3.5-flash-lite`, with our earlier form, which still had these limits. The reply was right. |
 | [Groq](https://console.groq.com/docs/structured-outputs) | `https://api.groq.com/openai/v1` | `gpt-oss` takes our form, the temperature 0 and `effort: low`. | One question to `openai/gpt-oss-20b`, also with our earlier form. The reply was right. |
 | [Mistral](https://docs.mistral.ai/capabilities/completion/) | `https://api.mistral.ai/openai/v1` | It gives this address for the OpenAI format, as a public preview. A model that thinks can [put its thoughts into the reply](https://docs.mistral.ai/inference/conversations/reasoning) in a way that the search can't read. | Nothing |
 | [OpenRouter](https://openrouter.ai/docs/guides/features/structured-outputs) | `https://openrouter.ai/api/v1` | It passes the request on, so the rules of the service behind it count too. | Nothing |
 | [LiteLLM](https://docs.litellm.ai/docs/completion/drop_params) | [In the cluster](#several-services-behind-one-address), for example `http://litellm.models.svc:4000/v1` | It passes the request on, too. | Nothing |
 | [Ollama](https://docs.ollama.com/api/openai-compatibility) | [On your own machine](#use-a-model-on-your-own-ollama), for example `http://ollama.models.svc:11434/v1` | It takes our form and the temperature 0. | A subject check |
+
+### What a service may do with the questions
+
+Read the terms of your service before you open the site. They can be different for a free account.
+This is what we read on 30 December 2026:
+
+- **Google** uses the questions and replies of a free account [to improve its
+  products](https://aistudio.google.com/docs/terms), and people may read them. It asks you not to
+  send personal data. For a paid account, it doesn't use them for this, and keeps them only for a
+  limited time, mainly to find misuse. In the European Economic Area, Switzerland and the United
+  Kingdom, the rules for paid accounts also apply to free ones.
+- **Groq** may [not train models with them](https://console.groq.com/docs/legal/services-agreement)
+  unless you allow it. Normally it [doesn't keep them](https://console.groq.com/docs/your-data). To
+  examine faults or misuse, it may keep them for up to 30 days. Its setting **Zero Data Retention**
+  prevents that. These pages name no difference for a free account.
+
+A visitor can write personal data into a question. So don't use a free account of Google for a site
+that is open to others.
+
+### Models that think first
 
 Some models think before they answer, also about a short question. You pay for these tokens too.
 A reply can have 4,096 tokens together with the thinking. If a model needs more, its reply is cut
@@ -429,6 +455,11 @@ example at [Groq](https://console.groq.com/docs/rate-limits). If one service doe
 takes 4 or 5 calls, so that is enough for this test, but only for about 20 searches a day. A public
 site needs a paid account, with a limit for the cost that you set at the service. The
 [quotas of the public entry](../reference/limits.md#quotas) keep single visitors from using it up.
+
+A search usually takes about 4,000 tokens in all its calls together, and up to 7,000. More than 90
+percent of them are for what the search sends, because the replies are short. We measured this on
+30 December 2026 with 30 invented questions for each of three models. The summaries got no passages
+from files in this test, so a search with passages takes more.
 
 The first `install` needs 6 calls for the answer model, or 7 if it also writes the summary. So does
 each change of its settings or its key. Some services count the 4,096 tokens that a reply may have in
