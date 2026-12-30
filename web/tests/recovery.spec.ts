@@ -434,7 +434,6 @@ test("an open page reads the replies of a newer site", async ({ page }) => {
   await expect(page.locator(".calendar-note")).toHaveText([
     "新的說明。",
     "也是新的說明。",
-    "未套用的條件：CC BY-ND。",
   ]);
 
   await page.getByRole("button", { name: "看更多結果" }).click();

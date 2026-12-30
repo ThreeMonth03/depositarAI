@@ -1624,7 +1624,7 @@ for (const width of [360, 1280]) {
     expect(repaired.result.status).toBe("ok");
     const results = page.locator(".results").last();
     await expect(
-      results.getByText("已改為 2020 年～2025 年 3 月。", { exact: true }),
+      results.getByText("期間已改為 2020 年～2025 年 3 月。", { exact: true }),
     ).toBeVisible();
     await expect(
       results.getByRole("group", { name: "調整搜尋條件" }),
@@ -1639,7 +1639,7 @@ test("dropped conditions appear beside editable filters before opening diagnosti
 }) => {
   await firstSearch(page, "氣候觀測");
   for (const [query, pattern] of [
-    ["找氣候觀測，只要 CSV，檔案大小不得超過 9 MB", /未套用.*9 MB/],
+    ["找氣候觀測，只要 CSV，檔案大小不得超過 9 MB", /無法依.*9 MB.*篩選/],
     ["找座標(24,120)半徑0公尺的氣候觀測，只要 CSV", /未套用.*半徑0公尺/],
   ] as const) {
     const reply = await followUp(page, query);

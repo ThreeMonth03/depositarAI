@@ -376,16 +376,15 @@ test("labels an unsupported condition while keeping time and format", async ({
     applied(page).filter({ hasText: listsFormat("CSV") }),
   ).toBeVisible();
 
+  const refusal = latest(page).locator(".turn-notice");
   const limit = "影像解析度至少 620 dpi";
   await ask(page, `${limit}，保留年份`);
-  await expect(caption(page)).toHaveText(`未套用：「${limit}」`);
+  await expect(refusal).toHaveText(`目前無法依「${limit}」篩選。`);
   const sizeLimit = "檔案大小不得超過 1,500 KiB";
   await ask(page, `${sizeLimit}，保留格式`);
-  await expect(caption(page)).toHaveText(`未套用：「${sizeLimit}」`);
-  await about(page).click();
-  await expect(
-    conditions(page).getByText("目前無法依此篩選", { exact: false }),
-  ).toContainText(sizeLimit);
+  await expect(refusal).toHaveText(`目前無法依「${sizeLimit}」篩選。`);
+  // One sentence says it, without a caption or a second place.
+  await expect(caption(page)).toHaveCount(0);
   await expect(
     applied(page).filter({ hasText: wholeYear("2018") }),
   ).toBeVisible();
@@ -804,7 +803,7 @@ test("waived time and a place exclusion explain the search", async ({
   await ask(page, "隨便，最新的就好");
   await expect(
     page.locator(".assistant").last().locator(".turn-notice"),
-  ).toContainText("依資料涵蓋的最新日期排序");
+  ).toContainText("資料日期較新的排在前面");
   await expect(latest(page).locator(".search-topic")).toBeVisible();
   await expect(latest(page).locator(".search-topic")).toHaveText(
     /主題：\s*氣候/,
@@ -815,11 +814,10 @@ test("waived time and a place exclusion explain the search", async ({
     "未套用：排除台北市。",
   );
   await expect(
-    latest(page).getByText("未套用：排除台北市", { exact: true }),
+    latest(page).getByText("目前無法排除地區，結果可能包含台北市。", {
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(page.locator(".calendar-note").last()).toContainText(
-    "結果可能包含這些地區",
-  );
   const toolbar = latest(page).getByRole("group", { name: "調整搜尋條件" });
   await expect(toolbar.locator(".condition-row > :first-child")).toHaveClass(
     /\bsearch-topic\b/,

@@ -31,18 +31,30 @@ def test_two_names_of_one_area_count_as_one(query, roles, place):
 
 
 @pytest.mark.parametrize(
-    ("query", "roles", "omitted"),
+    ("query", "roles", "notice"),
     [
-        ("不要宜蘭，要 Yilan", ["unsure", "include"], "排除 宜蘭"),
-        ("不是不要宜蘭，要 Yilan", ["unsure", "include"], "宜蘭"),
+        (
+            "不要宜蘭，要 Yilan",
+            ["unsure", "include"],
+            "目前無法排除地區，結果可能包含宜蘭。",
+        ),
+        (
+            "不是不要宜蘭，要 Yilan",
+            ["unsure", "include"],
+            "未套用的條件：宜蘭。",
+        ),
         # Nobody asked to exclude the surroundings.
-        ("宜蘭附近，不要 Yilan", ["unsure", "exclude"], "宜蘭"),
+        (
+            "宜蘭附近，不要 Yilan",
+            ["unsure", "exclude"],
+            "未套用的條件：宜蘭。",
+        ),
     ],
 )
-def test_a_name_gets_no_role_against_its_wording(query, roles, omitted):
+def test_a_name_gets_no_role_against_its_wording(query, roles, notice):
     applied = run(query, roles, "朱鷺", "new_search")
     assert applied.placed["1"] == "notice"
-    assert applied.notices[0].startswith(f"未套用的條件：{omitted}。")
+    assert applied.notices[0] == notice
     wanted = f"prefer:{YILAN}" if roles[1] == "include" else None
     assert applied.state.place == wanted
 

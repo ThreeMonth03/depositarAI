@@ -118,8 +118,21 @@ function omittedName(value: string, messages: NoticeMessages) {
   return regionLabel(value, messages) ?? name ?? value;
 }
 
+type Labels = Params<"conditions_omitted">["labels"];
+
+export function excludedNames(labels: Labels, messages: NoticeMessages) {
+  return labels.map(({ value }) => omittedName(value, messages));
+}
+
+/** The words of the visitor, which the server can have quoted already. */
+export function unquotedLabels(labels: Labels, messages: NoticeMessages) {
+  return noticeLabels(labels, messages).map((label) =>
+    label.replace(/^「(.*)」$/s, "$1"),
+  );
+}
+
 export function noticeLabels(
-  labels: Params<"conditions_omitted">["labels"],
+  labels: Labels,
   messages: NoticeMessages,
 ): string[] {
   return labels.map(({ kind, value }) => {

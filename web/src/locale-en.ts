@@ -10,7 +10,13 @@ import { map } from "./locale-en/map";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
 import type { NoticeCatalog } from "./search/notices";
-import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
+import {
+  excludedNames,
+  noticeLabels,
+  removedLimits,
+  unquotedLabels,
+  unsetChoices,
+} from "./search/notices";
 
 const restoreSearch = "Go back to this search";
 const undoChange = "Undo";
@@ -47,18 +53,17 @@ const notices: NoticeCatalog = {
         `Removed the limit to ${names}. ` +
         `Results may still include ${names}.`
       );
-    return (
-      `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.` +
-      (explanation === "unsupported" ? " This filter isn’t supported." : "")
-    );
+    if (explanation === "unsupported")
+      return `This site can’t filter by “${unquotedLabels(labels, texts()).join("”, “")}”.`;
+    return `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.`;
   },
   place_exclusion_unapplied: ({ labels }) =>
-    `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}. ${texts().exclusionUnsupported}`,
+    texts().placesKept(excludedNames(labels, texts()).join(", ")),
   searched_as_text: ({ labels }) => {
     const names = noticeLabels(labels, texts()).map((name) => `“${name}”`);
     return names.length > 1
-      ? `${names.join(", ")} were only searched as text, not used as filters. To filter by them, use the filters above the results.`
-      : `${names[0]} was only searched as text, not used as a filter. To filter by it, use the filters above the results.`;
+      ? `${names.join(", ")} were searched as text, not used as filters. To filter, use the filters above the results.`
+      : `${names[0]} was searched as text, not used as a filter. To filter, use the filters above the results.`;
   },
   range_corrected: ({ start, end }) =>
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
@@ -80,11 +85,11 @@ const notices: NoticeCatalog = {
   preference_unapplied: () =>
     "Preferences weren’t applied as filters. Check them on the dataset page.",
   no_preferred_area_match: () =>
-    "No result has confirmed coverage of the preferred area.",
+    "None of these results is known to cover the place that you named.",
   recency_order: () =>
-    "Within each relevance group, results are ordered by latest coverage date, or latest update if no coverage date is available.",
+    "Among equally relevant datasets, newer data comes first. Without a data date, the last update counts.",
   search_unchanged: () =>
-    "This message didn’t change the search: the topic and the filters are the same as before. To look for something else, start a new search.",
+    "This message didn’t change the search. To look for something else, select “New search”.",
   value_not_answered: () =>
     "Relevant datasets may contain the values you need. Open a dataset to check its original values.",
   lunar_time_unapplied: () =>
@@ -108,7 +113,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   catalogSources: "Catalog sources",
   aboutResults: "About these results",
   generalOrdering:
-    "No model sorted these results, so a better match may be further down.",
+    "The order is less precise this time, so a better match may be further down.",
   goToOverview: "Go to AI summary",
   backToOverview: "Back to AI summary",
   overviewLoading: "Summarizing relevant datasets…",
@@ -204,8 +209,8 @@ const en = (site: string, siteTitle: string): Messages => ({
     ),
   },
   locationExcluded: (label: string) => `exclude ${label}`,
-  exclusionUnsupported:
-    "Areas can’t be excluded yet. Results may include them.",
+  placesKept: (names) =>
+    `This site can’t exclude places. Results may include ${names}.`,
   overview: "AI summary",
   overviewSource: (rank: number, title: string) => `Source ${rank}: ${title}`,
   showMore: "Show more",
@@ -412,7 +417,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "This is the answer from before the reload. The text of your question isn’t kept.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
-  unchangedWithHistory: `This message didn’t change the search. To use earlier filters, select “${restoreSearch}” beside them.`,
+  unchangedWithHistory: `This message didn’t change the search. To use earlier filters, select “${restoreSearch}” below an earlier question.`,
   previousResults: (label) =>
     label ? `Earlier results (${label})` : "Earlier results",
   fillExample: (label: string) => `${label}: use this example`,

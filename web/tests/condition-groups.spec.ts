@@ -394,7 +394,7 @@ for (const locale of ["zh-TW", "en"] as const)
                 "No place is listed that could be confirmed.",
               ]
             : [
-                "資料沒有標示時間，不能確定有沒有 2024 年 3 月的資料。",
+                "資料沒有標示時間，無法確定是否有 2024 年 3 月的資料。",
                 "資料沒有標示可確認的地區。",
               ],
         );
@@ -527,15 +527,15 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   await expect(notice(page).locator(".calendar-note").first()).toBeHidden();
   await summary.focus();
   await page.keyboard.press("Enter");
+  // The caption has the names, so the details don't repeat them.
   await expect(notice(page).locator(".calendar-note")).toHaveText([
-    "未套用的條件：英文。",
-    /結果可能包含這些地區/,
-    "未套用的條件：PDF、偏好測站資料、JSON。",
     /偏好沒有當成篩選條件/,
   ]);
   await expect(latest(page).getByText("至少列有 CSV")).toBeVisible();
   await expect(
-    latest(page).getByText("未套用：排除台北市、排除新北市", { exact: true }),
+    latest(page).getByText("目前無法排除地區，結果可能包含台北市、新北市。", {
+      exact: true,
+    }),
   ).toBeVisible();
 
   for (const locale of ["zh-TW", "en"]) {
@@ -543,10 +543,11 @@ test("shows one disclosure for omitted conditions and none for applied filters",
     await page.setViewportSize({ width, height: 780 });
     await page.goto("/?lang=" + locale);
     await ask(page, "literal");
-    const caption = notice(page).locator(".condition-caption");
+    const caption = latest(page).locator(".condition-caption");
     await expect(caption).toContainText("2042-11-29");
     await expect(caption).toHaveCSS("white-space", "normal");
-    await expect(notice(page).locator("summary")).toBeVisible();
+    // The caption says all of it, so nothing is left to open.
+    await expect(notice(page)).toHaveCount(0);
     expect(
       await caption.evaluate((node) => node.scrollWidth <= node.clientWidth),
     ).toBe(true);
@@ -574,7 +575,7 @@ test("wraps a quoted omission without cutting its operand at punctuation", async
   });
   await page.goto("/");
   await ask(page, "quoted");
-  const caption = notice(page).locator(".condition-caption");
+  const caption = latest(page).locator(".condition-caption");
   await expect(caption).toBeVisible();
   await expect(caption).toHaveText(`未套用：「${operation}」`);
   expect(
@@ -638,14 +639,14 @@ test("mixed results are grouped, and the summary separates the filters", async (
     .all();
   await expect(confirmed.locator(".unknown")).toHaveCount(0);
   await expect(format.locator(".unknown")).toHaveText(
-    "有檔案無法判定格式，不能確定是否有 CSV。",
+    "有檔案無法判定格式，無法確定是否有 CSV。",
   );
   // Nobody asked for an area, so the card doesn't say that it is unknown.
   await expect(format.locator(".card-facts")).toHaveText(
     "測試資料機構 · PDF · 2020～2025 年",
   );
   await expect(time.locator(".unknown")).toHaveText(
-    "資料沒有標示時間，不能確定有沒有 2022 年的資料。",
+    "資料沒有標示時間，無法確定是否有 2022 年的資料。",
   );
 });
 

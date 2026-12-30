@@ -198,8 +198,8 @@ test("a period the title names is marked as coming from the title", async ({
     /· 2025 年( ·|$)/,
   ]);
   await expect(cards.locator(".unknown")).toHaveText([
-    "只有標題寫了年份，不能確定有沒有 2025 年 5 月的資料。",
-    "標示的時間不夠精確，不能確定有沒有 2025 年 5 月的資料。",
+    "只有標題寫了年份，無法確定是否有 2025 年 5 月的資料。",
+    "標示的時間不夠精確，無法確定是否有 2025 年 5 月的資料。",
   ]);
 });
 
@@ -247,7 +247,7 @@ test("only years in the period of the question explain an undated card", async (
   await page.goto("/");
   await ask(page, query);
   const cards = page.locator(".results").last().locator(".result-card");
-  const missing = "資料沒有標示時間，不能確定有沒有 2020 年的資料。";
+  const missing = "資料沒有標示時間，無法確定是否有 2020 年的資料。";
   await expect(cards.nth(0).locator(".unknown")).toHaveText([
     missing,
     "檔名提到 2020 年。",
@@ -277,7 +277,7 @@ test("the reason for an unconfirmed period in both languages", async () => {
         "en",
         "Only the title gives a year, so we can’t tell whether it has data from 2023.",
       ],
-      ["zh-TW", "只有標題寫了年份，不能確定有沒有 2023 年的資料。"],
+      ["zh-TW", "只有標題寫了年份，無法確定是否有 2023 年的資料。"],
     ] as const) {
       await setLocale(locale);
       const messages = getMessages();
@@ -359,7 +359,7 @@ test("a different year stays unconfirmed beside the title period", async ({
   await page.goto("/");
   await ask(page, query);
   await expect(page.locator(".result-card .unknown")).toHaveText(
-    "只有標題寫了年份，不能確定有沒有 2023 年的資料。",
+    "只有標題寫了年份，無法確定是否有 2023 年的資料。",
   );
 });
 
@@ -768,9 +768,9 @@ test("format groups and per-condition unknown badges keep their meaning", async 
     .last()
     .locator(".result-card .unknown");
   // Each note names what is missing and what it leaves unconfirmed.
-  const time = "資料沒有標示時間，不能確定有沒有 2024 年的資料。";
+  const time = "資料沒有標示時間，無法確定是否有 2024 年的資料。";
   const format =
-    "有檔案無法判定格式，不能確定是否同時列有 CSV 和 JSON、不含 ZIP。";
+    "有檔案無法判定格式，無法確定是否同時列有 CSV 和 JSON、不含 ZIP。";
   await expect(notes).toHaveText([format, time, time, format]);
   await ask(page, "exclude only");
   await expect(conditions(page).locator(".applied-item")).toHaveText([
@@ -823,7 +823,7 @@ test("literal extension groups show their dot and their own badge", async ({
   await expect(
     page.locator(".results").last().locator(".result-card .unknown"),
   ).toHaveText([
-    "有檔案無法判定副檔名，不能確定是否副檔名有 .abc123 或 .csv.gz、不含副檔名 .zip。",
+    "有檔案無法判定副檔名，無法確定是否副檔名有 .abc123 或 .csv.gz、不含副檔名 .zip。",
   ]);
 });
 

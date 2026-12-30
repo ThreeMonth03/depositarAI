@@ -17,6 +17,7 @@ import {
   wantedLabel,
 } from "./result-conditions";
 import {
+  excludedNames,
   hasNoticeCode,
   isValueSearch,
   noticeLabels,
@@ -26,18 +27,27 @@ import {
 import { SearchButton } from "./search-button";
 
 export function omittedConditionNames(result: TurnResult): string[] {
-  return [...new Set([...otherOmissions(result), ...placeExclusions(result)])];
+  const { locationExcluded } = getMessages();
+  return [
+    ...new Set([
+      ...otherOmissions(result),
+      ...keptPlaces(result).map((name) => locationExcluded(name)),
+    ]),
+  ];
 }
 
-function placeExclusions(result: TurnResult) {
+/** The places that the visitor doesn't want, but that the site can't leave out. */
+function keptPlaces(result: TurnResult) {
   const m = getMessages();
-  return new Set(
-    (result.notices ?? []).flatMap((notice) =>
-      hasNoticeCode(notice, "place_exclusion_unapplied")
-        ? noticeLabels(notice.params.labels, m)
-        : [],
+  return [
+    ...new Set(
+      (result.notices ?? []).flatMap((notice) =>
+        hasNoticeCode(notice, "place_exclusion_unapplied")
+          ? excludedNames(notice.params.labels, m)
+          : [],
+      ),
     ),
-  );
+  ];
 }
 
 function otherOmissions(result: TurnResult): string[] {
@@ -188,11 +198,12 @@ export function ResultNotices({
   const fileNotice =
     result.followup_notice &&
     hasNoticeCode(result.followup_notice, "file_contents_unavailable");
-  const label = [...placeExclusions(result)].join(m.listSeparator);
+  const places = keptPlaces(result).join(m.listSeparator);
   const standaloneNotice = (notice: TurnResult["message"]) =>
     ("code" in notice && CONDITION_NOTICE_CODES.has(notice.code)) ||
+    // A filter that the site doesn't have is named in a sentence of its own.
     (hasNoticeCode(notice, "conditions_omitted") &&
-      removedLimits(notice.params).length > 0) ||
+      notice.params.explanation === "unsupported") ||
     (hasNoticeCode(notice, "calendar_converted") && notice.params.inferred);
   const visibleNotices = notices.filter(standaloneNotice);
 
@@ -206,13 +217,14 @@ export function ResultNotices({
         canRestore={canRestore}
         editor={editor}
       />
-      {label && <p className="turn-notice">{m.filtersOmitted(label)}</p>}
+      {places && <p className="turn-notice">{m.placesKept(places)}</p>}
       <AboutResult
         result={{
           ...result,
           notices: notices.filter(
             (notice) =>
               !standaloneNotice(notice) &&
+              !hasNoticeCode(notice, "place_exclusion_unapplied") &&
               !(
                 (emptyValue || fileNotice) &&
                 hasNoticeCode(notice, "value_not_answered")
@@ -240,14 +252,15 @@ function AboutResult({
   if (!search) return null;
   const applied = search.applied_conditions;
   const caption = conditionCaption(result);
+  // The caption names every filter that wasn't applied.
+  const lines = (result.notices ?? []).filter(
+    (notice) => !hasNoticeCode(notice, "conditions_omitted"),
+  );
   const lunar = state.unapplied_time;
   const kept = [state.topic, ...stateParts(state)].filter(Boolean);
   const unknown = applied === undefined;
   const hasDetails =
-    (unknown && kept.length > 0) ||
-    lunar ||
-    result.notices?.length ||
-    unconfirmed;
+    (unknown && kept.length > 0) || lunar || lines.length > 0 || unconfirmed;
   if (!caption && !hasDetails) return null;
   if (!hasDetails)
     return <p className="result-context condition-caption">{caption}</p>;
@@ -280,7 +293,7 @@ function AboutResult({
             </>
           ) : null}
           {lunar && <p>{m.lunarQuery(lunar.text)}</p>}
-          <NoticeLines notices={result.notices} className="calendar-note" />
+          <NoticeLines notices={lines} className="calendar-note" />
           {unconfirmed && (
             <p>
               {counts?.match === 0

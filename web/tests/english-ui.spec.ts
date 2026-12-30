@@ -705,9 +705,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await composerReady(page);
         await search(page, "Exclude Taipei");
         await expect(
-          latest(page).getByText("Not applied: exclude Taipei", {
-            exact: true,
-          }),
+          latest(page).getByText(
+            "This site can’t exclude places. Results may include Taipei.",
+            { exact: true },
+          ),
         ).toBeVisible();
         await capture("conditions-place-notice");
       });

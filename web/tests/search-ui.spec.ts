@@ -743,7 +743,7 @@ test("a search after an omitted condition and its retry request ten results", as
   await expect(page.getByLabel("結果數")).toHaveCount(0);
   await submit(page, "附近的海岸侵蝕資料");
   await expect(page.locator(".results .result-notices")).toContainText(
-    "未套用的條件：附近",
+    "未套用：附近",
   );
   await expect(page.locator(".results")).toHaveCount(1);
 
@@ -989,7 +989,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await submit(page, "只要附近的資料");
       await expect(
         page.locator(".results .result-notices").last(),
-      ).toContainText("未套用的條件：附近");
+      ).toContainText("未套用：附近");
       await verifyLayout(page, viewport.width);
       await capture(page, prefix, "condition-omission");
 
@@ -1243,7 +1243,7 @@ async function expectSlimSearch(response: Response) {
 async function expectGeneralOrder(page: Page) {
   await expect(
     page
-      .getByText("這次沒有使用模型排序，較相符的資料集可能排在後面。", {
+      .getByText("這次的排序較不精確，較相符的資料集可能排在後面。", {
         exact: true,
       })
       .filter({

@@ -4,12 +4,18 @@ import type { HelpFacts } from "./help/facts";
 import { helpPage } from "./help/facts";
 import * as help from "./help/zh-tw";
 import { datasets } from "./locale-zh-tw/datasets";
-import { filters } from "./locale-zh-tw/filters";
+import { filters, spaced } from "./locale-zh-tw/filters";
 import { map } from "./locale-zh-tw/map";
 import { areaLabel } from "./map-area";
 import { withNames } from "./privacy/names";
 import type { NoticeCatalog } from "./search/notices";
-import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
+import {
+  excludedNames,
+  noticeLabels,
+  removedLimits,
+  unquotedLabels,
+  unsetChoices,
+} from "./search/notices";
 type ResultSuffix = (count: number) => string;
 
 const restoreSearch = "回到這個搜尋";
@@ -56,20 +62,19 @@ const notices: NoticeCatalog = {
   conditions_omitted: ({ labels, explanation }) => {
     const names = removedLimits({ labels, explanation }).join("、");
     if (names) return `已移除「${names}」的限制，結果仍可能包含「${names}」。`;
-    return (
-      `未套用的條件：${noticeLabels(labels, texts()).join("、")}。` +
-      (explanation === "unsupported" ? "目前無法依此篩選，未套用。" : "")
-    );
+    if (explanation === "unsupported")
+      return `目前無法依「${unquotedLabels(labels, texts()).join("」、「")}」篩選。`;
+    return `未套用的條件：${noticeLabels(labels, texts()).join("、")}。`;
   },
   place_exclusion_unapplied: ({ labels }) =>
-    `未套用的條件：${noticeLabels(labels, texts()).join("、")}。${texts().exclusionUnsupported}`,
+    texts().placesKept(excludedNames(labels, texts()).join("、")),
   searched_as_text: ({ labels }) =>
     noticeLabels(labels, texts())
       .map((name) => `「${name}」`)
       .join("、") +
-    "只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用結果上方的篩選條件。",
+    "只用於文字搜尋，沒有用來篩選。如需篩選，請使用結果上方的篩選條件。",
   range_corrected: ({ start, end }) =>
-    start && end ? "已改為 " + civilRange(start, end) + "。" : undefined,
+    start && end ? "期間已改為 " + civilRange(start, end) + "。" : undefined,
   calendar_converted: ({ value, date, inferred }) =>
     `${value}已換算為西元 ${date}${inferred ? "。" : "；月份與日期按國曆處理。"}`,
   ambiguous_place: ({ value, options }) =>
@@ -81,11 +86,11 @@ const notices: NoticeCatalog = {
   file_contents_unavailable: () =>
     "我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。",
   preference_unapplied: () => "你的偏好沒有當成篩選條件，請在資料集頁面確認。",
-  no_preferred_area_match: () => "沒有結果可確認涵蓋優先指定的地區。",
+  no_preferred_area_match: () => "目前的結果都無法確認涵蓋你提到的地區。",
   recency_order: () =>
-    "同一關聯程度內，依資料涵蓋的最新日期排序。缺少涵蓋日期時用最後更新日期，沒有日期的資料集排在後面。",
+    "相關程度相同時，資料日期較新的排在前面。沒有資料日期的依最後更新日期排列，兩者都沒有的排在最後。",
   search_unchanged: () =>
-    "這次輸入沒有改變搜尋，主題和條件都和剛才一樣。想找別的主題，請按「新搜尋」再輸入。",
+    "這則訊息沒有改變搜尋。如要尋找其他主題，請按「新搜尋」。",
   value_not_answered: () =>
     "相關資料集可能含有你要的數據，可開啟資料集頁面查閱原始數值。",
   lunar_time_unapplied: () =>
@@ -107,7 +112,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   notices,
   catalogSources: "目錄來源",
   aboutResults: "關於這次結果",
-  generalOrdering: "這次沒有使用模型排序，較相符的資料集可能排在後面。",
+  generalOrdering: "這次的排序較不精確，較相符的資料集可能排在後面。",
   goToOverview: "前往 AI 摘要",
   backToOverview: "回到 AI 摘要",
   overviewLoading: "正在整理相關資料的重點…",
@@ -194,7 +199,8 @@ const zhTW = (site: string, siteTitle: string) => ({
     ),
   },
   locationExcluded: (label: string) => `排除${label}`,
-  exclusionUnsupported: "目前無法排除地區，結果可能包含這些地區。",
+  placesKept: (names: string) =>
+    `目前無法排除地區，結果可能包含${spaced(names)}。`,
   overview: "AI 摘要",
   overviewSource: (rank: number, title: string) =>
     `來源：第 ${rank} 筆「${title}」`,
@@ -352,7 +358,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchUpdated: "已載入這次搜尋的最新內容。",
   replyRecovered: "這是重新整理前的回覆。提問的文字沒有保留。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
-  unchangedWithHistory: `這則訊息沒有改變搜尋。若要套用先前的條件，請按旁邊的「${restoreSearch}」。`,
+  unchangedWithHistory: `這則訊息沒有改變搜尋。如要使用先前的條件，請按先前問題下方的「${restoreSearch}」。`,
   previousResults: (label?: string) =>
     label ? `先前的結果（${label}）` : "先前的結果",
   fillExample: (label: string) => `${label}：填入搜尋範例`,

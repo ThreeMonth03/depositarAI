@@ -135,8 +135,9 @@ test("a partial count keeps its answer and warning when it becomes earlier", asy
   await expect(earlier.locator(".result-card:visible")).toHaveCount(10);
   await expect(earlier.locator(".result-total")).toHaveCount(0);
   await expect(earlier.getByText(text, { exact: true })).toHaveCount(1);
-  // The warning is in the folded part about the search.
-  await expect(earlier.getByText("not applied: spreadsheets.")).toHaveCount(1);
+  await expect(earlier.getByText(/not applied/i)).toHaveText(
+    "Not applied: spreadsheets",
+  );
 });
 
 test("a longer count links back to the earlier weak list by keyboard", async ({

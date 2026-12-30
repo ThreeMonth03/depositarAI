@@ -1,7 +1,7 @@
 import choices from "../generated/choices";
 
 /** Latin letters and numbers have a space before them. */
-const spaced = (text: string) => (/^\w/.test(text) ? ` ${text}` : text);
+export const spaced = (text: string) => (/^\w/.test(text) ? ` ${text}` : text);
 
 /** 「已加上 CSV」, but 「已加上：不含 ZIP」, which is no name. */
 const named = (label: string) =>
@@ -86,9 +86,9 @@ export const filters = {
   incompleteMetadata: "資料的說明不完整，無法確認是否符合所有條件",
   goalCoverage: (label: string, open: boolean) =>
     `涵蓋${/^[0-9]/.test(label) ? " " : ""}${label}${open ? "的期間" : ""}`,
-  unknownTime: (label: string) => `，不能確定有沒有${spaced(label)}的資料`,
+  unknownTime: (label: string) => `，無法確定是否有${spaced(label)}的資料`,
   unknownWork: (wanted: string) =>
-    `，不能確定是否${wanted.replace("至少列有", "有")}`,
+    `，無法確定是否${wanted.replace("至少列有", "有")}`,
   sentenceEnd: (text: string) => `${text}。`,
   anyCoverage: "不限資料涵蓋時間",
   startYear: "起始年份",

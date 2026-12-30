@@ -97,7 +97,7 @@ export const noResults = (site: string, literal?: boolean) => ({
         a」時，可以改找「水質」。
       </p>
       <p>
-        有些資料集會註明「資料沒有標示時間，不能確定有沒有 2022
+        有些資料集會註明「資料沒有標示時間，無法確定是否有 2022
         年的資料。」這些資料集仍可能符合需求，請開啟原始資料頁確認。地區、格式等條件也可能有同樣的說明。
       </p>
       <p data-promise="searches-only-this-catalog">

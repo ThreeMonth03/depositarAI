@@ -154,7 +154,7 @@ async function visitStates(
 
   await ask(page, omittedAreaQuery);
   await expect(page.locator(".result-notices").last()).toContainText(
-    "未套用的條件：附近",
+    "未套用：附近",
   );
   await inspect("condition omission");
 

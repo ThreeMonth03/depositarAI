@@ -630,7 +630,7 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertEqual(result.reason, "reversed_time")
                 self.assertIsNone(result.exact)
                 self.assertEqual(
-                    (f"已改為 {offered}。",),
+                    (f"期間已改為 {offered}。",),
                     reading_notices(query, (1000, 2100)),
                 )
 

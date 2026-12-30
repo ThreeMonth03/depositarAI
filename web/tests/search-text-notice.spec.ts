@@ -9,11 +9,10 @@ const copy = {
   "zh-TW": {
     first: "找日本的潮位資料，只要 CSV",
     searched:
-      "「日本」只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用結果上方的篩選條件。",
+      "「日本」只用於文字搜尋，沒有用來篩選。如需篩選，請使用結果上方的篩選條件。",
     place: "地區",
     overlooked: "改找沙丘，格式照舊",
-    unchanged:
-      "這次輸入沒有改變搜尋，主題和條件都和剛才一樣。想找別的主題，請按「新搜尋」再輸入。",
+    unchanged: "這則訊息沒有改變搜尋。如要尋找其他主題，請按「新搜尋」。",
     button: "新搜尋",
     refused: "找氣候資料，不要 CC BY-SA",
     unset: "未套用：「CC BY-SA」（要依授權篩選，請用結果上方的「授權」按鈕）",
@@ -21,17 +20,17 @@ const copy = {
     alone: "2021 年 2 月 29 日，不要臺北市",
     waiting: [
       "未套用的條件：2021 年 2 月 29 日。",
-      "未套用的條件：排除臺北市。目前無法排除地區，結果可能包含這些地區。",
+      "目前無法排除地區，結果可能包含臺北市。",
     ],
   },
   en: {
     first: "Find Japan tide levels, CSV only",
     searched:
-      "“Japan” was only searched as text, not used as a filter. To filter by it, use the filters above the results.",
+      "“Japan” was searched as text, not used as a filter. To filter, use the filters above the results.",
     place: "Place",
     overlooked: "Look for sand dunes instead, keep the format",
     unchanged:
-      "This message didn’t change the search: the topic and the filters are the same as before. To look for something else, start a new search.",
+      "This message didn’t change the search. To look for something else, select “New search”.",
     button: "New search",
     refused: "Find noise measurements, no CC BY-SA",
     unset:
@@ -40,7 +39,7 @@ const copy = {
     alone: "2021-02-29, not in Taipei City",
     waiting: [
       "Filters not applied: 2021-02-29.",
-      "Filters not applied: exclude Taipei City. Areas can’t be excluded yet. Results may include them.",
+      "This site can’t exclude places. Results may include Taipei City.",
     ],
   },
 };
