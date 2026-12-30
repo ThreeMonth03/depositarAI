@@ -28,7 +28,7 @@ from depositarai.conditions.query import is_area_preference
 
 from .edits import _NOT_EXCLUDED, _area_key, _with_conditions
 from .mention_parts import Mention, numbered
-from .period_mentions import YEARLESS
+from .period_mentions import YEARLESS, names_year
 from .place_mentions import names_place
 from .roles import (
     SEARCH_KINDS,
@@ -161,7 +161,12 @@ def _with_shared_roles(
 
 def _located(mention: Mention, state: SearchState, kind: str):
     """Give 那附近 the area in force; 3月 has no year in a new search."""
-    if kind == "new_search" and state.time and YEARLESS.match(mention.text):
+    if (
+        kind == "new_search"
+        and state.time
+        and YEARLESS.match(mention.text)
+        and not names_year(mention.text)
+    ):
         return replace(mention, values=())
     if mention.cue == "nearby" and not mention.values:
         area = state.place or resolve_area(state.topic)[0] or ""

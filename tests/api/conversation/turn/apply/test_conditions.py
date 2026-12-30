@@ -323,6 +323,22 @@ def test_a_new_search_does_not_borrow_the_year_it_ends():
         assert bool(applied.notices) == (period is None)
 
 
+@pytest.mark.parametrize(
+    ("period", "expected"),
+    [
+        ("March 2020", "2020-03/2020-03"),
+        ("Q2 2020", "2020-04/2020-06"),
+        ("October of last year", "2024-10/2024-10"),
+    ],
+)
+def test_a_new_search_keeps_a_year_that_follows_its_month(period, expected):
+    state = {"topic": "朱鷺", "time": SIX}
+    query = f"otters, {period}"
+    applied = run(query, ["include"], "otters", "new_search", state)
+    assert conditions(applied.state) == {"time": expected}
+    assert applied.notices == ()
+
+
 @pytest.mark.parametrize("topic", ["朱鷺", "水獺"])
 def test_a_new_search_ends_the_search_in_force(topic):
     applied = run("重新找宜蘭的", ["include"], topic, "new_search", IBIS)

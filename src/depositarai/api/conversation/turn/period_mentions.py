@@ -301,6 +301,14 @@ def committed_year(time: Interval | None) -> str | None:
     return None
 
 
+def names_year(text: str):
+    """Whether a month or a quarter takes its year from the text itself.
+
+    Even an unsupported period such as 明年 owns its quarter.
+    """
+    return bool(relative_spans(text) or stated_years(text))
+
+
 def _with_civil_dates(
     query: str, context: dict[str, str] | None, year: str | None
 ):
@@ -317,16 +325,13 @@ def _with_civil_dates(
 
 
 def _civil_forms(text: str, context: dict[str, str] | None, year: str | None):
-    relative = relative_spans(text)
-    for match in relative:
+    for match in relative_spans(text):
         end, literal = _relative_form(text, match, context)
         if literal:
             yield (match.start(), end), literal
-    # Even an unsupported period such as 明年 owns its quarter.
-    dated = relative or stated_years(text)
     # Without a year in force, a quarter is one of this year.
     parts = YEARLESS if year else YEAR_PART
-    unquoted = "" if dated else without_titles(text)
+    unquoted = "" if names_year(text) else without_titles(text)
     period = next(periods(unquoted), None)
     for part in parts.finditer(unquoted):
         if period and period.end() <= part.start():
