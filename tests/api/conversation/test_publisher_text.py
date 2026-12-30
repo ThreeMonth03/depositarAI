@@ -18,6 +18,27 @@ def published(title, notes, **fields):
 
 
 class PublisherTextTests(unittest.TestCase):
+    def test_the_writer_cannot_read_a_phone_hidden_from_the_pdf_preview(self):
+        text = "Water depth. 電話:2345678, daily readings."
+        text += "鳥" * 140 + " depth 8 m."
+        record = published(
+            "River",
+            "",
+            resource_context=[
+                {
+                    "name": "levels.pdf",
+                    "format": "PDF",
+                    "columns": [],
+                    "excerpt": text,
+                }
+            ],
+        )
+        excerpt = record["resources"][0]["excerpt"]
+        self.assertNotIn("2345678", excerpt)
+        self.assertIn("daily readings.", excerpt)
+        # What stands in for the number leaves room for the end.
+        self.assertTrue(excerpt.endswith(" depth 8 m."), excerpt)
+
     def test_an_empty_image_keeps_a_following_phone_number_masked(self):
         notes = "A![](https://example.test/)0912-345-678"
         self.assertEqual("A", published("River", notes)["description"])
