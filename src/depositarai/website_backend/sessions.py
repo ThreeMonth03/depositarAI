@@ -118,8 +118,19 @@ class SavedSearch(StrictModel):
         return self
 
 
-def _query(text: RetrievalText | None):
-    return text.query if text else ""
+def _wanted(search: SavedSearch):
+    """Return what makes a search another one.
+
+    A message sets the year 2020, and a button its first and last day.
+    """
+    count, text = search.count_selection, search.retrieval_text
+    time = search.state.time
+    return (
+        search.state.model_copy(update={"time": time and time.compile()}),
+        # Its scope is the state.
+        count and count.model_dump(exclude={"scope"}),
+        text.query if text else "",
+    )
 
 
 @dataclass
@@ -197,13 +208,8 @@ class Session:
         )
         # A newer list of the same search replaces the older one. Two messages
         # with the same topic can look for other words beside it.
-        others = (
-            old
-            for old in self.history
-            if old.state != self.state
-            or old.count_selection != count_selection
-            or _query(old.retrieval_text) != _query(self.retrieval_text)
-        )
+        new = _wanted(saved)
+        others = (old for old in self.history if _wanted(old) != new)
         self.history = (*others, saved)[-MAX_SAVED_SEARCHES:]
 
     def saved_search(self, version: int) -> SavedSearch:
