@@ -432,11 +432,9 @@ class AnswerAboutDataset(MessagePiece[Question, TurnRequest]):
 
     async def run(self, turn: TurnContext[TurnRequest], value: Question):
         if number := await self._earlier_list(turn):
-            return "answered", earlier_search_notice(
-                turn, turn.request, number
-            )
+            return "answered", earlier_search_notice(turn, number)
         return "answered", await answer_record_question(
-            turn, turn.request, value.records, value.rank
+            turn, value.records, value.rank
         )
 
     async def _earlier_list(self, turn: TurnContext[TurnRequest]):
