@@ -6,6 +6,7 @@ from calendar import monthrange
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from itertools import chain
 from typing import Literal
 
 from depositarai.api.conversation import cues
@@ -25,6 +26,7 @@ from depositarai.api.conversation.format_wording import (
     MAX_FORMAT_CANDIDATES,
     STANDALONE_SUFFIX,
     SUFFIX_MEMBER,
+    _mask_spans,
     split_clauses,
     stated_formats,
 )
@@ -130,12 +132,8 @@ def _format_mentions(query: str, suffix_spans: Sequence[tuple[int, int]]):
         if len(words) > MAX_FORMAT_CANDIDATES:
             yield words[0].span(), ()
         return
-    masked = EXTENSION_LIST.sub(
-        lambda match: " " * len(match[0]),
-        query,
-    )
-    for start, end in reversed(suffix_spans):
-        masked = masked[:start] + " " * (end - start) + masked[end:]
+    labelled = (match.span() for match in EXTENSION_LIST.finditer(query))
+    masked = _mask_spans(query, chain(labelled, suffix_spans))
     offset = 0
     for clause in split_clauses(masked):
         quoted = tuple(QUOTED_TITLE.finditer(clause))
