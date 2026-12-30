@@ -129,10 +129,10 @@ not applied. The search looks for the topic alone if one of these is true:
   around the question finds other datasets.
 
 A message that continues a search adds no words. "Show more results" keeps those of the search, and
-so does a change of the filters, by a button or by a message that says nothing else. Any other
-message ends them. So do another place and the button 「只搜尋「…」」 (Only “…”). The link to an
-earlier search brings its words back. After a message such as 「回到現場照片那次」 (back to the site
-photos), the search looks for the topic alone.
+so does a change of the filters, by a button or by a message that says nothing else but "thank you".
+Any other message ends them. So do another place and the button 「只搜尋「…」」 (Only “…”). The link
+to an earlier search brings its words back. After a message such as 「回到現場照片那次」 (back to the
+site photos), the search looks for the topic alone.
 
 ## Dates
 

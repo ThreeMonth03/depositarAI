@@ -48,13 +48,18 @@ def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
     )
 
 
+# In quotation marks, it is a title.
+_THANKS = re.compile(r"(?<![「『“\"])(?:[謝谢]{2}|[感多][謝谢])[你您]?")
+
+
 def may_name_subject(query: str, mentions: Sequence[Mention]) -> bool:
     """Whether words are left beside the conditions.
 
-    Amounts don't count, as in 至少 6200 筆, nor do words that only change a
-    condition, as in 2015 年移除就好.
+    Amounts don't count, as in 至少 6200 筆, nor do thanks and words that only
+    change a condition, as in 2015 年移除就好.
     """
     words = without_quantities(own_words(query, mentions))
+    words = _THANKS.sub(" ", words)
     return bool(without_edits(words))
 
 

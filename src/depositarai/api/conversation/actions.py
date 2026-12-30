@@ -35,7 +35,12 @@ from .turn.apply import (
 from .turn.mention_parts import Mention
 from .turn.roles import SEARCH_KINDS
 from .turn.subjects import without_area, without_open_names
-from .turn.topic_text import leaves_out, own_words, refuses
+from .turn.topic_text import (
+    leaves_out,
+    may_name_subject,
+    own_words,
+    refuses,
+)
 from .wire.condition_edits import (
     ChoosePlace,
     ConditionEdit,
@@ -162,8 +167,13 @@ def _later_words(
     request: TurnRequest, value: PlannerDecision, applied: Applied
 ):
     """Keep the words of the search in force if a message only filters it."""
-    only_filters = value.judged.read.edits_only and not applied.named
-    if not only_filters or value.plan.base:
+    query, read = request.query, value.judged.read
+    # "Not those ones" can refuse one of the words. "No PDF" refuses a filter.
+    ends_filter = {"exclude", "remove"} & {*value.plan.roles.values()}
+    says_more = (refuses(query) and not ends_filter) or may_name_subject(
+        query, read.condition_mentions
+    )
+    if (says_more and not read.edits_only) or value.plan.base:
         return ""
     return _kept_words(request.state, applied.state, request.previous_search)
 
