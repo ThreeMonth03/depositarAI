@@ -30,6 +30,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any
 
+from depositarai.catalog import embedding
 from depositarai.operations.deployment import (
     entry_settings,
     gateway_config,
@@ -271,8 +272,16 @@ def site_overrides(
             CHART / "values.schema.json",
             locations=locations,
         )
+    _choose_embedding(values)
     _page(values)
     return values
+
+
+def _choose_embedding(values: dict[str, Any]):
+    """Without a choice, a site has the model that install downloads."""
+    identity = values.get("identity")
+    if identity and not identity.get("embeddingManifest"):
+        identity["embeddingManifest"] = embedding.MODEL_DIGEST
 
 
 def restart_with_site(site: str | Mapping[str, Any] | None):
@@ -615,6 +624,7 @@ def _release_values(
         stored.write_bytes(canonical_json(installed))
     values = migrate(merged_values(namespace, options), installed)
     _normalize_site(values, options)
+    _choose_embedding(values)
     if values.get("sourceRevision"):
         values.setdefault("nameOverride", "")
     if installed and "nameOverride" in installed:

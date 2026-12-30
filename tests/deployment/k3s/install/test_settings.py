@@ -242,6 +242,17 @@ def test_a_half_model_folder_is_refused(machine, folder, file):
     assert f"{model} doesn't have the model" in refused(file, machine)
 
 
+@pytest.mark.parametrize("blank", ["", "''"])
+def test_a_release_gets_the_default_model_for_a_blank_one(
+    machine, folder, file, blank
+):
+    choose_model(file, blank)
+    installed(file)
+    *_, release = (w for w in machine.programs if "--only-given" in w)
+    values = settings._release_values("site", folder, release[-4:])
+    assert values["identity"]["embeddingManifest"] == embedding.MODEL_DIGEST
+
+
 def test_blank_settings_change_nothing(machine, refresh_config, monkeypatch):
     file = refresh_config
     # The use of a real disk can change between the two checks.
