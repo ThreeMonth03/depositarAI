@@ -112,6 +112,7 @@ def test_the_message_is_the_topic_after_one_from_a_title(
         # Nothing new keeps the subject.
         ("朱鷺的巢位", "巢位", None),
         ("ibis nests", "nest", None),
+        ("oak", "oaks", None),
         # So does nothing at all.
         ("朱鷺", None, None),
     ],
@@ -172,6 +173,18 @@ def test_a_subject_keeps_its_first_word(subject):
 @pytest.mark.parametrize("subject", ["那瑪夏區", "那些步道", "水獺"])
 def test_only_a_linking_word_leaves_a_question(subject):
     assert linked_subject(f"{subject}呢") == subject
+
+
+def test_a_label_can_introduce_a_new_subject():
+    reply = replied(
+        "Unrelated: glaciers",
+        IBIS,
+        kind=REPLACE,
+        topic="glaciers",
+        record=None,
+        roles=[],
+    )
+    assert reply.kind == "new_search"
 
 
 @pytest.mark.parametrize(

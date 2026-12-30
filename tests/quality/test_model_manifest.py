@@ -65,6 +65,15 @@ def test_the_search_refuses_a_model_that_the_code_doesnt_name(digest):
         _embedding_pin(digest)
 
 
+def test_another_model_cannot_supply_the_embedding_digest():
+    tags = {"models": [{"name": "other", "digest": embedding.MODEL_DIGEST}]}
+    with pytest.raises(ValueError, match="identity mismatch"):
+        embedding.verify_model(tags)
+    tags["models"].append({"name": embedding.MODEL, "digest": "a" * 64})
+    with pytest.raises(ValueError, match="identity mismatch"):
+        embedding.verify_model(tags)
+
+
 def _check_profile(pins, records):
     for role, name, digest in pins:
         candidates = [

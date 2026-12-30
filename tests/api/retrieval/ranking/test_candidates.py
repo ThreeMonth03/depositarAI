@@ -4,6 +4,7 @@ import copy
 import dataclasses
 from collections.abc import Mapping
 from typing import Any
+from unittest.mock import patch
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.ranking import ranking_calls
@@ -122,6 +123,18 @@ class RetrievalTests(RetrievalCase):
             result["condition_counts"],
         )
         self.assertEqual([], result["warnings"])
+
+    async def test_the_cpu_ranks_only_one_group_of_twenty(self):
+        self.engine = RetrievalEngine(
+            self.backend,
+            dataclasses.replace(self.settings, rerank_candidates=20),
+        )
+        ids = self.fused_pool({20: 4.0, 21: 5.0})
+        with patch("depositarai.api.retrieval.engine.DEVICE", "cpu"):
+            result = await self.search(top_k=5)
+        self.assertEqual(20, self.backend.calls[0][1]["top_k"])
+        self.assertEqual(ids[19], result["cards"][0]["dataset_id"])
+        self.assertEqual("applied", result["rerank_status"])
 
     async def test_all_calls_of_a_ranking_share_one_deadline(self):
         # 40 rows take two calls; a slow first call leaves the second less

@@ -194,6 +194,11 @@ def test_a_value_that_the_site_found_itself_says_so(about):
         "possibly the period of the project)",
         "Language — Chinese (read from the text of the record)",
     ]
+    reply = about("這筆的期間和語言？", "time", "language", datasets=[GAPS])
+    assert reply.message.splitlines()[1:] == [
+        "資料期間 — 2023（由標題判讀，可能為計畫年份）",
+        "語言 — 中文（由資料集文字判讀）",
+    ]
 
 
 @pytest.mark.parametrize("status", [LOOK, "insufficient"])
@@ -321,6 +326,8 @@ def test_a_licence_has_one_text(about, chosen):
         line,
         catalog_answers.UNREAD_FILES[1],
     ]
+    cited = about("What licence and file size?", *chosen, cited=["size"])
+    assert "Besides the licence" not in cited.message
     # A report can have a licence of its own, so only another entry opens it.
     query, status = "The licence, and how was it measured?", LOOK
     choice = pick("溫度計")
@@ -449,6 +456,7 @@ def test_the_model_gets_a_short_value_of_each_entry(about):
             call[1] for call in about.backend.calls if call[0] == MODEL
         )
         values = payload["dataset"]
+        assert [row["number"] for row in payload["resources"]] == [1, 2]
         assert list(values) == list(get_args(EntryName))
         assert values["publisher"] == "範例海洋研究室"
         assert values["place"] == place

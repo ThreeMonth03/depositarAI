@@ -398,6 +398,17 @@ def test_a_broken_reply_is_not_used(task, fault):
     assert len(model.requests) == 1
 
 
+def test_a_model_can_leave_out_the_entries_and_keep_its_file():
+    task, payload, *_ = TASKS["catalog answer"]
+    reply = {
+        "citations": [{"resource": 2, "fields": ["size"]}],
+        "order": "as_selected",
+        "status": "answer",
+    }
+    model = OurModel(json.dumps(reply))
+    assert dispatch(task, payload, model) == {**reply, "dataset": []}
+
+
 def test_a_complete_translation_at_the_limit_still_counts_as_a_failure(caplog):
     task, payload, _, reply = TASKS["translation"]
     model = OurModel(json.dumps(reply), "length")

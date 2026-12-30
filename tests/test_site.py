@@ -415,6 +415,9 @@ class TranslationTests(unittest.TestCase):
             row = reader.translate({"year": year, "number": 7})
             self.assertEqual(expected, row["created_time"])
             self.assertEqual(7, row["title"])
+        row = reader.translate({"year": "0001", "number": "0001"})
+        self.assertIsNone(row["created_time"])
+        self.assertEqual("0001", row["title"])
 
     def test_an_extra_is_found_only_by_its_own_name(self):
         extras = [

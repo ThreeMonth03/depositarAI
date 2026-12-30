@@ -288,6 +288,16 @@ def test_two_mentions_never_own_the_same_characters(query, count):
                 )
             ],
         ),
+        (
+            "座標 24.7,121.7 半徑 1.5 公里的溫泉",
+            [
+                (
+                    "座標 24.7,121.7 半徑 1.5 公里",
+                    ("radius:121.7000000,24.7000000,1.500000",),
+                    "",
+                )
+            ],
+        ),
     ],
 )
 def test_reads_places_with_every_possible_area(query, expected):

@@ -213,3 +213,10 @@ def test_a_single_ellipsis_per_title_can_fill_the_share():
     }
     size = len(json.dumps(expected, ensure_ascii=False))
     assert as_data(List(items=items), size) == expected
+
+
+def test_a_tool_cannot_send_a_broken_character_or_number():
+    with pytest.raises(UnicodeEncodeError):
+        as_data({"text": "\ud800"}, 100)
+    with pytest.raises(ValueError, match="JSON"):
+        as_data({"value": float("nan")}, 100)
