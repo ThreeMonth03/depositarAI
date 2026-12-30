@@ -1,7 +1,8 @@
 """Play a model service that takes only what every service takes.
 
 Azure OpenAI and Anthropic refuse the lengths, counts and ranges of a JSON
-schema. The newest models of Anthropic also refuse a temperature below 1.
+schema. Groq refuses an object without fields. The newest models of Anthropic
+also refuse a temperature below 1.
 """
 
 import json
@@ -42,6 +43,7 @@ def faults(form: Mapping[str, Any]) -> list[str]:
         "open object": all(
             part["additionalProperties"] is False for part in objects
         ),
+        "object without fields": all(part["properties"] for part in objects),
         "optional field": all(
             part["required"] == [*part["properties"]] for part in objects
         ),

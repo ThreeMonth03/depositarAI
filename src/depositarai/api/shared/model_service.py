@@ -23,7 +23,12 @@ from depositarai.secrets import SERVICE_KEY, read_secret
 from depositarai.serialization import strict_json
 from depositarai.transport.http import ADDRESS, HTTPRequest, HTTPResponse
 
-from .service_schema import done_reason, service_form, unpack_reply
+from .service_schema import (
+    done_reason,
+    service_form,
+    unpack_reply,
+    with_empty_fields,
+)
 from .setup_errors import SetupError
 
 KEYS = Path("/run/secrets")
@@ -228,9 +233,10 @@ class ModelService:
                     text, self.require_wrapper and reason == "stop"
                 )
             # The client cuts a longer text, so nobody may read it.
-            whole = reason == "stop" and len(text) <= MAX_VISIBLE_CHARS
-            if whole and text.strip():
-                reason = done_reason(text, asked["format"])
+            if len(text) <= MAX_VISIBLE_CHARS:
+                text = with_empty_fields(text, asked["format"])
+                if reason == "stop" and text.strip():
+                    reason = done_reason(text, asked["format"])
             return json.dumps(
                 {
                     "model": asked["model"],
