@@ -160,7 +160,7 @@ def test_blank_tables_cannot_remove_generated_values(machine, file):
     file.write_text(text + "inputs:\nidentity: null\n")
     error = refused(file, machine)
     for path in ("inputs", "identity", "refresh"):
-        assert f"{path}: " in error
+        assert f"{path}: expected settings below this line" in error
 
 
 def choose_model(file, digest):
@@ -240,6 +240,28 @@ def test_a_half_model_folder_is_refused(machine, folder, file):
     model_folder(model)
     (model / embedding_manifest_paths(embedding.MODEL)[1]).unlink()
     assert f"{model} doesn't have the model" in refused(file, machine)
+
+
+def test_blank_settings_change_nothing(machine, refresh_config, monkeypatch):
+    file = refresh_config
+    # The use of a real disk can change between the two checks.
+    monkeypatch.setenv("K3S_IMAGE_STORE", str(file.with_name("k3s")))
+    _, expected, _ = invoke(file, "--check")
+    values = yaml.safe_load(file.read_text())
+    values["refresh"] |= dict.fromkeys(("files", "start", "withdrawals"))
+    values["storage"]["sessions"] = None
+    values["models"]["answer"]["device"] = None
+    values["site"]["country"] = values["page"]["map"] = None
+    values |= {
+        "agents": {"folder": None},
+        "identity": {"embeddingManifest": None},
+        "inputs": {"catalogDownload": None, "foundFacts": None},
+        "operator": None,
+    }
+    file.write_text(yaml.safe_dump(values))
+    assert invoke(file, "--check") == (0, expected, "")
+    installed(file)
+    assert machine.timers
 
 
 OWN = {"address": "", "api": "ollama"}

@@ -73,7 +73,6 @@ def _names(values: Mapping[str, Any]):
     both = english if english == chinese else f"{english} ({chinese})"
     operator = values.get("operator", {})
     contact = "nobody as the operator"
-    # Helm removes a setting that is null.
     if operator.get("name"):
         contact = f"{operator['name']}, {operator['email']}"
     return [

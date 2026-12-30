@@ -62,8 +62,10 @@ def _parent(values: dict[str, Any], path: str, *, create: bool = False):
             values.setdefault(part, {}) if create else values.get(part, {})
         )
         if not isinstance(values, dict):
-            if not create and parts[0] in {"entryPolicy", "inputs"}:
-                # The schema checks these tables, including blank overrides.
+            if not create and (
+                values is None or parts[0] in {"entryPolicy", "inputs"}
+            ):
+                # A blank table has no old names. The schema checks the rest.
                 return {}, key
             raise ReleaseError(f"{part} must be a table")
     return values, key
@@ -129,7 +131,7 @@ def migrate(
 
 
 def _remove_retired_tables(values: dict[str, Any]):
-    cutover = values.get("cutover", {})
+    cutover = values.get("cutover") or {}
     if cutover.pop("office", {}):
         raise ReleaseError("unknown setting below cutover")
     for name in ("cutover", "eligibility", "withdrawals"):

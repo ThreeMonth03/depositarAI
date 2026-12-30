@@ -43,6 +43,7 @@ OTHERS = {
     "Unknown setting",
     "invalid setting",
     "nameOverride: the commands set this. Delete it from your settings.",
+    "agents: expected settings below this line. Without any, delete it.",
     "values don't meet the specifications of the schema",
     "storage.folder: write the full path in place of ~",
     "model_source_ancestor_unsafe",

@@ -69,7 +69,6 @@ def test_a_release_names_the_values_that_change(tmp_path, capsys, flags):
         "models.answer.model",
         "models.reranker.enabled",
         "operator.email",
-        "requests.web",
         "requests.web.cpu",
     ]
     settings.show_values({"a": 1, "b": [0]}, {"a": True, "b": [False]})

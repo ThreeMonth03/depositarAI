@@ -133,8 +133,19 @@ def checked_yaml(
     return data
 
 
+def _drop_blanks(values: dict[str, Any], path: str = ""):
+    for name, value in [*values.items()]:
+        place = f"{path}{name}"
+        # Only this null has a meaning: a search without a language model.
+        if value is None and place != "models.answer":
+            del values[name]
+        elif isinstance(value, dict):
+            _drop_blanks(value, f"{place}.")
+
+
 def normalize(values: dict[str, Any]):
-    """Write the catalog in one form."""
+    """Leave out each blank setting, and write the catalog in one form."""
+    _drop_blanks(values)
     site = values.get("site")
     if not isinstance(site, dict):
         return

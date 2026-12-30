@@ -47,7 +47,7 @@ def test_install_uses_first_only_for_a_new_site(machine, file):
     assert machine.values["refresh"]["slot"] == "seed"
 
 
-@pytest.mark.parametrize("start", ["", "[1]", '"7:30"', '"07:00"', '"20:30"'])
+@pytest.mark.parametrize("start", ["[1]", '"7:30"', '"07:00"', '"20:30"'])
 def test_a_start_that_does_not_fit_stops_first(machine, refresh_config, start):
     text = refresh_config.read_text()
     refresh_config.write_text(

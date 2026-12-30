@@ -544,7 +544,8 @@ def render_front_machine(monkeypatch, *options):
     "extra",
     [
         "page: {title: Library Search}\n",
-        "  title: Library Search\n",
+        "page: {title: Library Search, language: }\noperator:\n",
+        "  types:\n  country:\n  title: Library Search\n",
     ],
 )
 def test_front_machine_accepts_the_settings_that_install_accepts(
