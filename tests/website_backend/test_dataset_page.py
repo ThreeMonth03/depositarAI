@@ -186,7 +186,7 @@ def test_a_missing_entry_has_no_remark(
     assert kept[language] in html
     rows = {
         key: entries(html)[name[language != "zh-TW"]]
-        for key, name in dataset_page._NAMES.items()
+        for key, name in dataset_page.ENTRY_NAMES.items()
     }
     gaps = "notes", "tags", "data_type", "process", "licence"
     assert {rows[key][:2] for key in gaps} == {("missing", missing)}
@@ -827,7 +827,7 @@ def test_each_of_the_five_entries_can_have_a_sentence(tmp_path):
         assert ("AI can be wrong" if language == "en" else "可能有誤") in html
         rows = entries(html)
         for key, sentence in sentences.items():
-            row = rows[page.of(dataset_page._NAMES[key])][1]
+            row = rows[page.of(dataset_page.ENTRY_NAMES[key])][1]
             assert "AI " in row, key
             assert row.endswith(words.format(sentence)), key
     # This entry has words of its own, and they stay.

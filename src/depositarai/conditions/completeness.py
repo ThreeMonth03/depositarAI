@@ -12,7 +12,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from difflib import SequenceMatcher
-from typing import Any, Literal, NamedTuple
+from typing import Any
 
 from depositarai.catalog.choices import CHOICES_BY_NAME, Text
 from depositarai.catalog.coordinates import points
@@ -24,11 +24,11 @@ from depositarai.catalog.search_terms import catalog_comparison_key
 from depositarai.catalog.shortening import cut_text
 from depositarai.catalog.spatial import area_name
 
+from .entries import Item, State
 from .predicates import project_time
 
 # Change it with the rules, so that nobody compares points of two versions.
 RULES_VERSION = 2
-State = Literal["stated", "read", "missing", "unreadable"]
 POINTS: Mapping[State, float] = {
     "stated": 1,
     "read": 0.5,
@@ -51,13 +51,6 @@ _AXES = (
     re.compile(r"經緯?度|longitude|(?:^|[_\s])(?:lon|lng)(?:$|[_\s])", re.I),
 )
 _DECIMAL = re.compile(r"-?\d+\.\d+")
-
-
-class Item(NamedTuple):
-    state: State
-    words: Text = Text("", "")
-    # Where this site found it.
-    source: Literal["", "title", "text", "files", "coordinates"] = ""
 
 
 def description_items(
