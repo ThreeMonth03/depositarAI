@@ -404,20 +404,28 @@ for (const { name, answer, stop, cards } of [
   });
 }
 
-test("a failed stopped edit does not invite another question", async ({
-  page,
-}) => {
+test("a failed stopped edit can be tried again", async ({ page }) => {
+  let posts = 0;
   const list = await showResults(page, "en", 10, 10, false);
-  await page.route("**/api/turn", () => Promise.resolve());
+  await page.route("**/api/turn", (route) =>
+    ++posts > 1 ? route.fallback() : Promise.resolve(),
+  );
   await page.route("**/api/session", (route) =>
     route.fulfill({ json: { status: "failed" } }),
   );
   await list.getByRole("button", { name: labels.en.load }).click();
   await page.getByRole("button", { name: "Stop waiting" }).click();
   await page.getByRole("button", { name: "Check for results" }).click();
-  await expect(page.locator(".state-notice")).toHaveText(
+  const notice = page.locator(".state-notice");
+  // A button has no question that the visitor could send again.
+  await expect(notice.locator("p")).toHaveText(
     "Your search started but didn’t finish.",
   );
+  await expect(page.getByText("Stopped waiting")).toHaveCount(0);
+  await notice.getByRole("button", { name: "Try this search again" }).click();
+  await expect(notice).toHaveCount(0);
+  await composerReady(page);
+  expect(posts).toBe(2);
 });
 
 test("stopping Load more never repeats the first answer", async ({ page }) => {

@@ -522,17 +522,18 @@ export function useSearchSession(
     current: Session,
     sent: TurnReconciliation,
   ) {
-    if ("uncommitted" in sent) {
+    const failed = "uncommitted" in sent;
+    if (failed && sent.uncommitted === "unknown") {
       recording.update(current, sent.trace, attempt.traceGeneration);
       setNotice({
-        ...(sent.uncommitted === "unknown" ? { reset: requiredReset } : {}),
+        reset: { lookup: attempt },
         message: withReference(lookupMessage(sent), sent.requestId),
         tone: "info",
       });
       return;
     }
     applySent(attempt, current, sent);
-    if (current.version < current.max_turns) setNotice(null);
+    if (!failed && current.version < current.max_turns) setNotice(null);
     if (attempt.id) history.changeMessage(attempt.id, { stopped: false });
   }
 
