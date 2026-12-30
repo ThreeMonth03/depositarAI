@@ -24,7 +24,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
-from depositarai.api.conversation.turn.prompts import SECOND_TRY
+from depositarai.api.conversation.turn import ask
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.conditions.query import is_area_preference
@@ -214,10 +214,11 @@ def _identity(service: str, trials: list[Trial], hints: bool):
             replay(model, trial.turn, production=True, hints=hints)
         except _AskedError as asked:
             requests.append(asked.args[0].decode())
-    # A second try sends the same request with one of these notes.
+    # A retry can add both a note and an instruction about open limits.
+    notes = (ask.SECOND_TRY, ask.ENDS_LIMIT)
     expected = [_trial_input(trial) for trial in trials]
     return canonical_json_sha256(
-        [service, ANSWER_MODEL_DIGEST, requests, SECOND_TRY, expected]
+        [service, ANSWER_MODEL_DIGEST, requests, notes, expected]
     )
 
 

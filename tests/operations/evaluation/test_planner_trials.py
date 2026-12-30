@@ -175,6 +175,7 @@ def test_all_groups_and_resume(tmp_path, capsys, monkeypatch):
     for sent, key in (
         (OPTIONS, "seed"),
         (ask.SECOND_TRY, "no_topic"),
+        (vars(ask), "ENDS_LIMIT"),
         (ask.FIELD_MEANINGS, "time"),
         (vars(ask), "PROMPT"),
     ):
