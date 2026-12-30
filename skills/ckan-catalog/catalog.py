@@ -21,6 +21,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+from uuid import UUID
 
 DB = Path("catalog.sqlite")
 ETAG = DB.with_suffix(".etag")
@@ -338,12 +339,22 @@ def check_handle(value, snapshot, message):
         raise ValueError(CHANGED)
 
 
+def written_id(value):
+    """Write a UUID as a citation does. CKAN can also use capitals."""
+    try:
+        return str(UUID(value))
+    except ValueError:
+        return value
+
+
 def inspect_dataset(ref, read=read_catalog, *, allow_id=False):
     site, snapshot, items = read()
     if not allow_id:
         check_handle(ref, snapshot, REF)
     for item in items:
-        if item["ref"] == ref or (allow_id and item["id"] == ref):
+        if item["ref"] == ref or (
+            allow_id and written_id(item["id"]) == written_id(ref)
+        ):
             item = dict(item, built=site.get("built"))
             item["unknown"] = [
                 k

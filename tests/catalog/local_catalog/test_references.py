@@ -41,6 +41,15 @@ def test_public_id_survives_a_new_copy(catalog, tmp_path):
         catalog["inspect_dataset"](first["id"])
 
 
+def test_show_finds_the_id_of_a_citation_in_any_letters(catalog, tmp_path):
+    key = "A123ABCD-1234-4000-8000-000000000001"
+    write(tmp_path, package(1), package(2, id=key))
+    for asked in (key, key.lower()):
+        assert catalog["inspect_dataset"](asked, allow_id=True)["id"] == key
+    with pytest.raises(ValueError, match="dataset ID"):
+        catalog["inspect_dataset"]("ID-0001", allow_id=True)
+
+
 def test_pages_and_replacement(catalog, tmp_path):
     search = catalog["search_datasets"]
     first = search()
