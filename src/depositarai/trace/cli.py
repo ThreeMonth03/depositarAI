@@ -161,10 +161,9 @@ def _execute(args: argparse.Namespace):
             "sessions": store.inspect(args.shared_search_id),
         }
     if args.command == "delete":
-        return {
-            "status": "deleted",
-            "removed": store.delete(args.shared_search_id),
-        }
+        removed = store.delete(args.shared_search_id)
+        status = "deleted" if removed else "not_found"
+        return {"status": status, "removed": removed}
     if args.command == "prune":
         return {"status": "pruned", "removed": store.prune()}
     if args.command == "export":
@@ -199,4 +198,6 @@ def main(argv: Sequence[str] | None = None):
         print(result)
         return 0
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
-    return int(result.get("quality") == "failed")
+    return int(
+        result["status"] == "not_found" or result.get("quality") == "failed"
+    )

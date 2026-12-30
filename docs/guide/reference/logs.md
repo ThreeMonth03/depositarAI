@@ -328,7 +328,7 @@ not whether the result was good.
 | --- | --- |
 | `export --shared-search-id ID --output DIRECTORY` | Copies one record into a new folder. Give its absolute path, in a folder that only you can read, outside `trace_root` and outside every Git checkout. |
 | `quality` | Compares a record with [what you expect](quality.md#check-replies) |
-| `delete --shared-search-id ID` | Deletes one record |
+| `delete --shared-search-id ID` | Deletes one record, also if its time is over. If there is none with this ID, it prints `not_found` and ends with 1. |
 | `prune` | Deletes all records whose time is over. The website server and a timer on the host do this by themselves. |
 
 A record is `complete` only after the website server that wrote it has stopped. Don't
