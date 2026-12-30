@@ -149,10 +149,26 @@ test("maps success, product failure and harness failure to exit codes", () => {
 
 test("fails if the website doesn't know how long its logs stay", async (t) => {
   const page = { evaluate: (send) => send() };
+  const policy = {
+    available: false,
+    retention_days: 7,
+    consent_version: "search-trace-v4",
+  };
+  const records = { raw_questions: false, addresses: false };
+  const monitoring = {
+    questions_days: 365,
+    access_days: 180,
+    metrics_days: 395,
+    countries: false,
+  };
   for (const [reply, message] of [
-    [{ records: { monitoring: { access_days: 180 } } }, null],
-    [{ records: { monitoring: null } }, null],
-    [{ records: {} }, "monitoring_unknown"],
+    [{ ...policy, records: { ...records, monitoring } }, null],
+    [{ ...policy, records: { ...records, monitoring: null } }, null],
+    [
+      { ...policy, records: { ...records, monitoring: { access_days: 180 } } },
+      "visitor_records_missing",
+    ],
+    [{ ...policy, records }, "monitoring_unknown"],
     [{}, "visitor_records_missing"],
     [null, "visitor_records_missing"],
   ]) {

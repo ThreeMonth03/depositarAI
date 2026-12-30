@@ -175,14 +175,17 @@ async function openSummarySource(page) {
 
 /** The page "Data and privacy" can't say how long logs stay in this case. */
 async function checkRecords(page) {
-  const records = await page.evaluate(async () => {
+  const policy = await page.evaluate(async () => {
     const reply = await fetch("/trace-policy.json", {
       signal: AbortSignal.timeout(5_000),
     }).catch(() => null);
-    return reply?.ok ? (await reply.json().catch(() => null))?.records : null;
+    return reply?.ok ? reply.json().catch(() => null) : null;
   });
-  if (!records) throw new ProductFailure("visitor_records_missing");
-  if (records.monitoring === undefined)
+  const { isPublicTracePolicy } =
+    await import("../../web/src/generated/public-validators.mjs");
+  if (!isPublicTracePolicy(policy) || !policy.records)
+    throw new ProductFailure("visitor_records_missing");
+  if (policy.records.monitoring === undefined)
     throw new ProductFailure("monitoring_unknown");
 }
 
