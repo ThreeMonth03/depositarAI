@@ -346,6 +346,9 @@ def test_score_limit_across_both_candidate_runs(tmp_path, capsys):
     assert capsys.readouterr().out.endswith("Continue the release.\n")
     paths = files(tmp_path, [[base, base, close, far]])
     assert model_swap.main(list(map(str, paths))) == 1
+    paths = files(tmp_path, [[base, close, base, base]])
+    assert model_swap.compare(paths)[0]["mark"] == "old_differs"
+    assert model_swap.main(list(map(str, paths))) == 1
 
 
 @pytest.mark.parametrize(

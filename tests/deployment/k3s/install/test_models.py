@@ -8,7 +8,7 @@ import subprocess
 import unittest
 from hashlib import sha256
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 import yaml
@@ -124,6 +124,17 @@ def test_the_preview_names_each_card_and_who_shares_it(monkeypatch):
         models.Place("scope", "nvidia", "", 1),
     ]
     assert len(preview._models([])) == 1
+    assert "a card that Kubernetes chooses" in preview._models([])[0]
+    places[0] = models.Place("answer", "nvidia", "", 2)
+    assert "2 cards that Kubernetes chooses" in preview._models([])[0]
+
+
+def test_a_missing_file_or_card_stops_install_before_a_change(machine, file):
+    with patch.object(models, "missing_files", return_value="No file."):
+        assert "No file." in refused(file, machine)
+    problem = ValueError("No card.")
+    with patch.object(models, "check_cards", side_effect=problem):
+        assert "No card." in refused(file, machine)
 
 
 def test_the_preview_warns_when_numbers_and_uuids_may_overlap(monkeypatch):

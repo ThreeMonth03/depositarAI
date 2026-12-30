@@ -16,6 +16,11 @@ from .stand_in_commands import (
 
 
 class SlotTests(ReleaseFixture):
+    def test_the_first_catalog_has_no_separate_routed_api(self):
+        for slot in (None, "first", "seed"):
+            release = commands.ReleaseCommands("site", "site", slot)
+            self.assertIsNone(release.routed)
+
     def test_promotion_syncs_incumbent_values_before_upgrade(self):
         fake, out = self.successful_release("helm-first", promoted=True)
         [listing] = [a for a, _ in fake.calls if a[0] == "list"]

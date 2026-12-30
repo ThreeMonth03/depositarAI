@@ -70,6 +70,11 @@ class ReleaseTests(ReleaseFixture):
         }
         spec = candidate_spec(deepcopy(row["spec"]), "", following)
         self.assertEqual("12", settings({"spec": spec})["LIMIT"])
+        volumes = spec["template"]["spec"]["volumes"]
+        binding = next(v for v in volumes if v["name"] == "query-binding")
+        self.assertEqual(
+            binding["configMap"]["name"], refresh_record.api_name(FORMER_SLOT)
+        )
 
     def test_the_way_back_after_a_half_finished_release_isn_t_ok(self):
         def change(fake):
