@@ -66,11 +66,12 @@ def _subject(
     named += loose
     kept = [slots[key].text for key in named]
     kept.extend(item.feature for item in anchors)
-    dropped = [mention for key, mention in slots.items() if key not in named]
-    subject = without_conditions(topic, dropped, kept, current)
-    for mention in dropped:
-        if mention.anchor and mention.anchor.parent:
-            subject = without_name(subject, mention.anchor.parent)
+    subject = without_conditions(
+        topic,
+        [mention for key, mention in slots.items() if key not in named],
+        kept,
+        current,
+    )
     return without_nearby(subject, anchors) if anchors else subject
 
 

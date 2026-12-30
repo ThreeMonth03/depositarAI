@@ -283,7 +283,7 @@ def _english_publisher(
         None,
     )
     stop = item.span[1] if item else limit
-    if link := _another(text, stop, conditions):
+    if link := _another(text, stop, conditions, names):
         end = _list_end(text, link, limit, conditions)
         return Found((start, end), "other")
     if (
@@ -298,10 +298,16 @@ def _english_publisher(
     return Found((start, limit), "other")
 
 
-def _another(text: str, stop: int, conditions: Sequence[Found]):
-    """Find what joins a second publisher. "And CSV only" names none."""
+def _another(
+    text: str, stop: int, conditions: Sequence[Found], names: Sequence[Found]
+):
+    """Find what joins a second publisher. "And CSV only" names none.
+
+    With a second publisher in the message, any "and" can join one.
+    """
     link = _ALTERNATIVE.match(text, stop)
-    if not link or not re.search(r"\band\b", link[0], re.I):
+    several = sum(len(item.values) for item in names) > 1
+    if not link or several or not re.search(r"\band\b", link[0], re.I):
         return link
     only_format = any(
         item.field in {"formats", "extensions"}

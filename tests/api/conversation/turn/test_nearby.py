@@ -267,6 +267,36 @@ def test_a_village_can_begin_with_the_name_of_a_county(village, area, copied):
 
 
 @pytest.mark.parametrize(
+    "query",
+    [
+        "stations near coordinates 25.05, 121.5 and 24.15, 120.67",
+        "stations near coordinates 24.15, 120.67 and 25.05, 121.5.",
+        "座標 25.05, 121.5 和 24.15, 120.67 附近的測站",
+    ],
+)
+def test_a_neighbourhood_of_two_points_is_only_search_text(query):
+    result = commit_reply(
+        query,
+        SearchState(),
+        kind="new_search",
+        topic="測站",
+        roles={"1": "near"},
+    )
+    assert result.state.place is None
+    assert "25.05, 121.5" in result.notices[0]
+    assert "24.15, 120.67" in result.notices[0]
+
+
+@pytest.mark.parametrize(
+    "query", ["新竹和新竹圍仔的水質", "新竹圍仔與新竹圍仔腳的水質"]
+)
+def test_a_second_hsinchu_keeps_the_question_which_one(query):
+    result = first_search(query, "水質", copied=False)
+    assert result.state.place is None
+    assert [*result.state.place_choices] == ["新竹"]
+
+
+@pytest.mark.parametrize(
     ("query", "names"),
     [
         ("北部和中部的水質", ["北部", "中部"]),

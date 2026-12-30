@@ -440,6 +440,27 @@ def test_only_a_format_is_no_second_publisher(joined):
     assert item.field == "other"
 
 
+@pytest.mark.parametrize(
+    ("publishers", "rest"),
+    [
+        ("Bay Lab and CSV only, not by East Lab", [("East Lab",)]),
+        ("Bay Lab and East Lab and CSV only", []),
+        ("Bay Lab or East Lab and CSV only", []),
+    ],
+)
+def test_a_list_with_a_format_stays_one_phrase_with_two_publishers(
+    publishers, rest
+):
+    found = read_mentions(
+        f"rain published by {publishers}",
+        publisher_labels=["Bay Lab", "East Lab"],
+    )
+    assert [(item.field, item.values) for item in found] == [
+        ("other", ()),
+        *(("publisher", values) for values in rest),
+    ]
+
+
 def test_publisher_label_can_include_a_comma_and_a_place():
     name = "Department of Health, Taipei City Government"
     query = f"datasets published by {name}"

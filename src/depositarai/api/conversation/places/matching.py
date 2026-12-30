@@ -63,6 +63,7 @@ _REREAD_REGIONS = 12
 _FEATURE_NAME = re.compile(
     r"[\u3400-\u9fff]{2,}(?:[溪河川湖潭島嶼灣山港站]|水庫|公園)"
 )
+NOT_NEAR = re.compile(r"\bnot\s+(?:near|around)\s+", re.I)
 _IN = re.compile(r"\s+in\s+", re.I)
 _YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
 _FILE_FORMATS = frozenset((*FORMATS, *EXTENSION_FORMATS.values()))
@@ -172,14 +173,24 @@ def _coordinates(text: str):
     return spatial.coordinate_area(lon, lat, _radius(text))
 
 
+def two_points(text: str):
+    """Whether a text names two points. The site can search near only one."""
+    first = _COORDINATES.search(text)
+    return bool(first and _COORDINATES.search(text, first.end()))
+
+
 def _near_point(pair: re.Match[str]):
-    """Whether "near" leads to one point. "24, 121" can be a list."""
+    """Whether "near" leads to one point. "24, 121" can be a list.
+
+    "Not near" is no search around a point.
+    """
     text = pair.string
     return (
         _NEAR_PREFIX.search(text[: pair.start()] + " ")
         and "." in pair[1]
         and "." in pair[2]
-        and not _COORDINATES.search(text, pair.end())
+        and not two_points(text)
+        and not NOT_NEAR.search(text)
     )
 
 
@@ -509,20 +520,29 @@ def _qualified(text: str):
         if len(county) != 5:
             continue
         if match["english"] and (child := _english_child(text, match.start())):
-            yield child, _in_county(match[0], county, child, _codes(child))
+            known = _codes(text, child)
+            yield child, _in_county(match[0], county, child, known)
         for hit in hits:
             if item := _beside(match, county, hit):
                 yield item
 
 
-def _codes(name: str):
-    """Give the towns of a feature only if the table has the whole name."""
+def _codes(text: str, name: str):
+    """Give the towns of a feature only if the table has the whole name.
+
+    "Not near" is no search around the feature.
+    """
     found, codes = _table_name(name)
-    return codes if found == name else ()
+    return () if found != name or NOT_NEAR.search(text) else codes
 
 
 def _longer_villages(text: str, county: re.Match[str], hits: Iterable[_Hit]):
-    """新竹圍仔 is a village in Chiayi City, not a part of 新竹."""
+    """新竹圍仔 is a village in Chiayi City, not a part of 新竹.
+
+    With a second 新竹 in the text, the site still asks which one is meant.
+    """
+    if text.count(county[0]) > 1:
+        return
     for start, end, kind, codes in hits:
         longer = start == county.start() and end > county.end()
         if longer and kind == "settlement":

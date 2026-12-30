@@ -146,7 +146,7 @@ _PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)
 # The words that exclude a place leave the topic with it.
 _EXCEPT = re.compile(
     r"(?:除了|排除|不是|不要|不含|\b(?:except(?:\s+for)?|excluding|outside"
-    r"(?:\s+of)?|other\s+than|not(?:\s+in)?))\s*$",
+    r"(?:\s+of)?|other\s+than|not\s+in))\s*$",
     re.I,
 )
 _OUTSIDE = re.compile(r"^\s*[以之]外(?:的)?")
@@ -188,6 +188,9 @@ def without_conditions(
             at += shift
         for match in copied_in(mention, topic, named, subject, at=at):
             before, after = _around(topic, match, mention.field)
+            if mention.cue == "exclude":
+                # "Near" has left already in "not near Taipei".
+                before = re.sub(r"\bnot\s*$", "", before, flags=re.I)
             topic = f"{before} {after}"
     # A repeated condition has the same copies, so one of each is enough.
     others = {
@@ -212,7 +215,9 @@ _LEFT_OVER = re.compile(
 
 def trimmed(topic: str):
     """Drop the connecting words that removed conditions leave behind."""
-    return _LEFT_OVER.sub("", " ".join(topic.split()))
+    topic = _LEFT_OVER.sub("", " ".join(topic.split()))
+    # A full stop or empty brackets alone are no topic.
+    return topic if re.search(r"\w", topic) else ""
 
 
 def copy_key(mention: Mention):
@@ -324,9 +329,8 @@ def _around(topic: str, match: re.Match[str], field: str):
         after = _ONLY.sub("", after.removeprefix("的"))
     elif field == "place":
         located = cues.without_distance(before + match[0])
-        before = located.removesuffix(match[0])
+        before = _EXCEPT.sub("", located.removesuffix(match[0]))
         before = re.sub(r"\b(?:near|around)\s*$", "", before, flags=re.I)
-        before = _EXCEPT.sub("", before)
         after = _behind(after, field)
     else:
         if field == "formats":

@@ -6,7 +6,10 @@ from functools import partial
 from itertools import pairwise
 
 from depositarai.api.conversation.format_wording import _OR
-from depositarai.api.conversation.places.matching import supported_anchor
+from depositarai.api.conversation.places.matching import (
+    supported_anchor,
+    two_points,
+)
 from depositarai.api.conversation.wire.catalog_edits import Group
 from depositarai.api.conversation.wire.types import (
     PLACE_FIELDS,
@@ -310,7 +313,11 @@ def _area_key(mention: Mention, role: str):
         role = "near" if anchor.feature == anchor.name else "include"
     if kind == "county" and role == "near":
         kind = "near"
-    elif role == "near" and kind not in {"near", "radius"}:
+    elif (
+        role == "near"
+        and kind != "radius"
+        and (kind != "near" or two_points(mention.text))
+    ):
         raise ValueError("only a town or county has neighbours")
     elif kind == "county" and mention.cue not in {
         "only",
