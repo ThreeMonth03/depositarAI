@@ -360,3 +360,46 @@ for (const name of ["+ New search", "Start a new search"])
     await expect(switcher(page)).toHaveCount(0);
     await expect(keepQuestion(page)).toHaveCount(0);
   });
+
+for (const [next, agent] of [
+  ["agent", undefined],
+  ["example", undefined],
+  ["switch", "units"],
+] as const)
+  test(`changing the recipient cancels a question awaiting access (${next})`, async ({
+    page,
+  }) => {
+    const words = "Typhoon tracks";
+    const posts = await open(page, anonymousAccess);
+    await page.route("**/api/access", (route) => route.abort(), { times: 1 });
+    await box(page).fill(words);
+    await page.evaluate(
+      (saved) => {
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: true }),
+        );
+        // The draft that the page saved before a check of the browser.
+        if (saved)
+          sessionStorage.setItem("depositar.verification.query", saved);
+      },
+      agent && JSON.stringify({ draft: words, agent }),
+    );
+    await expect(page.locator(".access-unavailable")).toBeVisible();
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/api/access", async (route) => {
+      await gate.promise;
+      await route.fallback();
+    });
+    if (!agent) await units(page).click();
+    await box(page).press("Enter");
+    await expect(page.locator(".access-status")).toContainText("We’ll send");
+    const example = page.getByRole("button", { name: `${words}: use this` });
+    await { agent: units(page), example, switch: switcher(page) }[next].click();
+    await expect(page.locator(".access-status")).toHaveText("Checking access…");
+    gate.resolve();
+    await composerReady(page);
+    await expect(box(page)).toHaveValue(words);
+    await box(page).press("Enter");
+    await expect(page.locator(".assistant")).toHaveCount(1);
+    expect(posts).toEqual([{ query: words, agent }]);
+  });

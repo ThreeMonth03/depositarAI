@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import type { useConversation } from "./conversation";
+import type { SearchMessage } from "./messages";
 import {
   type Handle,
   readReload,
@@ -20,7 +21,8 @@ export function useReloadStorage(
   const pending = useRef(reload);
   const { runningRequest } = work;
   const { opened, versions, messages } = history.conversation;
-  const overview = messages.at(-1)?.overview;
+  const { overview, searchVersion }: Partial<SearchMessage> =
+    messages.at(-1) ?? {};
   const canSaveHistory =
     versions.length > 0 && !mustReset && !history.trace.isBlocked;
 
@@ -49,12 +51,15 @@ export function useReloadStorage(
   function saveLookup(saved: Handle) {
     if (opened?.session.token === saved.token)
       saved.expiresAt = opened.expiresAt;
-    if (overview?.state === "offered") saved.summary = "offered";
-    if (runningRequest || overview?.state !== "loading") {
+    // Until its answer comes, a repeat leaves the old list last.
+    const isAnswer = searchVersion === Number(saved.lookup?.version) + 1;
+    const latest = isAnswer ? overview : undefined;
+    if (latest?.state === "offered") saved.summary = "offered";
+    if (latest?.state !== "loading") {
       rememberForReload(saved);
       return;
     }
-    const summary = overview.manual ? "manual" : "auto";
+    const summary = latest.manual ? "manual" : "auto";
     rememberForReload({ ...saved, summary });
   }
 

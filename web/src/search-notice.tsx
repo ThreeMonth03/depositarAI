@@ -39,9 +39,9 @@ function BusyCatalogLink({ search }: { search: SearchSession }) {
   );
 }
 
-function noticeText({ notice, checkingReply }: SearchSession) {
+function noticeText({ notice, checkingReply, isOffline }: SearchSession) {
   const m = getMessages();
-  if (checkingReply) return m.reconnectHint;
+  if (checkingReply) return isOffline ? m.progressReconnect : m.reconnectHint;
   return notice ? localize(notice.message, m) : "";
 }
 

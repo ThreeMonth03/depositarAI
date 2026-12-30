@@ -5,7 +5,7 @@ import type { Card } from "../src/api/endpoints";
 import { ApiError } from "../src/api/errors";
 import { newAttempt, retryFor } from "../src/search/attempt";
 import { repeatResult, selectTurns } from "../src/search/turn-views";
-import { pauseClock, privateAccess } from "./access-fixture";
+import { activeAlert, pauseClock, privateAccess } from "./access-fixture";
 import {
   ask,
   composerReady,
@@ -14,8 +14,15 @@ import {
   submitWithEnter,
   summaryNews,
 } from "./ask";
-import { fixture, reply, results, sampleCards } from "./english-fixture";
-import { serveAccess } from "./fixture-replies";
+import {
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  turnBody,
+} from "./english-fixture";
+import { sendTurn, serveAccess } from "./fixture-replies";
+import { status } from "./trace-fixture";
 
 test("a retry keeps the limit chosen before the map changed", () => {
   const edit = {
@@ -590,3 +597,66 @@ test("a title carries its language only if the card and its letters agree", asyn
     else await expect(text).not.toHaveAttribute("lang");
   }
 });
+
+for (const action of ["running", "stopped", "missed"])
+  test(`a ${action} repeat keeps its own summary mode on reload`, async ({
+    page,
+  }) => {
+    const first = results({ cards: sampleCards(10), relevant_count: 10 });
+    const next = results({ cards: sampleCards(20), relevant_count: 20 });
+    const held = Promise.withResolvers<void>();
+    let hasArrived = false;
+    await fixture(page, async (route) => {
+      if (route.request().postDataJSON().version === 0)
+        return reply(route, first, {}, { "X-Search-Summary": "manual" });
+      await held.promise;
+      return route.abort();
+    });
+    await page.route("**/api/session", (route) => {
+      const request = route.request();
+      if (request.method() === "POST")
+        return route.fulfill({
+          json: {
+            token: "session",
+            version: 0,
+            expires_in: 1800,
+            max_turns: 20,
+          },
+        });
+      if (request.headers()["x-search-turn"])
+        return hasArrived
+          ? sendTurn(route, turnBody(1, next))
+          : route.fulfill({
+              status: 204,
+              headers: { "X-Search-Turn-Status": "not_admitted" },
+            });
+      return route.fulfill({
+        json: {
+          trace: status(),
+          resume: {
+            version: 2,
+            expires_in: 1700,
+            max_turns: 20,
+            searches: [{ version: 2, state: next.state }],
+          },
+        },
+      });
+    });
+    await page.goto("/?lang=en");
+    await ask(page, "Rivers");
+    await expect(page.locator(".overview-retry")).toBeVisible();
+    const sent = page.waitForRequest("**/api/turn");
+    await page.locator(".list-end").click();
+    await sent;
+    if (action !== "running")
+      await page.getByRole("button", { name: "Stop waiting" }).click();
+    if (action === "missed") {
+      await page.getByRole("button", { name: "Check for results" }).click();
+      await expect(activeAlert(page)).toContainText("didn’t get");
+    }
+    hasArrived = true;
+    await page.reload();
+    held.resolve();
+    await expect(page.locator(".result-card")).toHaveCount(20);
+    await expect(page.locator(".overview-cite")).toBeVisible();
+  });

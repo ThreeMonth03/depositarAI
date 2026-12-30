@@ -121,7 +121,8 @@ function CopyItems({
   overview,
 }: Pick<MenuProps, "cards" | "link" | "overview">) {
   const m = useMessages();
-  const [copied, setCopied] = useState<"link" | "summary">("link");
+  // The link on the clipboard keeps its question in another language.
+  const [copied, setCopied] = useState<SearchLink>();
   const { outcome, value, copy } = useCopy();
   const summary =
     overview?.state === "ready" && summaryText(overview.sentences, cards);
@@ -131,26 +132,25 @@ function CopyItems({
     setCopied(what);
     void copy(text);
   }
-  const texts = {
-    link: {
-      done: link && m.linkCopied(link.text, link.leftOut),
-      byHand: m.copyLinkByHand,
-      missing: link?.leftOut,
-      rows: 1,
-    },
-    summary: {
-      done: m.summaryCopied,
-      byHand: m.copySummaryByHand,
-      missing: undefined,
-      rows: 5,
-    },
-  }[copied];
+  const texts = copied
+    ? {
+        done: m.linkCopied(copied.text, copied.leftOut),
+        byHand: m.copyLinkByHand,
+        missing: copied.leftOut,
+        rows: 1,
+      }
+    : {
+        done: m.summaryCopied,
+        byHand: m.copySummaryByHand,
+        missing: undefined,
+        rows: 5,
+      };
   return (
     <>
       <LinkItem
         link={link}
         copy={() => {
-          if (link) copyAs("link", linkToSearch(link.text));
+          if (link) copyAs(link, linkToSearch(link.text));
         }}
       />
       {summary && (
@@ -158,7 +158,7 @@ function CopyItems({
           type="button"
           className="menu-item"
           onClick={() => {
-            copyAs("summary", summary);
+            copyAs(undefined, summary);
           }}
         >
           {m.copySummary}

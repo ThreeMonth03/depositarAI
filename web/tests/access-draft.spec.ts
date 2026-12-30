@@ -241,3 +241,32 @@ test("the last answer keeps the next draft for a new search", async ({
   await expect(box).toHaveValue("What about lake levels?");
   expect(turns).toHaveLength(1);
 });
+
+test("typing on return keeps the saved draft behind the switch", async ({
+  page,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  await page.addInitScript((key) => {
+    sessionStorage.setItem(key, JSON.stringify({ draft: "Rivers" }));
+  }, savedKey);
+  await page.route("**/api/access", async (route) => {
+    await gate.promise;
+    await sendAccess(route, anonymousAccess);
+  });
+  await page.goto("/?lang=en");
+  const box = advance(page);
+  await box.fill("Lakes");
+  gate.resolve();
+  await composerReady(page);
+  const previous = page.locator(".switch-question");
+  // Neither was sent, so each is a draft.
+  for (const [typed, behind] of [
+    ["Lakes", "Rivers"],
+    ["Rivers", "Lakes"],
+    ["Lakes", "Rivers"],
+  ]) {
+    await expect(box).toHaveValue(typed);
+    await expect(previous).toHaveText(`Edit draft${behind}`);
+    await previous.click();
+  }
+});

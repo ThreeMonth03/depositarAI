@@ -109,10 +109,10 @@ function savedQuestion(value?: Partial<Alternate>): Question | undefined {
   return { text: value.text, agent: value.agent };
 }
 
-/** Without its original, a previous question counts as unsent text. */
+/** Without its original, a previous question counts as a draft. */
 function savedAlternate(value?: Partial<Alternate>): Alternate | undefined {
   const question = savedQuestion(value);
-  return question && { ...question, isDraft: value?.isDraft === true };
+  return question && { ...question, isDraft: true };
 }
 
 export function takeVerificationText(): PendingQuery | PendingDraft | null {

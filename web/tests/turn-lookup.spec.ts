@@ -16,7 +16,7 @@ import {
 import { composerReady, submit } from "./ask";
 import { results } from "./english-fixture";
 import { serveAccess } from "./fixture-replies";
-import { reconnect } from "./late-reply";
+import { observeRequests, reconnect } from "./late-reply";
 
 const submission = {
   query: "water",
@@ -157,6 +157,38 @@ for (const [name, lookups, methods, outcome] of [
       ).catch((error: unknown) => error);
       expect(result).toMatchObject(outcome);
       expect(sent).toEqual(methods);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+for (const moment of ["during", "at the end of"])
+  test(`a retry that was given up ${moment} its lookup sends nothing`, async () => {
+    const original = globalThis.fetch;
+    const sent: string[] = [];
+    const saved: string[][] = [];
+    const earlier = ["a".repeat(32)];
+    let isCurrent = true;
+    globalThis.fetch = async (_, init) => {
+      sent.push(init!.method!);
+      if (moment === "during") isCurrent = false;
+      return wasMissing.clone();
+    };
+    try {
+      await sendTurn(
+        { ...submission, attempt: "b".repeat(32), earlier },
+        "session",
+        () => isCurrent,
+        (wait) => {
+          if (!wait) isCurrent = false;
+        },
+        undefined,
+        undefined,
+        false,
+        ({ ids }) => saved.push(ids),
+      );
+      expect(sent).toEqual(["GET"]);
+      expect(saved).toEqual([earlier]);
     } finally {
       globalThis.fetch = original;
     }
@@ -335,6 +367,45 @@ test("a visitor can stop a retry and still get the first answer", async ({
   expect(posts).toBe(1);
   expect(lookups).toEqual(Array.from({ length: 4 }, () => lookups[0]));
 });
+
+for (const [failure, words] of [
+  ["connection", "連線中斷，正在重新連線"],
+  ["website", "正在確認這次搜尋，請稍候"],
+])
+  test(`a check for the results says what it waits for (${failure})`, async ({
+    page,
+  }) => {
+    const posted = Promise.withResolvers<void>();
+    let isAway = true;
+    await pauseClock(page);
+    await serveAccess(page, anonymousAccess);
+    await page.route("**/api/turn", async (route) => {
+      expect((await route.fetch()).status()).toBe(200);
+      posted.resolve();
+    });
+    const lookups = await observeRequests(page, "GET", "/api/session");
+    await page.route("**/api/session", (route) => {
+      if (!isAway || !route.request().headers()["x-search-turn"])
+        return route.continue();
+      if (failure === "connection") return route.abort("internetdisconnected");
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "session_store_unavailable" } },
+      });
+    });
+    await page.goto("/");
+    await submit(page, "氣候資料");
+    await posted.promise;
+    await page.getByRole("button", { name: "停止等待" }).click();
+    await page.getByRole("textbox").press("Enter");
+    await lookups.advance([1250]);
+    await lookups.finished(2);
+    await expect(activeAlert(page)).toContainText(words);
+    isAway = false;
+    await page.clock.runFor(3000);
+    await expect(page.locator(".results")).toHaveCount(1);
+    await expect(activeAlert(page)).toHaveCount(0);
+  });
 
 /** Another tab asks the same as the question after `version`. */
 async function askInOtherTab(page: Page, request: Request, version: number) {

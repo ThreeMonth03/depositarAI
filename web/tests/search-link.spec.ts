@@ -538,3 +538,26 @@ test("a shared question opened during a turn stays editable after its reply", as
   await expect(input).toBeFocused();
   expect(queries).toEqual(["Rivers"]);
 });
+
+test("the copy notice keeps the question as English loads", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const english = Promise.withResolvers<void>();
+  await page.route(/\/locale-en[.-]/, async (route) => {
+    await english.promise;
+    await route.continue();
+  });
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "河川水質");
+  await page.locator(".locale-toggle").click();
+  const { link } = await copyLink(page);
+  const question = new URLSearchParams(new URL(link).hash.slice(1)).get("q");
+  english.resolve();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.locator(".menu-outcome")).toHaveText(
+    texts.en.copied(question!),
+  );
+});

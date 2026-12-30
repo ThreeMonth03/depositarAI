@@ -232,8 +232,8 @@ function ReplyActions({
 }: Actions & { source: SearchMessage; previous: SearchMessage }) {
   const m = useMessages();
   const result = source.result;
-  if (!result) return null;
-  const override = previous.role === "user" && result.search_anyway;
+  if (!result || previous.role !== "user") return null;
+  const override = result.search_anyway;
   const offTopic =
     result.status === "rejected" && hasNoticeCode(result.message, "off_topic");
   return (

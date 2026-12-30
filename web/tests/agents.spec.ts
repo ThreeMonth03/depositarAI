@@ -7,6 +7,7 @@ import type { AgentAnswer, PublicSession } from "../src/generated/public-types";
 import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
 import { ask, askForError, composerReady } from "./ask";
 import { sendAccess } from "./fixture-replies";
+import { status } from "./trace-fixture";
 
 const attack = "<img src=x onerror=alert(1)>";
 const title = { zh: "單位換算", en: "Unit converter" };
@@ -352,4 +353,59 @@ test("the result of a tool is text and never HTML", async ({ page }) => {
   );
   await expect(page.getByText(attack)).toHaveCount(2);
   await expect(page.locator(".resource-contexts img")).toHaveCount(0);
+});
+
+test("a recovered agent answer has no action without its question", async ({
+  page,
+}) => {
+  const sent = await serve(page, { ...privateAccess, agents });
+  const state = { topic: "Rivers", time: null, formats: null };
+  await page.route("**/api/session", (route) => {
+    const request = route.request();
+    if (request.headers()["x-search-turn"])
+      return route.fulfill({
+        json: {
+          version: 2,
+          context_used: { reference_date: "2026-10-28", timezone: "UTC" },
+          result: {
+            status: "ok",
+            message: { text: languages.en.reply },
+            state,
+            timing_ms: { total: 10 },
+            search: null,
+            answer: { agent: "units", title, displays: [table] },
+          },
+          search_versions: [1],
+        },
+      });
+    return route.fulfill({
+      json: {
+        trace: status(),
+        resume: {
+          version: 2,
+          expires_in: 1200,
+          max_turns: 20,
+          searches: [{ version: 1, state }],
+        },
+      },
+    });
+  });
+  await page.goto("/?lang=en");
+  await page.addInitScript(() => {
+    const expires = Date.now() + 60_000;
+    const lookup = "a".repeat(32);
+    sessionStorage.setItem(
+      "depositar.search",
+      `${expires}:session:1:10:${lookup}`,
+    );
+  });
+  await page.reload();
+  await expect(page.locator(".message.assistant").last()).toContainText(
+    languages.en.reply,
+  );
+  await expect(page.getByText("Rivers", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: languages.en.searchInstead }),
+  ).toHaveCount(0);
+  expect(sent).toEqual([]);
 });
