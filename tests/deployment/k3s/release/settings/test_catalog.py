@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from depositarai.catalog import codec, embedding
+from depositarai.catalog import codec, embedding, policy
 from depositarai.operations.deployment.release import settings
 from scripts.ci.source.catalog_recipe_output import build_sample
 from tests.support.private_files import private_text
@@ -121,6 +121,16 @@ def release(site, folder, capsys, monkeypatch):
         return give
 
     yield start
+
+
+def test_a_release_refuses_the_catalog_of_a_newer_version(
+    release, folder, monkeypatch
+):
+    give = release(embedding, "MODEL_DIGEST", BASE)
+    monkeypatch.setattr(policy, "NEWEST_RECIPE", policy.NEWEST_RECIPE - 1)
+    with pytest.raises(ValueError, match="newer.*#restore-the-previous-c"):
+        give(BASE)
+    assert not (folder / "settings.json").exists()
 
 
 def test_a_release_takes_r07_only_with_an_index_of_r07(release, folder):

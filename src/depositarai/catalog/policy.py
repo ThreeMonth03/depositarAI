@@ -121,6 +121,18 @@ def bundle_recipe_version(source_identity: str) -> int | None:
     return None
 
 
+# Keep this at RECIPE_VERSION. The search API can't import the builder.
+NEWEST_RECIPE = 6
+
+
+def needs_newer_program(recipe_version: int | None) -> bool:
+    """Say whether a newer version of the program built this catalog.
+
+    This one could load it, but refuse some of what the index finds.
+    """
+    return (recipe_version or 0) > NEWEST_RECIPE
+
+
 def valid_bundle_builder(builder: Any) -> bool:
     return (
         isinstance(builder, Mapping)

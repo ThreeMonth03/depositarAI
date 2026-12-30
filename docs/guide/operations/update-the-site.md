@@ -196,6 +196,10 @@ running=    # the commit of the line with "deployed"
       python3 scripts/depositarai.py install "${work:?}/site/site.yaml"
     ```
 
+    If it says `The catalog needs a newer version of the program`, the site still searches the new
+    catalog. Switch back to the commit in `running`, restore the previous catalog as in step 3, and
+    then repeat this step.
+
 **It worked if** the last lines say `Site: reachable (web and web-nginx ready)`, and the search that
 was wrong gives good results.
 A visitor whose open search has a count may have to start again, because the old version can't read

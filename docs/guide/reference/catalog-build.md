@@ -9,7 +9,8 @@ Suppose you change how a period is read from a title. The search compares each r
 from the index with the rules of its own code, so an index that was built with the old
 rule no longer fits. Therefore:
 
-1. Raise `RECIPE_VERSION` in [identity.py].
+1. Raise `RECIPE_VERSION` in [identity.py], and `NEWEST_RECIPE` in `catalog/policy.py` to the same
+   number. An older version then refuses the new catalog.
 2. Print the new digest of the sample, look at what has changed in the output, and then
    replace `SAMPLE_SHA256`:
 
