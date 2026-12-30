@@ -39,7 +39,7 @@ from depositarai.transport.http import HTTPRequest
 from .catalog_report import checked_catalog
 from .cluster import Cluster
 from .file_problems import READ_ERRORS, active_catalog, failed, settings
-from .record import name
+from .record import api_name
 
 MAX_SECONDS = 120 * 60
 # In the gap between two questions, a visitor who waits gets the cards. Then
@@ -71,8 +71,6 @@ def ask(
     prompt: str,
     schema: Mapping[str, Any],
     texts: Mapping[str, Any],
-    *,
-    max_tokens: int,
 ):
     """Ask once without reasoning. A cut or damaged reply is an error."""
     time.sleep(GAP_SECONDS)
@@ -83,7 +81,7 @@ def ask(
         _load(client, MODEL)
     query = json.dumps(texts, ensure_ascii=False)
     reply = client.generate(
-        prompt, query, schema, think=False, max_tokens=max_tokens
+        prompt, query, schema, think=False, max_tokens=MAX_TOKENS
     )
     if reply["status"] == "ok":
         with suppress(ValueError):
@@ -110,7 +108,8 @@ def site_api(config: Mapping[str, Any]):
     with active_catalog(config) as (_, active, _):
         slot = active["slot"]
     cluster = Cluster(config, time.monotonic() + 60)
-    spec = cluster.get("deployment", name(slot))["spec"]["template"]["spec"]
+    row = cluster.get("deployment", api_name(slot))
+    spec = row["spec"]["template"]["spec"]
     return cluster, spec["containers"][0]
 
 
@@ -129,6 +128,23 @@ def connect(cluster: Cluster, api: Mapping[str, Any], *model: str):
         return f"the site's Ollama needs {model[0]}. See the handbook"
 
 
+def _saved_answers(folder: Path, fd: int):
+    """Read the saved answers, and delete the files that are in the way."""
+    from depositarai.conditions import found_facts
+
+    for rest in folder.glob(".record-*"):
+        rest.unlink()  # A kill during a save leaves such a file.
+    saved = found_facts.read_answers(folder)
+    file, limit = found_facts.ANSWERS_FILE, found_facts.MAX_ANSWERS_BYTES
+    try:
+        private_io.read_file(fd, file, mode=0o600, max_bytes=limit)
+    except FileNotFoundError:
+        pass
+    except ValueError:
+        os.unlink(file, dir_fd=fd)  # Nobody could replace such a file.
+    return saved
+
+
 def _night(config: Mapping[str, Any]):
     # Readers of the catalog need the names that the settings have just set.
     from depositarai.conditions import found_facts
@@ -143,7 +159,7 @@ def _night(config: Mapping[str, Any]):
         client = connect(cluster, api, *model)
         if isinstance(client, str):
             return f"Nothing to do: {client}."
-    asker = partial(ask, client, max_tokens=MAX_TOKENS)
+    asker = partial(ask, client)
     folder = Path(config["root"], "cache", found_facts.FOLDER)
     # A release holds the lock of the refresh, and `install` looks at this
     # one, too. So take it first, and then read the catalog.
@@ -153,15 +169,7 @@ def _night(config: Mapping[str, Any]):
         # Datasets with the same texts share a question.
         datasets = [(q.digest(), q) for q in asked if q]
         questions = dict(datasets)
-        for rest in folder.glob(".record-*"):
-            rest.unlink()  # A kill during a save leaves such a file.
-        saved = found_facts.read_answers(folder)
-        try:
-            private_io.read_file(fd, file, mode=0o600, max_bytes=limit)
-        except FileNotFoundError:
-            pass
-        except ValueError:
-            os.unlink(file, dir_fd=fd)  # Nobody could replace such a file.
+        saved = _saved_answers(folder, fd)
         # Forget the answers about records that have changed or are gone.
         answers = {key: saved[key] for key in questions if key in saved}
         save = partial(

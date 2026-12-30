@@ -16,15 +16,12 @@ STARTED = start_on(date(2026, 12, 15))
 PREFIX = "depositarai-k3s-"
 
 
-def _unit(name):
-    unit = ConfigParser()
-    unit.read(repository_root() / f"deploy/systemd/{PREFIX}{name}")
-    return unit
-
-
 def _limit(name):
     """Return how long the program and its last command can take."""
-    service = _unit(f"{name}.service.example")["Service"]
+    unit = ConfigParser()
+    file = f"deploy/systemd/{PREFIX}{name}.service.example"
+    unit.read(repository_root() / file)
+    service = unit["Service"]
     limits = [service[key] for key in service if key.startswith("timeout")]
     return timedelta(minutes=sum(int(x.removesuffix("min")) for x in limits))
 

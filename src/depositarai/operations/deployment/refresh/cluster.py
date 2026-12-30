@@ -23,7 +23,7 @@ from depositarai.operations.deployment.refresh.record import (
     NAMESPACE,
     SLOT,
     SWITCH,
-    name,
+    api_name,
 )
 from depositarai.operations.deployment.release.commands import kubectl_wait
 from depositarai.operations.deployment.release.verify import (
@@ -387,7 +387,7 @@ class Cluster:
 
     def verify_ready(self, value: object, release: Mapping[str, Any]):
         """Require the reranker, unless the settings turn it off."""
-        api = self.get("deployment", name(release["slot"]))
+        api = self.get("deployment", api_name(release["slot"]))
         [container] = api["spec"]["template"]["spec"]["containers"]
         off = {"name": "SEARCH_API_RERANK_ENABLED", "value": "0"}
         reranker = off not in container["env"]

@@ -221,7 +221,7 @@ class NightlyPromotionTests(RefreshFixture):
                 "observed_at": "2026-12-15T18:05:00Z",
             }
             slot = self.state()["pending"]["slot"]
-            spec = self.standbys[journal.name(slot)]["spec"]
+            spec = self.standbys[journal.api_name(slot)]["spec"]
             for volume in spec["template"]["spec"]["volumes"]:
                 if volume["name"] == "eligibility":
                     volume["configMap"]["name"] = "old-list"
@@ -259,7 +259,7 @@ class NightlyPromotionTests(RefreshFixture):
         active = state["active"]
         self.assertEqual(self.routed, active["slot"])
         self.assertEqual(active["bundle_id"], report["bundle_id"])
-        deployment = journal.name(self.routed)
+        deployment = journal.api_name(self.routed)
         pod = self.standbys[deployment]["spec"]["template"]["spec"]
         volumes = {item["name"]: item for item in pod["volumes"]}
         self.assertEqual(
@@ -333,5 +333,5 @@ class NightlyPromotionTests(RefreshFixture):
         self.assertIn((POD_IP, candidate, "/readyz"), self.probes)
         self.assertIn((SERVICE_IP, candidate, "/readyz"), self.probes)
         self.assert_rolled_back()
-        standby = self.standbys[journal.name(candidate)]
+        standby = self.standbys[journal.api_name(candidate)]
         self.assertEqual(0, standby["spec"]["replicas"])

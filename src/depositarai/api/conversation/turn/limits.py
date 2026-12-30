@@ -13,7 +13,7 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.catalog.choices import CHOICES, Choice
 
 from .mention_parts import Mention, conditions_of, numbered
-from .roles import keeps, offered_roles
+from .roles import offered_roles, says_to_keep
 from .topic_text import only_conditions, says_more
 
 LIMIT_ROLES = ("keep", "remove")
@@ -38,7 +38,7 @@ FIELD_MEANINGS = _FIELD_NAMES | {
 _FIELDS = {label: name for name, label in _FIELD_NAMES.items()}
 
 
-def in_force(state: SearchState):
+def subject_and_filters(state: SearchState):
     """Describe the subject and the limits of a search for the planner."""
     period = state.time and period_label(state.time.start, state.time.end)
     lunar = state.unapplied_time and state.unapplied_time.text
@@ -72,7 +72,7 @@ def asked_limits(
         item
         for item in conditions
         if not item.values
-        or all(keeps(search, item) for search in searches)
+        or all(says_to_keep(search, item) for search in searches)
         or "topic" not in offered_roles(item, searches)
     ]
     limits = _open_limits(settling, *searches)
@@ -86,7 +86,7 @@ def _open_limits(conditions: Sequence[Mention], *searches: SearchState):
         name
         for search in searches
         if search.has_search
-        for name in in_force(search)
+        for name in subject_and_filters(search)
     ]
     return [name for name in dict.fromkeys(limits) if name not in settled]
 
@@ -148,7 +148,7 @@ def own_limits(
     starts_over = raw["kind"] == "new_search"
     # 改成 PDF asks for a condition, and 其他不變 keeps some limit.
     wants_some = any(
-        keeps(state, item) or role not in {"remove", None}
+        says_to_keep(state, item) or role not in {"remove", None}
         for item, role in settling
     )
     if {*answers.values()} == {"remove"} and (

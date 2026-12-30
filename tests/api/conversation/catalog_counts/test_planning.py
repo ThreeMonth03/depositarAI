@@ -8,19 +8,19 @@ from unittest.mock import patch
 import yaml
 
 from depositarai.api.conversation.agents.load import DEFAULT
+from depositarai.api.conversation.catalog_counts import count_scope
 from depositarai.api.conversation.context import TURN_DEADLINE_S, TurnContext
 from depositarai.api.conversation.flow import MessagePiece, prepare
 from depositarai.api.conversation.message import Judged, MessageReading
 from depositarai.api.conversation.planning import (
     CountCatalog,
     PlannerDecision,
-    count_scope,
 )
-from depositarai.api.conversation.turn.ask import Reply
 from depositarai.api.conversation.turn.mention_parts import (
     MAX_MENTIONS,
     Mention,
 )
+from depositarai.api.conversation.turn.reply import Reply
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.shared.stages import capture_stages
 from depositarai.catalog.query import normalize_query

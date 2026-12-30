@@ -132,7 +132,7 @@ def routed_inputs(
     refresh_cluster.check(
         cluster.endpoints(record.API) == [cluster.target(active)]
     )
-    spec = cluster.get("deployment", record.name(slot))["spec"]
+    spec = cluster.get("deployment", record.api_name(slot))["spec"]
     name = withdrawal_list(spec)
     if command == CHECK and pending and other is not None:
         refresh_cluster.check(
@@ -161,7 +161,7 @@ def _check_other_slot(
     row = cluster.call(
         "get",
         "deployment",
-        record.name(slot),
+        record.api_name(slot),
         "--ignore-not-found",
         "-o",
         "json",

@@ -16,15 +16,14 @@ from pydantic import ValidationError
 from depositarai.api.conversation import planning
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.translation import MAX_TOPIC_CHARS
-from depositarai.api.conversation.turn.ask import (
-    Before,
+from depositarai.api.conversation.turn.ask import Before, planner_request
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import (
     Reading,
     Reply,
     fitted_roles,
-    planner_request,
     read_reply,
 )
-from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
@@ -234,7 +233,7 @@ async def run_case(
 def test_a_named_overflow_is_already_an_answer_to_the_planner():
     state = SearchState(topic="river")
     query = "also sediment"
-    first = planning._Try({})
+    first = planning._Attempt({})
     empty = Reply("refine")
     omitted = replace(empty, left_out="sediment")
     assert planning._doubt(empty, first, query, state, ())

@@ -194,7 +194,7 @@ class ExportTests(RefreshFixture):
         module = refresh_export
         file = module.offered(self.root)
         config = self.root / "config.json"
-        spec = self.standbys[record.name(self.routed)]["spec"]
+        spec = self.standbys[record.api_name(self.routed)]["spec"]
         mount = spec["template"]["spec"]["containers"][0]["volumeMounts"][0]
         for change in (
             {"readOnly": False},

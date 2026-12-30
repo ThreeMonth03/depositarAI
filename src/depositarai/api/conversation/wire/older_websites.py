@@ -121,9 +121,14 @@ def downgrade_turn(data: dict[str, Any], headers: Mapping[str, str]):
         _downgrade_oldest_turn(data, search)
 
 
-def _downgrade_places(data: dict[str, Any]):
+def _drop_state_field(data: dict[str, Any], field: str):
+    """Remove a field from the current state and each recorded change."""
     for state in (data["state"], *data.get("changes", {}).values()):
-        state.pop("place_choices", None)
+        state.pop(field, None)
+
+
+def _downgrade_places(data: dict[str, Any]):
+    _drop_state_field(data, "place_choices")
     place = (data.get("plan") or {}).get("place") or {}
     place.pop("place_choices", None)
     details = data.get("notice_details", {})
@@ -141,8 +146,7 @@ def _downgrade_oldest_turn(data: dict[str, Any], search: dict[str, Any]):
         data["private"] = data.pop("log_without_question")
     if data["reason"] == "earlier_search":
         data.update(reason="catalog_reference", plan=None)
-    for state in (data["state"], *data.get("changes", {}).values()):
-        state.pop("file_access", None)
+    _drop_state_field(data, "file_access")
     if plan := data.get("plan"):
         plan.pop("file_access", None)
     if search:

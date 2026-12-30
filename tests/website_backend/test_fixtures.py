@@ -4,8 +4,9 @@ import subprocess
 import sys
 import unittest
 
-from depositarai.api.conversation.turn.ask import planner_request, read_reply
+from depositarai.api.conversation.turn.ask import planner_request
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import read_reply
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.operations.shared.paths import repository_root
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream

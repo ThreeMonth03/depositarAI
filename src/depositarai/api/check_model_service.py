@@ -28,9 +28,9 @@ from depositarai.api.conversation.turn.ask import (
     Before,
     generate,
     planner_request,
-    read_reply,
 )
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import read_reply
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.json_schema import OUTSIDE_SCHEMA, OVER_LIMITS
 from depositarai.api.shared.model_service import WRONG_FORM, ModelService

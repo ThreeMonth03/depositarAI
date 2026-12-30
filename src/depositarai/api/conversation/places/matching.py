@@ -7,7 +7,6 @@ from typing import NamedTuple
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar_cache import _memoize_for_turn
-from depositarai.api.conversation.dates.calendar_eras import number
 from depositarai.api.conversation.dates.calendar_masking import (
     without_quoted_titles,
 )
@@ -30,28 +29,18 @@ from depositarai.conditions.query import FORMATS, is_area_preference
 
 from . import english_regions, features, romanizations
 from . import names as place_names
+from .coordinates import (
+    ADJACENT,
+    COORD_LEAD,
+    NEAR,
+    NEAR_PREFIX,
+    NOT_NEAR,
+    coordinates,
+    radius,
+)
 
 DIRECTION_CONDITION = "地區篩選"
 _DIRECTIONS = re.compile(cues.CHINESE_REGIONS)
-_ADJACENT = r"附近|[鄰邻]近|周[邊边]|周遭"
-_NEAR = rf"{_ADJACENT}|一[帶带]"
-_PAIR = r"([+-]?\d{1,3}(?:\.\d+)?)"
-_SEPARATE_AXES = re.compile(
-    rf"北[緯纬]\s*{_PAIR}[^0-9]{{0,8}}[東东][經经]\s*{_PAIR}|"
-    rf"[東东][經经]\s*{_PAIR}[^0-9]{{0,8}}北[緯纬]\s*{_PAIR}"
-)
-_COORDINATES = re.compile(
-    r"(?:(?:座[標标]|[經经][緯纬]度|coordinates?)\s*+|(?<!\s)\s++|)"
-    rf"(?:[([]\s*+)?{_PAIR}\s*+[,、]\s*+{_PAIR}(?!\.?\d)",
-    re.I,
-)
-_RADIUS = re.compile(
-    r"(?P<amount>(?:[+−-]\s*+|(?<!\s)\s++|)"
-    r"(?:(?<!\d)\d++(?:\.\d++)?|\.\d++"
-    rf"|(?<![{cues._DISTANCE_HAN}])[{cues._DISTANCE_HAN}]++))"
-    r"\s*+(?P<unit>公里|公尺|km\b|meters?\b|kilomet(?:er|re)s?\b)",
-    re.I,
-)
 _PREFIX = re.compile(
     r"^(?:我想|想|請|请|幫我|帮我|替我|希望|想要|要|有沒有|有没有|"
     r"找找|找|尋找|寻找|查查|查詢|查询|查|搜尋|搜索|"
@@ -63,7 +52,6 @@ _REREAD_REGIONS = 12
 _FEATURE_NAME = re.compile(
     r"[\u3400-\u9fff]{2,}(?:[溪河川湖潭島嶼灣山港站]|水庫|公園)"
 )
-NOT_NEAR = re.compile(r"\bnot\s+(?:near|around)\s+", re.I)
 _IN = re.compile(r"\s+in\s+", re.I)
 _YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
 _FILE_FORMATS = frozenset((*FORMATS, *EXTENSION_FORMATS.values()))
@@ -71,7 +59,7 @@ _AREA_PARENS = re.compile(r"[（(]([^）)]+)[）)]")
 _QUALIFIER = re.compile(r"^(?:[臺台][灣湾](?:地[區区])?\s*的?\s*)?$")
 _NEAR_BEFORE = re.compile(
     rf"(?<![^{_CLAUSE_SEPARATOR}])(?P<prefix>[^{_CLAUSE_SEPARATOR}]*)"
-    rf"(?:{_NEAR})"
+    rf"(?:{NEAR})"
 )
 _NEAREST = re.compile(r"(?P<recent>最近)\s*的?")
 _NEAREST_FEATURE = re.compile(
@@ -101,7 +89,6 @@ _RELATIVE_LOCATION = re.compile(
 _EXCLUSION = re.compile(
     r"排除|不含|不要|除了|以外|不在|\b(?:except|exclude)\b"
 )
-_COORD_LEAD = re.compile(r"座[標标]|[經经][緯纬]|北[緯纬]|coordinates?", re.I)
 _ADMIN_PREFIX = re.compile(r"[\u3400-\u9fff]{2,12}")
 _ADMIN_SUFFIX = re.compile(r"[市縣县鄉乡鎮镇區区](?![域間间段])")
 _PLACE_JOIN = re.compile(r"\s*(?:和|跟|與|与|及|或|、|\band\b|\bor\b)", re.I)
@@ -122,79 +109,6 @@ _AREA_LIST_JOIN = re.compile(
     rf"{_AREA_LIST_CONJUNCTION}|[和跟與与及或/&])\s*",
     re.I,
 )
-
-
-def _lon_lat(match: re.Match[str]):
-    a, b = (float(value) for value in match.groups())
-    if abs(a) <= 90 < abs(b):
-        return b, a
-    return a, b
-
-
-def _radius(text: str):
-    if not (match := _RADIUS.search(text)):
-        return None
-    raw, unit = match.group("amount", "unit")
-    raw = re.sub(r"\s+", "", raw).replace("−", "-")
-    try:
-        magnitude = raw.lstrip("+-")
-        amount = (
-            float(magnitude)
-            if magnitude[0].isascii()
-            else number(magnitude.replace("两", "兩"))
-        )
-    except ValueError:
-        return 0
-    sign = -1 if raw.startswith("-") else 1
-    return (
-        sign
-        * (amount or 0)
-        / (1000 if unit.lower() in {"公尺", "meter", "meters"} else 1)
-    )
-
-
-def _coordinates(text: str):
-    match = _SEPARATE_AXES.search(text)
-    if match:
-        values = match.groups()
-        lat, lon = (
-            (float(values[0]), float(values[1]))
-            if values[0]
-            else (float(values[3]), float(values[2]))
-        )
-    elif pair := _COORDINATES.search(text):
-        if not (
-            _COORD_LEAD.search(text)
-            or _RADIUS.search(text)
-            or re.search(_NEAR, text)
-            or _near_point(pair)
-        ):
-            return None
-        lon, lat = _lon_lat(pair)
-    else:
-        return None
-    return spatial.coordinate_area(lon, lat, _radius(text))
-
-
-def two_points(text: str):
-    """Whether a text names two points. The site can search near only one."""
-    first = _COORDINATES.search(text)
-    return bool(first and _COORDINATES.search(text, first.end()))
-
-
-def _near_point(pair: re.Match[str]):
-    """Whether "near" leads to one point. "24, 121" can be a list.
-
-    "Not near" is no search around a point.
-    """
-    text = pair.string
-    return (
-        _NEAR_PREFIX.search(text[: pair.start()] + " ")
-        and "." in pair[1]
-        and "." in pair[2]
-        and not two_points(text)
-        and not NOT_NEAR.search(text)
-    )
 
 
 def _qualified_region(lead: str, tail: str):
@@ -266,7 +180,7 @@ def _turn_place_names():
         rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|"
         rf"{cues.CHINESE_REGIONS})|"
         rf"(?P<english>{cues._ENGLISH_PLACE.pattern})|{cues._KNOWN_PLACE}|"
-        rf"{one_of(shared_place_names())}(?=的|{_NEAR})|"
+        rf"{one_of(shared_place_names())}(?=的|{NEAR})|"
         rf"{one_of(aliases)}(?=$|[\s、的]|附近|一[帶带]|周[邊边]|"
         rf"{place_names.HISTORICAL_SUFFIX})",
         re.I,
@@ -286,17 +200,19 @@ def _place_words(text: str):
     return "".join(masked)
 
 
-# Without an administrative suffix, a spelling can begin a person's name
-# or an institution. Keep a bare name, a locative or a measured subject.
-_NEAR_PREFIX = re.compile(r"\b(?:near|nearby|around)\s+$", re.I)
 _LOCATIVE = re.compile(place_names.LOCATIVE + "$")
 _TOPIC = re.compile(rf"\s+(?:{cues._COMPARISON_METRIC})", re.I)
 _CONTINUATION = re.compile(r"\s+[a-z]", re.I)
 
 
 def _name_end(text: str, match: re.Match[str]):
+    """Return the end of a name that only begins like a place, or None.
+
+    Without an administrative suffix, a spelling can begin a person's name
+    or an institution. Keep a bare name, a locative or a measured subject.
+    """
     start, end = match.span()
-    if _NEAR_PREFIX.search(text, 0, start) and (
+    if NEAR_PREFIX.search(text, 0, start) and (
         place_names.feature_suffix(text, match.span())
         or place_names.generic_institution(text, end)
     ):
@@ -349,7 +265,7 @@ def _measured_from_feature(text: str, place: re.Match[str]):
     if not feature or not place_names.names_feature(text, place.span()):
         return False
     spatial = cues._SPATIAL_WORDING.match(text[feature.end() :].lstrip())
-    return bool(spatial and spatial["spatial"] and _radius(spatial[0]))
+    return bool(spatial and spatial["spatial"] and radius(spatial[0]))
 
 
 def with_township(text: str):
@@ -384,7 +300,7 @@ def _town_context(text: str, start: int, end: int):
     """A bare stem can be an ordinary word. Look for a location or feature."""
     return bool(
         place_names._FEATURE_SUFFIX.match(text, end)
-        or re.match(_NEAR, text[end:])
+        or re.match(NEAR, text[end:])
         or (start and text[start - 1] in "在於從到")
         or (not start and end == len(text))
     )
@@ -456,7 +372,7 @@ def _nearest(text: str):
         distance_from = _DISTANCE_FROM.match(name)
         if not distance_from and not _NEAREST_FEATURE.match(masked, cue.end()):
             continue
-        if _coordinates(masked[: cue.start()] + "附近" + masked[cue.end() :]):
+        if coordinates(masked[: cue.start()] + "附近" + masked[cue.end() :]):
             yield cue, cue.start(), "附近"
             continue
         anchor = _DISTANCE_FROM.sub("", name)
@@ -788,7 +704,7 @@ def restricts_place(query: str, names: Iterable[str]):
 
 
 def _relative_area(text: str):
-    if _radius(text) is not None or cues.stated_foreign_places(text):
+    if radius(text) is not None or cues.stated_foreign_places(text):
         return None
     codes = _place_codes(text)
     for place in cues._ENGLISH_PLACE.finditer(text):
@@ -823,7 +739,7 @@ def read_area(words: str):
     anchor = anchors.get(word or "")
     if word and not anchor:
         anchor = _nearby(word, short_town="附近" in words)
-        if anchor and _radius(words) is None:
+        if anchor and radius(words) is None:
             anchors[word] = anchor
     area, omitted, choices = _resolve_literal_area(words, word, anchor)
     relative = word == "" or _RELATIVE_LOCATION.search(words)
@@ -834,9 +750,9 @@ def read_area(words: str):
 
 
 def _resolve_literal_area(text: str, word: str | None, anchor: Anchor | None):
-    if key := _coordinates(text):
+    if key := coordinates(text):
         return key, None, ()
-    if _COORD_LEAD.search(text):
+    if COORD_LEAD.search(text):
         return None, "附近或距離篩選", ()
     region = _broad_region(text)
     broad = f"region:{region}" if region in spatial.regions() else None
@@ -851,7 +767,7 @@ def _resolve_literal_area(text: str, word: str | None, anchor: Anchor | None):
 
 
 def _nearby_area(text: str, anchor: Anchor | None, broad: str | None):
-    choices = anchor.codes if anchor and _radius(text) is None else ()
+    choices = anchor.codes if anchor and radius(text) is None else ()
     if len(choices) == 1:
         kind = nearby_kind(text)
         if anchor and anchor.feature and anchor.name != anchor.feature:
@@ -861,7 +777,7 @@ def _nearby_area(text: str, anchor: Anchor | None, broad: str | None):
 
 
 def nearby_kind(text: str):
-    generic = re.search(_ADJACENT, text)
+    generic = re.search(ADJACENT, text)
     if generic and place_names.generic_institution(text, generic.end()):
         return "prefer"
     return "near"

@@ -33,7 +33,7 @@ async def _public_keys(settings: Settings, message: str):
     return verified_public_keys(index.keys, message, withdrawn)
 
 
-async def _file_owners(settings: Settings, name: str):
+async def _datasets_with_file(settings: Settings, name: str):
     index, withdrawn = await _reference_index(settings)
     return tuple(
         owner.dataset_id
@@ -45,7 +45,7 @@ async def _file_owners(settings: Settings, name: str):
 async def reference(settings: Settings, message: str):
     """Return the datasets of a file name, an ID or a DOI, or ()."""
     if name := filename(message):
-        return await _file_owners(settings, name)
+        return await _datasets_with_file(settings, name)
     if not (kind := reference_kind(message)):
         return ()
     keys = await _public_keys(settings, message)
@@ -75,7 +75,7 @@ async def looked_up(
     if not message or not shown:
         return []
     if name := filename(message):
-        return list(await _file_owners(settings, name))
+        return list(await _datasets_with_file(settings, name))
     keys = await _public_keys(settings, message)
     found = dict.fromkeys(key.dataset_id for key in keys)
     found = [key for key in found if key in shown]

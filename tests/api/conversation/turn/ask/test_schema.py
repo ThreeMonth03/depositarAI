@@ -6,12 +6,11 @@ import pytest
 
 from depositarai.api.conversation.turn.ask import (
     REPLACE,
-    Reply,
     planner_request,
-    read_reply,
     reply_schema,
 )
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import Reply, read_reply
 from depositarai.api.conversation.turn.roles import KINDS, ROLES, allowed_roles
 from depositarai.api.conversation.wire.types import SearchState
 from tests.support.dataset_fixtures import with_usual

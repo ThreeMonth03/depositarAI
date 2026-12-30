@@ -134,14 +134,15 @@ _KEPT_RUN = re.compile(
     rf"(?=\s*(?:$|[,;、。!?]|\.(?!\w)|{_AND})|(?<=\s)(?:but|for|with)\b)",
     re.I,
 )
-_CANCELS = re.compile(rf"{_CANCEL}|\b(?:clear|remove|drop|lift)\b", re.I)
+_CANCEL_WORDS = rf"{_CANCEL}|\b(?:clear|remove|drop|lift)\b"
+_CANCELS = re.compile(_CANCEL_WORDS, re.I)
 
 
 _EVERY_LIMIT = re.compile(
     r"(?<!\w)(?:其[他它餘余])?(?:全?都|全部)不限制?(?!\w)"
 )
 _LIFTED_VALUE = re.compile(
-    rf"(?:[請请]|please\b)?\s*(?:{_CANCEL}|\b(?:clear|remove|drop|lift)\b)"
+    rf"(?:[請请]|please\b)?\s*(?:{_CANCEL_WORDS})"
     rf"(?:\s|的|\bthe\b)*+(?:{_TIME_SCOPE})?(?:\s|的)*+{_LIMIT}?\s*",
     re.I,
 )
@@ -156,7 +157,7 @@ _PART_OF_LIMIT = re.compile(
 _UNKNOWN_LIMIT = re.compile(
     rf"(?:{_CANCEL})[^\s,;。]{{1,12}}?{_LIMIT}"
     rf"|\b(?:clear|remove|drop|lift)\s+(?:\w+\s+){{1,3}}?{_LIMIT}"
-    rf"|(?:{_CANCEL}|\b(?:clear|remove|drop|lift)\b)"
+    rf"|(?:{_CANCEL_WORDS})"
     r"(?=[^,;。]{0,24}(?:格式|副[檔档]名|\b(?:formats?|extensions?)\b))"
     rf"[^,;。]{{0,16}}?{_HALF}(?:\s*(?:的?格式|副[檔档]名|formats?|extensions?))?"
     rf"|(?:{_CANCEL})[^\s,;。a-z]{{0,6}}{_HALF}(?=\s*(?:$|[,;。!?]))"

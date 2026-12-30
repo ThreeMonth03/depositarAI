@@ -14,7 +14,7 @@ from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.choices import CHOICES_BY_NAME
 from depositarai.catalog.formats import format_labels
 from depositarai.catalog.licences import card_licence
 from depositarai.catalog.query import normalize_query
@@ -128,7 +128,6 @@ def facet_rows(
     An admitted row can supply any field. A rejected row can supply only
     the one field it failed, and only if it passes that field's exclusions.
     """
-    choices = {choice.name: choice for choice in CHOICES}
     for key in keys:
         row = bundle.condition_metadata[key]
         parts = (checked or {}).get(key) or index.condition_parts(
@@ -137,9 +136,9 @@ def facet_rows(
         outside = [name for name, state in parts.items() if state == "outside"]
         if not outside:
             yield key, None, combine(parts.values())
-        elif len(outside) == 1 and outside[0] in choices:
+        elif len(outside) == 1 and outside[0] in CHOICES_BY_NAME:
             name = outside[0]
-            values = choices[name].values(row)
+            values = CHOICES_BY_NAME[name].values(row)
             if values and set(values).isdisjoint(conditions[name]["exclude"]):
                 yield (
                     key,
@@ -356,6 +355,5 @@ def _example(group: str, row: Mapping[str, Any], metadata: Mapping[str, Any]):
     if name == "extensions":
         values = condition_fields(metadata)["extensions"]
     else:
-        choice = next(item for item in CHOICES if item.name == name)
-        values = list(choice.values(metadata))
+        values = list(CHOICES_BY_NAME[name].values(metadata))
     return {**facts, "values": values} if values else facts

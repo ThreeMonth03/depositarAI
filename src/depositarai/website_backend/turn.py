@@ -40,6 +40,7 @@ from .boundary import WebsiteResponse, problem, upstream_problem
 from .interactions import interaction_proofs
 from .overview import overview_query, overview_request
 from .session_status import (
+    TurnAttempt,
     add_turn_metadata,
     admission_keys,
     needs_same_catalog,
@@ -257,7 +258,7 @@ def _record_turn(
     response: WebsiteResponse,
     session: Session,
     sessions: Sessions,
-    attempt: tuple[int, str, bool] | None,
+    attempt: TurnAttempt | None,
     revision: str,
     payload: UserTurn | UserConditionTurn,
     upstream_result: TurnResponse | None,
@@ -291,7 +292,7 @@ def _record_turn(
                 "search",
             )
             session.help_reply = (
-                attempt[1],
+                attempt.identifier,
                 SavedReply(
                     revision=revision,
                     result={k: result[k] for k in fields if k in result},
@@ -303,7 +304,7 @@ def _record_turn(
         )
         return  # Nothing was committed, so there is no turn to rate.
     response.data["interaction"] = interaction_proofs(session, result)
-    session.last_attempt = attempt[1] if attempt is not None else None
+    session.last_attempt = attempt.identifier if attempt else None
     session.saved_reply = (
         SavedReply(
             revision=revision,
@@ -343,7 +344,7 @@ async def _turn(
 ):
     header = request.headers.get(TURN_HEADER)
     attempt = read_attempt(header) if header is not None else None
-    if attempt is not None and attempt[0] != payload.version:
+    if attempt is not None and attempt.version != payload.version:
         return problem(422, "invalid_request")
     context = {"reference_time": utc_now(), "timezone": payload.timezone}
     try:
@@ -359,8 +360,8 @@ async def _turn(
                     session_token(request),
                     payload.version,
                     request.scope["state"]["owner"],
-                    attempt=attempt[1] if attempt is not None else None,
-                    protect_attempt=attempt is not None and attempt[2],
+                    attempt=attempt.identifier if attempt else None,
+                    protect_attempt=attempt is not None and attempt.protected,
                 ) as session,
             ):
                 event.session_id = sessions.event_session_id(session)

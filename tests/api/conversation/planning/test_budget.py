@@ -216,8 +216,8 @@ class PlanningBoundaryTests(PlanningCase):
             )
             with (
                 model_caller(None, calls),
-                patch.object(planning.PlanSearch, "_try", attempt),
-                patch.object(planning, "_left", return_value=left),
+                patch.object(planning.PlanSearch, "_ask_and_check", attempt),
+                patch.object(planning, "_seconds_left", return_value=left),
             ):
                 proposed = planning.PlanSearch()._propose(
                     None,

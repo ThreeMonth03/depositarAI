@@ -6,10 +6,8 @@ from functools import partial
 from itertools import pairwise
 
 from depositarai.api.conversation.format_wording import _OR
-from depositarai.api.conversation.places.matching import (
-    supported_anchor,
-    two_points,
-)
+from depositarai.api.conversation.places.coordinates import two_points
+from depositarai.api.conversation.places.matching import supported_anchor
 from depositarai.api.conversation.wire.catalog_edits import Group
 from depositarai.api.conversation.wire.types import (
     PLACE_FIELDS,
@@ -27,7 +25,7 @@ from depositarai.conditions.predicates import date_bounds
 from depositarai.conditions.query import is_area_preference
 
 from .mention_parts import Mention
-from .roles import holds
+from .roles import has_condition
 from .topic_text import NAMED_ROLES
 
 Edit = tuple[Mention, str]
@@ -98,10 +96,11 @@ def _beside_kept(chosen: Mapping[str, Edit]):
 
 
 def _still_holds(state: SearchState, mention: Mention, role: str):
-    return role == "remove" and mention.cue != "any" and holds(state, mention)
-
-
-# What the planner's "include" means beside such wording.
+    return (
+        role == "remove"
+        and mention.cue != "any"
+        and has_condition(state, mention)
+    )
 
 
 def _edit_time(state: SearchState, edits: Sequence[Edit]):

@@ -173,7 +173,7 @@ class NightlyCuts(RefreshFixture):
         self.assertEqual(slot, self.routed)
         self.cluster.verify_route(release, self.state()["service_uid"])
         index = self.indexes[refresh_preflight.catalog_index_name(release)]
-        spec = self.standbys[record.name(slot)]["spec"]
+        spec = self.standbys[record.api_name(slot)]["spec"]
         name = refresh_cluster.withdrawal_list(spec)
         data = self.cluster.get("configmap", name)["data"]
         hidden = eligibility.parse(data[eligibility.FILE_NAME].encode()).ids
@@ -204,7 +204,7 @@ class NightlyCuts(RefreshFixture):
         previous = state.get("previous")
         if previous and not state.get("previous_unserved"):
             slot = previous["slot"]
-            self.assertIn(record.name(slot), self.standbys)
+            self.assertIn(record.api_name(slot), self.standbys)
             self.assertEqual(
                 "restored", refresh.run(self.cfg, restore=True)["status"]
             )
@@ -245,7 +245,7 @@ class NightlyCuts(RefreshFixture):
         self.run_cli("--scheduled")
         old, serving = self.state()["previous"], self.state()["active"]
         for kind in ("configmap", "secret"):
-            self.objects[kind, record.name(old["slot"])] = {}
+            self.objects[kind, record.api_name(old["slot"])] = {}
         # A second withdrawal falls between the two comparisons. The
         # newest catalog will have fresh text but the way back won't.
         self.withdrawn[self.automatic]["observed_at"] = "2026-12-16T21:00:00Z"

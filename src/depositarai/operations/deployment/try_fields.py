@@ -80,7 +80,7 @@ def _filled(part: Mapping[str, Any], prefix: str = "") -> Iterator[str]:
                 yield prefix + name
 
 
-def _is_setting(name: Any, **settings: Any):
+def _can_suggest(name: Any, **settings: Any):
     """Tell whether the site file can hold a name that CKAN gives.
 
     Anything can stand there, so an e-mail address or a long text isn't shown.
@@ -133,7 +133,7 @@ def _show_refused(
     rows: Sequence[Mapping[str, Any]], skipped: Mapping[str, str]
 ):
     types = {
-        row["id"].lower(): kind if _is_setting(kind, types=[kind]) else None
+        row["id"].lower(): kind if _can_suggest(kind, types=[kind]) else None
         for row in rows
         for kind in [row.get("type")]
     }
@@ -219,7 +219,7 @@ def _show_unread(rows: Sequence[Mapping[str, Any]]):
         for path in sorted(counts, key=lambda path: (-counts[path], path))
         if not (path + ".").startswith(known)
         and not _OF_CKAN.fullmatch(path)
-        and _is_setting(path, fields={"title": path})
+        and _can_suggest(path, fields={"title": path})
     ]
     if not unread:
         return

@@ -885,7 +885,7 @@ def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
 
 def refresh_once(cfg, seed):
     """Run a refresh on a cluster that serves the seed, without new data."""
-    slot = journal.name(seed["slot"])
+    slot = journal.api_name(seed["slot"])
     reranker = {"name": "SEARCH_API_RERANK_ENABLED", "value": "1"}
     pod = {"containers": [{"name": "api", "env": [reranker]}]}
     deployment = {

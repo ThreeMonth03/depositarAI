@@ -66,6 +66,17 @@ class ConversationHTTPTests(PlannerHTTPCase):
             result["state"],
         )
 
+    def test_the_notice_names_the_earlier_search_that_is_meant(self):
+        result, _ = self.planned_turn(
+            "What was the second bus dataset about?",
+            {"kind": "record_question", "record": 2},
+            {"words": "bus", "list": "bus"},
+            shown=(CENSUS, "水鳥"),
+            earlier_topics=["otters", "bus"],
+        )
+        self.assertEqual(2, result["plan"]["earlier_search"])
+        self.assertIn("“bus”", result["message"])
+
     def test_a_question_means_the_list_on_the_page_in_doubt(self):
         asked = {"kind": "record_question"}
         for given in (

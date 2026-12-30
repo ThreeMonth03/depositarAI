@@ -44,7 +44,6 @@ from .execute.browse import (
     CountScan,
     CountSummary,
     CountTopic,
-    count_catalog,
     scan_count,
 )
 from .execute.ranking_text import quoted_phrases
@@ -55,8 +54,9 @@ from .notices import area_label, omitted_notice
 from .places.matching import stated_places
 from .translation import needs_translation
 from .turn.apply import apply_roles
-from .turn.ask import Reply, planner_slots
+from .turn.ask import planner_slots
 from .turn.mention_parts import MAX_MENTIONS
+from .turn.reply import Reply
 from .turn.roles import COUNT_KINDS, KINDS
 from .turn.subjects import as_browse, topic_anchors, with_anchor_names
 from .turn.topic_text import own_words, says_more, words_beside
@@ -120,7 +120,7 @@ _TOTAL = re.compile(
 )
 
 
-def _count_topic(
+def _subject_and_quotes(
     query: str, topic: str, kind: str, within: SearchState | None
 ):
     """Count by the subject, leaving the grouping field out of the text."""
@@ -314,7 +314,9 @@ def _count_decision(
     if _refuses_topic(query, read, reply.topic or current.topic):
         return "refuse"
     topic = _scope_topic(query, within, reply)
-    subject, quoted = _count_topic(query, topic or "", reply.kind, within)
+    subject, quoted = _subject_and_quotes(
+        query, topic or "", reply.kind, within
+    )
     scope = _count_filters(read, reply, subject)
     if isinstance(scope, str):
         return scope
@@ -788,27 +790,22 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         states = (within, scope) if within else (scope,)
         basis = _basis(states, subject, lang)
         visible = _visible_scope(scope, within)
-        args = (turn.settings, scope, subject)
-        if (
+        shows_page = (
             visible is not None
             and turn.count_pages
             and "list_matches" in self.connected
-        ):
-            scan = await asyncio.to_thread(
-                scan_count,
-                *args,
-                CountSummary(reply.kind, lang, basis),
-                within=within,
-                limit=turn.request.top_k,
-            )
-            text, confirmed = scan.answer, scan.confirmed
-        else:
-            scan = None
-            text, confirmed = await asyncio.to_thread(
-                count_catalog, *args, reply.kind, lang, basis, within=within
-            )
-        answer = text + translation_note(failed, lang)
-        if not confirmed or visible is None:
+        )
+        scan = await asyncio.to_thread(
+            scan_count,
+            turn.settings,
+            scope,
+            subject,
+            CountSummary(reply.kind, lang, basis),
+            within=within,
+            limit=turn.request.top_k if shows_page else 0,
+        )
+        answer = scan.answer + translation_note(failed, lang)
+        if not scan.confirmed or visible is None:
             return answer, None, None
         selection = CountSelection(
             scope=visible if visible.topic else as_browse(visible),
@@ -821,7 +818,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             translation_failed=failed,
             added_fields=_added_fields(scope, count.saved),
         )
-        return answer, selection, scan
+        return answer, selection, scan if shows_page else None
 
 
 def _added_fields(scope: SearchState, saved: CountSelection | None):

@@ -276,7 +276,7 @@ class Night(RefreshFixture):
         assert index.index == preflight.catalog_index_name(active)
         assert index.documents.keys() == bundle.by_id.keys()
         assert index.definition["settings"]["index"]["blocks.write"] == "true"
-        spec = self.standbys[record.name(self.routed)]["spec"]
+        spec = self.standbys[record.api_name(self.routed)]["spec"]
         claim, actual = record.served_catalog(spec)
         assert claim == self.cfg["cache_claim"]
         assert actual == {key: active[key] for key in actual}

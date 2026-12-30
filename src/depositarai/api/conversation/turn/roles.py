@@ -95,7 +95,7 @@ def allowed_roles(mention: Mention, state: SearchState) -> tuple[str, ...]:
     The planner is offered these roles, and any other answer is refused.
     """
     allowed = _written_choices(mention, state)
-    ruled_out = set() if holds(state, mention) else {"remove"}
+    ruled_out = set() if has_condition(state, mention) else {"remove"}
     if mention.cue not in {"unclear_bound", "from", "until", "start", "end"}:
         ruled_out |= {"from", "until"}
     # "Change it to 2018" leaves no room to exclude 2018.
@@ -235,14 +235,14 @@ def narrowed(
     )
 
 
-def keeps(state: SearchState, mention: Mention) -> bool:
+def says_to_keep(state: SearchState, mention: Mention) -> bool:
     """Whether the wording alone settles that a condition stays."""
     return mention.cue == "keep" and (
-        not mention.values or holds(state, mention)
+        not mention.values or has_condition(state, mention)
     )
 
 
-def holds(state: SearchState, mention: Mention) -> bool:
+def has_condition(state: SearchState, mention: Mention) -> bool:
     """Whether the search has the condition that a removal would name."""
     if mention.cue == "any":
         return True

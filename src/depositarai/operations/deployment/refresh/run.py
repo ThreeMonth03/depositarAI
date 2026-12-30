@@ -49,7 +49,7 @@ from .previous import use_previous
 from .promotion import promote
 from .record import (
     RefreshStateError,
-    name,
+    api_name,
     rejected,
     require_clear_journal,
     resume,
@@ -97,8 +97,8 @@ def refresh_once(
         cluster.deadline = deadline - VERIFY_RESERVE
         candidate = state["pending"]
         cluster.probe(cluster.target(candidate)[1], candidate, retry=False)
-        row = cluster.get("deployment", name(candidate["slot"]))
-        active = cluster.get("deployment", name(state["active"]["slot"]))
+        row = cluster.get("deployment", api_name(candidate["slot"]))
+        active = cluster.get("deployment", api_name(state["active"]["slot"]))
         check_withdrawals(active["spec"], row["spec"])
         service = cluster.service(state["service_uid"])
         deadline = promotion_deadline(schedule, deadline)
@@ -167,7 +167,7 @@ def run(
             return {"status": "failed", "reason": "refresh_disabled"}
         progress.stage = "verify_active"
         state, first = read_state(cluster, cfg, fd)
-        if manual:
+        if schedule is None:  # A manual operation has no window.
             if first:
                 return {"status": "failed", "reason": "no_previous_catalog"}
             return _manual(
@@ -179,8 +179,6 @@ def run(
                 rollback=rollback,
                 restore=restore,
             )
-        if schedule is None:
-            raise ValueError("k3s_refresh_verification_failed")
         deadline = started + (schedule.promote_end - now).total_seconds()
         require_clear_journal(state)
         _admit(cluster, cfg, state, save, progress, schedule)

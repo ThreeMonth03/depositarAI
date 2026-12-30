@@ -8,11 +8,11 @@ import pytest
 from depositarai.api.conversation.turn.ask import (
     REPLACE,
     Before,
-    Reading,
     generate,
     planner_request,
 )
 from depositarai.api.conversation.turn.prompts import EARLIER, LIMITS, PROMPT
+from depositarai.api.conversation.turn.reply import Reading
 from depositarai.api.conversation.turn.roles import KINDS
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.ollama import AnswerModelClient

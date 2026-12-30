@@ -227,7 +227,7 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual([wind], session.previous_turn()["earlier_searches"])
 
     def test_long_topics_with_the_same_prefix_stay_distinct(self):
-        from depositarai.api.conversation.turn.ask import read_list
+        from depositarai.api.conversation.turn.reply import read_list
 
         session = Session(1)
         prefix = "water " * 22

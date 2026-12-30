@@ -474,14 +474,14 @@ async def run(
         if type(value) is not expected:
             turn.failure = f"{port} requires {expected.__name__}"
             raise TypeError(turn.failure)
-        value = _checked(turn, value)
+        value = _validated(turn, value)
         if expected is until:
             return value
         name = targets[port]
     return value
 
 
-def _checked(turn: _Turn, value: object) -> object:
+def _validated(turn: _Turn, value: object) -> object:
     """Blame the step that made a wrong request or reply, not a later one."""
     if not isinstance(value, TurnRequest | TurnResponse):
         return value

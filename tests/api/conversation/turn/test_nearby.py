@@ -150,7 +150,12 @@ def test_a_city_or_district_is_no_search_word(query, subject, area, copied):
 @pytest.mark.parametrize("role", ["include", "near"])
 @pytest.mark.parametrize(
     "place",
-    ["near 25.05, 121.5", "around (121.5, 25.05)", "near 25.05, 121.5."],
+    [
+        "near 25.05, 121.5",
+        "around (121.5, 25.05)",
+        "near 25.05, 121.5.",
+        "25.05, 121.5 附近",
+    ],
 )
 def test_near_a_coordinate_uses_its_district(place, role, copied):
     result = commit_reply(

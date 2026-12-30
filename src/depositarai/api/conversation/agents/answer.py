@@ -82,7 +82,7 @@ async def answer(
 
     :param is_edit: whether the message only changes conditions.
     """
-    if not extensions.agents or not _is_harmless(turn.verdicts):
+    if not extensions.agents or not _agents_may_answer(turn.verdicts):
         return None
     name = SEARCH
     try:
@@ -106,7 +106,7 @@ async def answer(
         return None
 
 
-def _is_harmless(verdicts: Mapping[str, str]):
+def _agents_may_answer(verdicts: Mapping[str, str]):
     """Whether the scope check and the second opinion find nothing wrong.
 
     The second opinion alone notices a person in distress, so every site has

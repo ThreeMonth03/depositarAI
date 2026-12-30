@@ -16,8 +16,8 @@ from depositarai.api.conversation.format_wording import (
     _FORMAT_SCOPE,
     FORMAT_LABEL,
 )
+from depositarai.api.conversation.places.coordinates import NEAR
 from depositarai.api.conversation.places.matching import (
-    _NEAR,
     Anchor,
     _nearest_as_nearby,
 )
@@ -202,7 +202,7 @@ def without_nearby(topic: str, anchors: Sequence[Anchor]):
         name = re.escape(item.feature)
         before = rf"\b(?:in|near|around)\s+(?={name})"
         topic = re.sub(before, "", topic, flags=re.I)
-        topic = re.sub(rf"({name})\s*(?:(?:{_NEAR})的?|的)", r"\1 ", topic)
+        topic = re.sub(rf"({name})\s*(?:(?:{NEAR})的?|的)", r"\1 ", topic)
     return " ".join(topic.split())
 
 

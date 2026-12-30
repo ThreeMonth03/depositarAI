@@ -94,7 +94,7 @@ def used_current_reader_for_format(tried: Mapping[str, Any], file_format: str):
     return tried.get("reader_version", 1) >= NEWEST[file_format]
 
 
-def _priority(
+def _is_reread(
     text: Mapping[str, Any] | None,
     tried: Mapping[str, Any],
     file_format: str,
@@ -190,7 +190,7 @@ def _groups(
         same = previous.get("fingerprint") == current
         if same:
             seen.add(identifier)
-        again = _priority(
+        again = _is_reread(
             known.get(identifier),
             previous,
             resource["format"].strip().upper(),

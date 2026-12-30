@@ -1,6 +1,7 @@
 """The model gets the same requests as in the test that it passed."""
 
 import json
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -71,11 +72,7 @@ def test_the_requests_are_those_of_the_measurement(monkeypatch):
         ollama, fact_question.MODEL, fact_question.MODEL_SHA
     )
     question = Question(tuple(RECORDED["items"]), _record())
-    found = question.answer(
-        lambda *request: find_facts.ask(
-            client, *request, max_tokens=fact_question.MAX_TOKENS
-        )
-    )
+    found = question.answer(partial(find_facts.ask, client))
     assert found == RECORDED["found"]
     expected = []
     for request in RECORDED["requests"]:

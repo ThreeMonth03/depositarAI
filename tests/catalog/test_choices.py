@@ -275,8 +275,8 @@ def test_the_table_says_what_a_question_can_set(
     wire = invented("depositarai.api.conversation.wire.types")
     sides = ("include", "exclude")
     for allowed in (sides, ("include",), ("exclude",), ()):
-        sensor = replace(turn._CHOICES["sensor"], from_question=allowed)
-        with mock.patch.dict(turn._CHOICES, sensor=sensor):
+        sensor = replace(turn.CHOICES_BY_NAME["sensor"], from_question=allowed)
+        with mock.patch.dict(turn.CHOICES_BY_NAME, sensor=sensor):
             for role in sides:
                 with subtests.test(allowed=allowed, role=role):
                     applied = turn.apply_roles(

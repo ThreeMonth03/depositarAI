@@ -22,7 +22,7 @@ from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute import browse
 from depositarai.api.conversation.message import Judged, MessageReading
-from depositarai.api.conversation.turn.ask import Reply
+from depositarai.api.conversation.turn.reply import Reply
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
     removable_conditions,
@@ -51,6 +51,7 @@ from .test_catalog_properties import (
     _catalog,
     _edit,
     _ids,
+    _say_count,
     _sealed,
 )
 
@@ -163,9 +164,7 @@ def _numbers(text, lang):
 def _count(state, topic, lang, kind="count", within=None):
     states = (within, state) if within else (state,)
     basis = catalog_counts._basis(states, topic, lang)
-    text, total = browse.count_catalog(
-        SETTINGS, state, topic, kind, lang, basis, within=within
-    )
+    text, total = _say_count(state, topic, kind, lang, basis, within=within)
     assert _numbers(text, lang)[0] == total
     return text
 
@@ -580,9 +579,10 @@ def test_the_wording_of_an_intersection_keeps_the_first_format():
                 previous_count=first.count_selection,
             )
             # An intersection that cannot be saved has no page to sort.
-            with patch.object(browse, "_newest", wraps=browse._newest) as sort:
+            choose = patch.object(browse, "_page_ids", wraps=browse._page_ids)
+            with choose as page_ids:
                 reply = asyncio.run(engine.turn(request, "test"))
-            sort.assert_not_called()
+            page_ids.assert_not_called()
             assert reply.search is None
             assert reply.state == first.state
             assert "CSV" in reply.message and "PDF" in reply.message
@@ -672,8 +672,7 @@ def test_year_ranges_are_the_union_of_complete_coverage(rows):
     years, incomplete = _covered_years(rows)
     with _sealed(catalog):
         for lang in (0, 1):
-            text, total = browse.count_catalog(
-                SETTINGS,
+            text, total = _say_count(
                 SearchState(),
                 browse.CountTopic(),
                 "years",
@@ -746,9 +745,7 @@ def test_fast_totals_and_exclusions_agree_with_a_scan(rows, positions):
             (browse.CountTopic(), eligible),
             (browse.CountTopic(reference_ids=refs), eligible & set(refs)),
         ):
-            text, total = browse.count_catalog(
-                SETTINGS, SearchState(), topic, "count", 1, ""
-            )
+            text, total = _say_count(SearchState(), topic, "count", 1, "")
             assert total == len(expected)
             assert f"{total:,} datasets" in text
     conditions = {name: FILTERS[name] for name in ("publisher", "licence")}

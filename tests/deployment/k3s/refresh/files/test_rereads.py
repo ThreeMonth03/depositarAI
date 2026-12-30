@@ -392,7 +392,7 @@ class RereadTests(PendingExtractionFixture):
         today = date(2026, 12, 15)
         self.assertIs(
             True,
-            file_turns._priority(text, old, "PDF", old["fingerprint"], today),
+            file_turns._is_reread(text, old, "PDF", old["fingerprint"], today),
         )
         for file in (first, second):
             entry = self.tried()[file["id"]]

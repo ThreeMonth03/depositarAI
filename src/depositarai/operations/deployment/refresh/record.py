@@ -204,8 +204,8 @@ def committed_slot(state: Mapping[str, Any]):
     return slot if "pending" not in state and valid_slot(slot) else None
 
 
-def name(slot: str):
-    """Return the API Deployment for this slot. The first has no suffix."""
+def api_name(slot: str):
+    """Name the Deployment, ConfigMap and Secret of a slot's API."""
     return API if slot in FIRST_SLOTS else f"{API}-{slot}"
 
 
@@ -213,7 +213,7 @@ def candidate_spec(
     spec: dict[str, Any], claim: str, candidate: Mapping[str, Any]
 ):
     """Let the API of a template serve the catalog of one slot."""
-    binding_name = name(candidate["slot"])
+    binding_name = api_name(candidate["slot"])
     spec["replicas"] = 1
     spec["selector"]["matchLabels"][SLOT] = candidate["slot"]
     pod = spec["template"]

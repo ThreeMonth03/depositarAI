@@ -9,11 +9,7 @@ from hypothesis import strategies as st
 
 from depositarai.api.conversation import changes
 from depositarai.api.conversation.turn.apply import apply_roles
-from depositarai.api.conversation.turn.ask import (
-    Reading,
-    read_reply,
-    reply_schema,
-)
+from depositarai.api.conversation.turn.ask import reply_schema
 from depositarai.api.conversation.turn.limits import LIMIT_ROLES
 from depositarai.api.conversation.turn.mention_parts import (
     MAX_MENTIONS,
@@ -22,12 +18,13 @@ from depositarai.api.conversation.turn.mention_parts import (
 )
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.period_mentions import committed_year
+from depositarai.api.conversation.turn.reply import Reading, read_reply
 from depositarai.api.conversation.turn.roles import (
     KINDS,
     ROLES,
     SEARCH_KINDS,
     allowed_roles,
-    keeps,
+    says_to_keep,
 )
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CATALOG_FIELDS
@@ -622,7 +619,7 @@ def messages(draw):
     roles = {
         key: draw(st.sampled_from(allowed_roles(mention, state)))
         for key, mention in numbered(mentions[:MAX_MENTIONS]).items()
-        if not keeps(state, mention)
+        if not says_to_keep(state, mention)
     }
     kinds = SEARCH_KINDS if state.has_search else ("new_search",)
     return query, state, mentions, roles, draw(st.sampled_from(kinds))

@@ -3,8 +3,8 @@
 import json
 from unittest.mock import patch
 
+from depositarai.api.conversation.translation import MAX_TOPIC_CHARS
 from depositarai.api.conversation.turn import file_mentions
-from depositarai.api.conversation.turn.ask import MAX_TOPIC_CHARS
 from tests.support.dataset_fixtures import PLAN
 from tests.support.dataset_fixtures import formats as format_state
 

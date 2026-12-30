@@ -102,7 +102,7 @@ def checked_sentences(
                 and record.relation in {"county_only", "outside", "unknown"}
             ):
                 draft["match"] = "partly"
-            draft["contains"], reason, citation = _checked(
+            draft["contains"], reason, citation = _checked_explanation(
                 draft["contains"], source, datasets, request, english
             )
             if citation:
@@ -182,7 +182,7 @@ def _entry(draft: object):
     }
 
 
-def _checked(
+def _checked_explanation(
     text: str,
     source: int,
     datasets: Sequence[Mapping[str, Any]],

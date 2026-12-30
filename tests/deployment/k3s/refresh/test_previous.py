@@ -307,7 +307,7 @@ class PreviousCatalogTests(RefreshFixture):
         self.standbys[record.API]["spec"]["replicas"] = 0
         self.extent(EXTENT_A)
         self.assertEqual("refreshed", self.run_window(day=16)["status"])
-        old = self.standbys[record.name(self.current)]
+        old = self.standbys[record.api_name(self.current)]
         old["spec"]["replicas"] = 0
         self.manifests.pop(self.current)
         self.manifests[self.current] = self.before["active"]["manifest"]

@@ -67,7 +67,7 @@ class RetirementTests(RefreshFixture):
         code, _ = self.run_cli()
         self.assertEqual(1, code)
         standby = self.state()["previous"]
-        deployment = record.name(standby["slot"])
+        deployment = record.api_name(standby["slot"])
         self.assertEqual(0, self.standbys[deployment]["spec"]["replicas"])
         self.assertEqual([], self.standby_pods(deployment))
         self.assert_rolled_back()
@@ -103,7 +103,7 @@ class RetirementTests(RefreshFixture):
             "CalledProcessError", report["candidate_scale_down_error"]
         )
         self.assert_rolled_back()
-        standby = record.name(self.state()["previous"]["slot"])
+        standby = record.api_name(self.state()["previous"]["slot"])
         [pod] = self.standby_pods(standby)
         [api] = pod["spec"]["containers"]
         self.assertEqual(

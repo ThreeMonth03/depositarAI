@@ -43,7 +43,7 @@ NOTHING_IN_FILES = (
 
 
 def earlier_search_notice(
-    turn: TurnContext, request: TurnRequest, number: int
+    turn: TurnContext[TurnRequest], number: int
 ) -> TurnResponse:
     """Stop before a rank or the focus can select a card from this list."""
     turn.plan = CatalogTurnPlan(
@@ -51,12 +51,12 @@ def earlier_search_notice(
         earlier_search=number,
         record_rank=None,
     )
-    topic = request.earlier_topics[number - 1]
+    topic = turn.request.earlier_topics[number - 1]
     text = (
         f"This seems to be about your earlier search for “{topic}”. To ask "
         "about its datasets, go back to that search first, then ask again. "
         "If you mean the current list, add “on this page” to your question."
-        if needs_translation(request.query)
+        if needs_translation(turn.request.query)
         else f"這個問題看起來是指先前的搜尋「{topic}」。請先回到那次搜尋，再問"
         "一次。如果你指的是目前的清單，請在問題中加上「這一頁的」。"
     )
@@ -73,11 +73,11 @@ def _only_picks(message: str, record: ShownRecord | None):
 
 async def answer_record_question(
     turn: TurnContext[TurnRequest],
-    request: TurnRequest,
     records: list[ShownRecord],
     rank: int | None,
 ) -> TurnResponse:
     """Answer from the catalog or a file, or ask which dataset is meant."""
+    request = turn.request
     record = _meant_record(request, records, rank)
     asked, question = request.record_question, request.query
     # With one dataset in focus, the site has asked for the file instead.
@@ -95,10 +95,8 @@ async def answer_record_question(
         # The open question says what to answer, and in which language.
         question = asked
         focus = record and record.dataset_id
-        request = request.model_copy(
-            update={"query": asked, "focused_dataset_id": focus}
-        )
-        turn.use_message(request)
+        changes = {"query": asked, "focused_dataset_id": focus}
+        turn.use_message(request.model_copy(update=changes))
     elif asked:
         question = f"{asked}\n{question}"
     if record is None:
@@ -115,9 +113,7 @@ async def answer_record_question(
         )
     if evidence is None:
         return _ask_another(turn)
-    answered = await _adjacent_answer(
-        turn, request, record, evidence, question
-    )
+    answered = await _adjacent_answer(turn, record, evidence, question)
     quoted = None
     if answered is None:
         answered, quoted = await _catalog_and_files(
@@ -125,12 +121,11 @@ async def answer_record_question(
         )
     if not catalog_records.still_eligible(turn.settings, record.dataset_id):
         return _ask_another(turn)
-    return quoted or _record_reply(turn, request, records, record, answered)
+    return quoted or _record_reply(turn, records, record, answered)
 
 
 def _record_reply(
-    turn: TurnContext,
-    request: TurnRequest,
+    turn: TurnContext[TurnRequest],
     records: list[ShownRecord],
     record: ShownRecord,
     answered: CatalogAnswer,
@@ -139,7 +134,7 @@ def _record_reply(
     if status == "needs_file_contents" and not known:
         return _unreadable_files(turn, text, record.dataset_id)
     unclear = status == "ambiguous_file"
-    one = entries or request.focused_dataset_id or len(records) == 1
+    one = entries or turn.request.focused_dataset_id or len(records) == 1
     if unclear and not one:
         return _ask_which(turn)
     return turn.response(
@@ -319,8 +314,7 @@ def _ask(turn: TurnContext, chinese: str, english: str):
 
 
 async def _adjacent_answer(
-    turn: TurnContext,
-    request: TurnRequest,
+    turn: TurnContext[TurnRequest],
     record: ShownRecord,
     evidence: Evidence,
     question: str,
@@ -330,7 +324,7 @@ async def _adjacent_answer(
     if not adjacent or cues.requests_file_rows(question):
         return None
     shown = await catalog_records.condition_metadata(
-        turn.settings, request.previous_dataset_ids
+        turn.settings, turn.request.previous_dataset_ids
     )
     if record.dataset_id not in shown:
         return None

@@ -5,15 +5,12 @@ from itertools import product
 
 import pytest
 
+from depositarai.api.conversation.catalog_counts import count_scope
 from depositarai.api.conversation.message import MessageReading
-from depositarai.api.conversation.planning import catalog_kinds, count_scope
-from depositarai.api.conversation.turn.ask import (
-    Reading,
-    Reply,
-    read_reply,
-    reply_schema,
-)
+from depositarai.api.conversation.planning import catalog_kinds
+from depositarai.api.conversation.turn.ask import reply_schema
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.reply import Reading, Reply, read_reply
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from tests.api.conversation.fixtures.mentions import CLOCK
 
