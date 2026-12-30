@@ -62,6 +62,15 @@ test("restoring a search uses its own map area for the result limit", () => {
   expect(choose(state, mapped)).toBe(10);
 });
 
+test("a follow-up after a reload keeps the result limit of the map", () => {
+  const savedSearch = {
+    version: 1,
+    state: { ...results().state, place: "county:63000" },
+  };
+  const loaded = { id: "1", role: "assistant" as const, text: "", savedSearch };
+  expect(newAttempt("Only CSV", [loaded], {}).topK).toBe(20);
+});
+
 test("a gateway failure without a code cannot confirm a failed turn", () => {
   const attempt = {
     ...newAttempt("water", [], {}),
