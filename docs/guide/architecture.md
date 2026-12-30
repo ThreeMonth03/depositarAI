@@ -141,11 +141,12 @@ Our own site uses these. The operator of another site can choose others:
 | Is this a search for data? | Ministral 3 8B, which we trained further for this question | Mistral AI | [Apache 2.0](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) |
 | Answer model: understand, translate, summarize | gpt-oss-20b | OpenAI | [Apache 2.0](https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE) |
 | Compare the meaning | EmbeddingGemma 2, 270M | Google | [Apache 2.0](https://huggingface.co/google/embeddinggemma-2) |
-| Reranker | Llama Nemotron Rerank 1B v2 | NVIDIA | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE) and the [Llama terms](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md#licenseterms-of-use) |
+| Reranker | Llama Nemotron Rerank 1B v2 | NVIDIA | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE) and the [Llama terms](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md#licenseterms-of-use). Built with Llama. |
 
 We don't use models that were made by Chinese developers or built on their weights. The models
 aren't part of the repository. [Get the model files](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)
-says where each one comes from.
+says where each one comes from, and [What the licences
+ask](operations/models.md#what-the-licences-ask) what a site must show.
 
 ## Why it is built this way
 

@@ -20,8 +20,8 @@ and no Ollama for them.
 | `reranker` | Reranker, `llama-nemotron-rerank-1b-v2` | [NVIDIA](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/tree/828765652b05bd439c9789d2a6d093db1caa1443) |
 
 **Licences.** This repository contains no weights. Each model has its own licence, which you must
-follow when you use it or pass it on. [serving-manifest.json](serving-manifest.json) names them.
-For the reranker, read its licence and also the terms of Llama in its model card.
+follow when you use it or pass it on. [What the licences
+ask](../../docs/guide/operations/models.md#what-the-licences-ask) says what that is.
 
 <a id="scope-model-and-answer-model"></a>
 
