@@ -803,6 +803,7 @@ export function useSearchSession(
     withdrawTrace: byButton(withdrawTrace),
     notice,
     checkingReply: stopped.checking,
+    isOffline: stopped.isOffline,
     checkReply: byButton(lookUp),
     mustReset,
     clock,

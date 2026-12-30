@@ -21,6 +21,7 @@ export function useStoppedReply(
 ) {
   const pending = useRef<AbortController | null>(null);
   const [checking, setChecking] = useState<Attempt>();
+  const [isOffline, setOffline] = useState(false);
 
   function cancel() {
     pending.current?.abort();
@@ -63,6 +64,9 @@ export function useStoppedReply(
           attempt.lookup,
           isCurrent,
           controller.signal,
+          (wait) => {
+            setOffline(wait?.kind === "reconnect");
+          },
         ),
         session.token,
         controller.signal,
@@ -78,5 +82,10 @@ export function useStoppedReply(
     }
   }
 
-  return { checking: !!attempt && checking === attempt, check, cancel };
+  return {
+    checking: !!attempt && checking === attempt,
+    isOffline,
+    check,
+    cancel,
+  };
 }

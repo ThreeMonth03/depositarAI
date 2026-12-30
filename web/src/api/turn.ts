@@ -364,7 +364,8 @@ async function awaitReply(
         budgetMs: deadline - performance.now(),
         getRetryAfter(error) {
           if (isEntryLost(error)) {
-            onWait?.({ kind: "reconnect" });
+            const isAnswered = error instanceof ApiError;
+            onWait?.({ kind: isAnswered ? "recover" : "reconnect" });
             const backoff = Math.min(++pauses, REPLY_WAIT_MAX_SECONDS);
             return recoveryDelay(error, backoff);
           }
@@ -433,11 +434,12 @@ export function readTurnReply(
   { version, ids, protectedAttempt }: TurnLookup,
   isCurrent: () => boolean,
   signal: AbortSignal,
+  onWait?: (wait: TurnWait | null) => void,
 ) {
   return awaitReply(
     (timeout) =>
       lookupTurn(token, version, ids, timeout, !!protectedAttempt, signal),
-    { isCurrent, signal },
+    { isCurrent, onWait, signal },
   );
 }
 
