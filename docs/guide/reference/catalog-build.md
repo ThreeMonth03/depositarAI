@@ -34,11 +34,14 @@ add a *step*. This is a small class in [steps.py], which reads a record and fill
 field:
 
 ```python
+import re  # at the top of the file
+
+
 class Scale(Step):
     """The scale of a map, such as 1:25000."""
 
     field = "inferred_scale"
-    since = 5
+    since = 7  # the new RECIPE_VERSION
 
     def given(self, catalog):
         return False
@@ -48,8 +51,8 @@ class Scale(Step):
         return found and found[0]
 ```
 
-- `since` is the new `RECIPE_VERSION`. A site that runs already keeps its old catalog until
-  the next refresh, and nobody expects the field there.
+- `since` is the `RECIPE_VERSION` after you have raised it. A site that runs already keeps
+  its old catalog until the next refresh, and nobody expects the field there.
 - `given` says whether the publisher has filled this in. Then the step doesn't run,
   because the publisher knows it better.
 - `find` returns the value, or `None` if the text leaves a doubt. All texts that it gets

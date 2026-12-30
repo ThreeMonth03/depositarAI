@@ -442,11 +442,13 @@ release, as in [Change a setting](#change-a-setting). The chart refuses the rele
 
 A notice at the top of the website can announce the work. It appears within about a minute, and goes
 away by itself at the end. `kubeconfig` is the file of the [user of the nightly
-refresh](nightly-refresh.md#rights-in-the-cluster), who may change the notice:
+refresh](nightly-refresh.md#rights-in-the-cluster), who may change the notice. This one is for
+half an hour tomorrow evening in Taiwan:
 
 ```sh
+day=$(TZ=Asia/Taipei date -d tomorrow +%F)
 python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" --namespace "$SITE_NAMESPACE" \
-  set --start 2030-01-15T21:30:00+08:00 --end 2030-01-15T22:00:00+08:00 \
+  set --start "${day}T21:30:00+08:00" --end "${day}T22:00:00+08:00" \
   --kind scheduled --text "系統更新期間將暫停搜尋。"
 ```
 

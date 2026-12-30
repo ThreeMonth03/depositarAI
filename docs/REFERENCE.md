@@ -94,6 +94,8 @@ binding, because these belong to no namespace. Here is what each generated value
 | `WEB_UPSTREAM` | none, required | Address of the search API. It needs HTTPS, except for the `conversation-api` Service in the cluster. |
 | `WEB_UPSTREAM_CA_FILE` | system CAs | CA file for an HTTPS `WEB_UPSTREAM` |
 | `WEB_MONITORING_KEEPS_LOGS` | 1 | Whether the privacy page says that monitoring keeps logs |
+| `WEB_ANSWER_PROVIDER`, `WEB_SCOPE_PROVIDER` | none | Who runs the answer model and the subject check, for the privacy page (`models`). `own` stands for a model of your own. The page needs both, or it can't say who gets the questions. |
+| `WEB_SUMMARY_PROVIDER` | the one of the answer model | The same for a model that only writes the summary. Leave it out if there is none, because an empty value counts as unknown. |
 | `WEB_CATALOG_DOWNLOAD` | 1 | Whether Help offers the catalog download |
 | `WEB_PUBLIC_ORIGIN` | none | HTTPS address that visitors open if the public entry is in front of the website (`entry.origin`). It needs `WEB_EDGE_SECRET_FILE`. |
 | `WEB_EDGE_SECRET_FILE` | none | Key that proves that a request came through the public entry. It ties a session to its visitor. |

@@ -139,7 +139,7 @@ what the visitor did afterwards, and writes `result_click` and `feedback`.
 | Field | Meaning |
 | --- | --- |
 | `source` | Writer of this event. `api` is the search API and `bff` the website server. |
-| `session_id`, `turn_version` | The conversation, and the number of the answer in it. Nobody can open the conversation with this ID. |
+| `session_id`, `turn_version` | The conversation, and the number of the answer in it. Nobody can open the conversation with this ID. In the lines of the API, the number is `null`. |
 | `input_kind` | `text`, or `condition_edit` for a change in the condition bar |
 | `question_analysis` | The question, masked |
 | `question_raw` | The question as this program received it, only if you turned it on |
@@ -149,7 +149,7 @@ what the visitor did afterwards, and writes `result_click` and `feedback`.
 | `scope_outcome` | `search`, `out_of_scope` or `unsafe`. For an answer without a new search, it is the `reason`, such as `catalog_metadata`. It is `null` for other replies. |
 | `scope_verdict`, `second_opinion` | Only from the API: what the [subject check](questions.md#when-a-message-is-refused) and the answer model said, or `failed` if the answer model didn't answer. The first one is the verdict after [rules](questions.md#when-a-message-is-refused) for titles, code and **Search anyway** have corrected it. If the answer model does the subject check too, the first one follows from the second. |
 | `scope_override` | The visitor searched in spite of a refusal. |
-| `plan_action` | `new_search`, `refine`, `ask_about_identified_record` or `needs_file_contents` |
+| `plan_action` | `new_search`, `refine`, `ask_about_identified_record`, `ask_about_earlier_search` or `needs_file_contents` |
 | `applied_conditions` | The conditions of the search |
 | `dataset_ids` | The results. The website server lists them in the order of the page. |
 | `has_search` | The turn replied with search results, even if the list was empty. |
@@ -326,7 +326,7 @@ not whether the result was good.
 
 | Other commands | What they do |
 | --- | --- |
-| `export --shared-search-id ID --output DIRECTORY` | Copies one record into a new folder that only you can read |
+| `export --shared-search-id ID --output DIRECTORY` | Copies one record into a new folder. Give its absolute path, in a folder that only you can read, outside `trace_root` and outside every Git checkout. |
 | `quality` | Compares a record with [what you expect](quality.md#check-replies) |
 | `delete --shared-search-id ID` | Deletes one record |
 | `prune` | Deletes all records whose time is over. The website server and a timer on the host do this by themselves. |

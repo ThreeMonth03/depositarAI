@@ -364,13 +364,13 @@ ordinary account, every five minutes.
 
     On the machine in front, use a checkout of the same version to watch the certificates.
     The check reads the certificates in the folder of the running proxy, so write this folder into
-    `heartbeat-website.env`. Leave out `HEARTBEAT_CA` if the system already trusts the website's
-    certificate.
+    `heartbeat-website.env`. `HEARTBEAT_SITE` is the address that visitors open, without a slash at
+    the end. Leave out `HEARTBEAT_CA` if the system already trusts the website's certificate.
 
     ```sh
     HEARTBEAT_SCRIPT=/absolute/path/to/checkout/scripts/operations/heartbeat.py
     EDGE_TLS_VM_DIR=/absolute/path/to/running-proxy-folder
-    HEARTBEAT_SITE=<public_origin of the site, starting with https://>
+    HEARTBEAT_SITE=https://search.example.org
     HEARTBEAT_CA=/absolute/path/to/office-ca.crt
     ```
 

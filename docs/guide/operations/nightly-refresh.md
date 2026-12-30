@@ -421,7 +421,11 @@ search", and can try again. After a search, the program waits for five minutes b
 this, systemd starts a second command, which tries again for about two minutes if the Pod of the
 model isn't ready. If that fails too, or if the machine goes down, the next search loads the model,
 and takes longer. So you don't have to do anything for it. Only if you start `find-facts` by hand,
-start it with `--restore` afterwards.
+run this afterwards:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py find-facts "$REFRESH_CONFIG" --restore
+```
 
 **Do you want to release at this time?** A release and `install` refuse to start while the program
 works. So stop it first. It keeps the answers that it has:
@@ -494,8 +498,8 @@ the output says `"status": "ready"`. With `blocked`, `findings` names the certif
 `skipped`, another program has the lock of the refresh, perhaps your own [second window of a
 repair](recovery.md#hold-the-lock).
 
-Under `kubeconfig`, `days_left` counts whole days until the certificate or token expires.
-[Look up the code](alarms.md#depositar-refresh-certificate). The scheduled check needs
+Under `kubeconfig`, `days_left` is the number of days until the certificate or token expires,
+rounded up. [Look up the code](alarms.md#depositar-refresh-certificate). The scheduled check needs
 a result from the last 26 hours.
 
 ### Renew a token
@@ -665,9 +669,9 @@ it stays too, and a command that [withdraws a dataset](withdraw-a-dataset.md) re
 site offers a new file, the refresh opens it with the previous version of the search program,
 because people may still use that one.
 
-If writing or this test fails, the refresh still counts as done, the log says
-`k3s_refresh_catalog_file_failed`, and the address answers 404. The hourly check writes the file
-again when it is missing or no longer right.
+If writing or this test fails, the refresh still counts as done, and the log says
+`k3s_refresh_catalog_file_failed`. [Messages and codes](messages.md#a-line-in-a-log) says what to
+do. The hourly check writes the file again when it is missing or no longer right.
 
 In version 2, `site` gives the `schema_version` and a fresh `snapshot_id` for each copy.
 The program uses that ID to detect old references. In `files`, `canonical_format` gives

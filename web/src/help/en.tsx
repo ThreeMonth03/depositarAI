@@ -232,8 +232,9 @@ export const catalog = (site: string) => ({
     <>
       <p>
         The full catalog describes every public dataset on {site}. Use it for
-        statistics, or to compare many datasets at once. It is updated every
-        day, and you download it as one compressed file.
+        statistics, or to compare many datasets at once. You download it as one
+        compressed file. When the catalog changes, the site writes a new file,
+        usually at night.
       </p>
       <p>
         Give the three links below to an AI tool such as Claude Code or Codex,
