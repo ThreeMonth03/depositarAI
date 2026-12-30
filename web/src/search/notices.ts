@@ -42,18 +42,48 @@ export function isValueSearch(result: PublicTurnResult) {
   );
 }
 
+/** "58 datasets", and what was counted. */
+export type Count = { total: string; rule?: string };
+
+// How `_total` in browse.py begins the answer, and the heading for it.
+const openings = [
+  [/^有 ([\d,]+) 筆資料集符合：/, "$1 筆資料集"],
+  [/^沒有(?:資料集符合|確認符合的資料集)：/, "0 筆資料集"],
+  [/^(目錄共有 [\d,]+ 筆資料集)。/, "$1"],
+  [/^([\d,]+) (datasets?) match(?:es)?: /, "$1 $2"],
+  [/^No (?:dataset matches|confirmed match): /, "0 datasets"],
+  [/^(The catalog has [\d,]+ datasets)\. ?/, "$1"],
+] as const;
+
+/** A count as a heading and the text below it. Other texts have no parts. */
+export function countParts(text: string): Count | undefined {
+  for (const [pattern, heading] of openings) {
+    const opening = pattern.exec(text)?.[0];
+    if (!opening) continue;
+    const rest = text.slice(opening.length);
+    return {
+      total: opening.replace(pattern, heading),
+      rule: rest.charAt(0).toUpperCase() + rest.slice(1),
+    };
+  }
+  return undefined;
+}
+
 /** The answer to "how many", if the list has the datasets that it counts. */
 export function countAnswer(
   { search, followup_notice: notice }: PublicTurnResult,
   catalog: NoticeCatalog,
-) {
+): Count | undefined {
   // Every other notice has a code. A counted list has no order of relevance.
-  if (!notice || "code" in notice || search?.relevant_count !== null) return "";
+  if (!notice || "code" in notice || search?.relevant_count !== null)
+    return undefined;
   const answer = renderNotice(notice, catalog);
   // A site that can't count says so, and then lists what a search finds.
-  if (!/\d/.test(answer)) return "";
+  if (!/\d/.test(answer)) return undefined;
   // It is a heading, and a heading of one sentence has no full stop.
-  return answer.replace(/^([^。.]+)[。.]$/, "$1");
+  return (
+    countParts(answer) ?? { total: answer.replace(/^([^。.]+)[。.]$/, "$1") }
+  );
 }
 
 const regionKeys = {

@@ -3,12 +3,13 @@ import { expect, test } from "@playwright/test";
 import { overviewSources } from "../src/api/decode-replies";
 import type { TurnResult } from "../src/api/endpoints";
 import { getLocale, getMessages, setLocale } from "../src/locale";
-import { countAnswer } from "../src/search/notices";
+import { countAnswer, countParts } from "../src/search/notices";
 import {
   isWeakMatch,
   mapCounts,
   resultSections,
 } from "../src/search/result-sections";
+import sentences from "./count-sentences.json" with { type: "json" };
 import { results, sampleCards } from "./english-fixture";
 
 test("the count names only what surely fits", async () => {
@@ -45,8 +46,14 @@ test("a number of a ranked list is no answer to a count", () => {
       },
       getMessages().notices,
     );
-  expect(answer(null)).toBe("12 datasets match: format CSV");
-  expect(answer(2)).toBe("");
+  expect(answer(null)).toEqual({ total: "12 datasets", rule: "Format CSV." });
+  expect(answer(2)).toBeUndefined();
+});
+
+test("the page takes apart every sentence that the server writes for a count", () => {
+  for (const { text, heading, rule } of sentences)
+    expect(countParts(text)).toEqual({ total: heading, rule });
+  expect(countParts("I searched 2 catalogs.")).toBeUndefined();
 });
 
 test("a district selection counts only confirmed intersections", async () => {

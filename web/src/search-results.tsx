@@ -26,7 +26,7 @@ import type { ExpiryWarning } from "./search/expiry";
 import type { ResultExportSnapshot } from "./search/export";
 import type { OverviewView } from "./search/messages";
 import { missingDatasetLink } from "./search/missing-dataset-link";
-import { countAnswer, isValueSearch } from "./search/notices";
+import { type Count, countAnswer, isValueSearch } from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
 import type { SearchLink } from "./search/search-link";
 import type { ResultView } from "./search/turn-views";
@@ -72,23 +72,40 @@ function ListEnd({
   );
 }
 
+function CountHeading({ children }: { children: ReactNode }) {
+  // It takes the focus if a summary doesn't come.
+  return (
+    <h3 className="result-total" tabIndex={-1}>
+      {children}
+    </h3>
+  );
+}
+
+/** The answer to "how many", and what was counted. */
+export function CountAnswer({ total, rule }: Count) {
+  return (
+    <>
+      <CountHeading>{total}</CountHeading>
+      {rule && <p className="count-rule">{rule}</p>}
+    </>
+  );
+}
+
 function ResultCount({
   answer,
   sections,
 }: {
-  answer: string;
+  answer?: Count;
   sections: ResultSections;
 }) {
   const { farLabel, primary, suffix, emptyWords } = sections;
-  const label = answer || farLabel;
-  // It takes the focus if a summary doesn't come.
-  const heading = { className: "result-total", tabIndex: -1 };
-  if (label) return <h3 {...heading}>{label}</h3>;
+  if (answer) return <CountAnswer {...answer} />;
+  if (farLabel) return <CountHeading>{farLabel}</CountHeading>;
   if (primary.length)
     return (
-      <h3 {...heading}>
+      <CountHeading>
         <span className="result-count">{primary.length}</span> {suffix}
-      </h3>
+      </CountHeading>
     );
   return emptyWords ? <p dir="auto">{emptyWords}</p> : null;
 }

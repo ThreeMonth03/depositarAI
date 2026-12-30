@@ -11,9 +11,22 @@
   margin-block-start: 0;
 }
 
+.count-rule,
 .result-expiry,
 .result-extended {
   flex-basis: 100%;
+}
+
+/* Below the line of the count and the menu. */
+.count-rule {
+  order: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.result-expiry,
+.result-extended {
+  order: 2;
 }
 
 /* The count of an earlier list, which has no menu, is as high as this line. */

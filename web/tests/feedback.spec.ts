@@ -297,7 +297,10 @@ test("a count under manual summaries is announced once as text", async ({
   });
   await page.goto("/?lang=en");
   await search(page, "How many datasets?");
-  await expect(page.locator(".message-text").last()).toHaveText(text);
+  await expect(page.locator(".assistant .result-total")).toHaveText(
+    "The catalog has 5 datasets",
+  );
+  await expect(page.locator(".assistant .count-rule")).toHaveCount(0);
   await expect(page.locator(".turn-announcement")).toHaveText(text);
   await expect(
     page.locator(".overview, .results, .answer-feedback"),
