@@ -439,10 +439,10 @@ def _exchange(
             deadline.bind_socket(socket, shutdown=SHUT_WR)
         committed = True
 
+    timeout = expires - time.monotonic()
+    if timeout <= 0:
+        raise BackendTimeout("model exchange deadline exceeded")
     try:
-        timeout = expires - time.monotonic()
-        if timeout <= 0:
-            raise BackendTimeout("model exchange deadline exceeded")
         response = UrllibTransport(on_connect=connected).send(
             request, timeout=timeout + drain_seconds, max_bytes=max_bytes
         )
@@ -456,14 +456,11 @@ def _exchange(
     except TimeoutError:
         raise BackendTimeout("model exchange deadline exceeded") from None
     finally:
+        early = deadline.cancelled_at < expires
+        # Without a connection, nothing can still run and hold the slot.
+        lease.failed |= not (committed or early)
         if committed and not confirmed:
-            _unconfirmed(
-                lease,
-                role,
-                request.body,
-                deadline.cancelled_at < expires,
-                drain_seconds,
-            )
+            _unconfirmed(lease, role, request.body, early, drain_seconds)
     return response
 
 
