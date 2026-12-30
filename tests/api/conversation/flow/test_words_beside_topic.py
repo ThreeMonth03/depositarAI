@@ -117,6 +117,13 @@ def test_a_question_whether_there_is_data_refuses_nothing(site):
     assert payload["query"] == "現場照片 有沒有吊橋健檢的現場照片"
 
 
+@pytest.mark.parametrize("prefix", ["Anything but", "All but"])
+def test_an_exception_does_not_add_the_rejected_subject(site, prefix):
+    message = f"{prefix} gulls, I want the winter counts of petrels"
+    _, (payload,) = site(message, topic="petrel counts")
+    assert payload["query"] == "petrel counts"
+
+
 @pytest.mark.parametrize(
     ("message", "words"),
     [
@@ -290,6 +297,16 @@ def test_a_later_filter_brings_no_words(site, searched, message):
     request = TurnRequest(query=message, **searched)
     reply, (payload,) = site(request, kind="refine")
     assert reply.state.formats != searched["state"].formats
+    assert payload["query"] == "現場照片 吊橋那次健檢的現場照片"
+
+
+@pytest.mark.parametrize("message", ["Remove the PDF filter", "取消 PDF 篩選"])
+def test_naming_the_filter_when_removing_it_keeps_the_words(
+    site, searched, message
+):
+    request = TurnRequest(query=message, **searched)
+    reply, (payload,) = site(request, kind="refine", roles={"PDF": "remove"})
+    assert reply.state.formats is None
     assert payload["query"] == "現場照片 吊橋那次健檢的現場照片"
 
 

@@ -26,6 +26,7 @@ from depositarai.catalog.query import HAN
 from depositarai.catalog.search_terms import subject_terms
 from depositarai.query_text import checked_query
 
+from .condition_names import _LIMIT
 from .file_polarity import may_refuse
 from .mention_parts import Mention, numbered
 from .wording import A_NOT_A, is_connecting, without_edits
@@ -36,7 +37,15 @@ def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
 
     Such a message changes the search in force and never names a subject.
     """
-    return bool(mentions) and not own_words(query, mentions)
+    if not mentions:
+        return False
+    words = own_words(query, mentions)
+    if not words:
+        return True
+    # In "remove the CSV filter", the filter is the one being removed.
+    return all(item.cue == "remove" for item in mentions) and bool(
+        re.fullmatch(_LIMIT, without_edits(words), re.I)
+    )
 
 
 def may_name_subject(query: str, mentions: Sequence[Mention]) -> bool:
