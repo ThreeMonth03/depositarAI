@@ -134,6 +134,56 @@ def test_a_foreign_name_beside_other_words_stays_abroad():
     assert foreign_areas("東南澳洲的地震") == ("澳洲",)
     assert foreign_areas("屏東有關西班牙的史料") == ("西班牙",)
     assert foreign_areas("海地的雨量") == ("海地",)
+    assert foreign_areas("台東海地的雨量比較") == ("海地",)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "東海地區的船",
+        "南海地形",
+        "濱海地帶的植物",
+        "相關島嶼的鳥類",
+        "有關島嶼的漁獲",
+        "平台中區分城鄉的統計",
+        "平臺中的雨量",
+    ],
+)
+def test_a_place_does_not_begin_inside_another_word(text):
+    assert not [m for m in read_mentions(text) if m.field == "place"]
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("南海地形和海地的地形", "海地"),
+        ("相關島嶼和關島的雨量", "關島"),
+        ("平台中的台中水質", "台中"),
+        ("平台中區分年齡的中區人口", "中區"),
+        ("東海地區台中的漁港", "台中"),
+    ],
+)
+def test_a_place_after_such_a_word_keeps_its_position(text, name):
+    [mention] = read_mentions(text)
+    start = text.rindex(name)
+    assert (mention.text, mention.span) == (name, (start, start + len(name)))
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("海地地形", "海地"),
+        ("海地形變監測", "海地"),
+        ("想看海地區劃圖", "海地"),
+        ("關島嶼的鳥類", "關島"),
+        ("有關島的資料", "關島"),
+        ("太平台中線的資料", "台中"),
+        ("平台中市的雨量", "台中市"),
+    ],
+)
+def test_a_real_place_is_read_beside_similar_words(text, name):
+    [mention] = read_mentions(text)
+    assert mention.text == name
 
 
 @pytest.mark.parametrize(
