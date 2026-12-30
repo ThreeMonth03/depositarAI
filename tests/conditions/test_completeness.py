@@ -129,11 +129,17 @@ CASES = {
         "stated",
         "Rain " + "a" * 111 + "…",
     ),
-    "punctuation": (
-        {"notes": "Rain " + "a" * 115 + "."},
+    "number in Chinese": (
+        {"notes": "水" * 58 + "123.4567公尺"},
         "notes",
         "stated",
-        "Rain " + "a" * 115 + "…",
+        "水" * 58 + "…",
+    ),
+    "link": (
+        {"notes": "水" * 50 + "[Map](https://example.test/river)"},
+        "notes",
+        "stated",
+        "水" * 50 + "…",
     ),
     "space before punctuation": (
         {"notes": "a" * 119 + " !"},

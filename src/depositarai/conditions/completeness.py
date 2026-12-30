@@ -21,6 +21,7 @@ from depositarai.catalog.licences import LICENCE, card_licence, licence_name
 from depositarai.catalog.public_values import citation_text
 from depositarai.catalog.regions import ENGLISH_COUNTY_NAMES
 from depositarai.catalog.search_terms import catalog_comparison_key
+from depositarai.catalog.shortening import cut_text
 from depositarai.catalog.spatial import area_name
 
 from .predicates import project_time
@@ -121,11 +122,7 @@ def _short(text: str):
     for end, character in enumerate(text):
         width += 1 + (unicodedata.east_asian_width(character) in "WF")
         if width > _SHOWN_WIDTH:
-            start = text[:end]
-            if character.isascii() and character.isalnum():
-                # Don't stop within a word.
-                start = start.rpartition(" ")[0] or start
-            return start.rstrip() + "…"
+            return cut_text(text, end) + "…"
     return text
 
 

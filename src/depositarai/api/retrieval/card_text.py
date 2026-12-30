@@ -19,6 +19,7 @@ from depositarai.catalog.search_terms import (
     catalog_comparison_key,
     subject_terms,
 )
+from depositarai.catalog.shortening import cut_text
 from depositarai.conditions.predicates import resource_formats
 
 from .card_fields import (
@@ -134,7 +135,7 @@ def _independent_text(
 
 
 def _ellipsize(text: str, limit: int):
-    return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
+    return text if len(text) <= limit else cut_text(text, limit - 3) + "..."
 
 
 # Only direct statements about a row in this file count. Keep the whole

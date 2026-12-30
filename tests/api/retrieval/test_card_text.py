@@ -439,7 +439,7 @@ class CardTextTests(CardPresentationFixture):
         self.document["resource_context"][0]["columns"] = columns
         summary = self.presentation()["summary"]
         self.assertEqual("archived_extract", summary["source"])
-        self.assertEqual("、".join(columns)[:317] + "...", summary["text"])
+        self.assertEqual("、".join(columns[:4]) + "、...", summary["text"])
 
     def test_processing_steps_with_a_description_or_a_fallback(self):
         self.document["notes"] = "河口測站的逐月觀測資料"

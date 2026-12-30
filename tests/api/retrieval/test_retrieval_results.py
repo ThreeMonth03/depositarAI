@@ -247,6 +247,15 @@ class RetrievalResultTests(unittest.TestCase):
             results.card_snippet(prefix + " prévisions"),
         )
 
+    def test_a_cut_keeps_a_link_or_a_number_beside_chinese_whole(self):
+        prefix = "水" * (MAX_SNIPPET_CHARS - 6)
+        for tail in ("https://example.test/rain", "rainfall", "2023-09-10"):
+            with self.subTest(tail=tail):
+                self.assertEqual(
+                    {"snippet": prefix + "…", "snippet_truncated": True},
+                    results.card_snippet(prefix + tail),
+                )
+
     def test_card_snippets_match_fixture_goldens(self):
         query = "氣候"
         source = report(query)

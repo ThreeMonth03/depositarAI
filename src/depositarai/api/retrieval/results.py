@@ -21,6 +21,7 @@ from depositarai.catalog.resources import (
     is_dataset_url,
     publisher_url,
 )
+from depositarai.catalog.shortening import cut_text
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.conditions.predicates import condition_fields
 from depositarai.serialization import mutable_json
@@ -305,10 +306,8 @@ def card_snippet(notes: str, title: str = "") -> dict[str, str | bool]:
         if title and text.rstrip(".。") == title.rstrip(".。"):
             text = ""
         return {"snippet": text}
-    cut = text[: MAX_SNIPPET_CHARS - 1]
-    if re.fullmatch(r"[^\W_]{2}", text[len(cut) - 1 : len(cut) + 1]):
-        cut = re.sub(r"(?<=\s)[^\W_]{1,32}$", "", cut)
-    return {"snippet": cut.rstrip() + "…", "snippet_truncated": True}
+    cut = cut_text(text, MAX_SNIPPET_CHARS - 1)
+    return {"snippet": cut + "…", "snippet_truncated": True}
 
 
 def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:

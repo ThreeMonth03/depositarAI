@@ -1,0 +1,35 @@
+"""Check where a text may end that is too long for its place."""
+
+import pytest
+
+from depositarai.catalog.shortening import cut_text
+
+
+@pytest.mark.parametrize(
+    ("text", "length", "start"),
+    [
+        ("River stations", 9, "River"),
+        ("River stations", 5, "River"),
+        ("River stations", 6, "River"),
+        ("River stations", 14, "River stations"),
+        ("測站prévisions", 5, "測站"),
+        ("測站 me\u0301te\u0301o", 5, "測站"),
+        ("The river\u2019s level", 10, "The"),
+        ("水深3.14公尺", 4, "水深"),
+        ("民國 2023-09-10 起", 8, "民國"),
+        ("網址:https://example.test/rain", 20, "網址"),
+        ("詳見[Map](https://example.test/rain)", 6, "詳見"),
+        ("[121.5,25.0],[121.6,25.1]", 18, "[121.5,25.0]"),
+        ("https://example.test/rain", 23, "https://example.test/"),
+        # A single word has nothing before it.
+        ("Riverbank", 5, "River"),
+        (" Riverbank", 6, " River"),
+        # These have no blanks between words.
+        ("測站雨量", 3, "測站雨"),
+        ("ปริมาณฝน", 5, "ปริมา"),
+        # The word is complete, and only the sign after it doesn't fit.
+        ("雨量Rain，每日", 6, "雨量Rain"),
+    ],
+)
+def test_a_cut_keeps_words_numbers_and_links_whole(text, length, start):
+    assert cut_text(text, length) == start
