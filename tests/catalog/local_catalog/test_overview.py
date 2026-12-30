@@ -7,6 +7,7 @@ from contextlib import closing
 
 import pytest
 
+from depositarai.catalog.metadata import _clean_text
 from tests.support.catalog_export import package, write
 
 from .fixtures import PROGRAM, QUERY, file
@@ -64,6 +65,39 @@ def test_overview_uses_all_confirmed_matches(catalog, filters):
     result = catalog["overview"](**filters)
     assert result["datasets"] == search["matched"]
     assert result["uncertain"] == search["uncertain"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ＣＳＶ",
+        "MS  Excel",
+        "TIFF（影像）",
+        "Water &amp; AIR",
+        "&#8220;Water&#8221;",
+        "River\tOffice",
+        "River\u200b Office",
+    ],
+)
+def test_a_name_of_the_overview_and_of_the_page_find_the_same(
+    catalog, tmp_path, name
+):
+    # Nothing has cleaned the first one, as in a copy of another site.
+    shown = _clean_text(name, "title", {}, "name")
+    write(
+        tmp_path,
+        *(
+            package(
+                number, organization={"title": one}, resources=[file("a", one)]
+            )
+            for number, one in enumerate((name, shown, "Other"))
+        ),
+    )
+    overview, search = catalog["overview"](), catalog["search_datasets"]
+    for field in ("publisher", "format"):
+        assert overview[field + "s"]["top"] == [[name, 2], ["Other", 1]]
+        for wanted in (name, name.lower(), shown):
+            assert search(**{field: wanted})["matched"] == 2
 
 
 def test_overview_pages_and_matching_files(catalog):

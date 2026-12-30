@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from depositarai.catalog import embedding
+from depositarai.catalog import embedding, policy
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.operations.catalog import (
     access,
@@ -29,6 +29,7 @@ from depositarai.operations.deployment.install import (
     catalog,
     inputs,
     nightly,
+    run,
 )
 from depositarai.operations.deployment.refresh import (
     cluster,
@@ -605,6 +606,17 @@ def test_the_metadata_is_copied_once(folder, record, snapshot):
         == catalog.RECIPE_VERSION
     )
     assert snapshot.call_count == 2
+
+
+def test_without_a_refresh_an_older_version_makes_its_own_catalog(
+    folder, record, monkeypatch
+):
+    newer = {**record, "recipe": catalog.RECIPE_VERSION + 1}
+    inputs.write(folder / catalog.RECORD, json.dumps(newer))
+    monkeypatch.setattr(policy, "NEWEST_RECIPE", policy.NEWEST_RECIPE - 1)
+    run._check_source(folder, None, MODEL_DIGEST)
+    made = catalog.download(folder, REVISION, MODEL_DIGEST)
+    assert made["recipe"] == catalog.RECIPE_VERSION
 
 
 def test_the_copy_says_how_often_a_field_has_a_value(folder, snapshot, capsys):

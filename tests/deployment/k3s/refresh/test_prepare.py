@@ -3,7 +3,9 @@
 import json
 from unittest.mock import patch
 
+from depositarai.catalog import metadata
 from depositarai.catalog.build.policy import MAX_LINE_BYTES
+from depositarai.operations import refresh_policy
 from depositarai.operations.catalog import build_index
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.metadata_sync import (
@@ -15,17 +17,59 @@ from .stand_in_site import RefreshFixture
 
 
 class PrepareTests(RefreshFixture):
-    def test_a_record_that_is_too_large_is_left_out_and_named(self):
+    def test_unreadable_records_are_left_out_and_named(self):
         self.rows[0]["notes"] = "x" * MAX_LINE_BYTES
+        self.make_unreadable(self.rows[1:2])
         lookup = self.use_patch(visibility, "dataset_state")
         self.set_window()
         _, result = self.run_cli()
         self.assertEqual("refreshed", result["status"])
         lookup.assert_not_called()
         self.assertEqual([self.rows[0]["id"]], result["oversized_record_ids"])
+        self.assertEqual([self.rows[1]["id"]], result["refused_record_ids"])
         self.assertEqual(
-            len(self.rows) - 1, self.state()["active"]["documents"]
+            len(self.rows) - 2, self.state()["active"]["documents"]
         )
+
+    def test_a_refused_record_that_the_report_does_not_name(self):
+        self.make_unreadable(self.rows[:1])
+        lookup = self.use_patch(visibility, "dataset_state")
+
+        def short_report(*args, **kwargs):
+            report = self.sync_bundle(*args, **kwargs)
+            for check in report["source_count_checks"]:
+                del check["refused_record_ids"]
+            return report
+
+        with patch.object(sync, "sync", side_effect=short_report):
+            result = self.run_window()
+        self.assertEqual("refreshed", result["status"])
+        lookup.assert_not_called()
+
+    def make_unreadable(self, rows):
+        limit = metadata.ARRAY_LIMITS["tags"]
+        for row in rows:
+            row["tags"] = [{"name": str(n)} for n in range(limit + 1)]
+
+    @patch.object(refresh_policy, "DEFAULT_MAX_MISSING", 2)
+    def test_many_unreadable_records_count_as_missing(self):
+        self.make_unreadable(self.rows[:3])
+        result = self.run_window()
+        self.assertEqual(
+            ("paused", "refresh_missing_limit"),
+            (result["status"], result["reason"]),
+        )
+        self.assertEqual("seed", self.routed)
+
+    def test_a_source_that_breaks_most_records_stops_the_download(self):
+        self.make_unreadable(self.rows[:6])
+        self.set_window()
+        _, result = self.run_cli()
+        self.assertEqual(
+            ("failed", "source_record_invalid"),
+            (result["status"], result["error_code"]),
+        )
+        self.assertEqual("seed", self.routed)
 
     def test_slow_sync_defers_without_a_candidate(self):
         def slow_sync(*args, **kwargs):

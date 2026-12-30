@@ -38,6 +38,7 @@ from depositarai.operations.catalog.transport import OpenSearchClient
 from depositarai.operations.deployment.release import refresh_binding
 from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.metadata_sync.options import SyncPolicy
+from depositarai.operations.metadata_sync.scan_pair import Reconciliation
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from depositarai.operations.metadata_sync.sync import sync
 from depositarai.site import SITE
@@ -69,17 +70,17 @@ def download(folder: Path, revision: str, embedding_manifest: str):
     cache = Path(mkdtemp(dir=folder / "catalog"))
     identity = embedding_identity({CATALOG_MANIFEST: embedding_manifest})
     target = CatalogTarget(cache, RECIPE_VERSION, identity)
-    losses: dict[str, set[str]] = {}
+    reconciliation = Reconciliation()
     try:
         report = sync(
             target,
             settings=SyncPolicy(force=True, retry_source=True),
-            field_losses=losses,
+            reconciliation=reconciliation,
         )
     except (OSError, ValueError, CatalogError):
         _explain(cache)
         raise
-    _show_fields(load_source(report["snapshot_path"]), losses)
+    _show_fields(load_source(report["snapshot_path"]), reconciliation.losses)
     record = {**build_inputs.candidate(report, revision), **source}
     build_records.write_record(folder, RECORD, record, replace=True)
     return record

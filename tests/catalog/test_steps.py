@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from depositarai.catalog import steps
+from depositarai.catalog import policy, steps
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
@@ -165,6 +165,10 @@ def test_a_record_says_how_to_get_its_files(build_records, files, access):
 
 def test_each_step_belongs_to_a_version_that_exists():
     assert all(1 <= step.since <= RECIPE_VERSION for step in steps.STEPS)
+
+
+def test_the_search_api_knows_the_newest_recipe():
+    assert policy.NEWEST_RECIPE == RECIPE_VERSION
 
 
 def test_the_comparison_of_two_catalogs_names_the_new_field(build):

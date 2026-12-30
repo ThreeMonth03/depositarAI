@@ -227,7 +227,8 @@ class WorkerReadinessTests(unittest.TestCase):
             "depositarai.api.shared.catalog.CatalogBundle.load"
         )
         self.bundle.return_value = SimpleNamespace(
-            documents=[{"dataset_id": str(i), "title": ""} for i in range(5)]
+            documents=[{"dataset_id": str(i), "title": ""} for i in range(5)],
+            recipe_version=None,
         )
         from depositarai.api.retrieval.index import retrieve_from_index
 
@@ -613,6 +614,12 @@ class WorkerReadinessTests(unittest.TestCase):
             [row.getMessage() for row in log.records],
         )
         self.models.assert_not_called()
+
+    def test_the_catalog_of_a_newer_version_stops_readiness(self):
+        self.bundle.return_value.recipe_version = policy.NEWEST_RECIPE + 1
+        with self.assertRaisesRegex(SetupError, "needs a newer version"):
+            backend_operations.run("ready", {}, self.settings)
+        self.query.assert_not_called()
 
     def test_keyword_fallback_cannot_become_ready(self):
         self.query.side_effect = [{"vector_fallback": True}]

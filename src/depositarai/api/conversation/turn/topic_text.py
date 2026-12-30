@@ -1,7 +1,7 @@
 """Find the words of a search topic beside the conditions."""
 
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from itertools import pairwise
 
 from depositarai.api.conversation import cues
@@ -221,12 +221,16 @@ def copy_key(mention: Mention):
 
 def _last_copy(
     topic: str,
-    conditions: Iterable[Mention],
+    conditions: Collection[Mention],
     named: Sequence[str],
     subject: str,
 ):
     for mention in conditions:
-        if copy := next(copied_in(mention, topic, named, subject), None):
+        # The CC BY in CC BY-NC is no copy of the condition CC BY.
+        size = len(mention.text)
+        longer = [item.text for item in conditions if len(item.text) > size]
+        kept = [*named, *longer]
+        if copy := next(copied_in(mention, topic, kept, subject), None):
             return copy, mention.field
     return None
 

@@ -6,6 +6,7 @@ import json
 import os
 import time
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -68,9 +69,8 @@ def _change(switch: Mapping[str, Any], action: str):
     return value, {"op": "replace", "path": "/data/open", "value": value}
 
 
-def _sync(scope: tuple[str, str], expected: str | None):
-    """Ask kubelet to project the change now and check each affected Pod."""
-    component = "web" if expected in SUMMARIES.values() else "public-edge"
+def _running(scope: tuple[str, str], component: str):
+    """Return the running Pods, without those that are going away."""
     raw = commands._run(
         "kubectl",
         scope,
@@ -84,33 +84,44 @@ def _sync(scope: tuple[str, str], expected: str | None):
         ),
         timeout=5,
     )
-    pods = [
+    return {
         row["metadata"]["name"]
         for row in strict_json(raw)["items"]
         if row.get("status", {}).get("phase") == "Running"
-    ]
-    _require(pods, UNCONFIRMED)
-    # A Pod annotation prompts a sync without changing its Deployment.
-    annotation = "io.depositar.ai/entry-sync=" + uuid4().hex
-    for pod in pods:
-        try:
-            commands._run(
-                "kubectl",
-                scope,
-                "annotate",
-                ("pod", pod, annotation, "--overwrite"),
-                timeout=5,
-            )
-        except ReleaseError:
-            if settings.get(scope[1], "pod", pod, output="name"):
-                raise
-            continue
-        _confirm(scope, pod, expected, component)
+        and "deletionTimestamp" not in row["metadata"]
+    }
+
+
+def _sync(scope: tuple[str, str], expected: str | None):
+    """Wait until each Pod of the newest list has confirmed the change."""
+    component = "web" if expected in SUMMARIES.values() else "public-edge"
+    confirmed: set[str] = set()
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        pods = _running(scope, component)
+        if pods and pods <= confirmed:
+            return
+        for pod in pods - confirmed:
+            with suppress(ReleaseError):
+                _confirm(scope, pod, expected, component)
+                confirmed.add(pod)
+        time.sleep(0.25)
+    raise ReleaseError(UNCONFIRMED)
 
 
 def _confirm(
     scope: tuple[str, str], pod: str, expected: str | None, component: str
 ):
+    """Ask kubelet to project the change now, and fail if it isn't there."""
+    # A Pod annotation prompts a sync without changing its Deployment.
+    annotation = "io.depositar.ai/entry-sync=" + uuid4().hex
+    commands._run(
+        "kubectl",
+        scope,
+        "annotate",
+        ("pod", pod, annotation, "--overwrite"),
+        timeout=5,
+    )
     # The volume is read-only. Check the projected file, not the API copy.
     check = 'test "$(cat "$1")" = "$2"' if expected else 'test ! -e "$1"'
     if component == "web":
@@ -134,19 +145,9 @@ def _confirm(
         file,
         expected or "",
     )
-    deadline = time.monotonic() + 8
-    while time.monotonic() < deadline:
-        try:
-            commands._run(
-                "kubectl", scope, "exec", command, timeout=5, log_stderr=False
-            )
-        except ReleaseError:
-            if not settings.get(scope[1], "pod", pod, output="name"):
-                return
-            time.sleep(0.25)
-        else:
-            return
-    raise ReleaseError(UNCONFIRMED)
+    commands._run(
+        "kubectl", scope, "exec", command, timeout=5, log_stderr=False
+    )
 
 
 def _values(scope: tuple[str, str], release: str):

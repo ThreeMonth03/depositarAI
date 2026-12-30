@@ -320,15 +320,24 @@ python3 scripts/depositarai.py shared-searches replay --root "$trace_root" \
   --shared-search-id "$record_id"
 ```
 
-`inspect` lists the records, their end and what is missing in them. `replay` prints a
-table with the first step that failed, for each message. It says where something broke,
-not whether the result was good.
+`inspect` lists the records, their end and what is missing in them. The list leaves out some
+records, and says how many on the error output:
+
+- `trace_inspect_expired count=2`: their time is over, but they aren't deleted yet.
+- `trace_inspect_skipped count=1`: a newer version wrote them, or they are damaged.
+
+With `--shared-search-id`, the command fails for these records. If a file isn't even JSON,
+the whole list fails. Then inspect the records one by one, and delete the damaged one. Their
+IDs are the names of the folders in `trace_root`.
+
+`replay` prints a table with the first step that failed, for each message. It says where
+something broke, not whether the result was good.
 
 | Other commands | What they do |
 | --- | --- |
 | `export --shared-search-id ID --output DIRECTORY` | Copies one record into a new folder. Give its absolute path, in a folder that only you can read, outside `trace_root` and outside every Git checkout. |
-| `quality` | Compares a record with [what you expect](quality.md#check-replies) |
-| `delete --shared-search-id ID` | Deletes one record |
+| `quality` | Compares a record with [what you expect](quality.md#check-replies), and ends with 1 if something is wrong |
+| `delete --shared-search-id ID` | Deletes one record, also an expired or damaged one. If there is none with this ID, it prints `not_found` and ends with 1. |
 | `prune` | Deletes all records whose time is over. The website server and a timer on the host do this by themselves. |
 
 A record is `complete` only after the website server that wrote it has stopped. Don't

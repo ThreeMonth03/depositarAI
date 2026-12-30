@@ -1,5 +1,6 @@
 """Close and open the entry of a site, and choose when it writes summaries."""
 
+import itertools
 import json
 import re
 import subprocess
@@ -200,20 +201,67 @@ def test_older_entry(entry_switch, capsys):
     assert "open" in capsys.readouterr().out
 
 
+class ReplacedPods:
+    """Change the list of the Pods at the first command of one kind."""
+
+    def __init__(self, run, step, going, after):
+        self.run, self.step, self.going = run, step, going
+        self.changed = False
+        running = {"phase": "Running"}
+        self.rows = [
+            {"metadata": {"name": pod}, "status": running} for pod in after
+        ]
+        # Kubernetes still lists it, but it answers nobody.
+        self.rows.append(
+            {
+                "metadata": {"name": "old", "deletionTimestamp": "2027-01-01"},
+                "status": running,
+            }
+        )
+
+    def __call__(self, tool, scope, action, args, **options):
+        pod = args[1] if args[0] == "pod" else args[0]
+        self.changed = self.changed or action == self.step
+        # The late Pod is there, but it never gets the change.
+        if (self.changed and pod in self.going) or (
+            (action, pod) == ("exec", "late")
+        ):
+            raise release_commands.ReleaseError("kubectl failed")
+        if pod == "pods" and self.changed:
+            return json.dumps({"items": self.rows}).encode()
+        return self.run(tool, scope, action, args, **options)
+
+
 @pytest.mark.parametrize("start", ["normal"])
-def test_gone_pod(entry_switch, monkeypatch):
-    run = release_commands._run
-
-    def gone(*args, **options):
-        if args[2] == "annotate" and args[3][1] == "old":
-            raise release_commands.ReleaseError("kubectl annotate failed")
-        if args[2] == "get" and args[3][0] == "pod":
-            return b""
-        return run(*args, **options)
-
-    monkeypatch.setattr(release_commands, "_run", gone)
+@pytest.mark.parametrize("step", ["annotate", "exec"])
+@pytest.mark.parametrize(
+    ("going", "after", "status"),
+    [
+        (["old"], ["new"], 0),
+        (["old", "new"], ["next"], 0),
+        (["old", "new"], [], 1),
+        (["old"], ["new", "late"], 1),
+        # Nothing went away, but a Pod started while the others confirmed.
+        ([], ["new", "next"], 0),
+        ([], ["new", "late"], 1),
+    ],
+)
+def test_pods_change_during_the_command(
+    entry_switch, monkeypatch, capsys, step, going, after, status
+):
+    run = ReplacedPods(release_commands._run, step, going, after)
+    monkeypatch.setattr(release_commands, "_run", run)
+    monkeypatch.setattr(mode.time, "sleep", lambda _: None)
+    monkeypatch.setattr(mode.time, "monotonic", itertools.count().__next__)
     with patch("sys.argv", ["entry", "close"]):
-        assert mode.main() == 0
+        try:
+            ended = mode.main()
+        except SystemExit as error:
+            ended = error.code
+    shown = capsys.readouterr()
+    assert ended == status
+    assert shown.out == ("" if status else "Entry closed.\n")
+    assert shown.err == (mode.UNCONFIRMED + "\n" if status else "")
 
 
 @pytest.mark.parametrize("start", ["normal"])
@@ -226,6 +274,8 @@ def test_entry_lost_reply(entry_switch, monkeypatch, capsys):
         return run(*args, **options)
 
     monkeypatch.setattr(release_commands, "_run", lost)
+    monkeypatch.setattr(mode.time, "sleep", lambda _: None)
+    monkeypatch.setattr(mode.time, "monotonic", itertools.count().__next__)
     with (
         patch("sys.argv", ["entry", "close"]),
         pytest.raises(SystemExit) as error,

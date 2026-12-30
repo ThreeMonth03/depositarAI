@@ -18,6 +18,7 @@ from depositarai.operations.metadata_sync import (
 from depositarai.operations.metadata_sync import sync as syncer
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.operations.metadata_sync.options import SyncPolicy
+from depositarai.operations.metadata_sync.scan_pair import Reconciliation
 from depositarai.site import SITE
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.sync_fixture import SyncFixture, dataset
@@ -30,7 +31,7 @@ class DownloadTests(SyncFixture):
         final = dataset(title="河川", translated={"en": "Rivers"})
         skipped = dataset(2, tags="invalid")
         scans = iter([first, final, final, final])
-        losses = {}
+        reconciliation = Reconciliation()
 
         def fetch(after, size, deadline):
             if after is None:
@@ -42,13 +43,12 @@ class DownloadTests(SyncFixture):
                 self.cache,
                 fetch=fetch,
                 settings=SyncPolicy(retry_source=True),
-                field_losses=losses,
+                reconciliation=reconciliation,
             )
         self.assertEqual(1, report["retry_count"])
         self.assertEqual(1, report["document_count"])
-        self.assertEqual({}, losses)
-        self.assertNotIn("field_losses", report)
-        self.assertNotIn("field_losses", self.pointer().read_text())
+        self.assertEqual({}, reconciliation.losses)
+        self.assertEqual({skipped["id"]}, reconciliation.skipped)
 
     def test_failed_download_keeps_previous_pointer_and_failure_record(
         self,

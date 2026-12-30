@@ -9,6 +9,7 @@ unknown and change nothing.
 
 from __future__ import annotations
 
+import http.client
 import time
 import urllib.error
 import urllib.parse
@@ -50,16 +51,19 @@ def _get(action: str, query: Mapping[str, str], deadline: float):
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}), transport.NoRedirect()
     )
-    with opener.open(
-        request, timeout=min(REQUEST_SECONDS, remaining)
-    ) as response:
-        raw = transport.response_body(
-            response,
-            deadline,
-            "application/json",
-            transport.MAX_PAGE_BYTES,
-            bytearray(),
-        )
+    try:
+        with opener.open(
+            request, timeout=min(REQUEST_SECONDS, remaining)
+        ) as response:
+            raw = transport.response_body(
+                response,
+                deadline,
+                "application/json",
+                transport.MAX_PAGE_BYTES,
+                bytearray(),
+            )
+    except http.client.HTTPException:
+        raise MetadataSourceError("CKAN action failed") from None
     payload = strict_json(bytes(raw))
     if type(payload) is not dict or payload.get("success") is not True:
         raise MetadataSourceError("CKAN action failed")

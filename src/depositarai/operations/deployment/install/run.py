@@ -426,7 +426,7 @@ def _check_source(folder: Path, journal_fd: int | None, manifest: str):
         require_current(state, service)
         refresh_binding.require_embedding(active, manifest)
     elif record:
-        refresh_binding.require_embedding(record, manifest)
+        refresh_binding.require_embedding(record, manifest, replaceable=True)
 
 
 def _prepare(

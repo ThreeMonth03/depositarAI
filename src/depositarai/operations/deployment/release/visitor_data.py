@@ -2,9 +2,11 @@
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import date, datetime, timezone
+from operator import itemgetter
 
 from depositarai.environment import trace_ttl_seconds
 from depositarai.limits import DEFAULT_TRACE_TTL
@@ -16,6 +18,14 @@ from depositarai.website_backend.visitor_data import (
 )
 
 from .commands import get
+
+UNREADABLE = (
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    RecursionError,
+)
 
 
 def _snapshot(namespace: str):
@@ -42,15 +52,69 @@ def _snapshot(namespace: str):
 def record(namespace: str):
     try:
         facts = _snapshot(namespace)
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+    except UNREADABLE:
         facts = {"unknown": True}
-    entry = dict(facts, at=datetime.now(timezone.utc).isoformat())
+    entry = dict(
+        facts, namespace=namespace, at=datetime.now(timezone.utc).isoformat()
+    )
     print(json.dumps({"visitor_data": entry}), flush=True)
     return int("unknown" in facts)
 
 
+def _history(day: date, namespace: str):
+    """Return the lines of the day after the last one from before it."""
+    lines = []
+    for line in sys.stdin:
+        row = strict_json(line.encode())["visitor_data"]
+        site = row.get("namespace")
+        # Before December 2026, a line didn't name its site.
+        if site and isinstance(site, str) and site != namespace:
+            continue
+        at = datetime.fromisoformat(row["at"])
+        if at.tzinfo is None:
+            raise ValueError
+        lines.append((at.astimezone(timezone.utc), row))
+    # Somebody can have put a file together from several copies.
+    lines.sort(key=itemgetter(0))
+    rows, before = [], False
+    for at, row in lines:
+        if at.date() < day:
+            rows, before = [], True
+        if at.date() <= day:
+            rows.append(row)
+    return rows, before
+
+
+def show(day: date, namespace: str):
+    """Print what was in force, and say what the lines leave open."""
+    try:
+        rows, before = _history(day, namespace)
+    except (*UNREADABLE, OverflowError):
+        rows, before = [], False
+    for row in rows:
+        print(json.dumps(row))
+    problems = []
+    if not rows or not all(row.get("commit") for row in rows):
+        problems.append("Missing or unreadable history")
+    elif not before:
+        problems.append(
+            "No line is from before this day. Look at your notes for what "
+            "was in force until the first one."
+        )
+    if any(row.get("namespace") != namespace for row in rows):
+        problems.append(
+            "A line doesn't name its site. If this machine has several sites, "
+            "compare its commit with your notes."
+        )
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return int(bool(problems))
+
+
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        epilog="Set SITE_NAMESPACE to see the settings of a day."
+    )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("day", nargs="?", type=date.fromisoformat)
     group.add_argument(
@@ -61,20 +125,7 @@ def main():
     args = parser.parse_args()
     if args.record:
         return record(args.record)
-    rows = []
-    try:
-        for line in sys.stdin:
-            row = strict_json(line.encode())["visitor_data"]
-            day = datetime.fromisoformat(row["at"]).date()
-            if day < args.day:
-                rows = [row]
-            elif day == args.day:
-                rows.append(row)
-    except (ValueError, KeyError, TypeError, RecursionError):
-        rows = []
-    for row in rows:
-        print(json.dumps(row))
-    if not rows or any("commit" not in row for row in rows):
-        print("Missing or unreadable history", file=sys.stderr)
-        return 1
-    return 0
+    namespace = os.environ.get("SITE_NAMESPACE")
+    if not namespace:
+        parser.exit(1, "Export SITE_NAMESPACE first.\n")
+    return show(args.day, namespace)

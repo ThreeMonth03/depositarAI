@@ -121,6 +121,21 @@ class StabilityTests(unittest.TestCase):
             ],
         )
 
+    def test_every_skipped_record_is_known_afterwards(self):
+        rows = [dataset(n, language=5) for n in range(1, 24)]
+        rows += [dataset(n) for n in range(24, 1151)]
+        reconciliation = scan_pair.Reconciliation()
+        records, checks = scan_pair.stable_download(
+            time.monotonic() + 600,
+            lambda after_id, size, _: keyset_page(rows, after_id, size),
+            reconciliation=reconciliation,
+        )
+        self.assertEqual(rows[23:], records)
+        self.assertEqual(
+            {row["id"] for row in rows[:23]}, reconciliation.skipped
+        )
+        self.assertEqual(20, len(checks[-1]["refused_record_ids"]))
+
     def test_two_complete_scans_accept_alternating_counts(self):
         first = [dataset(index) for index in range(1, 502)]
         second = [dict(item) for item in first]

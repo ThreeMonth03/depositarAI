@@ -21,6 +21,7 @@ from .contract import (
     validate_cases,
 )
 from .relevance import ranked_ids, relevance_prefix
+from .topic import text_count
 from .turn_check import check_turn
 
 DISCOUNTS = tuple(1 / log2(rank + 1) for rank in range(1, 11))
@@ -139,7 +140,8 @@ def _rankings(
             if set(report["issues"]) - {"duplicate_dataset_id"}:
                 raise ValueError("invalid comparison turn")
             revisions.add(report["revision"])
-            if report["status"] != "ok":
+            result = turn["response"]["result"]
+            if report["status"] != "ok" or text_count(result):
                 continue
             manifests.add(report["catalog_manifest_sha256"])
             rankings[case["id"], number] = _ranking(turn, report)
@@ -508,12 +510,12 @@ def _conversation(
 ) -> tuple[Score, dict[str, Any]] | None:
     scores = []
     rows = []
-    turns = sum(
-        turn["expected"].get("status", "ok") == "ok" for turn in case["turns"]
-    )
-    for number, turn in enumerate(case["turns"], 1):
-        if turn["expected"].get("status", "ok") != "ok":
-            continue
+    ranked = [
+        number
+        for number in range(1, len(case["turns"]) + 1)
+        if (case["id"], number) in baseline
+    ]
+    for number in ranked:
         key = case["id"], number
         before, after = baseline[key], candidate[key]
         pool = _pool(before, after)
@@ -521,7 +523,9 @@ def _conversation(
         score, missing = _score(before, after, pool.relevant, pool.unknown)
         if pool.unknown:
             questions.append(
-                _questions(key, before, after, pool, score, missing, turns)
+                _questions(
+                    key, before, after, pool, score, missing, len(ranked)
+                )
             )
         scores.append(score)
         rows.append(
@@ -597,6 +601,8 @@ def compare(
     manifests: set[str] = set()
     first = _rankings(baseline, manifests)
     second = _rankings(candidate, manifests)
+    if first.keys() != second.keys():
+        raise ValueError("only one capture has a ranking for a turn")
     if len(manifests) != 1:
         raise ValueError("comparison requires one catalog")
     totals: dict[str, Counter[str]] = {

@@ -3,6 +3,7 @@
 import copy
 import unittest
 
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.stage_contract import (
     OverviewCandidate,
     OverviewStage,
@@ -271,6 +272,31 @@ class ReplayTests(unittest.TestCase):
         value["state_after"]["topic"] = "changed"
         with self.assertRaisesRegex(ValueError, "trace_replay_mismatch"):
             validate_event(value)
+
+    def test_only_a_search_without_a_plan_may_take_the_question(self):
+        def degraded():
+            value = event(2)
+            state = SearchState(topic=value["input"]["query"]).model_dump()
+            value["execution"].update(plan=None, applied_conditions=None)
+            value["output"].update(status="degraded", state=state)
+            value["output"]["search"].update(applied_conditions=None)
+            value["state_after"] = copy.deepcopy(state)
+            return value
+
+        validate_event(degraded())
+        plan = event(2)["execution"]["plan"]
+        for part, change in (
+            ("output", {"search": None}),
+            ("execution", {"plan": plan}),
+            ("input", {"query": "other"}),
+        ):
+            value = degraded()
+            value[part].update(change)
+            with (
+                self.subTest(part=part),
+                self.assertRaisesRegex(ValueError, "trace_replay_mismatch"),
+            ):
+                validate_event(value)
 
     def test_non_search_catalog_decision_has_no_translation_to_validate(self):
         value = event(2)

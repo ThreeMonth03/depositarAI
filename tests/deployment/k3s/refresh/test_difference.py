@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
+
 from depositarai import eligibility, private_io
 from depositarai.catalog import policy, steps
 from depositarai.catalog.build import identity
@@ -39,6 +41,37 @@ from .stand_in_site import (
 )
 
 GONE = 25
+
+
+@pytest.mark.parametrize("settings", [None, {"root": "/nonexistent"}, {}])
+def test_wrong_settings_give_advice(tmp_path, monkeypatch, capsys, settings):
+    config = tmp_path / "refresh-settings.json"
+    if settings is not None:
+        config.write_text(json.dumps(settings))
+    monkeypatch.setattr(sys, "argv", ["k3s-difference", str(config)])
+    assert difference.main() == 1
+    assert capsys.readouterr() == ("", difference.UNREADABLE + "\n")
+
+
+@pytest.mark.parametrize("words", [[], ["--accept", "0" * 64]])
+@pytest.mark.parametrize(
+    "damaged",
+    ['{"a": {"accepted_until": "PRIVATE"}}', '["PRIVATE"]', '{"PRIVATE'],
+)
+def test_the_command_keeps_a_file_that_it_cannot_read(
+    tmp_path, monkeypatch, capsys, caplog, damaged, words
+):
+    tmp_path.chmod(0o700)
+    found = tmp_path / difference.FILE
+    found.write_text(damaged)
+    found.chmod(0o600)
+    config = tmp_path / "refresh-settings.json"
+    config.write_text(json.dumps({"root": str(tmp_path)}))
+    monkeypatch.setattr(sys, "argv", ["k3s-difference", str(config), *words])
+    assert difference.main() == 1
+    assert capsys.readouterr() == ("", difference.UNREADABLE + "\n")
+    assert not caplog.text
+    assert found.read_text() == damaged
 
 
 class ShortScanTests(unittest.TestCase):

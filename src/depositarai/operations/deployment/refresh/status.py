@@ -57,6 +57,7 @@ class Progress:
         self.idle_api = "skipped"
         self.capacity: dict | None = None
         self.oversized_record_ids: list | None = None
+        self.refused_record_ids: list | None = None
         self.files: dict | None = None
         self.lost_entries: dict | None = None
         self.seconds: dict[str, int] = {}

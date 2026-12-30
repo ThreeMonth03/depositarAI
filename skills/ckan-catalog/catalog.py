@@ -4,6 +4,7 @@
 import argparse
 import gzip
 import hashlib
+import html
 import json
 import shutil
 import sqlite3
@@ -191,6 +192,18 @@ def search_name(value):
     return fold(unicodedata.normalize("NFKC", str(value or "")))
 
 
+def label(value):
+    """Write a name as the page shows it, but in lower case."""
+    # Names that differ only in case stay one name, also in an entity.
+    name = search_name(html.unescape(fold(value)))
+    if not name.isprintable():
+        kinds = map(unicodedata.category, name)
+        pairs = zip(name, kinds)
+        shown = (c for c, k in pairs if c.isspace() or k not in ("Cc", "Cf"))
+        name = "".join(shown)
+    return " ".join(name.split())
+
+
 def collisions(columns):
     positions = defaultdict(list)
     for index, column in enumerate(columns, 1):
@@ -256,6 +269,7 @@ def read_catalog():
             item["file_years"] = json.loads(item["file_years"] or "null")
             item["files"] = files[key]
             item["license_id"] = record.get("license_id")
+            item["isopen"] = record.get("isopen") is True
             # A title such as "Not specified" cannot supply a missing ID.
             if fold(item["license_id"]) in ("", "notspecified", "unknown"):
                 item["licence"] = item["license_id"] = None
@@ -290,7 +304,7 @@ def server_reader():
 
 def has_format(file, wanted):
     """Return None if nobody can tell."""
-    if wanted in map(fold, file["formats"]):
+    if wanted in map(label, file["formats"]):
         return True
     return False if file["formats_complete"] else None
 
@@ -366,6 +380,16 @@ def overlap(wanted, item):
     return True if inside and named is not None else None
 
 
+def compared(item, key):
+    """Return the names by which a filter finds the dataset."""
+    values = [item[key]] if key in item else item["labels"].get(key, [])
+    if key != "licence":
+        return {label(v) for v in values} - {""}
+    names = {label(v) for v in (*values, item["license_id"])} - {"", "open"}
+    # Only CKAN's flag says that a licence is open, never its name.
+    return names | {"open"} if item["isopen"] else names
+
+
 def dataset_filters(item, query):
     missing = set()
     if "year" in query:
@@ -375,12 +399,7 @@ def dataset_filters(item, query):
         if covered is None:
             missing.add("dates_missing")
     for key in query.keys() & set(FIELDS):
-        values = (
-            item["labels"].get(key, []) if key not in item else [item[key]]
-        )
-        if key == "licence":
-            values.append(item["license_id"])
-        known = {fold(v) for v in values} - {""}
+        known = compared(item, key)
         if not known and key in ("licence", "language"):
             missing.add(key + "_missing")
         elif query[key] not in known:
@@ -511,9 +530,10 @@ def normalize(name, value):
         return sorted({search_name(v) for v in value})
     if name not in (*FIELDS, "format"):
         raise ValueError("Use only the filters in search_datasets.")
-    if not isinstance(value, str) or not value.strip():
+    wanted = label(value) if isinstance(value, str) else ""
+    if not wanted:
         raise ValueError("Use a nonempty name for " + name)
-    return fold(value)
+    return wanted
 
 
 def page(items, snapshot, cursor, limit, query):
@@ -615,7 +635,7 @@ def decades(years):
             yield f"{decade * 10}s"
 
 
-def frequencies(groups, key=fold):
+def frequencies(groups, key=label):
     counts, spelling, missing = Counter(), {}, 0
     for values in groups:
         names = set()

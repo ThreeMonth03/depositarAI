@@ -55,6 +55,9 @@ DATASETS: dict[str, dict[str, Any]] = {
         "language": ["eng"],
         "data_type": ["map"],
     },
+    "a doubled space": {"organization": {"title": "River  Office"}},
+    "a full-width letter": {"organization": {"title": "Ｒiver Office"}},
+    "an HTML entity": {"organization": {"title": "River &amp; Sea"}},
     "unspecified": {
         "license_id": "notspecified",
         "license_title": "Not specified",
@@ -65,11 +68,31 @@ DATASETS: dict[str, dict[str, Any]] = {
         "license_id": " ",
         "license_title": "Not specified",
     },
+    "the open flag": {
+        "license_id": "local",
+        "license_title": "Free",
+        "isopen": True,
+    },
+    "just the open flag": {"license_id": "UNKNOWN", "isopen": True},
+    "an extra with the open flag": {
+        "license_id": "local",
+        "extras": [{"key": "isopen", "value": True}],
+    },
+    "a title named open": {
+        "license_id": "local",
+        "license_title": "Open",
+        "isopen": False,
+    },
+    "an ID named open": {"license_id": "open", "isopen": False},
     "a year in the title": {"title": "113年度雨量"},
     "a blank beside the title": {"title": "110年度雨量", "start_time": "  "},
     "an extra beside the title": {
         "title": "110年度雨量",
         "extras": [{"key": "start_time", "value": "2022"}],
+    },
+    "empty HTML beside the title": {
+        "title": "113年度雨量",
+        **period("<p></p>", "\u200b"),
     },
     "two years in the title": {"title": "108–109年度雨量"},
     "a distant file": {
@@ -191,7 +214,10 @@ def test_both_choose_the_same_formats(choices: Any, name: str):
     ("field", "value"),
     [
         ("licence", "cc-by"),
+        ("licence", "open"),
         ("publisher", "Water Office"),
+        ("publisher", "River Office"),
+        ("publisher", "River & Sea"),
         ("language", "zho"),
         ("data_type", "table"),
     ],
@@ -209,7 +235,7 @@ def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
         licence="cc-by", include_uncertain=True
     )
     assert by_licence["uncertain_by_reason"] == {
-        "licence_missing": len(DATASETS) - 2
+        "licence_missing": len(DATASETS) - 6
     }
     result = program["search_datasets"](
         publisher="Water Office", licence="cc-by", include_uncertain=True
@@ -226,11 +252,21 @@ def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
         ({"licence": "cc-by"}, "unknown", "unknown"),
         ({"licence": "cc-by"}, "blank", "unknown"),
         ({"licence": "cc-by"}, "nothing", "unknown"),
+        ({"licence": "open"}, "the open flag", "match"),
+        ({"licence": "open"}, "just the open flag", "match"),
+        ({"licence": "open"}, "an extra with the open flag", "outside"),
+        ({"licence": "open"}, "a title named open", "outside"),
+        ({"licence": "open"}, "an ID named open", "unknown"),
         ({"publisher": "Water Office"}, "nothing", "outside"),
         ({"publisher": "Water Office"}, "blank", "outside"),
+        ({"publisher": "River Office"}, "a doubled space", "match"),
+        ({"publisher": "River Office"}, "a full-width letter", "match"),
+        ({"publisher": "River & Sea"}, "an HTML entity", "match"),
         ({"language": "zho"}, "nothing", "unknown"),
         ({"data_type": "table"}, "nothing", "outside"),
         ({"year": 2023}, "a year in the title", "unknown"),
+        ({"year": 2023}, "a blank beside the title", "unknown"),
+        ({"year": 2023}, "empty HTML beside the title", "unknown"),
         ({"year": 2023}, "two years in the title", "unknown"),
         ({"year": 2024}, "two years in the title", "outside"),
         ({"year": 2024}, "a distant file", "unknown"),
@@ -270,6 +306,7 @@ def test_only_a_complete_period_can_come_from_the_title(choices: Any):
         "a year in the title",
         "a blank beside the title",
         "an extra beside the title",
+        "empty HTML beside the title",
         "two years in the title",
         "a distant file",
     }

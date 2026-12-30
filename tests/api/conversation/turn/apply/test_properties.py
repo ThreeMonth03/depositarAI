@@ -479,6 +479,20 @@ def check_place(place, mention, state):
         "new_search",
     )
 )
+@example(
+    (
+        SearchState(topic="朱鷺"),
+        (
+            Mention("licence", "CC BY-NC"),
+            Mention("all", "取消所有條件", cue="any"),
+            Mention("licence", "CC BY", ("cc-by",)),
+            Mention("all", "其他不變", cue="keep"),
+        ),
+        {"1": "unsure", "2": "unsure", "3": "topic", "4": "unsure"},
+        "CC BY-NC",
+        "new_search",
+    )
+)
 @EXAMPLES
 @given(turns())
 def test_every_mention_has_exactly_one_place(turn):

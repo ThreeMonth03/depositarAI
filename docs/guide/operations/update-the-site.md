@@ -196,10 +196,16 @@ running=    # the commit of the line with "deployed"
       python3 scripts/depositarai.py install "${work:?}/site/site.yaml"
     ```
 
+    If it says `The catalog needs a newer version of the program`, the site still searches the new
+    catalog. Switch back to the commit in `running`, restore the previous catalog as in step 3, and
+    then repeat this step.
+
 **It worked if** the last lines say `Site: reachable (web and web-nginx ready)`, and the search that
 was wrong gives good results.
 A visitor whose open search has a count may have to start again, because the old version can't read
 such a search from the new one.
+The old version also leaves out some shared searches when you [read them](../reference/logs.md#read-a-record):
+those that the new one recorded without conditions, because the model couldn't read them.
 If you changed the [machine in
 front](machine-in-front.md#change-the-settings-of-the-machine-in-front) for the new version, put its
 `nginx.conf.before` back and load it.

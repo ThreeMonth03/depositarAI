@@ -11,6 +11,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import UnsafeQueryError
+from depositarai.catalog.policy import needs_newer_program
 from depositarai.catalog.query import HAN, normalize_query
 from depositarai.conditions.fact_question import MODEL, MODEL_SHA
 from depositarai.model_policy import (
@@ -320,6 +321,10 @@ def _ready(settings: Settings):
     from .retrieval.index import retrieve_from_index
 
     bundle = sealed_bundle(settings)
+    if needs_newer_program(bundle.recipe_version):
+        raise setup_errors.SetupError(
+            "The catalog needs a newer version of the program"
+        )
     # Both requests use the same query-only index and catalog authority.
     for conditions in ({}, {"time": {"start": "2025", "end": "2025"}}):
         report = retrieve_from_index(

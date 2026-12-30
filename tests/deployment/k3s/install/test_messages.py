@@ -58,6 +58,7 @@ OTHERS = {
     "public_entry_network_limits_invalid",
     "identity.embeddingManifest must be … or …",
     "catalog_embedding_mismatch: …",
+    "The catalog needs a newer version of the program. …",
     JOURNAL_MISSING,
 }
 
@@ -238,6 +239,14 @@ def test_the_first_checks_of_a_release_are_explained(file, words):
     ("file", "words", "rows"),
     [
         ("public_entry/profile.py", "public_entry_", STOPS),
+        *(
+            (
+                "release/refresh_binding.py",
+                "The catalog needs a newer version of the program",
+                rows,
+            )
+            for rows in (STOPS, RELEASE, LOG)
+        ),
         ("front_proxy_config.py", "--allow-client-cidr: expected ", LOG),
         ("refresh/visibility.py", "datasets_left", LOG),
         ("refresh/visibility.py", "slot_pending", LOG),

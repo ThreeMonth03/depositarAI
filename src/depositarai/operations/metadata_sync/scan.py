@@ -86,16 +86,19 @@ class _Pages:
             return count, items, False
 
 
-def _record_id(item: Any):
+def _record_id(item: Any, *, only_id: bool):
     """Give the ID of a public record. Any other stops the download."""
     record = item if isinstance(item, dict) else {}
     identifier = str(record.get("id")).lower()
-    # CKAN shows an anonymous reader only public records. Another one means
-    # that something is wrong at the source.
+    needed = () if only_id else ("name", "type")
+    # CKAN shows an anonymous reader only public records, and each has a
+    # name and a type. Another one means that something is wrong at the
+    # source.
     if (
         not CKAN_UUID.fullmatch(identifier)
         or record.get("private") is not False
         or record.get("state") != "active"
+        or not all(map(record.get, needed))
     ):
         raise MetadataSourceError(
             "invalid CKAN record",
@@ -131,7 +134,7 @@ def _append_page(
         )
     for item in items:
         line_bytes = len(compact_json(item)) + 1
-        identifier = _record_id(item)
+        identifier = _record_id(item, only_id=only_id)
         oversized = only_id or line_bytes > policy.MAX_LINE_BYTES
         reason = OVERSIZED if oversized else _refusal(item, identifier)
         raw_id = item["id"]

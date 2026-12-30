@@ -252,6 +252,10 @@ class CLITests(unittest.TestCase):
         )
         code, value = self.run_cli("delete", "--shared-search-id", IDENTIFIER)
         self.assertEqual((code, value["removed"]), (0, True))
+        code, value = self.run_cli("delete", "--shared-search-id", IDENTIFIER)
+        self.assertEqual(
+            (1, {"status": "not_found", "removed": False}), (code, value)
+        )
         expired = TraceStore(
             self.root,
             replace(TraceLimits(), ttl_seconds=1),

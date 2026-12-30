@@ -438,8 +438,11 @@ class TraceSink:
                 session = self._sessions[value[0]]
                 if session.deletion_status == "none":
                     session.capture_status = "unavailable"
-                    session.gaps.update(value[1])
-                    session.retry_at = time.monotonic() + 1
+                    now = time.monotonic()
+                    # Another try would keep the slot of an expired record.
+                    if session.expires >= now:
+                        session.gaps.update(value[1])
+                        session.retry_at = now + 1
 
     def _seal(self, store: TraceStore):
         with self._condition:

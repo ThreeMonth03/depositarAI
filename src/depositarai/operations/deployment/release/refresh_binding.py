@@ -19,7 +19,10 @@ from depositarai.catalog.codec import (
 )
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.manifest import read_bundle_files
-from depositarai.catalog.policy import bundle_recipe_version
+from depositarai.catalog.policy import (
+    bundle_recipe_version,
+    needs_newer_program,
+)
 from depositarai.operations.deployment.refresh.record import (
     FIRST_SLOTS,
     MAX_BYTES,
@@ -89,8 +92,14 @@ def _mismatch(recorded: RecordedEmbeddingIdentity | None, digest: str):
     )
 
 
-def require_embedding(catalog: Mapping[str, Any], digest: str):
-    """Authenticate the source header against the catalog's manifest."""
+def require_embedding(
+    catalog: Mapping[str, Any], digest: str, *, replaceable: bool = False
+):
+    """Check that this version can serve the catalog with this model.
+
+    :param replaceable: the installation makes a new catalog if another
+        version has built this one
+    """
     try:
         path = storage.real_path(catalog["bundle_path"])
         files = read_bundle_files(path, catalog["manifest"], None)
@@ -100,6 +109,12 @@ def require_embedding(catalog: Mapping[str, Any], digest: str):
         )
     except (BundleError, OSError, KeyError, TypeError, ValueError):
         raise ReleaseError("Check the catalog and its manifest.") from None
+    _require(
+        replaceable or not needs_newer_program(files.recipe_version),
+        "The catalog needs a newer version of the program. Restore the "
+        "previous catalog first. See "
+        "docs/guide/operations/recovery.md#restore-the-previous-catalog",
+    )
     _require(
         matches_catalog(files.embedding_identity, digest),
         _mismatch(files.embedding_identity, digest),

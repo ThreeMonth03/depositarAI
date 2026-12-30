@@ -3,6 +3,7 @@
 import base64
 import json
 import unittest
+import zlib
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +18,7 @@ from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.session_limits import SNAPSHOT_TTL_SECONDS
 from depositarai.website_backend.session_status import session_status
-from depositarai.website_backend.sessions import Session
+from depositarai.website_backend.sessions import SavedReply, Session
 from depositarai.website_backend.sessions import encode_session as _encode
 from depositarai.website_backend.trace import SearchTrace
 from tests.support.web_support import SETTINGS, FakeUpstream
@@ -129,14 +130,33 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("api_version", wire["result"]["search"])
         self.assertEqual(wire["condition_editor"], wire["condition_tools"])
 
-    async def test_an_incomplete_snapshot_is_no_saved_reply(self):
+    async def test_count_snapshot_survives_the_redis_round_trip(self):
+        store = RedisSessions("fixture", "fixture")
+        self.addAsyncCleanup(store.close)
+        claim = "1" * 32
+        saved = SavedReply(
+            revision="a" * 40,
+            result={"catalog_count": True},
+            context_used={},
+            count_snapshot=("b" * 64, "c" * 64),
+        )
+        with mock.patch.object(store, "_script") as write:
+            await store._save_snapshot("key", saved, claim)
+        packed = write.await_args.args[3]
+        with mock.patch.object(store, "_call", return_value=packed):
+            self.assertEqual(saved, await store._read_snapshot("key", claim))
+
+    async def test_a_damaged_snapshot_is_no_saved_reply(self):
         store = RedisSessions("fixture", "fixture")
         self.addAsyncCleanup(store.close)
         _, packed = previous_release("2" * 32, {"topic": "water"})
+        twice = '{"revision":"a",' + zlib.decompress(packed).decode()[1:]
         for value, saved in (
             (packed, True),
             (packed[:-1], False),
             (packed + packed, False),
+            (zlib.compress(twice.encode()), False),
+            (zlib.compress(b"[]"), False),
         ):
             with mock.patch.object(store, "_call", return_value=value):
                 reply = await store._read_snapshot("key", "1" * 32)

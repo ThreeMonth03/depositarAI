@@ -9,6 +9,7 @@ import unittest
 import urllib.error
 import urllib.parse
 from email.message import Message
+from http.client import BadStatusLine, IncompleteRead
 from unittest.mock import Mock, patch
 
 from depositarai.operations.metadata_sync import visibility
@@ -118,6 +119,21 @@ class VisibilityTests(unittest.TestCase):
         ):
             visibility.public_names(5)
         self.assertEqual([], self.requests)
+
+    def test_interrupted_http_is_indefinite_for_both_actions(self):
+        response = Response(b"")
+        response.read1 = Mock(side_effect=IncompleteRead(b"part"))
+        self.answer(BadStatusLine("broken"), response)
+        with (
+            self.subTest(action="list"),
+            self.assertRaises(MetadataSourceError),
+        ):
+            visibility.public_names(self.deadline())
+        with self.subTest(action="show"):
+            self.assertEqual(
+                visibility.UNKNOWN,
+                visibility.dataset_state(ID, self.deadline()),
+            )
 
     def test_only_definite_answers_classify_a_dataset(self):
         public = {"id": ID, "private": False, "state": "active"}

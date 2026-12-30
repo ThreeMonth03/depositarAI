@@ -75,6 +75,20 @@ def test_topic_role_without_the_phrase_in_the_topic_is_disclosed():
     assert applied.notices == ("未套用的條件：2016 年。",)
 
 
+@pytest.mark.parametrize(
+    ("message", "topic", "expected"),
+    [
+        ("tides, CC BY-NC or CC BY", "tides CC BY-NC", "tides"),
+        ("tides, CC BY or CC BY-NC", "tides CC BY-NC", "tides"),
+        # The word behind a licence can make it a part of the subject.
+        ("CC BY-NC 和 CC BY 的潮位", "CC BY-NC 潮位", "CC BY-NC 潮位"),
+    ],
+)
+def test_a_condition_is_not_cut_out_of_a_longer_one(message, topic, expected):
+    applied = run(message, ["include", "include"], topic, "new_search")
+    assert applied.state.topic == expected
+
+
 def test_mentions_beyond_the_numbered_ones_are_disclosed():
     years = [f"{year}年" for year in range(1990, 2004)]
     mentions = read_mentions("、".join(years), CLOCK)

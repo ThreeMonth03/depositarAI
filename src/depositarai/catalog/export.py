@@ -126,6 +126,12 @@ def public_record(package: Mapping[str, Any]):
     resources = entries(package.get("resources"))
     for extra in entries(package.pop("extras", None)):
         key = str(extra.get("key"))
+        # A mapped field has its value already, also if that is empty.
+        # Only CKAN's own fields say which licence a record has.
+        if key in ("isopen", "license_id", "license_title") or (
+            key in SITE.fields and key in package
+        ):
+            continue
         if package.get(key) in (None, "", [], {}):
             package[key] = extra.get("value")
     # Only the site's file list can supply files, even when it is empty.

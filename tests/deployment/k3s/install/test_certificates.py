@@ -171,6 +171,75 @@ def test_renew_each_expiring_certificate(machine, folder, file, group, name):
             assert not inputs.ends(pem, inputs.RENEW)
 
 
+@pytest.mark.parametrize(
+    "key",
+    [
+        "site/native-gateway.key",
+        "hop/public-edge-hop.key",
+        "index/node-key.pem",
+    ],
+)
+def test_install_makes_only_a_lost_key_again(machine, folder, file, key):
+    installed(file)
+    lost = folder / "private" / key
+    lost.with_name("notes").write_text("of the operator")
+    before = tree(folder / "private")
+    lost.unlink()
+    installed(file)
+    after = tree(folder / "private")
+    pem = "node.pem" if lost.parent.name == "index" else f"{lost.stem}.pem"
+    assert before.keys() == after.keys()
+    assert {name for name in after if after[name] != before[name]} == {
+        Path(key),
+        Path(key).with_name(pem),
+    }
+
+
+def test_a_new_ca_keeps_the_files_of_others(machine, folder, file):
+    installed(file)
+    notes = [
+        path / "notes"
+        for path in (folder / "private").iterdir()
+        if path.is_dir()
+    ]
+    assert len(notes) == 6
+    for note in notes:
+        note.write_text("of the operator")
+    before = tree(folder / "private")
+    with later(machine, 3100):
+        inputs.make_files(folder)
+    after = tree(folder / "private")
+    assert before.keys() == after.keys()
+    assert {note.read_text() for note in notes} == {"of the operator"}
+    for name in after:
+        if name.suffix in (".pem", ".key"):
+            assert after[name] != before[name]
+
+
+@pytest.mark.parametrize(
+    ("key", "pem"),
+    [
+        ("site/native-gateway.key", "site/native-gateway.pem"),
+        ("index/node-key.pem", "index/node.pem"),
+    ],
+)
+def test_a_key_of_another_certificate_stops(machine, folder, file, key, pem):
+    installed(file)
+    private = folder / "private"
+    # Somebody took it from the wrong backup.
+    (private / key).write_bytes(
+        (private / "hop/public-edge-hop.key").read_bytes()
+    )
+    before = tree(private)
+    as_new(machine)
+    error = refused(file, machine)
+    assert f"{private / key} and {private / pem} don't belong" in error
+    assert tree(private) == before
+    # The advice of the handbook
+    (private / key).unlink()
+    installed(file)
+
+
 def test_a_new_certificate_is_not_replaced(machine, folder, file):
     installed(file)
     names = machine.releases[-1][1]["inputs"]

@@ -275,7 +275,8 @@ def test_loki_ports_and_processing_logs_are_paired():
 def test_reading_the_journal_uses_the_day_in_the_example():
     script = example("journalctl").replace("sudo journalctl", "journal")
     script = script.replace("python3", '"$python"')
-    entry = {"at": "2027-01-19T12:00:00+00:00", "commit": "c" * 40}
+    entry = {"namespace": "library", "commit": "c" * 40}
+    entry["at"] = "2027-01-19T12:00:00+00:00"
     fixture = """journal() {
         printf '%s\n' "$line"
     }
@@ -283,6 +284,7 @@ def test_reading_the_journal_uses_the_day_in_the_example():
     result = run(
         fixture + script,
         python=sys.executable,
+        SITE_NAMESPACE="library",
         line=json.dumps({"visitor_data": entry}),
     )
     assert result.returncode == 0

@@ -77,6 +77,41 @@ class ModelFetchTests(unittest.TestCase):
     def descriptor(self, data):
         return {"digest": "sha256:" + self.digest(data), "size": len(data)}
 
+    def test_a_wrong_path_gets_one_line_with_its_option(self):
+        good, empty = str(self.stage), self.root / "empty"
+        empty.mkdir(mode=0o700)
+        lines = str(self.root / "two\nlines")
+        for option, words in (
+            ("--destination", ["verify", "--destination", lines]),
+            ("--destination", ["verify", "--destination", str(empty)]),
+            ("--source", ["copy", "--source", lines, "--destination", "/a"]),
+            ("--source", ["copy", "--source", "one", "--destination", "two"]),
+            # This folder is there, but it has no models.
+            ("--source", ["copy", "--source", good, "--destination", lines]),
+            (
+                "--destination",
+                ["copy", "--source", good, "--destination", lines + "/a"],
+            ),
+            (
+                "--destination",
+                ["copy", "--source", good, "--destination", "a"],
+            ),
+        ):
+            with (
+                patch.object(sys, "argv", ["prepare-search-models", *words]),
+                redirect_stderr(io.StringIO()) as error,
+                self.assertRaises(SystemExit) as stopped,
+            ):
+                cli.main()
+            self.assertEqual(1, stopped.exception.code)
+            [line] = error.getvalue().splitlines()
+            self.assertTrue(line.startswith(f"{words[0]} failed: "), line)
+            named = [
+                name for name in ("--source", "--destination") if name in line
+            ]
+            self.assertEqual([option], named, line)
+            self.assertNotIn("Errno", line)
+
     def test_failed_fetch_resumes_and_feeds_copy_and_verify(self):
         opener = Mock(
             side_effect=[
@@ -218,7 +253,6 @@ class ModelFetchTests(unittest.TestCase):
         (model_pins / "config.json").write_bytes(self.config)
         (model_pins / "params.json").write_bytes(params)
         source = self.root / "r07.gguf"
-        source.touch(0o600)
         command = ["prepare-search-models", "fetch"]
         command += ["--model-set", "embedding-r07", "--source", str(source)]
         command += ["--destination", str(self.stage)]
@@ -234,6 +268,14 @@ class ModelFetchTests(unittest.TestCase):
             redirect_stdout(output),
             redirect_stderr(error),
         ):
+            with self.assertRaises(SystemExit):
+                cli.main()
+            self.assertEqual(
+                "fetch failed: No such file or directory: "
+                f"{str(source)!r}. Check --source.\n",
+                error.getvalue(),
+            )
+            source.touch(0o600)
             source.write_bytes(b"!" + trained[1:])
             with self.assertRaises(SystemExit):
                 cli.main()

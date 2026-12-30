@@ -102,14 +102,14 @@ def sync(
     fetch: PageFetch | None = None,
     selection: profiles.ProfileSelection | None = None,
     settings: options.SyncPolicy | None = None,
-    field_losses: dict[str, set[str]] | None = None,
+    reconciliation: scan_pair.Reconciliation | None = None,
 ) -> dict[str, Any]:
     """Stage an immutable snapshot, bundle, and change report.
 
     Pass a baseline as (path, manifest_sha256) or a verified Baseline.
     A snapshot bypasses the download and TTL. Only verified scans may
     supply online metadata. File reading uses the remaining download time.
-    If requested, collect lost field names by ID for the installer only.
+    Pass a Reconciliation to learn which datasets lost fields or were skipped.
     """
     if selection is None:
         selection = profiles.ProfileSelection()
@@ -136,7 +136,9 @@ def sync(
     if settings.outer_deadline is not None:
         deadline = min(deadline, settings.outer_deadline)
     download = Download(
-        min(download_deadline, deadline), retry=settings.retry_source
+        min(download_deadline, deadline),
+        retry=settings.retry_source,
+        reconciliation=reconciliation,
     )
     if not isinstance(cache_root, storage.CatalogTarget):
         cache_root = storage.CatalogTarget(Path(cache_root))
@@ -197,6 +199,4 @@ def sync(
         except Exception as error:
             failures.record_failure(run.run_fd, error, download)
             raise
-        if field_losses is not None:
-            field_losses.update(download.reconciliation.losses)
         return report

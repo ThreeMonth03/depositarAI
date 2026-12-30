@@ -77,6 +77,7 @@ decade of its period.
   range with 9999. Use exact `publisher`, `licence`, `language` or
   `data_type` values (`--data-type` on the command line). Use canonical
   formats such as CSV.
+- The licence `open` finds every dataset that CKAN marks as open.
 - A dataset without a licence ID or a language is uncertain for such a filter.
   The site also finds the language from the text, this tool doesn't.
   One without a publisher or a data type doesn't match.
