@@ -9,6 +9,8 @@ from depositarai.api.conversation.dates.calendar_masking import (
     mask_parenthetical_breaks,
 )
 from depositarai.catalog.names import one_of, territories
+from depositarai.catalog.regions import PLACE_NAMES
+from depositarai.catalog.spatial import areas
 
 EXPLICIT_UNKNOWN_PLACE = re.compile(
     r"(?:地點(?:是|在|為)?|位於|位于|限於|限于|範圍在|范围在)"
@@ -64,6 +66,13 @@ _ERA_SUFFIX = re.compile(
 
 _TERRITORIES = set(territories())
 _ENGLISH_TERRITORIES = {name for name in _TERRITORIES if name[0].isascii()}
+# These words can end within a foreign name of two characters: 臺中國小 is not
+# about 中國, nor 沿海地區 about 海地. But 臺灣和美國 and 南澳洲 name no town.
+_WORDS_BEFORE = {
+    *PLACE_NAMES["names"],
+    *(name[:-1] for name, _ in areas().values() if len(name) == 3),
+    *("沿海", "近海", "外海", "國中"),
+} - {"和美", "南澳", *_TERRITORIES}
 _FOREIGN_WORD = re.compile(
     rf"(?<!\w){one_of(_ENGLISH_TERRITORIES)}(?!\w)"
     # 琉球 is abroad, and 琉球鄉 a township in Taiwan.
@@ -203,14 +212,35 @@ def feature_suffix(text: str, span: tuple[int, int]):
 
 def foreign_areas(text: str) -> tuple[str, ...]:
     """Find foreign areas in text with quoted titles already masked."""
-    return unique_labels(
-        m[0] for m in _FOREIGN_WORD.finditer(text) if _is_foreign_place(m)
+    names, last, position = [], 0, 0
+    while match := _FOREIGN_WORD.search(text, position):
+        position = match.end()
+        if _is_foreign_place(match, last):
+            names.append(match[0])
+            last = position
+        elif _within_other_words(match, last):
+            # 台北韓國 has no 北韓, but it has 韓國.
+            position = match.start() + 1
+    return unique_labels(names)
+
+
+def _within_other_words(match: re.Match[str], last: int) -> bool:
+    text, (start, end) = match.string, match.span()
+    # A longer name is no accident: 有關西班牙 isn't about 關西. And if a word
+    # ends here, no other goes on: 台中寮國 isn't about 中寮.
+    if end - start > 2 or text[max(0, start - 2) : start] in _WORDS_BEFORE:
+        return False
+    # 美國中國 has no 國中, because 美國 is a name.
+    before = max(last, start - 1)
+    return not _WORDS_BEFORE.isdisjoint(
+        (text[before : start + 1], text[before:end])
     )
 
 
-def _is_foreign_place(match: re.Match[str]) -> bool:
+def _is_foreign_place(match: re.Match[str], last: int = 0) -> bool:
     return not (
-        _ERA_SUFFIX.match(match.string, match.end())
+        _within_other_words(match, last)
+        or _ERA_SUFFIX.match(match.string, match.end())
         or is_proper_name(match.string, match.span())
     )
 
