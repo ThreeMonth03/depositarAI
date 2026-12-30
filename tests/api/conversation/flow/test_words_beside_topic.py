@@ -11,6 +11,7 @@ from depositarai.api.conversation.execute.ranking_text import message_words
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
+from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.reranker.contract import validate_request
@@ -347,6 +348,44 @@ def test_an_area_on_the_map_leaves_the_words(site):
     reply, (payload,) = site(request, topic="現場照片")
     assert reply.state.place == area
     assert payload["query"] == "現場照片 吊橋那次健檢的現場照片"
+
+
+UNCHANGED = MESSAGES["search_unchanged"]
+
+
+@pytest.mark.parametrize(
+    ("message", "plan", "stays"),
+    [
+        # The planner gives both messages one topic.
+        ("水庫清淤的現場照片", {"kind": "new_search"}, False),
+        ("想看人的現場照片", {"kind": "refine"}, False),
+        ("吊橋那次健檢的現場照片", {"kind": "new_search"}, True),
+    ],
+)
+def test_other_words_beside_the_topic_change_the_search(
+    site, message, plan, stays
+):
+    first, (before,) = site("吊橋那次健檢的現場照片", topic="現場照片")
+    request = TurnRequest(
+        query=message,
+        state=first.state,
+        previous_search=first.retrieval_text,
+    )
+    reply, (after,) = site(request, topic="現場照片", **plan)
+    assert reply.state == first.state
+    assert (after["query"] == before["query"]) == stays
+    assert (UNCHANGED in reply.notices) == stays
+
+
+def test_words_that_are_too_long_change_nothing(site):
+    request = TurnRequest(
+        query="吊橋" * 200 + "的現場照片",
+        state={"topic": "現場照片"},
+        previous_search={"query": "現場照片"},
+    )
+    reply, (payload,) = site(request, topic="現場照片")
+    assert payload["query"] == "現場照片"
+    assert UNCHANGED in reply.notices
 
 
 def test_a_later_place_keeps_the_words(site, searched):

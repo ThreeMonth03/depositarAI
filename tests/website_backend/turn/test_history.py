@@ -133,6 +133,8 @@ class WebHTTPTests(TurnFixture):
         ):
             reply = self.turn(query=query, version=version).json()
             looked_for.append(self.store.get(self.token).retrieval_text.query)
+            # The page mustn't say that the second one changes nothing.
+            self.assertEqual([], reply["result"]["notices"])
         self.assertEqual([1, 2], reply["search_versions"])
         self.assertEqual("現場照片 吊橋健檢的現場照片", looked_for[0])
         restored = self.edit({"op": "restore", "version": 1}, version=2)

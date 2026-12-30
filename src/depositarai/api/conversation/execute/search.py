@@ -34,7 +34,10 @@ from depositarai.api.conversation.wire.condition_edits import (
     RestoreCondition,
     SetCondition,
 )
-from depositarai.api.conversation.wire.public_replies import UNAVAILABLE
+from depositarai.api.conversation.wire.public_replies import (
+    MESSAGES,
+    UNAVAILABLE,
+)
 from depositarai.api.conversation.wire.turn_replies import (
     SearchWords,
     TurnResponse,
@@ -42,6 +45,7 @@ from depositarai.api.conversation.wire.turn_replies import (
 from depositarai.api.conversation.wire.types import (
     CountSelection,
     SearchState,
+    TurnRequest,
     translation_note,
 )
 from depositarai.api.retrieval.candidates import SearchHints
@@ -69,6 +73,7 @@ from depositarai.http_server.request_audit import log_diagnostic
 from .browse import CountTopic, browse_count, browse_search
 from .ranking_text import (
     MAX_RANKED_CHARS,
+    message_words,
     missing_phrases,
     search_words,
     subject_text,
@@ -334,7 +339,7 @@ async def _found(
         ranking_query = None
     if refusal := withdrawn_page(turn, search):
         return refusal
-    notices = list(planned.notices)
+    notices = _true_notices(turn.request, planned)
     if "condition_filter_unavailable" in search.warnings:
         notices.insert(0, condition_notices.unchecked_area(search))
     return turn.response(
@@ -351,6 +356,22 @@ async def _found(
         search_words=words,
         ranking_query=ranking_query,
     )
+
+
+def _true_notices(
+    request: TurnRequest | ConditionEditRequest, planned: PlannedSearch
+):
+    """Leave out that nothing changed if only the words beside the topic did.
+
+    They are final after the check of their length.
+    """
+    notices = list(planned.notices)
+    if isinstance(request, TurnRequest):
+        words = message_words(planned.previous, request.previous_search)
+        unchanged = MESSAGES["search_unchanged"]
+        if unchanged in notices and words != planned.message_words:
+            notices.remove(unchanged)
+    return notices
 
 
 async def _suggest_removals(
