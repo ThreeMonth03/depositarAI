@@ -24,6 +24,17 @@ from depositarai.catalog.shortening import cut_text
         ("[121.5,25.0],[121.6,25.1]", 18, "[121.5,25.0]"),
         ("N24-30,E121-15", 13, "N24-30,"),
         ("https://example.test/rain", 23, "https://example.test/"),
+        # The sign after a complete word or number is all that doesn't fit.
+        ("溶氧 (mg/L) 上游", 8, "溶氧 (mg/L"),
+        ("Rain, wind. Depth", 10, "Rain, wind"),
+        ("雨量 12.5, 13.5", 7, "雨量 12.5"),
+        ("雨量 12.5,678", 7, "雨量"),
+        # The number of a list or a label says nothing without the rest.
+        ("測雨量。 2. 測風", 6, "測雨量。"),
+        ("測雨量 (B) 測風", 6, "測雨量"),
+        ("測雨量。 12) 測風", 7, "測雨量。"),
+        ("雨量 (0.0) 上游", 7, "雨量"),
+        ("座標 X: 12.3", 4, "座標"),
         # A number keeps its groups, also with wide digits.
         ("共１２．５公尺", 4, "共"),
         ("共１２，３４５筆", 3, "共"),
