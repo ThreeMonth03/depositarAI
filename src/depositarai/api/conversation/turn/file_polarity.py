@@ -192,11 +192,9 @@ def _suffix_tokens(text: str):
 _KEEP_TAIL = re.compile(r"^\s*(?:留[著着]|保留|\bkept\b)", re.I)
 
 
-def _member_cue(after: str, leading: re.Match[str] | None, has_next: bool):
+def _member_cue(after: str, leading: re.Match[str] | None):
     if _KEEP_TAIL.match(after):
         return None
-    if has_next and _LEAD.search(after):
-        return leading
     tail = _TAIL.match(after)
     if tail and leading and leading.lastgroup == "withdraw":
         return leading  # 取消 ZIP 排除 withdraws an exclusion.
@@ -223,7 +221,7 @@ def file_polarity(before: str, after: str):
         lead, after
     ):
         return None
-    cue = _member_cue(after, lead, has_next=False)
+    cue = _member_cue(after, lead)
     if cue is None:
         return None
     if cue.lastgroup == "negative":
