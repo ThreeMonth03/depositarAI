@@ -19,13 +19,12 @@ from depositarai.api.conversation.dataset_check import check_dataset
 from depositarai.api.conversation.scope import CHECK_TIMEOUT_S
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_transport import ModelTransport
-from depositarai.catalog.build.builder import build_bundle
 from depositarai.conditions import found_facts
 from depositarai.conditions.fact_question import MODEL, MODEL_SHA
 from depositarai.eligibility import FILE_NAME, encode
 from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
 from depositarai.ollama import OPTIONS
-from depositarai.operations.deployment.refresh import find_facts, visibility
+from depositarai.operations.deployment.refresh import find_facts
 from depositarai.operations.deployment.refresh.catalog_report import (
     checked_catalog,
 )
@@ -35,7 +34,8 @@ from depositarai.transport.http import HTTPResponse
 from tests.support.described_datasets import FILES, GAPS, LONG, RECORDS
 from tests.support.private_files import private_text
 
-from .test_file_problems import ReportFixture, save
+from .test_catalog_report import CatalogFixture
+from .test_file_problems import save
 
 # What the model quotes: the first words of the title.
 QUOTES = {row["id"]: " ".join(row["title"].split()[:4]) for row in RECORDS}
@@ -151,14 +151,11 @@ class Ollama:
         return json.dumps(dict.fromkeys(asked["format"]["required"], entry))
 
 
-class FindFacts(ReportFixture):
+class FindFacts(CatalogFixture):
     command = "find-facts"
 
     def setUp(self):
         super().setUp()
-        self.withdrawals = self.enterContext(
-            patch.object(visibility, "run", return_value={"datasets": {}})
-        )
         self.ollama = Ollama()
         self.addCleanup(
             signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM)
@@ -178,7 +175,7 @@ class FindFacts(ReportFixture):
                 ModelTransport=partial(ModelTransport, transport=self.ollama),
             )
         )
-        self.catalog(*RECORDS)
+        self.catalog(*RECORDS, files=FILES)
         self.folder = self.cache / found_facts.FOLDER
         self.folder.mkdir(mode=0o700)
         self.file = self.folder / found_facts.ANSWERS_FILE
@@ -213,13 +210,6 @@ class FindFacts(ReportFixture):
         self.assertEqual("answer-model", service)
         [peer] = self.peers
         return peer
-
-    def catalog(self, *rows):
-        source = self.root / "input.jsonl"
-        source.write_text("".join(json.dumps(row) + "\n" for row in rows))
-        built = build_bundle(source, self.cache, resource_context=FILES)
-        self.active = {**self.catalog_identity(built), "slot": "first"}
-        save(self.config, {"root": str(self.root), "seed": self.active})
 
     def found(self, dataset):
         """Return the passages that the page of a dataset gets."""
@@ -262,7 +252,7 @@ class FindFacts(ReportFixture):
             else row
             for row in RECORDS
         ]
-        self.catalog(*changed)
+        self.catalog(*changed, files=FILES)
         self.assertEqual({}, self.found(LONG))
         self.assertIn("2 of 2", self.report())
         self.assertEqual(2, self.ollama.log.count("question"))
@@ -463,8 +453,7 @@ class FindFacts(ReportFixture):
 
     def test_datasets_can_share_a_question(self):
         one = {**RECORDS[1], "resources": []}
-        with patch.dict(FILES, clear=True):
-            self.catalog(one, {**one, "id": LONG, "name": "another-stream"})
+        self.catalog(one, {**one, "id": LONG, "name": "another-stream"})
         self.assertIn("2 of 2", self.report())
         self.assertEqual(2, self.ollama.questions)
         self.assertEqual(self.found(GAPS), self.found(LONG))
