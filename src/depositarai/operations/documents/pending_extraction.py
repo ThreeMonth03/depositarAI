@@ -696,6 +696,11 @@ class PendingExtraction:
         entry = self.memory["tried"][resource["id"]]
         try:
             raw = site.get(resource["url"], resource["size"])
+            if not raw:
+                # The reader would refuse it, and seem broken after three.
+                raise MetadataSourceError(
+                    "empty file", code="source_page_limit"
+                )
         except _ERRORS as error:
             entry["reason"] = _download_failure(error, entry)
             stop = "source_refused" if _source_failure(entry) else None

@@ -237,7 +237,7 @@ def _offers(
 
 
 def _filter_suggestions(payload: Mapping[str, Any], settings: Settings):
-    if set(payload) - {"shown"} != {
+    if set(payload) - {"shown", "excluded"} != {
         "topic",
         "translation",
         "conditions",
@@ -255,12 +255,13 @@ def _filter_suggestions(payload: Mapping[str, Any], settings: Settings):
     shown = index.withdrawn_ids(payload.get("shown", []))
     if len(shown) > SHORT_LIST or not shown <= bundle.by_id.keys():
         raise ValueError("invalid shown dataset IDs")
+    left_out = (
+        withdrawn | shown | index.withdrawn_ids(payload.get("excluded", []))
+    )
     topic_ids = [
         key
         for key, row in bundle.by_id.items()
-        if key not in withdrawn
-        and key not in shown
-        and mentions_topic(row, patterns)
+        if key not in left_out and mentions_topic(row, patterns)
     ]
     offers = (
         _removal_candidates(bundle, topic_ids, conditions, area, shown)

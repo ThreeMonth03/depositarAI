@@ -21,6 +21,7 @@ from depositarai.api.shared.json_schema import OVER_LIMITS
 from depositarai.api.shared.model_replies import measure_model_call
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import current_trace
+from depositarai.catalog.shortening import cut_text
 from depositarai.eligibility import EligibilityError
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.ollama import AnswerModelClient
@@ -156,7 +157,7 @@ def model_input(request: str, datasets: Sequence[Mapping[str, Any]]):
 
 def _shortened(value: Any, limit: int):
     if isinstance(value, str):
-        return value[:limit]
+        return cut_text(value, limit)
     if isinstance(value, list):
         return [_shortened(item, limit) for item in value]
     if isinstance(value, dict):

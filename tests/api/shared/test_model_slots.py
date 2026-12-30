@@ -29,7 +29,12 @@ from depositarai.api.shared.model_slots import (
     send_model,
 )
 from depositarai.api.shared.readiness import BackendReadiness
-from depositarai.transport.http import HTTPRequest, HTTPResponse
+from depositarai.transport.http import (
+    HTTPRequest,
+    HTTPResponse,
+    ResponseLengthError,
+    ResponseTooLargeError,
+)
 
 ROLES = {
     "scope": "scope",
@@ -69,7 +74,8 @@ def test_only_a_terminal_reply_releases_the_slot(
     ("role", "status", "body", "hold"),
     [
         ("answer", 400, b'{"error":"bad"}', 0),
-        ("answer", 500, b'{"error":"bad"}', 2078),
+        ("answer", 500, b'{"error":"bad"}', 0),
+        ("answer", 502, b'{"error":"bad"}', 2078),
         ("answer", 503, b"{}", 2078),
         ("rerank", 500, b'{"error":"bad"}', 0),
     ],
@@ -171,6 +177,38 @@ def test_a_refused_connection_counts_and_holds_no_slot(monkeypatch, cancelled):
     assert f'failed_total{{role="answer"}} {failed}\n' in samples
     assert 'unconfirmed_total{role="answer"} 0\n' in samples
     assert not slots._slots["answer"]._held_until
+
+
+@pytest.mark.parametrize(
+    ("error", "holds"),
+    [
+        (ConnectionResetError, False),
+        (BrokenPipeError, False),
+        (ResponseTooLargeError, True),
+        (ResponseLengthError, True),
+        (OSError, True),
+    ],
+)
+def test_only_a_server_that_hangs_up_frees_its_slot(monkeypatch, error, holds):
+    """A crash of Ollama must not end the AI search until its hold expires."""
+    slots = ModelSlots(turns=2)
+    request = HTTPRequest("POST", "https://example.test/api/chat", ())
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        raise error
+
+    monkeypatch.setattr(model_slots, "UrllibTransport", transport)
+    with pytest.raises(error):
+        slots.exchange(
+            "answer",
+            request,
+            timeout=5,
+            max_bytes=32,
+            deadline=CallDeadline(5),
+        )
+    assert 'unconfirmed_total{role="answer"} 1\n' in slots.metrics()
+    assert bool(slots._slots["answer"]._held_until) is holds
 
 
 def test_a_call_that_hangs_until_its_deadline_counts(monkeypatch):

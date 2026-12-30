@@ -12,6 +12,7 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.retrieval.card_fields import coverage_status
 from depositarai.catalog.formats import canonical_format
+from depositarai.catalog.shortening import cut_text
 from depositarai.conditions.predicates import query_years
 
 from .publisher_text import clean_publisher_label
@@ -150,10 +151,8 @@ def _short_title(title: str):
     for end, char in enumerate(title):
         columns += 2 if unicodedata.east_asian_width(char) in "FW" else 1
         if columns > _TITLE_COLUMNS:
-            cut = title[:end]
-            if char.isascii() and " " in cut:
-                cut = cut[: cut.rindex(" ")]
-            return _OPEN_BRACKET.sub("", cut).rstrip() + "…"
+            cut = _OPEN_BRACKET.sub("", cut_text(title, end))
+            return cut.rstrip() + "…"
     return title
 
 

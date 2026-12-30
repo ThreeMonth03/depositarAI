@@ -27,6 +27,7 @@ from .search import (
     retrieval_failure,
     retrieval_reply,
     retrieval_request,
+    withdrawn_page,
 )
 
 
@@ -76,9 +77,6 @@ class PlainSearch(MessagePiece[NoPlan]):
                 retrieval_text=retrieval,
                 ranking_query=ranked.query if ranked.query != text else None,
             )
-        with observe_stage("Commit"):
-            dropped = [field for field, *_ in conditions(previous)]
-            record_commit(Action.NEW_SEARCH, previous, state, dropped)
         words = search_words(
             retrieval,
             retrieval,
@@ -86,6 +84,12 @@ class PlainSearch(MessagePiece[NoPlan]):
             translation_failed=False,
             missing=await missing_phrases(turn.settings, text, text),
         )
+        # A quoted phrase can require a catalog scan after recall.
+        if refusal := withdrawn_page(turn, search):
+            return "reply", refusal
+        with observe_stage("Commit"):
+            dropped = [field for field, *_ in conditions(previous)]
+            record_commit(Action.NEW_SEARCH, previous, state, dropped)
         return "reply", turn.response(
             "degraded",
             value.count_notice

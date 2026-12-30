@@ -64,7 +64,7 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.retrieval.search_run import RetrievalFailure
 from depositarai.api.shared.backend import RETRIEVAL_TIMEOUT_S, BackendFailure
 from depositarai.api.shared.backend_contract import before_deadline
-from depositarai.api.shared.catalog import withdrawals
+from depositarai.api.shared.catalog import sealed_bundle, withdrawals
 from depositarai.api.shared.session_cache import has_time_left
 from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
@@ -393,6 +393,11 @@ async def _suggest_removals(
     if not conditions or not topic:
         return
     withdrawn = frozenset(withdrawals(turn.settings).ids)
+    excluded = []
+    if excludes := cues.version_exclusion(turn.request.message or ""):
+        # A search without the filter leaves this version out, too.
+        rows = sealed_bundle(turn.settings).by_id
+        excluded = [key for key in rows if excludes(rows[key]["title"])]
     try:
         with before_deadline(end):
             result = await turn.call(
@@ -404,6 +409,7 @@ async def _suggest_removals(
                     "shown": [card.dataset_id for card in search.cards],
                     "conditions": conditions,
                     "withdrawn": sorted(withdrawn),
+                    "excluded": excluded,
                 },
                 0.5,
             )

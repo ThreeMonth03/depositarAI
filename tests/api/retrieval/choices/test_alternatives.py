@@ -1,10 +1,14 @@
 """Check language variants and alternatives from the search results."""
 
 import asyncio
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import UUID
 
 from depositarai.api.conversation import cues
 from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.schemas import RetrievalRequest
+from depositarai.eligibility import MAX_DATASETS
 from tests.api.retrieval.fixtures.choices import SuggestionCase
 from tests.support.dataset_fixtures import formats
 
@@ -99,3 +103,25 @@ class AlternativeTests(SuggestionCase):
             [{"value": "bay", "count": 1}], reply["facets"]["publisher"]
         )
         self.assertEqual(["hill"], reply["alternatives"]["publisher"])
+
+    def test_excluded_versions_cannot_supply_removal_examples(self):
+        self.publish(
+            {
+                "old": {"title": "Nova 4.2 translations", "language": ["eng"]},
+                "new": {"title": "Nova 5.0 translations", "language": ["eng"]},
+            }
+        )
+        # A long list of withdrawals leaves room for the excluded version.
+        withdrawn = {str(UUID(int=n << 90)) for n in range(MAX_DATASETS)}
+        with patch(
+            "depositarai.api.conversation.execute.search.withdrawals",
+            return_value=SimpleNamespace(ids=withdrawn),
+        ):
+            reply = self.search(
+                {"topic": "Nova translations", "language": formats(["zho"])},
+                previous_message="Find Nova 5.0 translations, not 4.x builds",
+            )
+        self.assertEqual([], reply["cards"])
+        (offer,) = reply["filter_suggestions"]
+        self.assertEqual(1, offer["count"])
+        self.assertEqual("Nova 5.0 translations", offer["example"]["title"])

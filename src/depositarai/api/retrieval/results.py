@@ -23,7 +23,7 @@ from depositarai.catalog.resources import (
 )
 from depositarai.catalog.shortening import cut_text
 from depositarai.ckan_ids import CKAN_UUID
-from depositarai.conditions.predicates import condition_fields
+from depositarai.conditions.predicates import condition_fields, time_relation
 from depositarai.serialization import mutable_json
 
 from .card_fields import (
@@ -369,6 +369,16 @@ def add_card_facts(
         )
     ):
         card["matched_resources"] = links
+
+
+def label_period(card: dict[str, Any], asked: Mapping[str, Any] | None):
+    """Describe a confirmed overlap on ranked and directly selected cards."""
+    if (
+        asked
+        and card["condition_parts"].get("time") == "match"
+        and (relation := time_relation(card["temporal_coverage"], asked))
+    ):
+        card["time_relation"] = relation
 
 
 def coverage_counties(metadata: Mapping[str, Any]) -> list[str] | None:

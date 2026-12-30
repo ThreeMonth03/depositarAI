@@ -420,6 +420,19 @@ class UrllibTransportTests(unittest.TestCase):
                 self.assertEqual(len(errors), 1)
                 self.assertTrue(errors[0].closed)
 
+    def test_a_server_that_closes_without_a_reply_hung_up(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.close_connection = True
+
+        server, shutdown = serve_loopback(Handler)
+        self.addCleanup(shutdown)
+        url = f"http://127.0.0.1:{server.server_port}/"
+        with self.assertRaises(ConnectionError):
+            UrllibTransport().send(
+                HTTPRequest("GET", url, ()), timeout=5, max_bytes=64
+            )
+
     def test_real_http_error_over_cap_is_rejected_and_closed(self):
         transport, request, errors, _ = self.loopback(413, b"x" * 65)
         with self.assertRaisesRegex(OSError, "response exceeded its cap"):
