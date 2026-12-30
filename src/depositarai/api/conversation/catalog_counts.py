@@ -815,8 +815,9 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             within=within,
             limit=turn.request.top_k if list_matches else 0,
         )
+        answer = scan.answer + translation_note(failed, lang)
         if not scan.confirmed or visible is None:
-            return scan.answer + translation_note(failed, lang), None, None
+            return answer, None, None
         selection = CountSelection(
             scope=visible if visible.topic else as_browse(visible),
             forms=list(subject.forms),
@@ -828,7 +829,6 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             translation_failed=failed,
             added_fields=_added_fields(scope, count.saved),
         )
-        answer = scan.answer + translation_note(failed, lang)
         return answer, selection, scan if list_matches else None
 
 
