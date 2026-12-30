@@ -147,6 +147,9 @@ In the real reply, each of the three has all fields of `state`. An unused `topic
 `""` and other unused fields are `null`. Send `state` back as it is. If you want to change a condition
 yourself, do it in the next message or with an [edit](#conditions).
 
+Also send back `retrieval_text`, as `previous_search`. It keeps the words that the search [looked
+for beside its topic](questions.md#words-that-the-topic-lost). `state` doesn't have them.
+
 Send the new `state` with `"query": "改成 2022 年"` to change only the year.
 The topic stays 氣候 and `changes.kept.formats` still includes CSV.
 
@@ -179,7 +182,8 @@ request has an `edit` in place of the `query`, always with a `state`:
 }
 ```
 
-The answer model doesn't read anything then. The kinds of edits are in
+Here, `retrieval_text` goes back under its own name, and for `restore` the one of the search that
+you restore. The answer model doesn't read anything then. The kinds of edits are in
 [condition_edits.py].
 
 For place choices, send the `conversation_contract_version` from `/v1/version` in the

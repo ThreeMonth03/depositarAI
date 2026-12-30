@@ -27,10 +27,10 @@ Suppose that somebody writes:
    meaning, so it also finds a dataset about "monitoring of streams". Both leave out datasets
    that clearly don't fit the filters, for example one that ended in 2019. The two lists become
    one, and a dataset that is near the top of both comes first.
-5. **It puts the best ones in a better order.** Another model, the reranker, reads the question
-   together with each of up to 40 datasets and says how well they fit. This is more exact than the
-   search before, but too slow for the whole catalog. A site without a graphics card can leave this
-   step out. Then it has no summary either, because only datasets that fit well get into one.
+5. **It puts the best ones in a better order.** Another model, the reranker, compares the search
+   words or their translation with each of up to 40 datasets. This is more exact than the search
+   before, but too slow for the whole catalog. A site without a graphics card can leave this step
+   out. Then it has no summary either, because only datasets that fit well get into one.
 6. **It shows the list,** which has up to ten datasets, and up to twenty after **Show more
    results** or if you choose a place under **Place**. Those that clearly fit come first, and the
    weaker ones are behind a button. If a dataset doesn't say which years it covers, it stays in the

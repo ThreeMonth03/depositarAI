@@ -52,18 +52,20 @@ best of 24 settings, chosen with 150 earlier questions:
 | A whole question in Chinese | 24 | 16 | 23 |
 
 So depositar AI helps most when a visitor doesn't know the words of your catalog. If your visitors
-type keywords, better settings of CKAN may be enough. [All numbers and
-settings](https://github.com/ThreeMonth03/depositarAI/issues/1457) are on GitHub.
+know them, better settings of CKAN may be enough, for keywords and for whole questions. [All numbers
+and settings](https://github.com/ThreeMonth03/depositarAI/issues/1457) are on GitHub.
 
 **Whole questions in Chinese.** The last row shows a fault of the version that we asked. One cause
 was that it searched only for the short topic of a question. From the release of December 30 on, the
-site usually also searches for the other words of the question. Shortly before, we asked 100 new
-questions without this change and with it, and 50 of them were whole questions in Chinese. There,
-the right dataset was among the first ten 46 times without the change and 49 times with it, and in
-first place 35 and 45 times. The three more among the first ten can be chance, but the ten more in
-first place hardly are. We didn't ask CKAN these questions, so these numbers can't be compared with
-the table above. [The numbers of all 100
-questions](https://github.com/ThreeMonth03/depositarAI/issues/1466#issuecomment-8221071636) are on
+site usually also searches for the other words of the question. We asked 100 new questions without
+this change, with it, and in the same CKAN with its best settings. For the 50 whole questions in
+Chinese, the right dataset came first 35 times without the change, 45 times with it and 47 times in
+CKAN. It was among the first ten 46, 49 and 50 times. So with these settings, CKAN is as good at
+such questions. Over all 100 questions, depositar AI had 98 among the first ten and CKAN 87, again
+because of the questions in other words. We also used these questions to decide about the change,
+which can favor our site. [Our
+numbers](https://github.com/ThreeMonth03/depositarAI/issues/1466#issuecomment-8221071636) and [those
+of CKAN](https://github.com/ThreeMonth03/depositarAI/issues/1457#issuecomment-8224803967) are on
 GitHub.
 
 **With other catalogs.** On December 29, we took 300 records each from public catalogs in Canada,

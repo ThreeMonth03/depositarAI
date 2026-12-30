@@ -22,8 +22,8 @@ instead.
 2. A model chooses who takes the message: one of your agents, or the search. You can also let the
    visitor choose.
 3. The agent uses its tools, one after the other, and writes an answer.
-4. The page shows the answer, the results of the tools, and the name of the agent. As long as the
-   message is still on the page, one click gives it to the search instead.
+4. The page shows the answer, the results of the tools, and the name of the agent. As long as this
+   is the latest reply, one click gives the message to the search instead.
 
 If an agent fails, the site goes on as if it had no agents: it searches, or it refuses a message that
 isn't about data. If only a tool fails, the model reads why and can still answer. If a search step of
