@@ -13,6 +13,8 @@ process watchdog remains in place for work that is stuck.
 import json
 import os
 import select
+import signal
+import sys
 import threading
 import time
 from collections import deque
@@ -107,7 +109,7 @@ class InferenceSlot:
 
 
 class Server(ThreadingHTTPServer):
-    daemon_threads = True
+    daemon_threads = False  # The end waits for the replies under way.
     request_queue_size = 4
     lock_wait = LOCK_WAIT_S
 
@@ -319,10 +321,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-
-    Server(("0.0.0.0", 8001), Ranker("/model")).serve_forever(
-        poll_interval=0.5
-    )
+    # The first process of a container gets no signal without a handler. Then
+    # Kubernetes waits for 30 seconds before it can start the next version.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
+    with Server(("0.0.0.0", 8001), Ranker("/model")) as server:
+        server.serve_forever(poll_interval=0.5)
 
 
 if __name__ == "__main__":
