@@ -320,10 +320,8 @@ test("a printed page keeps the collapsed state and its count", async ({
   await ask(page, "颱風路徑");
   await page.emulateMedia({ media: "print" });
   const toggle = results(page).locator(".more-results-toggle");
-  await expect(toggle).toContainText("看更多");
-  await expect(toggle).toHaveCSS("display", "contents");
-  await expect(toggle).toBeVisible();
-  await expect(toggle.locator("span")).toBeHidden();
+  await expect(toggle).toBeHidden();
+  await expect(results(page).getByText("另有 3 筆結果未列印。")).toBeVisible();
   await expect(results(page).locator(".result-card:visible")).toHaveCount(2);
   await page.emulateMedia({ media: "screen" });
   await toggle.click();
