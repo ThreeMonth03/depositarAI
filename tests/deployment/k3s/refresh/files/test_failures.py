@@ -151,6 +151,14 @@ class BadNightTests(PendingExtractionFixture):
         self.assert_nothing_happened(result, expected, None)
         self.assertEqual(1, result["files"]["failed"])
 
+    def test_an_empty_file_is_no_failure_of_the_reader(self):
+        file = file_entry(1)
+        self.add_files(file)
+        self.contents[file["url"]] = b""
+        result, _ = self.night()
+        self.assertEqual({"size": 1}, result["files"].get("causes"))
+        self.assertEqual([], self.reads)
+
     def test_three_missing_files_leave_room_for_the_fourth(self):
         self.use_patch(pending_extraction, "LEAST", 40)
         good = file_entry(1)
