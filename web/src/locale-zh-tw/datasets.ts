@@ -132,6 +132,7 @@ export const datasets = {
     resource_description: "摘自資源說明：",
     archived_extract: "摘自檔案內容：",
   },
+  quotedFrom: (name: string) => `摘自 ${name}：`,
   namesOfFiles: "檔案：",
   fromFile: (name: string) => `${name} 的說明：`,
 };

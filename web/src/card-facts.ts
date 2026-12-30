@@ -80,6 +80,18 @@ export function cardPreviews(card: Card) {
   return cardFiles(card).filter((file) => "resource_id" in file);
 }
 
+// The search API copies an excerpt without signs that can't be printed, such
+// as those of a font of its own, and with one blank in place of several.
+const printed = (text: string) => text.replace(/[\s\p{C}]/gu, "");
+
+/** The PDFs with the excerpt that stands in for the description. */
+export function quotedFiles({ presentation, resource_context: files }: Card) {
+  const { source, text = "" } = presentation?.summary ?? {};
+  if (source !== "archived_extract") return [];
+  const quote = printed(text);
+  return files.filter(({ excerpt }) => excerpt && printed(excerpt) === quote);
+}
+
 /** The years in the names of the files, unless the period has all of them. */
 export function otherYears({ presentation, temporal_coverage }: Card) {
   const years = presentation?.filename_years ?? [];

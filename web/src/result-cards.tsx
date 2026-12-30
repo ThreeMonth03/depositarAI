@@ -27,6 +27,7 @@ import {
   lacksFiles,
   licenceText,
   noteText,
+  quotedFiles,
 } from "./card-facts";
 import { matchingHeadings } from "./csv-preview-text";
 import { FindableGroup } from "./findable-group";
@@ -49,12 +50,15 @@ const Source = createContext(noSource);
 export const useCitation = () => useContext(Source);
 
 /** Mark the fact that a sentence of the summary comes from. */
-export function useSourceField(field: SourceField, resourceId?: string) {
+export function useSourceField(
+  field: SourceField,
+  ...resourceIds: (string | undefined)[]
+) {
   const selected = useContext(Source);
   const m = useMessages();
   return field &&
     selected.field === field &&
-    (!selected.resource_id || selected.resource_id === resourceId)
+    (!selected.resource_id || resourceIds.includes(selected.resource_id))
     ? {
         "data-source-field": field,
         "aria-description": m.sourceField[field],
@@ -396,11 +400,19 @@ function useVisibleMatch(
 }
 
 /** What the catalog has when a description is missing or repeats the title. */
-function otherTexts({ presentation = {} }: Card, m: Messages) {
+function otherTexts({ presentation = {} }: Card, m: Messages, file?: string) {
   const { summary, file_descriptions: files } = presentation;
   return [
     ...(summary && summary.source !== "process_step"
-      ? [{ from: m.summarySources[summary.source], text: summary.text }]
+      ? [
+          {
+            from:
+              file === undefined
+                ? m.summarySources[summary.source]
+                : m.quotedFrom(fileTitle(file, undefined, m)),
+            text: summary.text,
+          },
+        ]
       : []),
     ...(files ?? []).map(({ name, text }) => ({
       from: m.fromFile(name),
@@ -423,13 +435,15 @@ function CardText({
   const source = useSourceField("description");
   const { snippet, presentation } = card;
   const { box, passage, span } = useVisibleMatch(snippet, matchTopic, !whole);
-  const others = otherTexts(card, m);
+  const quoted = quotedFiles(card);
+  const quote = useSourceField("excerpt", ...quoted.map((f) => f.resource_id));
+  const others = otherTexts(card, m, quoted.at(0)?.name);
   const names = presentation?.file_names;
   if (!snippet && !others.length && !names) return null;
   return (
     <div className={whole ? "card-text" : "card-text clamped"} ref={box}>
       {others.map(({ from, text }) => (
-        <p key={from}>
+        <p key={from} {...(quoted.length > 0 && quote)}>
           <span className="summary-source">{from}</span>
           <span lang={textLanguage(card, text)}>{text}</span>
         </p>
