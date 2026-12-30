@@ -505,10 +505,9 @@ def catalog_card(
 
 @dataclass(frozen=True)
 class ValidatedSearch:
-    """Validated catalog rows and their canonical query identity."""
+    """Catalog rows checked against the request and the sealed catalog."""
 
     rows: tuple[Mapping[str, Any], ...]
-    query_sha256: str
     vector_fallback: bool = False
 
     @classmethod
@@ -530,7 +529,6 @@ class ValidatedSearch:
                     report, digest, conditions, manifest_sha256, maximum
                 )
             ),
-            digest,
             report.get("vector_fallback", False),
         )
 

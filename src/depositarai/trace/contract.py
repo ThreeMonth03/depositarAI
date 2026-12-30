@@ -27,7 +27,7 @@ from depositarai.api.retrieval.schemas import (
     SearchStatus,
     TemporalCoverage,
 )
-from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.catalog.policy import SHA256_RE, InferredLanguage
 from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
@@ -144,9 +144,7 @@ class TraceCard(StrictModel):
     title: str = Field(max_length=512)
     resource_formats: list[str] = Field(max_length=256)
     temporal_coverage: TemporalCoverage
-    inferred_language: InferredLanguage | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    inferred_language: InferredLanguage | None = OMITTED
     condition_status: CardConditionStatus
     condition_parts: dict[ConditionName, ConditionPart]
     rerank_score: Annotated[float, Field(allow_inf_nan=False)] | None

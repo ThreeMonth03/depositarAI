@@ -6,9 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from depositarai.environment import number, number_fault
-from depositarai.transport.version import (
-    CONVERSATION_CONTRACT_VERSION as CONVERSATION_CONTRACT_VERSION,
+from depositarai.eligibility import CONTAINER_ROOT
+from depositarai.environment import (
+    is_commit,
+    number,
+    number_fault,
+    read_switch,
 )
 
 # The highest value of each number. SEARCH_API_TURN_SLOTS sets turn_slots.
@@ -22,10 +25,7 @@ NUMBERS = {
 
 
 def literal_search_enabled():
-    literal = os.environ.get("SEARCH_API_LITERAL_SEARCH", "0")
-    if literal not in {"0", "1"}:
-        raise ValueError("SEARCH_API_LITERAL_SEARCH: expected 0 or 1")
-    return literal == "1"
+    return read_switch(os.environ, "SEARCH_API_LITERAL_SEARCH")
 
 
 @dataclass(frozen=True)
@@ -61,14 +61,8 @@ class Settings:
 
     @classmethod
     def from_environment(cls):
-        # Imported here so the contract version needs only light modules.
-        from depositarai.eligibility import CONTAINER_ROOT
-
         revision = os.environ.get("SOURCE_REVISION", "development")
-        if (
-            revision != "development"
-            and re.fullmatch(r"[0-9a-f]{40}", revision) is None
-        ):
+        if revision != "development" and not is_commit(revision):
             raise ValueError(
                 "SOURCE_REVISION: expected development or 40 characters 0-9a-f"
             )
@@ -78,15 +72,12 @@ class Settings:
                 "SEARCH_API_MANIFEST_SHA256: expected 64 characters 0-9a-f"
             )
         bundle = Path(os.environ.get("SEARCH_API_BUNDLE_PATH", "/catalog"))
-        enabled = os.environ.get("SEARCH_API_RERANK_ENABLED", "0")
-        if enabled not in {"0", "1"}:
-            raise ValueError("SEARCH_API_RERANK_ENABLED: expected 0 or 1")
         return cls(
             revision,
             digest,
             bundle,
             Path("/run/secrets/api_key"),
-            enabled == "1",
+            read_switch(os.environ, "SEARCH_API_RERANK_ENABLED"),
             literal_search=literal_search_enabled(),
             eligibility_root=CONTAINER_ROOT,
             found_facts_root=Path("/run/found-facts"),

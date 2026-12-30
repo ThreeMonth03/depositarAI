@@ -703,7 +703,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertIn(query, self.backend.calls[0][1]["query"])
 
 
-_AREA_MEMBERS = "depositarai.api.conversation.execute.periods.area_members"
+_AREA_MEMBERS = "depositarai.api.conversation.execute.browse.area_members"
 
 
 class FilterFailureTests(unittest.TestCase):
@@ -715,7 +715,7 @@ class FilterFailureTests(unittest.TestCase):
         self.engine = ConversationEngine(settings, self.backend)
         self.enterContext(
             patch(
-                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                "depositarai.api.conversation.execute.browse.sealed_bundle",
                 return_value=browse_bundle(),
             )
         )

@@ -1,10 +1,12 @@
 """Decide which requests reach the website's views, and as whose."""
 
 from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 from asgiref.typing import ASGIReceiveCallable, HTTPScope, Scope
 from django.http import JsonResponse
+from rest_framework.response import Response
 
 from depositarai.http_server.app_events import AppEventSink
 from depositarai.http_server.body import (
@@ -48,7 +50,7 @@ from .sessions import (
     SessionError,
 )
 from .settings import WebSettings
-from .turn import WebsiteResponse
+from .upstream import UpstreamError
 
 MAX_BODY_BYTES = 4096
 _OPERATOR_ROUTES = {"/api/session", "/api/turn", "/api/overview"}
@@ -93,6 +95,22 @@ def _problem_headers(status: int, code: ErrorCode, retry_after: int = 2):
     return headers
 
 
+class WebsiteResponse(Response):
+    """Carry a JSON object that the website can enrich before rendering."""
+
+    data: dict[str, Any]
+    charged = False
+
+    def __init__(
+        self,
+        data: dict[str, object],
+        *,
+        status: int = 200,
+        headers: dict[str, str] | None = None,
+    ):
+        super().__init__(data, status=status, headers=headers)
+
+
 def problem(status: int, code: ErrorCode, retry_after: int = 2):
     mark_event(_PROBLEM_EVENTS.get(code))
     return WebsiteResponse(
@@ -100,6 +118,15 @@ def problem(status: int, code: ErrorCode, retry_after: int = 2):
         status=status,
         headers=_problem_headers(status, code, retry_after),
     )
+
+
+def upstream_problem(error: UpstreamError):
+    """Only a 429 lets the browser retry as an unadmitted request."""
+    if error.status == 429:
+        return problem(429, "busy", error.retry_after)
+    if error.status == 422:
+        return problem(422, "invalid_condition_edit")
+    return problem(error.status, "upstream_unavailable")
 
 
 def _boundary_problem(status: int, code: ErrorCode):

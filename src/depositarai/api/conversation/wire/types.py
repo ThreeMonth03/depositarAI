@@ -190,16 +190,6 @@ def translation_note(failed: bool, lang: int):
     )[lang]
 
 
-def downgrade_count(data: dict[str, Any]):
-    """Remove count-page details for a contract 39 reader."""
-    if count := data.get("count_selection"):
-        data["count_selection"] = {
-            name: value
-            for name, value in count.items()
-            if name not in {"kind", "translation_failed", "added_fields"}
-        }
-
-
 class ConditionChanges(StrictModel):
     """What a message did to the conditions, as states without a topic."""
 

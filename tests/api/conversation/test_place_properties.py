@@ -10,8 +10,10 @@ from hypothesis import strategies as st
 from depositarai.api.conversation.overview.evidence import _scoped_evidence
 from depositarai.api.conversation.places import names
 from depositarai.api.conversation.places.matching import (
+    _nearest_as_nearby,
     administrative_spans,
     resolve_area,
+    stated_places,
 )
 from depositarai.api.conversation.places.romanizations import _CODES
 from depositarai.api.conversation.turn.mentions import read_mentions
@@ -343,3 +345,13 @@ def test_words_beside_a_nearby_place_keep_its_area(text, area):
 
 def test_a_district_is_not_a_county_qualifying_a_landmark():
     assert resolve_area("near Zhongshan Park in Tamsui District")[0] is None
+
+
+@pytest.mark.parametrize("quotes", ["「」", "《》", "“”"])
+def test_a_place_in_a_quoted_title_stays_a_part_of_the_title(quotes):
+    nearest, old_name = "台北最近的測站", "台中州"
+    assert _nearest_as_nearby(nearest)[0] == "台北附近測站"
+    assert old_name in stated_places(old_name)
+    title = nearest.join(quotes)
+    assert _nearest_as_nearby(title)[0] == title
+    assert not stated_places(old_name.join(quotes))

@@ -1,7 +1,6 @@
 """Check which catalog dates and file years reach a card."""
 
 import json
-import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -170,9 +169,7 @@ class IndexBoundaryTests(IndexCase):
         client = SimpleNamespace(by_id=by_id)
         with (
             patch.object(index, "IndexClient", return_value=client),
-            patch.dict(
-                sys.modules, {"depositarai.api.retrieval.pipeline": pipeline}
-            ),
+            patch.object(index, "pipeline", pipeline),
         ):
             result = index.retrieve_from_index(
                 {

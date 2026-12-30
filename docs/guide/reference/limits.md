@@ -228,7 +228,7 @@ These limits protect the machine. A change of them needs a new release. The file
 | `SESSION_CAPACITY` | Conversations at the same time | `website_backend/session_limits.py` |
 | `TURN_DEADLINE_S` | One search, with the wait | `api/shared/admission.py` |
 | `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
-| `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/app.py` |
+| `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/overview.py` |
 | `REQUEST_DEADLINE_S` | The reranker, with all its attempts | `reranker/contract.py` |
 | `MAX_INPUT_BYTES` | A PDF or CSV file that the [nightly refresh](../operations/nightly-refresh.md#files-of-new-datasets) reads: 64 MiB. `profile-resources` takes up to 16 MiB | `operations/documents/extractor.py` |
 

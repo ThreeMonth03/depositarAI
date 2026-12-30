@@ -38,6 +38,7 @@ from depositarai.api.shared.stages import (
 from depositarai.reranker.contract import rank_scores
 from tests.support.dataset_fixtures import KEY, ConversationFixture, in_memory
 from tests.support.private_files import private_text
+from tests.support.recall_fixture import BareIndex
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
     _record,
@@ -118,13 +119,10 @@ def site(monkeypatch, built, tmp_path):
                 ).values()
             ]
 
-        return SimpleNamespace(
-            by_id=bundle.by_id,
-            excluded=excluded,
-            area_ids=None,
-            embed=embed,
-            retrieve=recall,
-        )
+        source = BareIndex()
+        source.by_id, source.excluded = bundle.by_id, excluded
+        source.embed, source.retrieve = embed, recall
+        return source
 
     worker = retrieval_backend.RetrievalBackend(settings=settings)
 

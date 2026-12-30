@@ -21,6 +21,8 @@ from depositarai.api.retrieval.card_fields import (
     separate_copies,
 )
 from depositarai.api.retrieval.schemas import (
+    MAX_SHORT_LIST_SUGGESTIONS,
+    SHORT_LIST,
     Card,
     Conditions,
     ResourceLink,
@@ -62,6 +64,8 @@ class VersionResource(StrictModel):
 
 
 MAX_CITATIONS = 8
+MAX_DISPLAYS = 4
+MAX_NOTICES = 4
 MAX_QUOTES = 3
 MAX_QUOTE_CHARS = MAX_COLUMN_TOTAL_CHARS + MAX_COLUMNS
 
@@ -80,7 +84,7 @@ class AgentAnswer(StrictModel):
 
     agent: Name
     title: AgentTitle
-    displays: list[Text | Table | List] = Field(max_length=4)
+    displays: list[Text | Table | List] = Field(max_length=MAX_DISPLAYS)
 
 
 # Why a reply has no search, or a limited one.
@@ -178,6 +182,13 @@ def without_search(reason: str, search: object | None):
     )
 
 
+# degraded: the planner was absent, so the latest text ran through CPU
+# search alone. New replies commit the literal topic with retrieval_text.
+TurnStatus = Literal[
+    "ok", "rejected", "clarification_required", "unavailable", "degraded"
+]
+
+
 class TurnResponse(StrictModel):
     """Return a turn to the website.
 
@@ -191,18 +202,12 @@ class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
     _log_codes: dict[str, str] = PrivateAttr(default_factory=dict)
     _let_through: bool | None = PrivateAttr(default=None)
-    # degraded: the planner was absent, so the latest text ran through CPU
-    # search alone. New replies commit the literal topic with retrieval_text.
-    status: Literal[
-        "ok", "rejected", "clarification_required", "unavailable", "degraded"
-    ]
+    status: TurnStatus
     message: NoticeString
     state: SearchState
     count_selection: CountSelection | None = OMITTED
     # What the message did to the conditions, unless it was a first question.
-    changes: ConditionChanges | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    changes: ConditionChanges | None = OMITTED
     search: RetrievalResponse | None = None
     reason: Reason = "none"
     # Log the turn without its question or conditions. See TurnContext.private.
@@ -212,45 +217,34 @@ class TurnResponse(StrictModel):
         validation_alias=AliasChoices("log_without_question", "private"),
         exclude_if=lambda value: not value,
     )
-    notice_details: NoticeDetails | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    notice_details: NoticeDetails | None = OMITTED
     timing_ms: dict[str, float] = Field(default_factory=dict)
     revision: str
-    notices: list[NoticeString] = Field(default_factory=list, max_length=4)
-    result_note: ResultNote | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
+    notices: list[NoticeString] = Field(
+        default_factory=list, max_length=MAX_NOTICES
     )
-    followup_notice: NoticeString | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    result_note: ResultNote | None = OMITTED
+    followup_notice: NoticeString | None = OMITTED
     catalog_sources: list[ResourceLink] | None = Field(
         default=None,
         max_length=MAX_CITATIONS,
         exclude_if=lambda value: value is None,
     )
-    catalog_record_id: DatasetId | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    catalog_record_id: DatasetId | None = OMITTED
     quotes: list[FileQuote] | None = Field(
         default=None,
         max_length=MAX_QUOTES,
         exclude_if=lambda value: value is None,
     )
     answer: AgentAnswer | None = OMITTED
-    version_resource: VersionResource | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    version_resource: VersionResource | None = OMITTED
     comparison_visible_count: int | None = Field(
         default=None,
         ge=1,
         le=MAX_TOP_K,
         exclude_if=lambda value: value is None,
     )
-    retrieval_text: RetrievalText | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    retrieval_text: RetrievalText | None = OMITTED
     search_words: SearchWords | None = OMITTED
     # The text that ranked the datasets, unless it is just the topic.
     ranking_query: str | None = Field(
@@ -328,7 +322,7 @@ class TurnResponse(StrictModel):
         counts = [item.count for item in search.filter_suggestions]
         shown = {card.dataset_id for card in search.cards}
         if (
-            len(search.cards) > 3
+            len(search.cards) > SHORT_LIST
             or any(
                 item.example and item.example.dataset_id in shown
                 for item in search.filter_suggestions
@@ -339,7 +333,7 @@ class TurnResponse(StrictModel):
             or not self._valid_removals(applied, groups)
             or ("all" in groups and search.cards)
             or ("place" in groups and is_area_preference(applied.place))
-            or (search.cards and len(counts) > 2)
+            or (search.cards and len(counts) > MAX_SHORT_LIST_SUGGESTIONS)
             or counts != sorted(counts, reverse=True)
         ):
             raise ValueError("invalid filter suggestions")
@@ -403,11 +397,6 @@ def as_shown(result: TurnResponse):
         order += copies
     return result.model_copy(update={"search": search.reordered(order)})
 
-
-# The website sends its contract version so the API can omit newer fields.
-# Remove after 2027-03-31: distinguish the previous website on /v1/turn.
-TURN_CONTRACT_HEADER = "X-Depositar-Turn-Contract"
-OVERVIEW_PUBLISHER_HEADER = "X-Depositar-Overview-Publishers"
 
 # Private response fields the website removes before replying to the browser.
 TRACE_ONLY = {

@@ -61,7 +61,7 @@ def _page(
         }
     render_cards(
         run,
-        ValidatedSearch(tuple(rows), ""),
+        ValidatedSearch(tuple(rows)),
         20,
         SearchHints("shoreline", exact),
         FacetLabels(settings),

@@ -73,7 +73,8 @@ from depositarai.trace.contract import (
     ConsentVersion,
     DeletionStatus,
 )
-from depositarai.website_backend.session_limits import (
+
+from .session_limits import (
     MAX_EXTENSIONS,
     MAX_QUESTIONS,
 )

@@ -31,7 +31,7 @@
 | 訪客送出問題，還沒有 session 時由網頁先建立一個 | `submit`、`deliver` | [session.ts] |
 | 網頁送出 `POST /api/turn`，網站忙碌時會重試 | `sendTurn` | [turn.ts] |
 | 網站伺服器檢查請求從哪裡來 | `WebBoundary` | [boundary.py] |
-| 取出這次搜尋的 session | `TurnView.post`、`_turn` | [website app.py] |
+| 取出這次搜尋的 session | `TurnView.post`、`_turn` | [website app.py]、[website turn.py] |
 | 補上目前的主題和條件 | `upstream_turn` | [user_turn.py] |
 | 向搜尋 API 送出 `POST /v1/turn` | `send_turn_and_update_session`、`Upstream.turn` | [website turn.py]、[upstream.py] |
 
@@ -349,14 +349,14 @@ def test_both_read_the_long_name(monkeypatch):
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
-| 網站伺服器在送出卡片之前，先為摘要存下最多五個相關的資料集，同一個發布者最多兩個 | `_overview_request` | [website turn.py] |
+| 網站伺服器在送出卡片之前，先為摘要存下最多五個相關的資料集，同一個發布者最多兩個 | `overview_request` | [website overview.py] |
 | 網頁要求摘要 | `useOverviews` | [overview.ts] |
-| 網站伺服器把這些資料集送到搜尋 API | `queue_overview` | [website turn.py] |
+| 網站伺服器把這些資料集送到搜尋 API | `Overviews.queue` | [website overview.py] |
 | 搜尋 API 執行 [flow.yaml] 中 `summary` 的各個步驟，總共最多等待 30 秒 | `OverviewEngine.overview` | [overview reply.py] |
 | 讀取這些資料集的紀錄，並確認沒有任何一筆已經撤下 | `CollectRecords` | [overview ask.py] |
 | 回答模型說明其中最多三個。如果另外設定了撰寫摘要的模型，則由該模型說明 | `WriteDrafts` | [overview ask.py] |
 | 程式檢查每個句子，並補上標題、期間和格式 | `CheckSentences`、`checked_sentences` | [overview ask.py]、[sentences.py] |
-| 網站伺服器把每個來源換成頁面上的卡片編號 | `_overview_sentences` | [website turn.py] |
+| 網站伺服器把每個來源換成頁面上的卡片編號 | `_overview_sentences` | [website overview.py] |
 
 如果模型的回答不完整，或資料集在這段期間撤下（503），頁面不會顯示摘要。如果網頁要求摘要時，訪客已經開始新的搜尋，這份摘要就過期了（409）。網站忙碌時（429），頁面最多會再試三次。
 
@@ -397,7 +397,7 @@ def test_both_read_the_long_name(monkeypatch):
 | 少了某個資料集 | 先[用指令詢問網站](operations/messages.md#a-dataset-doesnt-appear)（英文），找出資料集在哪一步消失。程式先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
 | 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[turn_replies.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/turn/test_card_order.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
 | 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [plain_search.py] 的 `PlainSearch.run`。排隊名額已滿時，看 [engine.py] 的 `_claim_turn_or_reserve_plain_search`。紀錄檔中的 `conversation_degraded` 會寫出這次嘗試的原因。統計時只計入 `status=degraded` 且 `has_search=true` 的 `turn`。 | `tests/api/conversation/test_degraded_search.py` |
-| 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 [website app.py] 所記錄的 `overview` 中查看原因。 | `tests/api/conversation/overview` |
+| 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。原因寫在網站紀錄檔的 `overview` 事件，由 [website overview.py] 寫入。 | `tests/api/conversation/overview` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
 
 **是取代，還是沒有套用？** 每次追問之後，網頁會列出這次的變動，例如「已加上 CSV。已移除 PDF。」搜尋 API 的回覆也在 `changes` 中以 `added`、`removed` 和 `kept` 列出相同的內容。如果條件被取代，原來的條件會列在 `removed`，新的條件會列在 `added`。沒有套用的條件不在這三項之中，而是由網頁上的提示說明，例如「未套用的條件：…」。
@@ -502,6 +502,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [user_turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/user_turn.py
 [turn_replies.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/wire/turn_replies.py
 [website turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py
+[website overview.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/overview.py
 [upstream.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py
 [public_models.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py
 [public_reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py
@@ -564,4 +565,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: 90c5648f670d -->
+<!-- English: ad612357bd21 -->

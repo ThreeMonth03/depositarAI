@@ -144,7 +144,7 @@ class LoadMoreTests(unittest.TestCase):
                 ),
             )
         )
-        for module in ("catalog_records", "execute.periods"):
+        for module in ("catalog_records", "execute.browse"):
             self.enterContext(
                 patch(
                     f"depositarai.api.conversation.{module}.sealed_bundle",
@@ -372,7 +372,7 @@ class LoadMoreTests(unittest.TestCase):
                 formats=["CSV"]
             )
         with patch(
-            "depositarai.api.conversation.execute.periods.sealed_bundle",
+            "depositarai.api.conversation.execute.browse.sealed_bundle",
             return_value=bundle,
         ):
             first = self.send(query="CSV、2020 年")

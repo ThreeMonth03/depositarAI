@@ -13,7 +13,7 @@ from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.reranker.contract import MAX_BATCH_METRICS
 
 from .catalog_limits import MAX_PUBLIC_KEYS, MAX_RETRIEVED
-from .schemas import StrictModel
+from .schemas import OMITTED, StrictModel
 from .stages import (
     ACCEPTED_OVERVIEW,
     MAX_DRAFT_SOURCES,
@@ -112,16 +112,10 @@ class PlanningTrace(StrictModel):
             ]
         ]
         | None
-    ) = Field(default=None, exclude_if=lambda value: value is None)
-    Propose: PlanningAction | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    Check: CheckedPlan | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    Commit: CommittedState | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    ) = OMITTED
+    Propose: PlanningAction | None = OMITTED
+    Check: CheckedPlan | None = OMITTED
+    Commit: CommittedState | None = OMITTED
 
 
 class TurnStages(StrictModel):
@@ -134,9 +128,7 @@ class TurnStages(StrictModel):
         exclude_if=lambda value: not value,
     )
     status: dict[StageName, Status]
-    planning: PlanningTrace | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    planning: PlanningTrace | None = OMITTED
     discarded_catalog_fields: list[
         Literal[CatalogField, "catalog_pairing"]
     ] = Field(

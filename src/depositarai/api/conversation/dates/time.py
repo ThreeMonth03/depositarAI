@@ -36,7 +36,7 @@ class RelativeTime(StrictModel):
 
     @field_validator("text")
     @classmethod
-    def literal(cls, value: date):
+    def literal(cls, value: str):
         return checked_query(value)
 
     @model_validator(mode="after")

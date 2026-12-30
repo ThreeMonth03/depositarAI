@@ -793,7 +793,7 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
                     request,
                     timeout=3,
                     max_bytes=4096,
-                    deadline=CallDeadline(0, expires=float("inf")),
+                    deadline=CallDeadline(float("inf")),
                 )
                 transport.return_value.send.assert_called_once_with(
                     request, timeout=seconds, max_bytes=4096

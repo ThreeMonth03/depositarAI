@@ -6,9 +6,11 @@ from unittest.mock import patch
 import httpx
 
 from depositarai.api.conversation.app import _turn_response_data
+from depositarai.api.conversation.wire.older_websites import (
+    TURN_CONTRACT_HEADER,
+)
 from depositarai.api.conversation.wire.turn_replies import (
     MAX_TURN_RESPONSE_BYTES,
-    TURN_CONTRACT_HEADER,
     TurnResponse,
 )
 from depositarai.api.conversation.wire.types import SearchState

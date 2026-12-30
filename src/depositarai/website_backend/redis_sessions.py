@@ -20,8 +20,10 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from depositarai.api.shared.schemas import Feedback
 from depositarai.http_server.request_audit import join_cleanup, mark_event
 from depositarai.serialization import strict_json
-from depositarai.website_backend.public_models import ErrorCode
-from depositarai.website_backend.session_limits import (
+
+from . import redis_scripts, sessions
+from .public_models import ErrorCode
+from .session_limits import (
     MAX_EXTENSIONS,
     MAX_SNAPSHOT_BYTES,
     MAX_TURN_ATTEMPTS,
@@ -30,7 +32,7 @@ from depositarai.website_backend.session_limits import (
     SNAPSHOT_TTL_SECONDS,
     WARNING_SECONDS,
 )
-from depositarai.website_backend.sessions import (
+from .sessions import (
     TRACE_VISITOR_WINDOW,
     RecordIdentity,
     SavedReply,
@@ -39,8 +41,6 @@ from depositarai.website_backend.sessions import (
     Sessions,
     encode_session,
 )
-
-from . import redis_scripts, sessions
 
 KEY_PREFIX = "depositar:session:"
 # Evict the oldest saved reply first when the replay queue fills.

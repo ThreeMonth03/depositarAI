@@ -3,6 +3,8 @@
 import ipaddress
 import socket
 
+from depositarai.transport.http import is_private_ipv4
+
 
 def service_address(host: str, port: int) -> str:
     if (host, port) not in {
@@ -22,9 +24,6 @@ def service_address(host: str, port: int) -> str:
     if len(addresses) != 1:
         raise ValueError("ambiguous service address")
     address = ipaddress.ip_address(addresses.pop())
-    if not any(
-        address in ipaddress.ip_network(cidr)
-        for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-    ):
+    if not is_private_ipv4(address):
         raise ValueError("service is outside the private network")
     return f"http://{address}:{port}"

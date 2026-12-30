@@ -34,6 +34,7 @@ from depositarai.catalog.index_name import (
 from depositarai.operations.shared import bounded_json
 from depositarai.operations.shared.bounded_http import AbortableConnection
 from depositarai.serialization import strict_json
+from depositarai.transport.http import is_private_ipv4
 
 HOST = "opensearch-search"
 PORT = 9200
@@ -117,10 +118,7 @@ def _peer(value: str):
         address = ipaddress.IPv4Address(value)
     except ipaddress.AddressValueError:
         raise TransportError("catalog_transport_peer_invalid") from None
-    private_ranges = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-    if str(address) != value or not any(
-        address in ipaddress.IPv4Network(network) for network in private_ranges
-    ):
+    if str(address) != value or not is_private_ipv4(address):
         raise TransportError("catalog_transport_peer_invalid")
     return value
 

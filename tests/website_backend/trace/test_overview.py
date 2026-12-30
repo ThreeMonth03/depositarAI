@@ -73,7 +73,7 @@ class ConsentedWebsiteTests(TraceFixture):
                     bridge.client,
                 ),
                 patch(
-                    "depositarai.website_backend.app.utc_now",
+                    "depositarai.website_backend.turn.utc_now",
                     return_value="2026-12-07T00:00:00Z",
                 ),
             ):

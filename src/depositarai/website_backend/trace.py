@@ -1,6 +1,5 @@
 """Project consented website turns without exposing request credentials."""
 
-import re
 import secrets
 import time
 from collections.abc import Mapping, Sequence
@@ -14,6 +13,7 @@ from depositarai.api.conversation.wire.public_replies import (
     OverviewResponse,
 )
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.environment import is_commit
 from depositarai.http_server.request_audit import mark_event
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
@@ -29,14 +29,12 @@ from depositarai.trace.contract import (
     validate_event,
 )
 from depositarai.trace.worker import TraceSink
-from depositarai.website_backend.identity import AccessIdentity
-from depositarai.website_backend.sessions import SessionError
-from depositarai.website_backend.site_notice import ALLOWANCE_KEY_FILE
-from depositarai.website_backend.upstream import TURN_TIMEOUT
 
-from .sessions import Session, Sessions
+from .identity import AccessIdentity
+from .sessions import Session, SessionError, Sessions
 from .settings import WebSettings
-from .upstream import rerank_replay, stage_trace
+from .site_notice import ALLOWANCE_KEY_FILE
+from .upstream import TURN_TIMEOUT, rerank_replay, stage_trace
 
 SEARCH_FIELDS = {
     "request_id",
@@ -66,7 +64,7 @@ CARD_FIELDS = {
 
 
 def source_revision(value: str):
-    return value if re.fullmatch(r"[0-9a-f]{40}", value) else None
+    return value if is_commit(value) else None
 
 
 def utc_now():

@@ -1,22 +1,14 @@
 """Shared lexical/vector retrieval and reciprocal rank fusion."""
 
-from collections.abc import Mapping, Sequence
-from concurrent.futures import Future
-from typing import TYPE_CHECKING, Any
-
-from depositarai.api.shared.stages import DatasetSearchExplanation, StageName
-from depositarai.http_server.request_audit import log_diagnostic
-
-if TYPE_CHECKING:
-    from .index import IndexClient
-
 import logging
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import dataclass
 from math import ceil
 from threading import BoundedSemaphore
+from typing import TYPE_CHECKING, Any
 
 from depositarai.api.shared.backend import (
     MAX_WORKER_THREADS,
@@ -29,8 +21,18 @@ from depositarai.api.shared.backend_contract import (
     CallDeadline,
     current_deadline,
 )
-from depositarai.api.shared.stages import current_trace, stage_status
+from depositarai.api.shared.stages import (
+    DatasetSearchExplanation,
+    StageName,
+    current_explanation,
+    current_trace,
+    stage_status,
+)
 from depositarai.catalog.query import AREA_RESERVE
+from depositarai.http_server.request_audit import log_diagnostic
+
+if TYPE_CHECKING:
+    from .index import IndexClient
 
 LOGGER = logging.getLogger(__name__)
 HitsByQuery = Mapping[str, list[tuple[str, float]]]
@@ -321,7 +323,7 @@ def _fuse_recall(
             hits = source[query]
             found[branch].extend(identifier for identifier, _ in hits)
             rankings.append(hits)
-    if getattr(client, "exact_urls", ()):
+    if client.exact_urls:
         exact = client.exact_recall(queries[0], conditions)
         if exact:
             found["exact"] = [identifier for identifier, _ in exact]
@@ -331,10 +333,10 @@ def _fuse_recall(
         fused = _fuse(
             rankings,
             top_k,
-            getattr(client, "area_ids", None),
-            reserve_unknown=getattr(client, "map_area", False),
+            client.area_ids,
+            reserve_unknown=client.map_area,
             exact_ids=found.get("exact", ()),
-            explanation=trace.explanation if trace else None,
+            explanation=current_explanation(),
         )
     if trace is not None:
         trace.fused(fused)

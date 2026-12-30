@@ -23,7 +23,7 @@ from http.client import (
     IncompleteRead,
 )
 from http.client import HTTPResponse as ClientResponse
-from ipaddress import IPv4Address
+from ipaddress import IPv4Address, IPv4Network, IPv6Address
 from typing import IO, TYPE_CHECKING, Optional, Protocol, TypedDict
 from urllib.parse import urlsplit
 
@@ -46,6 +46,16 @@ def is_address(value: str) -> bool:
     except ValueError:
         return False
     return port != 0
+
+
+_PRIVATE_NETWORKS = tuple(
+    map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+)
+
+
+def is_private_ipv4(address: IPv4Address | IPv6Address) -> bool:
+    """Accept only the networks for private use, not a loopback address."""
+    return any(address in network for network in _PRIVATE_NETWORKS)
 
 
 _BodyReader = Optional[Callable[[int], bytes]]

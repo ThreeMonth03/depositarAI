@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from depositarai.api.conversation.execute.periods import browse_search
+from depositarai.api.conversation.execute.browse import browse_search
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.facets import FacetLabels
@@ -64,7 +64,7 @@ def test_browsing_by_year_keeps_unknown_coverage_after_matches():
     request = TurnRequest(query="since 2020", top_k=4)
     settings = SimpleNamespace(revision="a" * 40, eligibility_root=None)
     with patch(
-        "depositarai.api.conversation.execute.periods.sealed_bundle",
+        "depositarai.api.conversation.execute.browse.sealed_bundle",
         return_value=bundle,
     ):
         search = browse_search(settings, request, state, "test", None)
@@ -88,7 +88,7 @@ def test_browsing_another_year_keeps_the_title_period_on_the_card():
     )
     settings = SimpleNamespace(revision="a" * 40, eligibility_root=None)
     with patch(
-        "depositarai.api.conversation.execute.periods.sealed_bundle",
+        "depositarai.api.conversation.execute.browse.sealed_bundle",
         return_value=bundle,
     ):
         search = browse_search(
@@ -122,11 +122,11 @@ def test_map_browse_counts_a_partial_district_as_unconfirmed():
     settings = SimpleNamespace(revision="a" * 40, eligibility_root=None)
     with (
         patch(
-            "depositarai.api.conversation.execute.periods.sealed_bundle",
+            "depositarai.api.conversation.execute.browse.sealed_bundle",
             return_value=bundle,
         ),
         patch(
-            "depositarai.api.conversation.execute.periods.area_members",
+            "depositarai.api.conversation.execute.browse.area_members",
             return_value=frozenset([point["dataset_id"]]),
         ),
     ):

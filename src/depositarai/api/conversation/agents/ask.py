@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from depositarai.api.conversation.second_opinion import MAX_TOKENS
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.agent_settings import SEARCH
+from depositarai.api.conversation.wire.turn_replies import MAX_DISPLAYS
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.answer_model import ask, closed_object
 from depositarai.catalog.query import MAX_QUERY_CHARS
@@ -21,7 +22,6 @@ if TYPE_CHECKING:
 
 CHOOSE = "conversation_choose_agent"
 STEP = "conversation_agent"
-MAX_DISPLAYS = 4
 
 # Measured with eight agents in December 2026. Measure again after a change.
 CHOICE_PROMPT = """\
@@ -119,16 +119,18 @@ def visitor_time(request: TurnRequest):
     return f"{local:%A %Y-%m-%d %H:%M} ({clock['timezone']})"
 
 
+def json_size(value: Any):
+    """Count characters as the agent reads them, including JSON escapes."""
+    return len(json.dumps(value, ensure_ascii=False))
+
+
 def fit_text(text: str, size: int):
     """Cut a text so that it takes at most this many characters as JSON."""
 
-    def cost(value: str):
-        return len(json.dumps(value, ensure_ascii=False))
-
-    if cost(text) <= size:
+    if json_size(text) <= size:
         return text
     width = bisect_right(
-        range(len(text)), size, key=lambda n: cost(text[:n] + "…")
+        range(len(text)), size, key=lambda n: json_size(text[:n] + "…")
     )
     return text[: width - 1] + "…"
 

@@ -32,7 +32,7 @@ MAX_FORMAT_CANDIDATES = 32
 # between the word and the first value; values are separated by commas
 # or conjunctions. Text is NFKC-normalized, so "，" and "：" are ASCII.
 SUFFIX_MEMBER = r"\.?[a-z0-9]+(?:\.[a-z0-9]+)*"
-_LIST_SEPARATOR = (
+LIST_SEPARATOR = (
     r"\s*(?:,\s*(?:and|or)\b|[,、/]|和|與|与|及|或|\band\b|\bor\b)\s*"
 )
 _EXTENSION_WORD = (
@@ -40,8 +40,8 @@ _EXTENSION_WORD = (
     r"\bextensions?\b|\bsuffix(?:es)?\b)"
 )
 _EXTENSION_LINK = r"(?:\s|[:=]|是|為|为|不是|不要|只要|要|\bis\b)*"
-_EXTENSION_VALUES = rf"{SUFFIX_MEMBER}(?:{_LIST_SEPARATOR}{SUFFIX_MEMBER})*"
-_EXTENSION_LIST = re.compile(
+_EXTENSION_VALUES = rf"{SUFFIX_MEMBER}(?:{LIST_SEPARATOR}{SUFFIX_MEMBER})*"
+EXTENSION_LIST = re.compile(
     rf"{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
     rf"(?P<values>{_EXTENSION_VALUES})",
     re.I,
@@ -57,7 +57,7 @@ _FORMAT_WORDS = one_of((*_FORMAT_NAMES, *FORMAT_WORDS["names"])).replace(
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
 _AND = re.compile(r"[和與与及跟]|\band\b", re.IGNORECASE)
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
-_STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
+STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
 _SUFFIX_EXCLUDE = (
     rf"{NEGATIVE_OPERATION}|\bdrop\b|\b(?:do not|don['’]t)\s+keep\b"
 )
@@ -66,7 +66,7 @@ _SUFFIX_FILTER = re.compile(
     r"只要|保留|要|only\b|keep\b|retain\b|include\b)\s*)?"
     rf"(?:{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
     rf"(?P<listed>{_EXTENSION_VALUES})|"
-    rf"(?P<dotted>{_DOTTED_SUFFIX}(?:{_LIST_SEPARATOR}{_DOTTED_SUFFIX})*))"
+    rf"(?P<dotted>{_DOTTED_SUFFIX}(?:{LIST_SEPARATOR}{_DOTTED_SUFFIX})*))"
 )
 
 
@@ -83,7 +83,7 @@ def extension_filter_operand(text: str):
     )
     if not match:
         return None
-    values = re.split(_LIST_SEPARATOR, match["listed"] or match["dotted"])
+    values = re.split(LIST_SEPARATOR, match["listed"] or match["dotted"])
     negated = bool(match["negative"]) or (match["link"] or "").strip() in {
         "不是",
         "不要",
@@ -122,7 +122,7 @@ _FORMAT_TOKEN = (
     rf"{_FORMAT_WORDS}s?+"
     rf"|{one_of(FORMAT_WORDS['literal'])}|{_OFFICE_WORD}"
 )
-_FORMAT_WORD = re.compile(
+FORMAT_WORD = re.compile(
     rf"(?<![a-z0-9.])(?:{_FORMAT_TOKEN})(?![a-z0-9])", re.I
 )
 FORMAT_LABEL = re.compile(
@@ -130,7 +130,7 @@ FORMAT_LABEL = re.compile(
 )
 # Dotted canonical names still count against the candidate budget.
 _FORMAT_CANDIDATE = re.compile(
-    rf"{_FORMAT_WORD.pattern}|(?<=\.){_BARE_FORMAT_WORDS}(?![a-z0-9])",
+    rf"{FORMAT_WORD.pattern}|(?<=\.){_BARE_FORMAT_WORDS}(?![a-z0-9])",
     re.IGNORECASE,
 )
 
@@ -149,12 +149,12 @@ def _bounded_format_text(text: str):
 
 def stated_formats(text: str) -> set[str]:
     """Read recognized format words, with their canonical spelling."""
-    text = _EXTENSION_LIST.sub(" ", _file_format_text(text).casefold())
+    text = file_evidence_text(text, "formats")
     # An adjacent member specifies the family, as in "XLSX spreadsheet".
     # Parentheses around one term can also mark this relationship.
     mentions = [
         (match, set(format_word_values(match[0])))
-        for match in _FORMAT_WORD.finditer(text)
+        for match in FORMAT_WORD.finditer(text)
     ]
     narrowed = set()
     for index, ((first, left), (second, right)) in enumerate(
@@ -190,11 +190,11 @@ def _stated_branch_times(text: str):
 def _stated_branch_file_values(text: str):
     values = stated_formats(text)
     text = text.casefold()
-    suffixes = set(_STANDALONE_SUFFIX.findall(text))
+    suffixes = set(STANDALONE_SUFFIX.findall(text))
     suffixes.update(
         item
-        for listed in _EXTENSION_LIST.finditer(text)
-        for item in re.split(_LIST_SEPARATOR, listed["values"])
+        for listed in EXTENSION_LIST.finditer(text)
+        for item in re.split(LIST_SEPARATOR, listed["values"])
     )
     for suffix in suffixes:
         try:
@@ -239,7 +239,7 @@ _FORMAT_DESCRIPTION = (
     r"的(?!\s*[檔档])|\b(?:(?:archive|document)\s+files?|"
     r"files?|archives?|documents?|formats?|versions?)\b))?+"
 )
-_FORMAT_ITEM = rf"(?:{_FORMAT_WORD.pattern}){_FORMAT_DESCRIPTION}"
+_FORMAT_ITEM = rf"(?:{FORMAT_WORD.pattern}){_FORMAT_DESCRIPTION}"
 _MORE_FORMATS = f"{{0,{MAX_FORMAT_CANDIDATES - 1}}}"
 _MULTIPLE_FORMATS = f"{{1,{MAX_FORMAT_CANDIDATES - 1}}}"
 _FORMAT_LIST = rf"{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM}){_MORE_FORMATS}"
@@ -249,7 +249,7 @@ _WRITTEN_FORMAT_INCLUDE = re.compile(
     rf"(?:(?P<all>{_FORMAT_LIST})\s*+都要"
     rf"|{_FORMAT_ITEM}(?:{_FORMAT_CHOICE}{_FORMAT_ITEM}){_MULTIPLE_FORMATS}"
     rf"|{_FORMAT_LIST})(?:\s*+的\s*+[檔档]案?)?"
-    rf"|(?:{_FORMAT_WORD.pattern})\s*+[檔档]案?",
+    rf"|(?:{FORMAT_WORD.pattern})\s*+[檔档]案?",
     re.IGNORECASE,
 )
 _FORMAT_EDIT_PREFIX = r"(?:格式\s*+)?(?:[請请]\s*+)?"
@@ -332,7 +332,7 @@ def _file_format_clause(text: str):
     unquoted = _QUOTED.sub(_unquote_format, text)
     if unquoted != text and _replacement_match(unquoted):
         return unquoted
-    return "".join(_format_clause(part) for part in _split_clauses(text))
+    return "".join(_format_clause(part) for part in split_clauses(text))
 
 
 def _format_clause(text: str):
@@ -394,7 +394,7 @@ _CLAUSE_PARTS = re.compile(
 )
 
 
-def _split_clauses(text: str):
+def split_clauses(text: str):
     """Split outside quoted text, keeping separators for reconstruction."""
     start = 0
     for match in _CLAUSE_PARTS.finditer(text):
@@ -405,9 +405,9 @@ def _split_clauses(text: str):
     yield text[start:]
 
 
-def _file_evidence_text(text: str, field: str):
+def file_evidence_text(text: str, field: str):
     if field == "formats":
-        return _EXTENSION_LIST.sub(" ", _file_format_text(text).casefold())
+        return EXTENSION_LIST.sub(" ", _file_format_text(text).casefold())
     return _QUOTED.sub(" ", unicodedata.normalize("NFKC", text).casefold())
 
 
@@ -423,7 +423,7 @@ def _exclusion_clauses(text: str):
     if _REPLACE_FORMATS.fullmatch(text.strip(" .!?。")):
         return
     text = _QUOTED.sub(lambda title: " " * len(title[0]), text)
-    labelled = _EXTENSION_LIST.finditer(text)
+    labelled = EXTENSION_LIST.finditer(text)
     text = _mask_spans(text, [match.span() for match in labelled])
     yield from _EXCLUSION_EDIT.finditer(text)
 
@@ -490,7 +490,7 @@ def _other_format_names(text: str):
         yield match[1].upper()
     for match in _PLAIN_TEXT_FORMAT.finditer(text):
         yield match[1].upper()
-    for clause in list(_split_clauses(text))[::2]:
+    for clause in list(split_clauses(text))[::2]:
         if match := _OTHER_FORMAT_CLAUSE.fullmatch(clause.strip()):
             yield match[1].upper()
 
@@ -518,11 +518,3 @@ def excludes_formats(query: str):
         and stated_formats(edit[edit.lastgroup])
         for edit in _exclusion_clauses(_file_format_text(query))
     )
-
-
-split_clauses = _split_clauses
-file_evidence_text = _file_evidence_text
-EXTENSION_LIST = _EXTENSION_LIST
-FORMAT_WORD = _FORMAT_WORD
-LIST_SEPARATOR = _LIST_SEPARATOR
-STANDALONE_SUFFIX = _STANDALONE_SUFFIX

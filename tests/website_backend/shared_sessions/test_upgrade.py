@@ -12,6 +12,7 @@ import httpx
 
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import FairQueue
+from depositarai.website_backend.overview import Overviews, UserOverview
 from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.session_limits import SNAPSHOT_TTL_SECONDS
@@ -19,7 +20,6 @@ from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import Session
 from depositarai.website_backend.sessions import encode_session as _encode
 from depositarai.website_backend.trace import SearchTrace
-from depositarai.website_backend.turn import queue_overview
 from tests.support.web_support import SETTINGS, FakeUpstream
 
 from .fixtures import Upstream, previous_release
@@ -72,8 +72,15 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.state, session.saved_search(1).state)
         # A rollback reads the same fields, including the unspent request.
         self.assertEqual(saved["session"], json.loads(_encode(session)))
-        reply = await queue_overview(
-            session, 1, upstream, FairQueue(), mock.Mock(), mock.Mock()
+        overviews = Overviews(upstream, FairQueue(), mock.Mock(), store)
+        reply = await overviews.queue(
+            session,
+            UserOverview(version=1),
+            mock.Mock(),
+            latest=mock.AsyncMock(return_value=session),
+            include_fields=False,
+            client="a" * 64,
+            network=None,
         )
         self.assertEqual(200, reply.status_code)
         self.assertEqual("找河川水質 CSV", upstream.overviews[0]["query"])

@@ -64,9 +64,7 @@ def _choice_labels(
 
 def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
     corpus = row.corpus
-    if not isinstance(corpus.get("temporal"), dict) or not isinstance(
-        corpus.get("bbox"), dict
-    ):
+    if not isinstance(corpus.get("temporal"), dict):
         raise BundleError("condition metadata shape is invalid")
     return MappingProxyType(
         {
@@ -74,7 +72,6 @@ def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
             "title": corpus["title"],
             "remarks": corpus["remarks"],
             "keywords": tuple(corpus.get("keywords", ())),
-            "bbox": MappingProxyType(dict(corpus["bbox"])),
             **(
                 {"extent": spatial.freeze_extent(corpus["extent"])}
                 if "extent" in corpus

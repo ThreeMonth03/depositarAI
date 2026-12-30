@@ -11,10 +11,8 @@ from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import FairQueue
 from depositarai.http_server.app_events import OverviewEvent
 from depositarai.website_backend import upstream as private
-from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.sessions import Sessions
-from depositarai.website_backend.turn import queue_overview
 from depositarai.website_backend.upstream import Upstream
 from tests.support.dataset_fixtures import IDS, KEY
 from tests.support.web_support import SETTINGS
@@ -71,12 +69,10 @@ class BusyOverviewTests(PendingOverviewFixture):
         async with store.overview(token, None, 1) as held:
             async with line.claim("other"):
                 pending = asyncio.create_task(
-                    queue_overview(
+                    self.summarize(
                         held,
-                        1,
                         upstream,
                         line,
-                        problem,
                         event,
                         latest=lambda: store.read(token, None),
                     )
@@ -113,21 +109,14 @@ class BusyOverviewTests(PendingOverviewFixture):
         upstream, trace = OverviewUpstream(None), Mock()
         async with line.claim("other"):
             pending = asyncio.create_task(
-                queue_overview(
-                    session,
-                    1,
-                    upstream,
-                    line,
-                    problem,
-                    OverviewEvent("r", "s", 1),
-                    trace=trace,
-                )
+                self.summarize(session, upstream, line, trace=trace)
             )
             await waiting.wait()
             self.assertIsNone(session.overview)
             session.capture_enabled = False
         await pending
-        self.assertEqual([{}], upstream.options)
+        (options,) = upstream.options
+        self.assertFalse(options["capture_stages"])
 
     async def test_cancelled_local_queue_preserves_only_current_offer(self):
         request = OverviewRequest(
@@ -154,14 +143,8 @@ class BusyOverviewTests(PendingOverviewFixture):
                 line = FairQueue(1, observe=cancel)
                 async with line.claim("other"):
                     task = asyncio.create_task(
-                        queue_overview(
-                            session,
-                            1,
-                            upstream,
-                            line,
-                            problem,
-                            event,
-                            trace=trace,
+                        self.summarize(
+                            session, upstream, line, event, trace=trace
                         )
                     )
                     with self.assertRaises(asyncio.CancelledError):
@@ -171,14 +154,8 @@ class BusyOverviewTests(PendingOverviewFixture):
                 self.assertIs(None if newer else request, session.overview)
                 trace.finish_overview.assert_not_called()
                 if not newer:
-                    done = await queue_overview(
-                        session,
-                        1,
-                        upstream,
-                        line,
-                        problem,
-                        event,
-                        trace=trace,
+                    done = await self.summarize(
+                        session, upstream, line, event, trace=trace
                     )
                     self.assertEqual(200, done.status_code)
                     trace.finish_overview.assert_called_once()
@@ -282,8 +259,8 @@ class BusyOverviewTests(PendingOverviewFixture):
 
         async def ask():
             async with store.overview(token, None, 1) as held:
-                await queue_overview(
-                    held, 1, upstream, line, problem, event, latest=latest
+                await self.summarize(
+                    held, upstream, line, event, latest=latest
                 )
 
         factory = httpx.AsyncClient
@@ -327,13 +304,6 @@ class BusyOverviewTests(PendingOverviewFixture):
         session = self.pending(request)
         event = OverviewEvent("r", "s", 1)
         with self.assertRaises(asyncio.CancelledError):
-            await queue_overview(
-                session,
-                1,
-                upstream,
-                FairQueue(1),
-                problem,
-                event,
-            )
+            await self.summarize(session, upstream, FairQueue(1), event)
         self.assertEqual("cancelled", event.fields(False)["outcome"])
         self.assertIsNone(session.overview)

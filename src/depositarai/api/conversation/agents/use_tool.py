@@ -26,6 +26,7 @@ from depositarai.extension import (
 )
 from depositarai.http_server.request_audit import log_diagnostic
 
+from .ask import json_size
 from .catalog_search import CatalogSearch
 from .foreign_code import ThreadsBusyError, ThreadTimeoutError
 from .load import Extensions
@@ -193,31 +194,27 @@ def as_data(result: Any, size: int):
     ):
         return cut
     preview = {"start": "", "note": "the rest is too long"}
-    return {**preview, "start": _start(text, size - _length(preview))}
-
-
-def _length(value: Any):
-    return len(json.dumps(value, ensure_ascii=False))
+    return {**preview, "start": _start(text, size - json_size(preview))}
 
 
 def _start(text: str, left: int):
     lengths = range(1, len(text) + 1)
-    count = bisect_right(lengths, left, key=lambda n: _length(text[:n]) - 2)
+    count = bisect_right(lengths, left, key=lambda n: json_size(text[:n]) - 2)
     return text[:count]
 
 
 def _short_fields(data: dict[str, Any], size: int):
     """Cut only the longest field, because another can name the next page."""
-    longest = max(data, key=lambda name: _length(data[name]))
+    longest = max(data, key=lambda name: json_size(data[name]))
     value = data[longest]
     if isinstance(value, list):
         for count in range(len(value) - 1, 0, -1):
             note = f"{longest}: the first {count} of {len(value)}"
             cut = {**data, longest: value[:count], "cut": note}
-            if _length(cut) <= size:
+            if json_size(cut) <= size:
                 return cut
     cut = {**data, longest: "", "cut": f"{longest}: only its start"}
-    if (left := size - _length(cut)) < 1:
+    if (left := size - json_size(cut)) < 1:
         return None
     text = (
         value
@@ -241,13 +238,10 @@ def _list_preview(data: dict[str, Any], size: int):
             for n, item in items.items()
         }
 
-    def cost(preview: dict[str, Any]):
-        return len(json.dumps(preview, ensure_ascii=False))
-
     full = titles(longest)
 
     complete = _numbered_list(full, notes, len(notes))
-    if cost(complete) <= size:
+    if json_size(complete) <= size:
         return complete
 
     def shortened(width: int):
@@ -255,9 +249,9 @@ def _list_preview(data: dict[str, Any], size: int):
         left_out = f", {preview['note']}" if notes else ""
         return {**preview, "note": f"titles shortened{left_out}"}
 
-    if cost(_numbered_list(full, {}, len(notes))) > size:
+    if json_size(_numbered_list(full, {}, len(notes))) > size:
         width = bisect_right(
-            range(1, longest + 1), size, key=lambda n: cost(shortened(n))
+            range(1, longest + 1), size, key=lambda n: json_size(shortened(n))
         )
         if width:
             return shortened(width)
@@ -265,7 +259,7 @@ def _list_preview(data: dict[str, Any], size: int):
         # a short note. A zero width would keep all but the last letter.
         note = "all text cut" if notes else "titles cut"
         preview = {"titles": titles(1), "note": note}
-        if cost(preview) > size:
+        if json_size(preview) > size:
             # Even one character can take two places in JSON.
             preview["titles"] = {str(n): "…" for n in items}
         return preview
@@ -273,7 +267,7 @@ def _list_preview(data: dict[str, Any], size: int):
     descriptions = {}
     for number, note in notes.items():
         candidate = {**descriptions, number: note}
-        if cost(_numbered_list(full, candidate, len(notes))) <= size:
+        if json_size(_numbered_list(full, candidate, len(notes))) <= size:
             descriptions = candidate
     return _numbered_list(full, descriptions, len(notes))
 
@@ -297,6 +291,6 @@ def _first_rows(table: dict[str, Any], size: int):
     for count in range(len(rows) - 1, -1, -1):
         note = f"the first {count} of {len(rows)} rows"
         cut = {**table, "rows": rows[:count], "note": note}
-        if len(json.dumps(cut, ensure_ascii=False)) <= size:
+        if json_size(cut) <= size:
             return cut
     return {"rows": [], "note": f"the first 0 of {len(rows)} rows"}

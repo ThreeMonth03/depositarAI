@@ -204,14 +204,17 @@ part of your questions.
 
 ## Change the check
 
-In `src/depositarai/quality/`, [contract.py] checks the plan, [evaluator.py] checks
-the replies and [comparison.py] compares two captures.
+In `src/depositarai/quality/`, [contract.py] checks the plan, [turn_check.py] checks one
+reply, [relevance.py] scores the order of its cards, [evaluator.py] writes the report
+and [comparison.py] compares two captures.
 
 ```sh
 make test TESTS="tests/quality tests/trace"
 ```
 
 [contract.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/quality/contract.py
+[turn_check.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/quality/turn_check.py
+[relevance.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/quality/relevance.py
 [evaluator.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/quality/evaluator.py
 [comparison.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/quality/comparison.py
 [example plan]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/fixtures/search-quality.json

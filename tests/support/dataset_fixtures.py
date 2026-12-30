@@ -236,7 +236,6 @@ def formats(include=(), mode="any", exclude=()):
 def condition_document(
     start=None,
     end=None,
-    bbox=None,
     formats=None,
     file_years=(),
     title=None,
@@ -251,12 +250,6 @@ def condition_document(
         "title_coverage": None
         if title is None
         else dict(zip(("start", "end"), title)),
-        "bbox": {
-            "status": "complete" if bbox is not None else "absent",
-            **dict(
-                zip(("x_min", "y_min", "x_max", "y_max"), bbox or [None] * 4)
-            ),
-        },
         "resource_formats": sorted({f for f in declared if f}),
         "resource_declared_formats": declared,
     }
@@ -518,7 +511,7 @@ class ConversationHTTPFixture:
         return self.client.get("/readyz", headers=self.headers)
 
     def turn(self, **body):
-        from depositarai.api.conversation.wire.turn_replies import (
+        from depositarai.api.conversation.wire.older_websites import (
             TURN_CONTRACT_HEADER,
         )
         from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION

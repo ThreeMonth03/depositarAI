@@ -149,11 +149,7 @@ def _comparison_visible_count(query: str, search: RetrievalResponse):
         return None
     matched = set()
     for index, card in enumerate(search.cards[:FIRST_PAGE_CARDS], 1):
-        matched.update(
-            cues.matched_comparison_entities(
-                entities, card.title, allow_short_names=True
-            )
-        )
+        matched.update(cues.matched_comparison_entities(entities, card.title))
         if len(matched) == len(entities):
             return index if index > (search.relevant_count or 3) else None
     return None

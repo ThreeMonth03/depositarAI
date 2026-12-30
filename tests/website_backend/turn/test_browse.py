@@ -17,7 +17,7 @@ class WebHTTPTests(TurnFixture):
             "roles": {"去年": "include"},
         }
         with patch(
-            "depositarai.api.conversation.execute.periods.sealed_bundle",
+            "depositarai.api.conversation.execute.browse.sealed_bundle",
             return_value=browse_bundle(),
         ):
             reply = self.reference_turn("去年", 0)
@@ -39,7 +39,7 @@ class WebHTTPTests(TurnFixture):
         backend = self.use_conversation_engine()
         self.enterContext(
             patch(
-                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                "depositarai.api.conversation.execute.browse.sealed_bundle",
                 return_value=browse_bundle(),
             )
         )

@@ -8,6 +8,9 @@ from typing import NamedTuple
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar_cache import _memoize_for_turn
 from depositarai.api.conversation.dates.calendar_eras import number
+from depositarai.api.conversation.dates.calendar_masking import (
+    without_quoted_titles,
+)
 from depositarai.api.conversation.dates.civil_dates import stated_years
 from depositarai.api.conversation.format_wording import (
     _exclusion_clauses,
@@ -248,7 +251,7 @@ def _turn_place_names():
 def _place_words(text: str):
     names = _turn_place_names()
     text = place_names.mask_historical_places(
-        cues._without_quoted_text(text), names
+        without_quoted_titles(text), names
     )
     masked = list(text)
     for match in names.finditer(text):
@@ -296,7 +299,7 @@ def stated_places(query: str, words: str | None = None):
     """Read place names throughout the turn, with their possible area keys."""
     names = _turn_place_names()
     found = place_names.historical_mentions(
-        cues._without_quoted_text(query), names
+        without_quoted_titles(query), names
     )
     text = words if words is not None else _place_words(query)
     for part in re.finditer(rf"[^{_CLAUSE_SEPARATOR}]+", text):
@@ -403,13 +406,14 @@ def administrative_spans(text: str, *, record: bool):
 def _place_prefix(text: str):
     part = _PREFIX.sub("", text.strip())
     # Time preceding a place clause does not form part of its name.
-    part = re.sub(r"^(?:民國\s*)?\d{2,4}\s*年\s*的?\s*", "", part)
+    if year := _YEAR.match(part):
+        part = part[year.end() :]
     return part.strip(" \"'「」『』")
 
 
 def _nearest(text: str):
     """Yield each spatial cue and its replacement, in the original offsets."""
-    masked = cues._TITLE_OR_QUOTE.sub(lambda m: " " * len(m[0]), text)
+    masked = without_quoted_titles(text)
     for cue in _NEAREST.finditer(masked):
         lead = _CLAUSE_BREAK.split(masked[: cue.start()])[-1]
         name = _place_prefix(lead)

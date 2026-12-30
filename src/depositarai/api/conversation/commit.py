@@ -35,13 +35,12 @@ from .wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .wire.notice_codes import join_notices
 from .wire.public_replies import MESSAGES
 from .wire.turn_plan import TurnPlan
-from .wire.turn_replies import TurnResponse
+from .wire.turn_replies import MAX_NOTICES, TurnResponse
 from .wire.types import CountSelection, SearchState
 
 if TYPE_CHECKING:
-    from .execute.periods import CountScan
+    from .execute.browse import CountScan
 
-MAX_NOTICES = 4
 _YEARS = MIN_CONDITION_YEAR, MAX_CONDITION_YEAR
 
 
@@ -203,7 +202,7 @@ def _unread_clauses(query: str, mentions: tuple[Mention, ...]):
     if wishes := list(filter(unread, cues.preferences(query))):
         yield (
             condition_notices.omitted_notice(wishes)
-            + (MESSAGES["preference_unapplied"])
+            + MESSAGES["preference_unapplied"]
         )
     clauses = [
         clause.strip()

@@ -16,7 +16,6 @@ from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.admission import ConcurrencyLimit
 from depositarai.http_server.request_audit import RequestAudit
 from depositarai.website_backend import redis_scripts, sessions
-from depositarai.website_backend.app import _observe_website_turn
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import (
@@ -27,6 +26,7 @@ from depositarai.website_backend.sessions import (
 )
 from depositarai.website_backend.sessions import encode_session as _encode
 from depositarai.website_backend.trace import SearchTrace
+from depositarai.website_backend.turn import observe_website_turn
 from depositarai.website_backend.upstream import UpstreamError
 from tests.support.web_support import SETTINGS, FakeUpstream
 
@@ -136,7 +136,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
                 }
             },
         )
-        return await _observe_website_turn(
+        return await observe_website_turn(
             request,
             upstream,
             store or self.store,

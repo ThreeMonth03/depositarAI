@@ -194,7 +194,7 @@ def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
             return_value=None,
         ),
         patch(
-            "depositarai.api.conversation.execute.periods.sealed_bundle",
+            "depositarai.api.conversation.execute.browse.sealed_bundle",
             return_value=browse_bundle(),
         ),
         patch.object(actions, "apply_roles", wraps=apply_roles) as commit,

@@ -37,10 +37,10 @@ class IndexBoundaryTests(IndexCase):
             client.assert_not_called()
         self.assertEqual(
             ["空氣品質", "PM2 5"],
-            index.alternate_queries(["空氣品質", "PM2 5"], "air quality"),
+            index.checked_alternates(["空氣品質", "PM2 5"], "air quality"),
         )
         forms = ["空氣品質", "PM2 5", "AQI"]
-        self.assertEqual(forms, index.alternate_queries(forms, "air quality"))
+        self.assertEqual(forms, index.checked_alternates(forms, "air quality"))
 
     def test_invalid_payload_cannot_reach_network(self):
         with patch.object(index, "IndexClient") as client:

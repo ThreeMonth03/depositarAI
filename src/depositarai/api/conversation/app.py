@@ -3,7 +3,7 @@
 import asyncio
 import json
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import (
     asynccontextmanager,
     nullcontext,
@@ -21,8 +21,6 @@ from rest_framework.response import Response
 
 from depositarai.api.backend_operations import model_residency
 from depositarai.api.retrieval.engine import RetrievalEngine
-from depositarai.api.retrieval.facets import bounded_facets
-from depositarai.api.retrieval.schemas import selected_labels
 from depositarai.api.shared.admission import (
     CHARGED_HEADER,
     CLIENT_HEADER,
@@ -41,11 +39,7 @@ from depositarai.api.shared.admission import (
 )
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.catalog import public_keys, withdrawals
-from depositarai.api.shared.catalog_limits import MAX_TOP_K
-from depositarai.api.shared.config import (
-    CONVERSATION_CONTRACT_VERSION,
-    Settings,
-)
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.middleware import (
     ERRORS,
     BoundaryMiddleware,
@@ -64,7 +58,6 @@ from depositarai.api.shared.stages import (
     StageTrace,
     capture_stages,
 )
-from depositarai.conditions.predicates import combine
 from depositarai.eligibility import CHECKED_AT, EligibilityError
 from depositarai.http_server.app_events import (
     EVENT_SESSION_HEADER,
@@ -84,20 +77,9 @@ from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.query_text import message_refusal
 from depositarai.serialization import canonical_json
 from depositarai.transport.version import (
-    ALTERNATIVES_VERSION,
-    CITATION_VERSION,
+    CONVERSATION_CONTRACT_VERSION,
     COUNT_PAGE_VERSION,
-    COUNT_SELECTION_VERSION,
-    FORMAT_MATCH_VERSION,
     FOUND_FACTS_VERSION,
-    OLDEST_VERSION,
-    OVERVIEW_FIELDS_VERSION,
-    PLACE_CHOICES_VERSION,
-    PLACE_RELATION_VERSION,
-    REMOVAL_OFFERS_VERSION,
-    RESULT_NOTE_VERSION,
-    SEARCH_WORDS_VERSION,
-    TURN_LOCALE_VERSION,
 )
 
 from .conversation_backend import ConversationBackend
@@ -105,29 +87,31 @@ from .dataset_check import check_dataset
 from .engine import ConversationEngine
 from .explain import ExplainRequest, explain
 from .overview.reply import OverviewEngine
+from .reply_size import fit_turn_facets
 from .wire.condition_edits import (
     ConditionEditRequest,
     InvalidCatalogConditionError,
 )
 from .wire.notice_codes import notice_details
+from .wire.older_websites import (
+    downgrade_overview,
+    downgrade_turn,
+    reader_version,
+)
 from .wire.public_replies import (
     OVERVIEW_COUNTS_HEADER,
     OverviewRequest,
     OverviewResponse,
 )
 from .wire.turn_replies import (
-    OVERVIEW_PUBLISHER_HEADER,
-    TURN_CONTRACT_HEADER,
     TurnResponse,
     turn_response_budget,
-    turn_response_limit,
 )
 from .wire.types import (
     DatasetRequest,
     EligibilityCheck,
     EligibilityReply,
     TurnRequest,
-    downgrade_count,
 )
 
 _Payload = TypeVar(
@@ -147,194 +131,6 @@ def _busy_response(busy: Busy, request_id: str):
 def error_response(status: int, request_id: str, retry_after: int = 2):
     data, headers = error_details(status, request_id, retry_after)
     return Response(data, status=status, headers=headers)
-
-
-def _downgrade_offers(search: dict[str, Any], version: int):
-    for card in search.get("cards", ()):
-        if version < FORMAT_MATCH_VERSION:
-            card.pop("format_match", None)
-            presentation = card.get("presentation") or {}
-            if presentation.pop("file_names", None) and not presentation:
-                del card["presentation"]
-        if version < PLACE_RELATION_VERSION:
-            card.pop("place_relation", None)
-    if version < ALTERNATIVES_VERSION:
-        search.pop("alternatives", None)
-    # Older readers only know the two short-list suggestions.
-    if version < REMOVAL_OFFERS_VERSION:
-        if not search.get("cards"):
-            search.pop("filter_suggestions", None)
-        elif "filter_suggestions" in search:
-            search["filter_suggestions"] = [
-                {"group": item["group"], "count": item["count"]}
-                for item in search["filter_suggestions"]
-                if item["count"] <= MAX_TOP_K
-            ]
-
-
-def _downgrade_selection(data: dict[str, Any], version: int):
-    if version < COUNT_SELECTION_VERSION or (
-        version < COUNT_PAGE_VERSION and data.get("search")
-    ):
-        data.pop("count_selection", None)
-    elif version < COUNT_PAGE_VERSION:
-        downgrade_count(data)
-
-
-def _downgrade_turn(data: dict[str, Any], version: int):
-    _downgrade_selection(data, version)
-    search = data.get("search") or {}
-    _downgrade_offers(search, version)
-    if version < RESULT_NOTE_VERSION:
-        data.pop("result_note", None)
-    if version < SEARCH_WORDS_VERSION:
-        data.pop("search_words", None)
-    if version >= TURN_LOCALE_VERSION:
-        return
-    if data["reason"] == "catalog_count":
-        data["reason"] = (
-            "catalog_metadata" if data["status"] == "ok" else "missing_topic"
-        )
-    if text := data.get("retrieval_text"):
-        text.pop("search_words", None)
-    search.pop("more_relevant", None)
-    for card in search.get("cards", ()):
-        card.pop("snippet_truncated", None)
-    if version < PLACE_CHOICES_VERSION:
-        _downgrade_search(search, version)
-        _downgrade_places(data)
-    if version <= OLDEST_VERSION:
-        _downgrade_oldest_turn(data, search)
-
-
-def _downgrade_places(data: dict[str, Any]):
-    for state in (data["state"], *data.get("changes", {}).values()):
-        state.pop("place_choices", None)
-    place = (data.get("plan") or {}).get("place") or {}
-    place.pop("place_choices", None)
-    details = data.get("notice_details", {})
-    for notice in (
-        details.get("message", {}),
-        details.get("followup_notice", {}),
-        *details.get("notices", ()),
-    ):
-        if notice.get("code") == "ambiguous_place":
-            notice["params"].pop("codes", None)
-
-
-def _downgrade_oldest_turn(data: dict[str, Any], search: dict[str, Any]):
-    if "log_without_question" in data:
-        data["private"] = data.pop("log_without_question")
-    if data["reason"] == "earlier_search":
-        data.update(reason="catalog_reference", plan=None)
-    for state in (data["state"], *data.get("changes", {}).values()):
-        state.pop("file_access", None)
-    if plan := data.get("plan"):
-        plan.pop("file_access", None)
-    if search:
-        search["api_version"] = "1-draft"
-        for field in ("parsed_conditions", "applied_conditions", "facets"):
-            (search.get(field) or {}).pop("file_access", None)
-
-
-def _downgrade_search(search: dict[str, Any], version: int):
-    # Version 35 readers differ on citations and filter suggestions.
-    # Omit both so either reader can validate the reply.
-    search.pop("filter_suggestions", None)
-    for card in search.get("cards", ()):
-        card.pop("citation", None)
-        presentation = card.get("presentation") or {}
-        if files := presentation.pop("file_descriptions", None):
-            presentation["summary"] = {
-                "source": "resource_description",
-                "text": files[0]["text"],
-            }
-        for resource in card["resource_context"]:
-            resource.pop("csv_layout", None)
-            resource.pop("one_row", None)
-        if version <= OLDEST_VERSION:
-            _downgrade_oldest_card(card, presentation)
-
-
-def _downgrade_oldest_card(card: dict[str, Any], presentation: dict[str, Any]):
-    for field in ("file_access", "time_relation", "coverage_source", "notes"):
-        card.pop(field, None)
-    presentation.pop("process_step", None)
-    for resource in card["resource_context"]:
-        resource.pop("matching_columns", None)
-    parts = card["condition_parts"]
-    if parts.pop("file_access", None):
-        card["condition_status"] = (
-            combine(parts.values()) if parts else "not_checked"
-        )
-
-
-def _fit_turn_facets(data: dict[str, Any]):
-    search = data.get("search") or {}
-    if not search.get("facets") and not search.get("alternatives"):
-        return
-    renderer = JSONRenderer()
-    remaining = turn_response_budget(data) - len(renderer.render(data))
-    if remaining >= 0:
-        return
-    # Extra choices must never displace selected labels or card details.
-    if search.pop("alternatives", None):
-        remaining = turn_response_budget(data) - len(renderer.render(data))
-    if remaining >= 0 or not (facets := search.get("facets")):
-        return
-    del search["facets"]
-    hard_room = turn_response_limit(search.get("cards", ())) - len(
-        renderer.render(data)
-    )
-    field_bytes = len(b',"facets":')
-    available = remaining + len(renderer.render(facets))
-    applied = search["applied_conditions"]
-    choices = bounded_facets(facets, applied, available)
-    if len(renderer.render(choices)) > available:
-        choices = _compact_selected_facets(choices, applied)
-    if hard_room >= 0:
-        if len(renderer.render(choices)) + field_bytes <= hard_room:
-            search["facets"] = choices
-        return
-
-    # Even without facets, this reply exceeds the website server limit.
-    reserve = min(16 * 1024, len(renderer.render(facets)))
-    available = _fit_card_details(search["cards"], available, reserve)
-    search["facets"] = bounded_facets(facets, applied, available)
-
-
-def _compact_selected_facets(
-    facets: Mapping[str, Sequence[Mapping[str, Any]]],
-    applied: Mapping[str, Any] | None,
-):
-    """Reuse full selected labels already present in applied conditions."""
-    compact = {}
-    for field, options in facets.items():
-        labels = selected_labels((applied or {}).get(field))
-        compact[field] = [
-            {
-                "selected": labels.index(option["value"]),
-                "count": option["count"],
-            }
-            for option in options
-        ]
-    return compact
-
-
-def _fit_card_details(
-    cards: Sequence[dict[str, Any]], available: int, reserve: int
-):
-    """Remove lower-ranked preview details at whole-item boundaries."""
-    renderer = JSONRenderer()
-    for field in ("resource_context", "resource_formats"):
-        for card in reversed(cards):
-            values = card[field]
-            while values and available < reserve:
-                value = values.pop()
-                available += len(renderer.render(value)) + bool(values)
-            if available >= reserve:
-                return available
-    return available
 
 
 def score_session(
@@ -474,7 +270,7 @@ class CheckDataset(PrivateView):
         except ValidationError:
             return error_response(422, request.scope["state"]["request_id"])
         # An older website refuses a field that it doesn't know.
-        found = _reader_version(request.headers) >= FOUND_FACTS_VERSION
+        found = reader_version(request.headers) >= FOUND_FACTS_VERSION
         reply = await asyncio.to_thread(
             check_dataset, settings, asked.dataset_id, found=found
         )
@@ -625,12 +421,7 @@ def _respond(
             data["notice_details"] = details
         data = _turn_response_data(value, data, headers)
     else:
-        version = _reader_version(headers)
-        if version < OVERVIEW_FIELDS_VERSION:
-            data.pop("output_language", None)
-            for sentence in data["sentences"]:
-                sentence.pop("field", None)
-                sentence.pop("resource_id", None)
+        downgrade_overview(data, headers)
     status = 503 if value.status == "unavailable" else 200
     response = Response(data, status=status, headers=retry_headers(status))
     if (
@@ -693,7 +484,7 @@ class Turn(PrivateView):
         assert engine is not None
         if isinstance(payload, TurnRequest):
             payload._count_pages = (
-                _reader_version(self.request.headers) >= COUNT_PAGE_VERSION
+                reader_version(self.request.headers) >= COUNT_PAGE_VERSION
             )
         return await engine.turn(
             payload,
@@ -704,29 +495,11 @@ class Turn(PrivateView):
         )
 
 
-def _reader_version(headers: Mapping[str, str]):
-    version = headers.get(TURN_CONTRACT_HEADER)
-    if version is None and headers.get(OVERVIEW_PUBLISHER_HEADER) == "1":
-        # The oldest website sends only the publisher header.
-        return OLDEST_VERSION
-    if (
-        version
-        and version.isascii()
-        and version.isdigit()
-        and len(version) <= 3
-    ):
-        return int(version)
-    return CITATION_VERSION
-
-
 def _turn_response_data(
     value: TurnResponse, data: dict[str, Any], headers: Mapping[str, str]
 ):
-    if headers.get(OVERVIEW_PUBLISHER_HEADER) != "1" and data["search"]:
-        for card in data["search"]["cards"]:
-            card.pop("organization_id", None)
-    _downgrade_turn(data, _reader_version(headers))
-    _fit_turn_facets(data)
+    downgrade_turn(data, headers)
+    fit_turn_facets(data)
     replay = value.search._rerank_replay if value.search else None
     if replay is not None and len(canonical_json(replay)) <= MAX_REPLAY_BYTES:
         proposed = {**data, RERANK_REPLAY_FIELD: replay}

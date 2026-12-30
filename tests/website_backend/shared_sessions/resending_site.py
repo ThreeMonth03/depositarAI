@@ -11,12 +11,12 @@ from typing import NamedTuple
 import httpx
 
 from depositarai.api.shared.admission import ConcurrencyLimit
-from depositarai.website_backend.app import _observe_website_turn
 from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.redis_sessions import TURN_LEASE_SECONDS
 from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import SessionError, Sessions
 from depositarai.website_backend.trace import SearchTrace
+from depositarai.website_backend.turn import observe_website_turn
 from depositarai.website_backend.upstream import UpstreamError
 from tests.support.web_support import SETTINGS, FakeUpstream
 from tests.website_backend.shared_sessions.resent_questions import (
@@ -156,7 +156,7 @@ class MemorySite:
 
         async def answer():
             await self.arrive(request)
-            return await _observe_website_turn(
+            return await observe_website_turn(
                 self._document(asked),
                 request,
                 store,

@@ -1,10 +1,17 @@
 """Fuse keyword and vector recall without an embedding service."""
 
-from depositarai.api.retrieval import pipeline
+from depositarai.api.retrieval import index, pipeline
 from depositarai.catalog.embedding import DIMENSIONS
 
 
-class RecordingIndex:
+class BareIndex(index.IndexClient):
+    """An index client that has neither a catalog nor a connection."""
+
+    def __init__(self):
+        pass
+
+
+class RecordingIndex(BareIndex):
     """Record recall before index body construction, with scripted hits."""
 
     def __init__(self, rows, hits):

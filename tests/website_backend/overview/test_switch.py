@@ -7,7 +7,8 @@ from unittest.mock import Mock
 import httpx
 
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
-from depositarai.website_backend.app import UserOverview, create_app
+from depositarai.website_backend.app import create_app
+from depositarai.website_backend.overview import UserOverview
 from depositarai.website_backend.sessions import Sessions
 from tests.support.dataset_fixtures import IDS
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream

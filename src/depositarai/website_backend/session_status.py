@@ -19,11 +19,11 @@ from depositarai.conditions.query import FORMATS
 from depositarai.http_server.body import TURN_HEADER
 from depositarai.trace.contract import WithdrawChoice
 
+from .boundary import WebsiteResponse
 from .interactions import interaction_proofs
 from .public_reply import TURN_STATUS_HEADER
 from .sessions import ExtendChoice, SavedReply, Session, SessionError, Sessions
 from .trace import SearchTrace
-from .turn import WebsiteResponse
 from .upstream import Upstream, UpstreamError
 
 TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9][0-9]{0,2}):([0-9a-f]{32})")
@@ -241,3 +241,12 @@ async def session_status(
         reply.revision,
         operator=request.scope["state"].get("operator", False),
     )
+
+
+def admission_keys(request: Request, session: Session, sessions: Sessions):
+    # Both backends use the ordinary store's keying for verified requests.
+    state = request.scope["state"]
+    return {
+        "client": sessions.client_key(session, owner=state["owner"]),
+        "network": sessions.network_key(state["access"].network),
+    }

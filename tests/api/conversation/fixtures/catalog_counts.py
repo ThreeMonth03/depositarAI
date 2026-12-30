@@ -17,7 +17,7 @@ from tests.support.dataset_fixtures import (
     in_memory,
 )
 
-BROWSE = "depositarai.api.conversation.execute.periods"
+BROWSE = "depositarai.api.conversation.execute.browse"
 
 
 def count_once(topic=None, **fields):

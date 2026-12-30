@@ -20,7 +20,7 @@ from depositarai.api.conversation.agents.ask import STEP
 from depositarai.api.conversation.agents.load import load
 from depositarai.api.conversation.agents.yaml_settings import read_yaml
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.execute import periods
+from depositarai.api.conversation.execute import browse
 from depositarai.api.conversation.flow import Piece
 from depositarai.api.conversation.overview import ask
 from depositarai.api.conversation.wire.agent_settings import (
@@ -74,7 +74,7 @@ def site_engine(
     extensions = load(agents, folder, literal=literal)
     if monkeypatch is not None:
         bundle = browse_bundle()
-        for module in (actions, catalog_records, periods):
+        for module in (actions, browse, catalog_records):
             monkeypatch.setattr(module, "sealed_bundle", lambda _: bundle)
     return ConversationEngine(settings, backend, extensions=extensions)
 

@@ -164,18 +164,7 @@ def _catalog_rows(settings: Settings, identifiers: Iterable[str]):
     metadata = catalog_display_metadata(
         settings.bundle_path, settings.manifest_sha256
     )
-    # A single record needs no ordering. Keep catalog order for a group.
-    if len(eligible) == 1:
-        identifier = eligible.pop()
-        if identifier in bundle.by_id:
-            yield (
-                bundle.by_id[identifier],
-                metadata[identifier],
-                bundle.condition_metadata[identifier],
-            )
-        return
-    for document in bundle.documents:
-        identifier = document["dataset_id"]
+    for identifier, document in bundle.by_id.items():
         if identifier in eligible:
             yield (
                 document,
@@ -244,16 +233,13 @@ def evidence(
                 evidence=conditions.get("resource_evidence", ()),
                 interval=interval,
             ),
-            _licence(settings, document) if asks_licence(question) else None,
+            licence_line(document, conditions)
+            if asks_licence(question)
+            else None,
             ordered[:MAX_EVIDENCE],
             rows,
         )
     return None
-
-
-def _licence(settings: Settings, document: Mapping[str, Any]):
-    rows = sealed_bundle(settings).condition_metadata
-    return licence_line(document, rows[document["dataset_id"]])
 
 
 def still_eligible(settings: Settings, identifier: str):

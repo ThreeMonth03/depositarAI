@@ -20,7 +20,8 @@ from .contract import (
     unresolved_counts,
     validate_cases,
 )
-from .evaluator import check_turn, ranked_ids, relevance_prefix
+from .relevance import ranked_ids, relevance_prefix
+from .turn_check import check_turn
 
 DISCOUNTS = tuple(1 / log2(rank + 1) for rank in range(1, 11))
 IDEAL = tuple(fsum(DISCOUNTS[:n]) for n in range(11))
@@ -74,7 +75,6 @@ class Ranking:
     cards: list[str]
     judgments: dict[str, str]
     visible: set[str]
-    scored: bool
     reviewed: bool
     stages: Mapping[str, Any]
     cutoff: float | None
@@ -120,7 +120,6 @@ def _ranking(turn: Mapping[str, Any], report: Mapping[str, Any]) -> Ranking:
         cards,
         judgments,
         _visible(result, count),
-        scored=count is not None,
         reviewed=turn.get("relevance_review") is not None,
         stages=turn["response"].get("stages") or {},
         cutoff=search.get("rerank_relevance_cutoff"),
@@ -229,7 +228,7 @@ class Score:
 def _visibility(
     before: Ranking, after: Ranking, relevant: set[str], unknown: set[str]
 ) -> tuple[bool | None, set[str]]:
-    if not before.scored and not after.scored:
+    if before.count is None and after.count is None:
         return False, set()
     old, new = before.visible, after.visible
     # A shared card cannot be the last hit lost.

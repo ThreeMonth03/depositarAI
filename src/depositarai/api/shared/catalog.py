@@ -15,8 +15,6 @@ from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from depositarai import eligibility
-from depositarai.api.shared import setup_errors
-from depositarai.api.shared.identifiers import public_key_index
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.formats import EXTENSION_FORMATS, decode_upload
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
@@ -30,8 +28,10 @@ from depositarai.catalog.resources import (
 from depositarai.catalog.search_terms import literal_text, specific_terms
 from depositarai.ckan_ids import CKAN_UUID
 
+from . import setup_errors
 from .catalog_limits import MAX_MATCHED_RESOURCES, MAX_PUBLIC_KEYS
 from .config import Settings
+from .identifiers import public_key_index
 
 _bundle_lock = threading.Lock()
 _file_lock = threading.Lock()

@@ -107,7 +107,10 @@ class ExampleBackend(ConversationFixture):
         assert type(payload["top_k"]) is int
         assert 1 <= payload["top_k"] <= index.MAX_RETRIEVED
         query = payload["query"]
-        forms = [query, *index.alternate_queries(payload["alternates"], query)]
+        forms = [
+            query,
+            *index.checked_alternates(payload["alternates"], query),
+        ]
         withdrawn = index.withdrawn_ids(payload["withdrawn"])
         conditions = payload["conditions"]
         found = report(query, count=0, conditions=conditions)
@@ -165,7 +168,7 @@ def ask(catalog: SimpleNamespace):
     with (
         patch("asyncio.to_thread", in_memory),
         patch(
-            "depositarai.api.conversation.execute.periods.sealed_bundle",
+            "depositarai.api.conversation.execute.browse.sealed_bundle",
             return_value=catalog,
         ),
     ):

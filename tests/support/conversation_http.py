@@ -71,7 +71,7 @@ class ConversationHTTPCase(unittest.TestCase):
         self.addCleanup(self.client.close)
         self.enterContext(
             patch(
-                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                "depositarai.api.conversation.execute.browse.sealed_bundle",
                 return_value=browse_bundle(),
             )
         )

@@ -25,8 +25,8 @@ from depositarai.conditions.index_fields import (
 )
 from depositarai.conditions.query import (
     compile_filters,
+    is_drawn_area,
     map_bounds,
-    validate_conditions,
 )
 
 
@@ -56,7 +56,7 @@ def with_inferred_towns(clause: Mapping[str, Any], codes: frozenset[str]):
 
 def _unknown_area(key: str):
     unknown = {"term": {spatial.PROVENANCE: "unknown"}}
-    if key.startswith(("bbox:", "radius:")):
+    if is_drawn_area(key):
         _, whole, partial = drawn_area(key)
         possible = with_inferred_towns(unknown, partial)
         if whole and partial:
@@ -139,9 +139,6 @@ def condition_filter(
 
     The choices have no filter here. See index.outside_choices for them.
     """
-    validate_conditions(conditions)
-    if "bbox" in conditions:
-        raise ValueError("geographic index filtering not enabled")
     outside = _translate(
         compile_filters(
             conditions, format_keys=format_keys, title_periods=title_periods
@@ -193,17 +190,9 @@ def _ranked_query(
     vector: list[float] | None,
     filt: Mapping[str, Any],
     exact_urls: Sequence[str],
-    topic_forms: Sequence[str],
 ):
     if branch == "exact":
         ranked = {"terms": {"url": list(exact_urls)}}
-    elif branch == "topic":
-        match = {"fields": ["title^2", "important_content"], "type": "phrase"}
-        phrases = [
-            {"multi_match": {**match, "query": form}}
-            for form in (literal, *topic_forms)
-        ]
-        ranked = {"bool": {"should": phrases, "minimum_should_match": 1}}
     elif branch == "lexical":
         ranked = {
             "multi_match": {
@@ -251,6 +240,8 @@ def removal_examples_query(
     bundle_id: str, forms: Sequence[str], candidate_ids: Sequence[str]
 ):
     """Rank the bounded candidates together, including zero-score matches."""
+    match = {"fields": ["title^2", "important_content"], "type": "phrase"}
+    phrases = [{"multi_match": {**match, "query": form}} for form in forms]
     return {
         "size": len(candidate_ids),
         "timeout": "10s",
@@ -263,7 +254,7 @@ def removal_examples_query(
                     one_of(candidate_ids),
                 ],
                 "should": [
-                    _ranked_query("topic", forms[0], None, {}, (), forms[1:])
+                    {"bool": {"should": phrases, "minimum_should_match": 1}}
                 ],
                 "minimum_should_match": 0,
             }
@@ -327,7 +318,7 @@ def retrieval_query(
     chosen = filt
     if dataset_filter is not None:
         chosen = {"bool": {"filter": [filt, dataset_filter]}}
-    ranked = _ranked_query(branch, literal, vector, chosen, exact_urls, ())
+    ranked = _ranked_query(branch, literal, vector, chosen, exact_urls)
     # The kNN filter has the list, and a second copy costs time.
     outer = filt if branch == "vector" else chosen
     selection: dict[str, Any] = {"filter": [outer], "must": [ranked]}
@@ -345,6 +336,5 @@ def retrieval_query(
         "size": MAX_TOP_K,
         "timeout": "10s",
         "track_total_hits": True,
-        "_source": ["dataset_id", "url", "title"],
         "query": {"bool": selection},
     }

@@ -6,7 +6,7 @@ from typing import Any
 
 from depositarai.api.shared.backend import RETRIEVAL_TIMEOUT_S, observe_stage
 from depositarai.api.shared.catalog import withdrawals
-from depositarai.api.shared.stages import current_trace
+from depositarai.api.shared.stages import current_explanation, current_trace
 from depositarai.catalog.query import normalize_query
 from depositarai.eligibility import EligibilityError
 
@@ -32,13 +32,11 @@ class SearchHints:
 def _without_withdrawn(found: ValidatedSearch, withdrawn: Collection[str]):
     if not withdrawn:
         return found
-    trace = current_trace.get()
-    explanation = trace.explanation if trace else None
+    explanation = current_explanation()
     if explanation and explanation.dataset_id in withdrawn:
         explanation.withdrawn = True
     return ValidatedSearch(
-        tuple(row for row in found.rows if row["dataset_id"] not in withdrawn),
-        found.query_sha256,
+        tuple(row for row in found.rows if row["dataset_id"] not in withdrawn)
     )
 
 
@@ -78,14 +76,13 @@ async def request_candidates(
     if excludes is None:
         return found
     kept = tuple(row for row in found.rows if not excludes(row["title"]))
-    trace = current_trace.get()
-    explanation = trace.explanation if trace else None
+    explanation = current_explanation()
     if explanation is not None:
         explanation.version_excluded = any(
             row["dataset_id"] == explanation.dataset_id and row not in kept
             for row in found.rows
         )
-    return ValidatedSearch(kept, found.query_sha256)
+    return ValidatedSearch(kept)
 
 
 def filter_eligible(run: SearchRun, found: ValidatedSearch):
@@ -114,8 +111,7 @@ def confirm_eligible(
     for key in withdrawn:
         run.facet_rows.pop(key, None)
     if not withdrawn.isdisjoint(row["dataset_id"] for row in found.rows):
-        trace = current_trace.get()
-        explanation = trace.explanation if trace else None
+        explanation = current_explanation()
         if explanation is not None:
             explanation.withdrawn = explanation.dataset_id in withdrawn
         raise EligibilityError("withdrawals changed during ranking")

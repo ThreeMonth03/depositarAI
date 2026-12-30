@@ -12,6 +12,9 @@ from depositarai.api.conversation.dates.calendar_masking import BOOK_TITLE
 from depositarai.api.conversation.dates.calendar_masking import (
     QUOTED_TITLE as _TITLE_OR_QUOTE,
 )
+from depositarai.api.conversation.dates.calendar_masking import (
+    without_quoted_titles as _without_quoted_text,
+)
 from depositarai.api.conversation.dates.calendar_ranges import (
     _NOT as _ENGLISH_NOT_WORD,
 )
@@ -304,7 +307,7 @@ _REJECT_EN = (
     rf"|without|{_ENGLISH_NOT_WORD}(?:\s+in)?)\s+"
 )
 _ENGLISH_EXCLUSION = re.compile(
-    r"\b(?:except(?:\s+for)?|excluding|exclude|other\s+than|apart\s+from"
+    rf"\b(?:except(?:\s+for)?|excluding|exclude|other\s+than|{_APART}"
     r"|outside(?:\s+of)?|not\s+in)\s+(?P<x>[^,.;!?]{1,40})",
     re.IGNORECASE,
 )
@@ -461,7 +464,7 @@ def resource_version(text: str):
     text = _without_quoted_text(_normalized(text)).strip()
     if not _HAS_VERSION_WORD.search(text):
         return None
-    if month := _MONTH_VERSION.match(english_month_text(text)[0]):
+    if month := _MONTH_VERSION.match(english_month_text(text)):
         return month["month"] or month["from_month"]
     if _LATEST_VERSION.search(text):
         return "latest"
@@ -541,26 +544,21 @@ def _short_comparison_name(name: str):
     return name
 
 
-def _comparison_name_forms(names: Sequence[str], allow_short_names: bool):
+def _comparison_name_forms(names: Sequence[str]):
     full = {name: literal_text(name) for name in names}
     yield from sorted(full.items(), key=lambda item: -len(item[1]))
-    if allow_short_names:
-        aliases = {name: _short_comparison_name(full[name]) for name in names}
-        shortened = list(aliases.values())
-        for name, alias in sorted(
-            aliases.items(), key=lambda item: -len(item[1])
-        ):
-            if alias not in full.values() and shortened.count(alias) == 1:
-                yield name, alias
+    aliases = {name: _short_comparison_name(full[name]) for name in names}
+    shortened = list(aliases.values())
+    for name, alias in sorted(aliases.items(), key=lambda item: -len(item[1])):
+        if alias not in full.values() and shortened.count(alias) == 1:
+            yield name, alias
 
 
-def matched_comparison_entities(
-    names: Sequence[str], text: str, *, allow_short_names: bool = False
-):
+def matched_comparison_entities(names: Sequence[str], text: str):
     """Match each name on its own span, preferring full names to aliases."""
     remaining = literal_text(text)
     matched = set()
-    for name, form in _comparison_name_forms(names, allow_short_names):
+    for name, form in _comparison_name_forms(names):
         if name in matched:
             continue
         pattern = re.escape(form)
@@ -575,8 +573,7 @@ def matched_comparison_entities(
 def asks_direct_value(text: str):
     """Recognize a value request outside titles and approximate counts."""
     text = _without_quoted_text(_normalized(text))
-    text = re.sub(r"好[幾几]", " ", text)
-    return bool(_VALUE_QUESTION.search(text) or comparison_entities(text))
+    return is_value_question(re.sub(r"好[幾几]", " ", text))
 
 
 def announces_search(text: str):
@@ -684,11 +681,6 @@ def asks_inside_a_file(text: str):
     """Whether a question names the inside of a file, as in 檔案裡有提到."""
     text = _without_quoted_text(_normalized(text))
     return bool(re.search(_INSIDE_A_FILE, text, re.IGNORECASE))
-
-
-def _without_quoted_text(text: str):
-    """Mask titles and paired quotes at their original offsets."""
-    return _TITLE_OR_QUOTE.sub(lambda quote: " " * len(quote[0]), text)
 
 
 def stated_foreign_places(text: str) -> tuple[str, ...]:

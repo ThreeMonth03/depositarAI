@@ -11,7 +11,6 @@ from unittest.mock import patch
 
 from depositarai.catalog import geometry, geometry_limits, spatial
 from depositarai.conditions.predicates import (
-    checked_bbox,
     condition_fields,
     date_bounds,
 )
@@ -393,58 +392,13 @@ class DateTests(unittest.TestCase):
                 )
 
     def test_normalization_does_not_mutate_input(self):
-        original = condition_document(
-            "2018", "2020", [120, 23, 121, 24], ["csv", "PDF"]
-        )
+        original = condition_document("2018", "2020", ["csv", "PDF"])
         before = deepcopy(original)
         self.assertEqual(condition_fields(original)["start_precision"], "year")
         self.assertEqual(before, original)
 
 
 class ConditionTests(unittest.TestCase):
-    def test_bbox_boundary_and_missing(self):
-        query = {"bbox": [120, 23, 121, 24]}
-        for box, expected in (
-            ([121, 24, 122, 25], "match"),
-            ([119, 22, 120, 23], "match"),
-            ([121.1, 24, 122, 25], "outside"),
-            ([119, 22, 120, 22.9], "outside"),
-        ):
-            with self.subTest(box=box):
-                meta = condition_fields(condition_document(bbox=box))
-                self.assertEqual(classify(meta, query), expected)
-        self.assertEqual(
-            classify(condition_fields(condition_document()), query), "unknown"
-        )
-
-    def test_only_complete_boxes_supply_a_filter(self):
-        box = [-180, -90, 180, 90]
-        self.assertEqual(checked_bbox(box), tuple(box))
-        with self.assertRaises(ValueError):
-            checked_bbox(tuple(box))
-        document = condition_document(bbox=box)
-        document["bbox"]["status"] = "partial"
-        self.assertFalse(condition_fields(document)["bbox_known"])
-
-    def test_invalid_bbox_is_unknown_data_but_rejected_query(self):
-        for bbox in (
-            [0, 0, 10**1000, 1],
-            [True, 0, 1, 1],
-            [0, 0, float("nan"), 1],
-            [170, 0, -170, 1],
-            [0, -91, 1, 0],
-            [0, 0, float("inf"), 1],
-            [0, 0, 181, 1],
-        ):
-            with self.subTest(bbox=bbox):
-                with self.assertRaises(ValueError):
-                    checked_bbox(bbox)
-                self.assertFalse(
-                    condition_fields(condition_document(bbox=bbox))[
-                        "bbox_known"
-                    ]
-                )
-
     def test_format_any_all_exclude_three_values(self):
         cases = (
             (formats(["PDF", "CSV"]), ["pdf"], "match"),
@@ -594,6 +548,9 @@ class ConditionTests(unittest.TestCase):
             "prefer:63000",
             box.replace("10.0000000", "10.0000001"),
             box.replace("1.0000000", "0.0000000"),
+            "bbox:180.0000000,0.0000000,181.0000000,1.0000000",
+            "bbox:170.0000000,0.0000000,-170.0000000,1.0000000",
+            "bbox:0.0000000,-91.0000000,1.0000000,-90.0000000",
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate_conditions({"place": key})

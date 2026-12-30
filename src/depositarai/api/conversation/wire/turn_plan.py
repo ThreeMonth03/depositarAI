@@ -98,9 +98,7 @@ class TurnPlan(StrictModel):
     formats: Literal["keep", "clear"] | FormatEdit
     # Recorded plans can lack the extensions.
     extensions: Literal["keep", "clear"] | ExtensionEdit = "keep"
-    place: PlaceEdit | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    place: PlaceEdit | None = OMITTED
     reason: Literal["none"] = "none"
 
     @model_validator(mode="after")

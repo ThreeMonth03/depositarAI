@@ -1,18 +1,13 @@
 """Search sessions and the in-memory backend for standalone websites."""
 
-from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from .user_turn import UserTurn
-
 import hmac
 import secrets
 import time
+from collections import Counter
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 
@@ -43,8 +38,9 @@ from depositarai.api.shared.schemas import (
 from depositarai.catalog.policy import SHA256_RE
 from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.limits import LIMITS
-from depositarai.website_backend.public_models import ErrorCode
-from depositarai.website_backend.session_limits import (
+
+from .public_models import ErrorCode
+from .session_limits import (
     MAX_EXTENSIONS,
     MAX_QUESTIONS,
     MAX_SESSION_STATE_BYTES,
@@ -53,6 +49,9 @@ from depositarai.website_backend.session_limits import (
     SNAPSHOT_TTL_SECONDS,
     WARNING_SECONDS,
 )
+
+if TYPE_CHECKING:
+    from .user_turn import UserTurn
 
 TRACE_VISITOR_WINDOW = LIMITS["sharingHours"] * 60 * 60
 
@@ -75,12 +74,8 @@ class SavedReply(StrictModel):
     revision: str
     result: dict[str, object]
     context_used: dict[str, str]
-    count_snapshot: tuple[str, str] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    catalog_record_id: DatasetId | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    count_snapshot: tuple[str, str] | None = OMITTED
+    catalog_record_id: DatasetId | None = OMITTED
 
     def dataset_ids(self) -> list[str]:
         result = self.result

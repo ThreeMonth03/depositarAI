@@ -14,7 +14,7 @@ class PrincipalTests(unittest.TestCase):
         from unittest.mock import Mock, patch
 
         from depositarai.website_backend.app import _refund_busy_turn
-        from depositarai.website_backend.turn import WebsiteResponse
+        from depositarai.website_backend.boundary import WebsiteResponse
 
         for charged in (True, False):
             response = WebsiteResponse({"error": {"code": "busy"}}, status=429)

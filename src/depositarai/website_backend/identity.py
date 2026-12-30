@@ -12,6 +12,7 @@ from typing import Literal
 
 from depositarai.api.shared.admission import NETWORK_HEADER
 from depositarai.secrets import read_secret
+from depositarai.transport.http import is_private_ipv4
 
 from .sessions import SessionError
 
@@ -28,10 +29,6 @@ EDGE_KEY = b"x-depositar-edge-key"
 # as the IPv4 network it carries.
 NETWORK_PREFIXES = {4: 24, 6: 48}
 SIX_TO_FOUR = ipaddress.IPv6Network("2002::/16")
-EDGE_PEER_NETWORKS = tuple(
-    ipaddress.ip_network(network)
-    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-)
 
 
 def private_edge_peer(client: tuple[str, int] | None):
@@ -42,7 +39,7 @@ def private_edge_peer(client: tuple[str, int] | None):
         address = ipaddress.ip_address(client[0])
     except ValueError:
         return False
-    return any(address in network for network in EDGE_PEER_NETWORKS)
+    return is_private_ipv4(address)
 
 
 def client_network(headers: Iterable[tuple[bytes, bytes]]):

@@ -29,7 +29,13 @@ from . import index
 from .card_fields import card_coverage
 from .languages import alternate_queries
 from .results import coverage_counties
-from .schemas import MAX_SUGGESTIONS, FilterExample, RetrievalText
+from .schemas import (
+    MAX_SHORT_LIST_SUGGESTIONS,
+    MAX_SUGGESTIONS,
+    SHORT_LIST,
+    FilterExample,
+    RetrievalText,
+)
 
 
 class RetrievalBackend(LocalBackend):
@@ -148,8 +154,6 @@ def facet_rows(
 
 def _selection(settings: Settings, conditions: Mapping[str, Any]):
     validate_conditions(conditions)
-    if "bbox" in conditions:
-        raise ValueError("spatial filtering is not enabled")
     place = conditions.get("place")
     area = index.area_members(settings, place) if place else None
     return sealed_bundle(settings), area
@@ -222,7 +226,7 @@ def _offers(
     )
     if not groups and not short and topic_ids:
         return {"all": (len(topic_ids), topic_ids)}
-    limit = 2 if short else MAX_SUGGESTIONS
+    limit = MAX_SHORT_LIST_SUGGESTIONS if short else MAX_SUGGESTIONS
     # Empty searches report the total after removal. Short lists report
     # only the gain. An already matching row cannot illustrate the edit.
     baseline = 0 if short else matched
@@ -249,7 +253,7 @@ def _filter_suggestions(payload: Mapping[str, Any], settings: Settings):
     bundle, area = _selection(settings, conditions)
     withdrawn = index.withdrawn_ids(payload["withdrawn"])
     shown = index.withdrawn_ids(payload.get("shown", []))
-    if len(shown) > 3 or not shown <= bundle.by_id.keys():
+    if len(shown) > SHORT_LIST or not shown <= bundle.by_id.keys():
         raise ValueError("invalid shown dataset IDs")
     topic_ids = [
         key

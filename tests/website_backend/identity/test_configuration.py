@@ -32,6 +32,18 @@ class IdentityConfigurationTests(unittest.TestCase):
                 Path("/run/secrets/public_edge_key"),
             )
 
+    def test_an_empty_name_does_not_switch_the_check_off(self):
+        environment = {
+            "WEB_ORIGIN": ORIGIN,
+            "WEB_UPSTREAM": SETTINGS.upstream,
+            "WEB_EDGE_SECRET_FILE": "",
+        }
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            self.assertRaisesRegex(ValueError, "^invalid secret file$"),
+        ):
+            create_app(WebSettings.from_environment(), FakeUpstream())
+
     def test_unsafe_secret_files_fail_before_serving(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

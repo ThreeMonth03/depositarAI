@@ -1,7 +1,6 @@
 """Let an agent of the operator answer a message, within fixed limits."""
 
 import asyncio
-import json
 import logging
 import time
 from collections import Counter
@@ -13,7 +12,10 @@ from typing import Any, Literal
 
 from depositarai.api.conversation.context import PLAIN_RESERVE_S, TurnContext
 from depositarai.api.conversation.wire.agent_settings import SEARCH
-from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.turn_replies import (
+    MAX_DISPLAYS,
+    TurnResponse,
+)
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend_contract import (
@@ -34,10 +36,10 @@ from depositarai.serialization import compact_json
 
 from .ask import (
     CHOOSE,
-    MAX_DISPLAYS,
     STEP,
     choice_request,
     fit_text,
+    json_size,
     step_request,
     visitor_time,
 )
@@ -239,7 +241,7 @@ async def _run_batch(
                     error=unavailable,
                 )
                 results.append((skipped, None))
-                space -= len(json.dumps(unavailable))
+                space -= json_size(unavailable)
                 continue
             size = (space - reserved) // (len(batch) - index)
             step, shown = await use_tool(
@@ -257,7 +259,7 @@ async def _run_batch(
             if step.error:
                 step = replace(step, error=fit_text(step.error, size))
             data = step.error or step.result
-            space -= len(json.dumps(data, ensure_ascii=False))
+            space -= json_size(data)
             results.append((step, shown))
     return results, space
 

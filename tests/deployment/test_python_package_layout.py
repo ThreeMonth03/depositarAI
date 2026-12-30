@@ -37,44 +37,16 @@ class PythonPackageLayoutTests(unittest.TestCase):
     def test_conversation_version_import_needs_only_standard_library(
         self,
     ) -> None:
-        transport_modules = {
-            "depositarai",
-            "depositarai.transport",
-            "depositarai.transport.version",
-        }
         script = FIXTURES / "conversation_version_import.py"
-        for module, allowed in (
-            ("depositarai.transport.version", transport_modules),
-            (
-                "depositarai.api.shared.config",
-                transport_modules
-                | {
-                    "depositarai.api",
-                    "depositarai.api.shared",
-                    "depositarai.api.shared.config",
-                    "depositarai.environment",
-                },
-            ),
-        ):
-            completed = subprocess.run(
-                [
-                    sys.executable,
-                    "-I",
-                    "-S",
-                    "-B",
-                    str(script),
-                    str(ROOT),
-                    module,
-                    *sorted(allowed),
-                ],
-                cwd=ROOT,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            with self.subTest(module=module):
-                self.assertEqual(0, completed.returncode, completed.stderr)
+        completed = subprocess.run(
+            [sys.executable, "-I", "-S", "-B", str(script), str(ROOT)],
+            cwd=ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr)
 
     def test_package_imports_keep_implementations_and_heavy_deps_unloaded(
         self,

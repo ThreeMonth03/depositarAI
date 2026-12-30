@@ -4,7 +4,7 @@ import copy
 import unittest
 from unittest.mock import patch
 
-from depositarai.quality import evaluator
+from depositarai.quality import evaluator, turn_check
 from tests.quality.fixtures import (
     CSV_ONLY,
     SearchFixture,
@@ -184,10 +184,10 @@ class QualityBoundaryTests(unittest.TestCase):
             with (
                 self.subTest(code=code),
                 patch.object(
-                    evaluator, "condition_fields"
+                    turn_check, "condition_fields"
                 ) as condition_fields,
             ):
-                issues, row = evaluator.check_card(card, metadata, {}, 1)
+                issues, row = turn_check.check_card(card, metadata, {}, 1)
             self.assertEqual(
                 issues, ["card_rank_invalid", "card_title_invalid", code]
             )

@@ -9,8 +9,6 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.shared.admission import FairQueue
 from depositarai.http_server.app_events import OverviewEvent
-from depositarai.website_backend.boundary import problem
-from depositarai.website_backend.turn import queue_overview
 from depositarai.website_backend.upstream import _overview_counts
 from tests.support.dataset_fixtures import IDS
 from tests.support.overview_fixtures import dataset, draft
@@ -72,13 +70,8 @@ class BusyOverviewTests(PendingOverviewFixture):
                 status=status, sentences=[], revision="b" * 40
             )
             event = OverviewEvent("r", "s", 1)
-            await queue_overview(
-                self.pending(request),
-                1,
-                upstream,
-                FairQueue(1),
-                problem,
-                event,
+            await self.summarize(
+                self.pending(request), upstream, FairQueue(1), event
             )
             self.assertEqual(status, event.outcome)
             self.assertIsNone(event.sentence_counts)
@@ -105,13 +98,10 @@ class BusyOverviewTests(PendingOverviewFixture):
         )
         for opted_in in (False, True):
             options = {"include_fields": True} if opted_in else {}
-            reply = await queue_overview(
+            reply = await self.summarize(
                 self.pending(request, tuple(IDS[:3])),
-                1,
                 upstream,
                 FairQueue(1),
-                problem,
-                OverviewEvent("r", "s", 1),
                 **options,
             )
             expected = {"text": "River levels", "sources": [3]}
@@ -133,14 +123,7 @@ class BusyOverviewTests(PendingOverviewFixture):
                 )
                 session = self.pending(request, ids)
                 upstream = OverviewUpstream(None)
-                reply = await queue_overview(
-                    session,
-                    1,
-                    upstream,
-                    FairQueue(1),
-                    problem,
-                    OverviewEvent("r", "s", 1),
-                )
+                reply = await self.summarize(session, upstream, FairQueue(1))
                 self.assertEqual(409, reply.status_code)
                 self.assertEqual([], upstream.overviews)
 
@@ -152,13 +135,6 @@ class BusyOverviewTests(PendingOverviewFixture):
         )
         session = self.pending(request, tuple(reversed(IDS[:2])))
         upstream = OverviewUpstream(None)
-        reply = await queue_overview(
-            session,
-            1,
-            upstream,
-            FairQueue(1),
-            problem,
-            OverviewEvent("r", "s", 1),
-        )
+        reply = await self.summarize(session, upstream, FairQueue(1))
         self.assertEqual(409, reply.status_code)
         self.assertEqual([], upstream.overviews)

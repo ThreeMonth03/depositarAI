@@ -113,7 +113,7 @@ class PlanningCase(unittest.TestCase):
         with (
             patch("asyncio.to_thread", in_memory),
             patch(
-                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                "depositarai.api.conversation.execute.browse.sealed_bundle",
                 return_value=browse_bundle(),
             ),
             patch(SHOWN_RECORDS, return_value=shown),

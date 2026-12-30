@@ -11,9 +11,10 @@ from typing import Any, Literal, get_args
 
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.names import one_of, read_names, word_key
-from depositarai.conditions.predicates import FORMATS as INDEX_FORMATS
-from depositarai.conditions.predicates import FormatName as IndexFormatName
-from depositarai.conditions.predicates import (
+
+from .predicates import FORMATS as INDEX_FORMATS
+from .predicates import FormatName as IndexFormatName
+from .predicates import (
     _checked_group,
     _checked_time,
     _classify_parts,
@@ -23,7 +24,6 @@ from depositarai.conditions.predicates import (
     _extension,
     _format_terms,
     _logic,
-    checked_bbox,
     checked_catalog_group,
     format_state,
     resource_formats,
@@ -165,14 +165,19 @@ def is_area_preference(key: str | None):
     return key is not None and key.startswith("prefer:")
 
 
+def is_drawn_area(key: str):
+    """Tell a box or a circle from an area made of townships."""
+    return key.startswith(("bbox:", "radius:"))
+
+
 def is_map_area(key: str | None):
     return key is not None and re.fullmatch(MAP_AREA, key) is not None
 
 
 def map_bounds(key: str):
-    west, south, east, north = checked_bbox(
-        [float(value) for value in key.removeprefix("bbox:").split(",")]
-    )
+    west, south, east, north = map(float, key.removeprefix("bbox:").split(","))
+    if not (-180 <= west <= east <= 180 and -90 <= south <= north <= 90):
+        raise ValueError("bbox bounds or unsupported antimeridian crossing")
     if not (
         0 < round(east - west, 7) <= MAX_BOX_DEGREES
         and 0 < round(north - south, 7) <= MAX_BOX_DEGREES
@@ -199,7 +204,6 @@ def checked_map_area(key: str):
 def validate_conditions(conditions: Any):
     if not isinstance(conditions, dict) or set(conditions) - {
         "time",
-        "bbox",
         "place",
         "formats",
         "extensions",
@@ -220,8 +224,6 @@ def validate_conditions(conditions: Any):
         )
     if "time" in conditions:
         result["time"] = _checked_time(conditions["time"])
-    if "bbox" in conditions:
-        result["bbox"] = checked_bbox(conditions["bbox"])
     if "formats" in conditions:
         result["formats"] = _checked_group(
             conditions["formats"],
@@ -283,8 +285,8 @@ def compile_filters(
 ):
     """Produce disjoint match/outside filters; unknown is their complement.
 
-    They cover the time, the files and the box. The choices are not in them,
-    because index.outside_choices leaves their datasets out by ID.
+    They cover the time and the files. The choices are not in them, because
+    index.outside_choices leaves their datasets out by ID.
     """
     terms = partial(_query_format_terms, format_keys=format_keys or {})
     return _compile_filters(

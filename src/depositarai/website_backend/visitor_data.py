@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from depositarai.environment import ONE_LINE, OWN
+from depositarai.environment import ONE_LINE, OWN, read_switch
 from depositarai.serialization import strict_json
 
 # The monitoring release writes this file, and Kubernetes keeps it current.
@@ -92,10 +92,7 @@ def switch(environment: Mapping[str, str], name: str, default: str = "0"):
         default = environment[old]
         if name in environment and environment[name] != default:
             raise ValueError(f"{name} and {old} disagree")
-    value = environment.get(name, default)
-    if value not in {"0", "1"}:
-        raise ValueError(f"{name}: expected 0 or 1")
-    return value == "1"
+    return read_switch(environment, name, default)
 
 
 def read_features(environment: Mapping[str, str]):

@@ -18,6 +18,7 @@ from depositarai.api.conversation.dates.civil_dates import (
     stated_date_literals,
     stated_years,
 )
+from depositarai.api.conversation.notices import period_label
 
 
 class CalendarTextTests(unittest.TestCase):
@@ -677,3 +678,13 @@ class CalendarTextTests(unittest.TestCase):
         ):
             self.assertFalse(calendar_text(query).reason)
             self.assertIsNone(calendar_text(query).exact)
+
+    def test_a_period_is_named_by_the_dates_that_it_has(self):
+        for start, end, label in (
+            ("2020", "2024", "2020～2024 年"),
+            ("2020", "2020", "2020 年"),
+            ("2020-03", None, "2020 年 3 月起"),
+            (None, "2020-03-09", "2020 年 3 月 9 日以前"),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(label, period_label(start, end))

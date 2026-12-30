@@ -3,7 +3,6 @@
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import NamedTuple
 
 from depositarai.api.conversation.wire.notice_codes import coded
 from depositarai.catalog.names import one_of, read_names, word_key
@@ -229,12 +228,6 @@ def lunar_date_text(query: str):
     return None
 
 
-class _ReversedRange(NamedTuple):
-    span: tuple[int, int]
-    start: str
-    end: str
-
-
 @dataclass(frozen=True)
 class CalendarText:
     reason: str = ""
@@ -242,7 +235,8 @@ class CalendarText:
     exact: str | None = None
     # The words before and after the exact date.
     exact_context: tuple[str, str] | None = None
-    reversed_range: _ReversedRange | None = None
+    # The start and the end, in order.
+    reversed_range: tuple[str, str] | None = None
 
 
 def _duration(query: str, match: re.Match[str]):
@@ -295,7 +289,7 @@ def _date_matches(query: str):
     return tuple(matches)
 
 
-def _civil_matches(query: str, inferred: Collection[tuple[int, int]] = ()):
+def _civil_matches(query: str, inferred: Collection[tuple[int, int]]):
     return [
         match
         for match in _date_matches(query)
@@ -732,11 +726,6 @@ def _written_date(query: str, match: re.Match[str]):
     )
 
 
-def _range_pairs(query: str):
-    """Yield consecutive date matches joined only by a range connector."""
-    return _linked_date_pairs(query, _RANGE_LINK)
-
-
 def _linked_date_pairs(
     query: str,
     connector: re.Pattern[str],
@@ -783,8 +772,8 @@ def _range_endpoint(query: str, match: re.Match[str], other: re.Match[str]):
 _COVERAGE_LINK = re.compile(rf"{_RANGE_LINK.pattern}|\s+and\s+", re.I)
 
 
-def _reversed_range(query: str) -> _ReversedRange | None:
-    """Return the span and ordered endpoints of a descending civil range."""
+def _reversed_range(query: str) -> tuple[str, str] | None:
+    """Return the ordered endpoints of a descending civil range."""
     for first, second in _linked_date_pairs(query, _COVERAGE_LINK):
         connector = " ".join(
             query[first.end() : second.start()].lower().split()
@@ -798,9 +787,7 @@ def _reversed_range(query: str) -> _ReversedRange | None:
         if (bounds := _stated_range_bounds(query, first, second)) and (
             date_bounds(bounds[0])[0] > date_bounds(bounds[1])[1]
         ):
-            return _ReversedRange(
-                (first.start(), second.end()), bounds[1], bounds[0]
-            )
+            return bounds[1], bounds[0]
     return None
 
 
@@ -838,7 +825,7 @@ def modified_date_scope(query: str, matches: Sequence[re.Match[str]]):
     return bool(
         _NONEXCLUSIVE_PERIOD.search(scope)
         or _DETACHED_DATE_SCOPE.search(scope)
-        or next(_range_pairs(query), None) is not None
+        or next(_linked_date_pairs(query, _RANGE_LINK), None) is not None
         or any(
             _adjacent_date_modifier(scope, match)
             or _COMPACT_MONTH_RANGE.match(scope, match.end())

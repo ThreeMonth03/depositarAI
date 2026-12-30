@@ -54,9 +54,7 @@ def observe_stage(name: StageName):
         stage_status(name, "executed")
 
 
-def _bounded(value: object, limit: int | None = None):
-    if limit is None:
-        limit = MAX_WORKER_BYTES
+def _bounded(value: object, limit: int):
     encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
     if len(encoded) > limit:
         raise BackendFailure("worker payload exceeds limit")
@@ -126,7 +124,7 @@ class LocalBackend:
         deadline = CallDeadline(timeout)
         deadline.remaining()
         try:
-            encoded = _bounded(payload)
+            encoded = _bounded(payload, MAX_WORKER_BYTES)
         except (TypeError, ValueError):
             raise BackendFailure("invalid backend request") from None
         from .model_slots import current_model_slots, readiness_call

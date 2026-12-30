@@ -7,7 +7,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from depositarai.api.shared.catalog_limits import MAX_MATCHING_COLUMNS
-from depositarai.api.shared.stages import current_trace, first_dataset_rank
+from depositarai.api.shared.stages import (
+    current_explanation,
+    first_dataset_rank,
+)
 from depositarai.catalog.names import WORDS, word_lines
 from depositarai.catalog.query import HAN
 from depositarai.catalog.resources import split_column
@@ -109,8 +112,7 @@ def _explain_cuts(
     limit: int,
 ):
     """Tell explain-search where its dataset stood before each cut."""
-    trace = current_trace.get()
-    explanation = trace.explanation if trace else None
+    explanation = current_explanation()
     if explanation is not None:
         explanation.pool_limit = limit
         explanation.pool_rank = first_dataset_rank(
@@ -172,7 +174,7 @@ def render_cards(
 
     _label_cards(
         result,
-        ValidatedSearch(tuple(page), found.query_sha256),
+        ValidatedSearch(tuple(page)),
         facets,
         ColumnQuery(
             hints.literal_query or request.query,

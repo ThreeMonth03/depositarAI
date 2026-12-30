@@ -103,7 +103,7 @@ def test_tight_reply_keeps_cards_and_selected_labels_before_alternatives():
     full = _sent(reply, ALTERNATIVES_VERSION)
     del full["search"]["alternatives"]
     with patch(
-        "depositarai.api.conversation.app.turn_response_budget",
+        "depositarai.api.conversation.reply_size.turn_response_budget",
         return_value=len(JSONRenderer().render(full)),
     ):
         assert _sent(reply, ALTERNATIVES_VERSION) == full
