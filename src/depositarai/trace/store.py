@@ -4,6 +4,7 @@ import logging
 import os
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,10 @@ from .contract import (
 from .limits import MAXIMA, TraceLimits
 
 UNREADABLE = (OSError, ValueError, TypeError, KeyError, RecursionError)
+
+
+class TraceExpiredError(ValueError):
+    """The time of a record is over, and it waits for its deletion."""
 
 
 def _accepts_overview(event: Mapping[str, Any], update: Mapping[str, Any]):
@@ -78,7 +83,7 @@ class TraceStore:
         )
         manifest = files.read_manifest(fd, identifier, self.limits.max_turns)
         if manifest["expires_at"] <= self.clock():
-            raise ValueError("trace_expired")
+            raise TraceExpiredError("trace_expired")
         if files.UNSEALED in owned:
             marker = strict_json(
                 private_io.read_file(
@@ -411,16 +416,17 @@ class TraceStore:
             with self._root() as root:
                 identifiers = sorted(files.sessions(root))
         rows = []
-        skipped = 0
+        omitted: Counter[str] = Counter()
         for name in identifiers:
             try:
                 value = self.export(name)
-            except ValidationError:
+            except (TraceExpiredError, ValidationError) as error:
                 # A newer writer can have added fields to any turn.
                 # Never show a partial record or log private field values.
                 if identifier is not None:
                     raise
-                skipped += 1
+                expired = isinstance(error, TraceExpiredError)
+                omitted["expired" if expired else "skipped"] += 1
                 continue
             rows.append(
                 {
@@ -431,9 +437,9 @@ class TraceStore:
                     "gaps": value["manifest"]["gaps"],
                 }
             )
-        if skipped:
+        for reason, count in omitted.items():
             logging.getLogger(__name__).warning(
-                "trace_inspect_skipped count=%d", skipped
+                "trace_inspect_%s count=%d", reason, count
             )
         return rows
 

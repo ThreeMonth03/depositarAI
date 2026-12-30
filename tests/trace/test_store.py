@@ -318,8 +318,17 @@ class StoreTests(unittest.TestCase):
         self.now[0] += self.store.limits.ttl_seconds - 1
         self.store.append(event(identifier=OTHER))
         self.now[0] += 1
-        with self.assertRaisesRegex(ValueError, "trace_expired"):
-            self.store.export(IDENTIFIER)
+        for read in (self.store.export, self.store.inspect):
+            with self.assertRaisesRegex(ValueError, "trace_expired"):
+                read(IDENTIFIER)
+        # Until it is deleted, it must not hide the others.
+        with self.assertLogs("depositarai.trace.store") as log:
+            [row] = self.store.inspect()
+        self.assertEqual(OTHER, row["shared_search_id"])
+        self.assertEqual(
+            ["trace_inspect_expired count=1"],
+            [record.getMessage() for record in log.records],
+        )
         self.assertEqual(self.store.prune(), 1)
         self.assertFalse((self.root / IDENTIFIER).exists())
         self.assertTrue((self.root / OTHER).is_dir())
