@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { ConditionGroup } from "./api/turn";
-import { countyNames, licenceText } from "./card-facts";
+import { cardArea, licenceText } from "./card-facts";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import { catalogField } from "./condition-editor";
 import type {
@@ -33,7 +33,8 @@ function RemovalExample({
     group === "licence_include" && example.licence
       ? licenceText(example.licence, m)
       : undefined,
-    ...(countyNames(example.coverage_counties ?? undefined) ?? []),
+    cardArea({ coverage_counties: example.coverage_counties ?? undefined }, m)
+      ?.full,
     ...(values ?? []),
   ].filter(Boolean);
   return (

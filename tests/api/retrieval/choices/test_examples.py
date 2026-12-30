@@ -7,6 +7,15 @@ from tests.support.sealed_catalog_fixture import _record
 
 
 class FilterSuggestionTests(SuggestionCase):
+    def test_an_example_at_sea_has_an_area_without_a_county(self):
+        sea = {"type": "Point", "coordinates": [120, 23]}
+        self.publish({"sea": {"title": "Water", "spatial": sea}})
+        (offer,) = self.search({"topic": "water", "place": "county:63000"})[
+            "filter_suggestions"
+        ]
+        self.assertEqual("place", offer["group"])
+        self.assertEqual([], offer["example"]["coverage_counties"])
+
     def test_examples_follow_topic_rank_and_require_one_proven_miss(self):
         pdf = {
             **_record(1, "one")["resources"][0],
