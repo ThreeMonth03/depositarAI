@@ -79,7 +79,7 @@ type TurnResponse = {
   /** Leads to the log of the search. A lookup of its reply has another ID. */
   turnId?: string;
 };
-type UncommittedTurn = {
+export type UncommittedTurn = {
   uncommitted: "failed" | "not_admitted" | "unknown";
   requestId?: string;
   trace?: TraceStatus;
@@ -349,10 +349,11 @@ async function awaitReply(
     throw turnFailure;
   const deadline = performance.now() + REPLY_WAIT_BUDGET_MS;
   let pauses = 0;
-  onWait?.({ kind: "reconnect" });
   try {
-    if (turnFailure !== undefined)
+    if (turnFailure !== undefined) {
+      onWait?.({ kind: "reconnect" });
       await waitForLookup(turnFailure, deadline, signal);
+    }
     if (!isCurrent()) return null;
     return await retryWhileBusy(
       () => reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure),
@@ -440,11 +441,9 @@ export function readTurnReply(
   );
 }
 
-/** Each question counts. So first see whether the lost one has an answer. */
-async function lateReply(reconcile: ReconcileTurn, signal?: AbortSignal) {
-  const late = await reconcile(TURN_LOOKUP_TIMEOUT_MS).catch(() => null);
-  signal?.throwIfAborted();
-  return late && !("uncommitted" in late) ? late : null;
+/** Each question counts, so only one without an answer goes out again. */
+function hasNoAnswer(found: TurnReconciliation | null) {
+  return !!found && "uncommitted" in found && found.uncommitted !== "unknown";
 }
 
 /**
@@ -459,7 +458,7 @@ export async function sendTurn(
   busyRetries?: number,
   signal?: AbortSignal,
   mayResend = true,
-  beforePost?: (lookup: TurnLookup) => void,
+  onLookup?: (lookup: TurnLookup) => void,
 ): Promise<TurnReconciliation | null> {
   const { attempt: firstAttempt, unprotected, earlier, ...fields } = submission;
   const body = { ...fields, locale: getLocale() };
@@ -467,9 +466,13 @@ export async function sendTurn(
   let attempt = firstAttempt;
   // The website can prove for a protected attempt that it never arrived.
   let lookup = turnLookup(submission, true);
+  // The visitor can stop at any time, and look for the reply later.
+  const follow = (next: TurnLookup) => {
+    lookup = next;
+    onLookup?.(next);
+  };
   const send = async (protect: boolean) => {
-    lookup = turnLookup(submission, protect);
-    beforePost?.(lookup);
+    follow(turnLookup(submission, protect));
     const turn = await readTurn(
       await fetchApi(
         "/api/turn",
@@ -504,9 +507,9 @@ export async function sendTurn(
     return checked;
   };
   if (earlier) {
-    lookup = { ...lookup, ids: earlier };
-    const late = await lateReply(reconcile, signal);
-    if (late) return late;
+    follow({ ...lookup, ids: earlier });
+    const found = await awaitReply(reconcile, waiting);
+    if (!hasNoAnswer(found)) return found;
   }
   try {
     let first = true;

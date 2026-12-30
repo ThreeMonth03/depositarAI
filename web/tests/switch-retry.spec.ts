@@ -880,7 +880,7 @@ test("a stopped search shows its answer later and empties the box", async ({
   expect(exchanges).toEqual([exchanges[0], `GET ${attemptOf(exchanges[0])}`]);
 });
 
-test("a stopped conflict without history offers reset alone", async ({
+test("a stopped conflict without history offers the latest search", async ({
   page,
 }) => {
   const posted = Promise.withResolvers<void>();
@@ -899,6 +899,7 @@ test("a stopped conflict without history offers reset alone", async ({
   const check = page.getByRole("button", { name: "查看搜尋結果" });
   await check.click();
   await expect(check).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "再試一次" })).toBeVisible();
   await expect(restart(page)).toBeVisible();
   await expect(input(page)).toBeDisabled();
 });

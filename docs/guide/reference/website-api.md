@@ -33,12 +33,13 @@ with httpx.Client(base_url=site, headers={"Origin": site}, timeout=60) as page:
     print(page.post("/api/turn", json=question).json())
 ```
 
-For a shared search, send the `consent_version` of the words the visitor read. The
-policy lists the accepted `consent_versions`. The reply gives the `shared_search_id`
-for deletion. A `network_limit` stops sharing for this search.
+For a shared search, start with `"capture": true` and the `consent_version` of the words the
+visitor read. The policy lists the accepted `consent_versions`. The `trace` of the reply gives the
+`shared_search_id` for deletion. If its `capture_status` is `network_limit`, this search isn't
+shared.
 
 For extensions, send `Accept: application/json; depositar-session=2` when starting or
-resuming. After an answer, a GET without `X-Search-Turn` gives the seconds
+resuming. Once `version` is above 0, a GET without `X-Search-Turn` gives the seconds
 left in `resume.expires_in`, even if `resume.searches` is empty. An expired
 search gets 410.
 If the reply or its `resume` includes `extensions`, send that count in a PATCH,
@@ -83,17 +84,29 @@ which is `v2:0:` and 32 random characters from 0–9 and a–f. The 0 is the `ve
 | The reply of the search | The turn ended. The site keeps the reply for up to ten minutes, at most until the search expires. |
 | `{"status": "committed", "version": 1}` | It has ended. The reply expired, a dataset was withdrawn, or the catalog or withdrawal list changed since a count or an answer of an agent. Go on with this `version`. |
 | `{"status": "failed"}` with `trace` | It has started and failed. |
-| 204 with `X-Search-Turn-Status: not_admitted` | It never started. Without `v2:`, it can also have failed. |
-| 204 without this header | It had a help reply, which the site gives out only once. |
+| 204 with `X-Search-Turn-Status: not_admitted` | It never started, or the site was too busy for it. Without `v2:`, it can also have failed. |
+| 204 without this header | Unknown. For example, somebody has read its help reply before. |
 | 429 `busy` | It is still running, or the search API can't check the reply now. Ask again. |
 | 409 `session_changed` | The conversation has gone on with another search. |
 
+A lookup can name up to four attempts of a question, the newest first and without `v2:`, as in
+`0:NEW,0:OLD`. It finds the answer to any of them. A help reply, `failed` and `not_admitted` are
+only about the first one.
+
+The site gives out a help reply only once. It remembers that for its latest help reply, and for up
+to ten minutes. After that, a lookup of this question gets `not_admitted`, unless another search
+has ended.
+
 After `committed`, the page reads which searches the site still has, with `GET /api/session`
-without `X-Search-Turn`.
+without `X-Search-Turn`. If `resume.version` is higher by then, another tab has gone on, and the
+visitor has to load the search again.
 
 After a 503 `session_store_unavailable`, the page asks too, because the store can fail before the
 search or after it. On a public site, only the visitor sends a lost question again, because each one
-counts. A lost question can still arrive late, so the page looks for its reply before that.
+counts. A lost question can still arrive late. So **Try this search again** first checks up to three
+lost attempts. While the site is busy or out of reach, it asks again for up to ten minutes. It
+sends the question only if the newest of them failed or never started. A question from the text box
+goes out without this lookup.
 
 A 429 `busy` from `POST /api/turn` counts once the subject check has started. If the
 reply has `X-Depositar-Turn-Charged: 1`, wait for the visitor to retry. Three automatic

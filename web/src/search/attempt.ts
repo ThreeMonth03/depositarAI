@@ -5,8 +5,8 @@ import { ApiError, isPublicEntryMaintenance } from "../api/errors";
 import type {
   ConditionEdit,
   TurnLookup,
-  TurnReconciliation,
   TurnSubmission,
+  UncommittedTurn,
 } from "../api/turn";
 import { newTurnAttempt } from "../api/turn";
 import limits from "../generated/limits";
@@ -25,8 +25,8 @@ type RetryQuery = {
   submission?: TurnSubmission;
   freshSession?: boolean;
   confirmedFailure?: boolean;
-  /** The question never arrived. It can still be on its way. */
-  isLost?: boolean;
+  /** Attempts that never arrived. They can still be on their way. */
+  lost?: string[];
 };
 
 export type NewAttempt = Omit<RetryQuery, "freshSession" | "submission"> & {
@@ -70,12 +70,6 @@ export function newAttempt(
   };
 }
 
-function earlierAttempts({ submission, isLost }: RetryQuery) {
-  if (!submission || !isLost) return submission?.earlier;
-  const { attempt, earlier = [] } = submission;
-  return [attempt, ...earlier].slice(0, limits.lookupAttempts - 1);
-}
-
 export function newSubmission(
   { text, edit, searchAnyway, agent, topK, retry }: Attempt,
   version: number,
@@ -95,7 +89,7 @@ export function newSubmission(
       version,
     }),
     attempt: newTurnAttempt(),
-    earlier: retry && earlierAttempts(retry),
+    earlier: retry?.lost?.slice(0, limits.lookupAttempts - 1),
   };
 }
 
@@ -156,11 +150,18 @@ function confirmedFailure(error: unknown) {
   );
 }
 
+function lostAttempts(
+  { lookup, submission }: Attempt,
+  outcome?: UncommittedTurn["uncommitted"],
+) {
+  return outcome === "not_admitted" ? lookup?.ids : submission?.earlier;
+}
+
 export function retryFor(
   messages: SearchMessage[],
   attempt: Attempt,
   err: unknown,
-  lookup?: Extract<TurnReconciliation, { uncommitted: string }>,
+  lookup?: UncommittedTurn,
 ): Retry | undefined {
   if (isRefusedAsWritten(err)) return undefined;
   const outcome = lookup?.uncommitted;
@@ -168,7 +169,7 @@ export function retryFor(
   const query = {
     ...retryOf(attempt),
     confirmedFailure: failed,
-    isLost: outcome === "not_admitted",
+    lost: lostAttempts(attempt, outcome),
   };
   const retry: Retry = {
     query,
