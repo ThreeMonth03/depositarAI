@@ -234,7 +234,9 @@ test("a failed check announces the unsent question, and the next one sends nothi
     "We’ll send your question when the access check finishes.",
   );
   gate.resolve();
-  await expect(activeAlert(page)).toContainText("Your question wasn’t sent.");
+  await expect(activeAlert(page)).toContainText(
+    "The question in the box wasn’t sent.",
+  );
   await page.getByRole("button", { name: "Check again" }).click();
   await composerReady(page);
   await expect(input).toHaveValue("Rivers");
@@ -394,7 +396,7 @@ test("access failure keeps a draft until the visitor checks again", async ({
       : sendAccess(route, privateAccess);
   });
   await page.goto("/");
-  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("目前無法連線到搜尋服務");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   const submit = page.getByRole("button", { name: "送出搜尋" });
   await input.fill("河川水質");
@@ -895,10 +897,10 @@ test("malformed access never enables search", async ({ page }) => {
     });
   });
   await page.goto("/");
-  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("目前無法連線到搜尋服務");
   await page.getByRole("button", { name: "重新確認" }).click();
   await expect.poll(() => calls).toEqual(["/api/access", "/api/access"]);
-  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("目前無法連線到搜尋服務");
   await expect(page.getByRole("button", { name: "送出搜尋" })).toBeDisabled();
 });
 

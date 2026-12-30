@@ -14,6 +14,7 @@ import { followVisualViewport } from "./composer-viewport";
 import { isEnter } from "./enter-key";
 import { examplesFor, useMessages } from "./locale";
 import { MAX_QUERY_LENGTH, questionStatus } from "./search/question-texts";
+import type { Sending } from "./search/sending";
 import { canPress } from "./search/sending";
 import type { SearchSession } from "./search/session";
 import { followUpPlaceholder, type selectTurns } from "./search/turn-views";
@@ -26,6 +27,34 @@ export type Composer = {
 };
 
 export type Control = RefObject<Composer | null>;
+
+function SendButton({
+  isReady,
+  sending,
+}: {
+  isReady: boolean;
+  sending: Sending;
+}) {
+  const m = useMessages();
+  // A disabled button would lose the focus, so this one only does nothing.
+  const isWaiting = isReady && ["busy", "queued"].includes(sending);
+  return (
+    <button
+      type="submit"
+      className="primary-action"
+      disabled={!isWaiting && !(isReady && canPress(sending))}
+      aria-disabled={isWaiting || undefined}
+      onClick={(event) => {
+        if (isWaiting) event.preventDefault();
+      }}
+      aria-label={m.composerSubmit}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 19V5m-6 6 6-6 6 6" />
+      </svg>
+    </button>
+  );
+}
 
 function SearchComposer({
   search,
@@ -62,7 +91,6 @@ function SearchComposer({
   const value = text ?? "";
   const status = questionStatus(value);
   const tooLong = status === "tooLong";
-  const canSubmit = canPress(sending) && status === "ready";
   const isDue =
     pressed?.goesOut && sending === "now" && value === pressed.question;
   useEffect(() => {
@@ -153,16 +181,7 @@ function SearchComposer({
           aria-describedby={tooLong ? "query-length-error" : undefined}
           placeholder={placeholder}
         />
-        <button
-          type="submit"
-          className="primary-action"
-          disabled={!canSubmit}
-          aria-label={m.composerSubmit}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 19V5m-6 6 6-6 6 6" />
-          </svg>
-        </button>
+        <SendButton isReady={status === "ready"} sending={sending} />
       </form>
     </>
   );

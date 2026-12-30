@@ -94,6 +94,7 @@ function SearchApp() {
   const progress = isRunning && (
     <SearchProgress
       visible={!showHelp}
+      hasNotice={!!search.pressed}
       canDraft={search.sending === "running"}
       phase={phase}
       waiting={waiting}
@@ -201,6 +202,7 @@ function SearchApp() {
         conditionNotice={showConditionAccess ? accessNotice : undefined}
         disabled={search.sending !== "now" || search.filterWait > 0}
         filterWait={search.filterWait}
+        editLocked={search.editLocked}
         fillQuery={(text, exact, phrase) => {
           fillQuery(search.editQuestion(text, exact, phrase));
         }}

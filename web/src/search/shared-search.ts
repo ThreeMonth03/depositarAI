@@ -185,8 +185,8 @@ export function isOwnRecord(
   return !!own && own === record?.shared_search_id;
 }
 
-/** A search that is gone records nothing more, so only the other error holds up
- * the next question.
+/** The next question starts a new search if this one is gone. So only the
+ * other error holds it up.
  */
 const unconfirmed = (failure: unknown) =>
   searchEnded(failure) ? "traceResetUnconfirmed" : "traceWithdrawalUnconfirmed";
@@ -299,8 +299,9 @@ export function useSharedSearch(isOpen: (session: Session) => boolean) {
     return refusal;
   }
 
+  /** Return whether the site no longer has this search. */
   async function withdraw(current: Session) {
-    if (!current.trace?.shared_search_id || busy.current) return;
+    if (!current.trace?.shared_search_id || busy.current) return false;
     // A late turn response must not restore a choice the user has withdrawn.
     const started = begin();
     const owns = () =>
@@ -317,7 +318,7 @@ export function useSharedSearch(isOpen: (session: Session) => boolean) {
         10_000,
       );
       const response = decodeTraceReply(await busy.current);
-      if (!owns()) return;
+      if (!owns()) return false;
       if (response.enabled) throw new Error("trace_not_stopped");
       release();
       current.trace = response;
@@ -325,8 +326,11 @@ export function useSharedSearch(isOpen: (session: Session) => boolean) {
       setChosen(false);
       if (response.deletion_status === "pending")
         poll(current, generation.current);
+      return false;
     } catch (failure) {
-      if (owns()) setError(unconfirmed(failure));
+      if (!owns()) return false;
+      setError(unconfirmed(failure));
+      return searchEnded(failure);
     } finally {
       if (owns()) {
         busy.current = undefined;

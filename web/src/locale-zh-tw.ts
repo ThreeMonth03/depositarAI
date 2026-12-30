@@ -15,8 +15,6 @@ type ResultSuffix = (count: number) => string;
 const restoreSearch = "回到這次搜尋";
 const undoChange = "復原";
 const retrySearch = "重試這次搜尋";
-const checkReply = "查看搜尋結果";
-const restartKeepQuestion = "開始新搜尋並保留問題";
 
 function civilDate(value: string) {
   return value
@@ -238,15 +236,14 @@ const zhTW = (site: string, siteTitle: string) => ({
   traceWithdrawalUnconfirmed: "目前無法確認是否已撤回。請重試撤回後再搜尋。",
   turnLimit: `這次搜尋已達 ${String(limits.searchQuestions)} 次提問的上限，請開始新搜尋。`,
   stoppedSent: "已停止等待。你的問題可能已送達伺服器。",
-  checkReply,
-  lookUpFirst: `請按「${checkReply}」，或「${restartKeepQuestion}」。`,
+  checkReply: "查看搜尋結果",
   stoppedUnsent: "已停止等待。",
   previousSearchExpired: "先前的搜尋已到期，可以重新送出保留的問題。",
   previousSearchExpiredEmpty: "先前的搜尋已到期，可以直接輸入新的問題。",
   sessionExpired: "本次搜尋已到期，請開始新搜尋。",
   turnUnavailable: "搜尋已經開始，但沒有完成。",
   turnNotAdmitted: "網站沒有收到你的問題，請再送出一次。",
-  replyUnknown: "無法確認網站是否已回覆這個問題。",
+  replyUnknown: "無法確認網站是否已回覆上一個問題。",
   turnResultMissing: "這個問題已經有回覆，但網站沒有保留。",
   overviewBusy: "AI 摘要目前忙碌。",
   overviewUnavailable: "這次沒有 AI 摘要。",
@@ -401,7 +398,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   helpElsewhere: "這些是臺灣的電話。如果你在其他地方，請撥打當地的緊急電話。",
   helpNote:
     "如果你或身邊的人需要聊聊，在臺灣可以打 1925 安心專線（24 小時，免付費）、1995 生命線或 1980 張老師。如果有立即危險，請撥 119。",
-  restartKeepQuestion,
+  restartKeepQuestion: "開始新搜尋並保留問題",
   retrySearch,
   turnNewReply: "已有新的回覆。",
   askAgent: "或是詢問：",
@@ -435,8 +432,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   close: "關閉",
   accessChecking: "正在確認使用狀態…",
   accessWillSend: "確認完成後，會自動送出你的問題。",
-  accessNotSent: "你的問題還沒送出。",
-  accessUnavailable: "暫時無法確認使用狀態，請稍後再試。",
+  verificationWillSend: "重新驗證後，會自動送出你的問題。",
+  accessNotSent: "輸入框裡的問題還沒送出。",
+  accessUnavailable: "目前無法連線到搜尋服務，請稍後再試。",
   accessRecheck: "重新確認",
   verifying: "正在驗證瀏覽器…",
   verificationDraftUnavailable: "無法暫存這次的查詢，驗證後請重新輸入。",
@@ -462,7 +460,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   progressStop: "停止等待",
   progressKeepQuestion: "你可以停止等待，問題會保留下來。",
   retryLater: (seconds: number) => `約 ${seconds} 秒後再按「${retrySearch}」。`,
-  filterWait: (seconds: number) => `約 ${duration(seconds)}後可以再修改條件。`,
+  filterWait: (seconds: number) => `約 ${duration(seconds)}後可以再套用條件。`,
   retryNow: `現在可以按「${retrySearch}」。`,
   feedbackRetry: "回饋未送出，請再試一次。",
   feedbackHelpful: "有幫助",

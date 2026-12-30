@@ -828,7 +828,7 @@ for (const cause of [
     await expect(
       page.getByText(
         storeUnavailable
-          ? "無法確認網站是否已回覆這個問題。"
+          ? "無法確認網站是否已回覆上一個問題。"
           : "本次搜尋已到期，請開始新搜尋。",
       ),
     ).toBeVisible({ timeout: 17_000 });

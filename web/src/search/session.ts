@@ -17,7 +17,7 @@ import type { TurnReconciliation } from "../api/turn";
 import { openSession, sendTurn } from "../api/turn";
 import type { Reject, SubmitEdit } from "../condition-editor";
 import type { LocalizedText } from "../locale";
-import { localize } from "../locale";
+import { joinSentences, localize } from "../locale";
 import { useRetryCountdown } from "../search-progress";
 import { useAccess } from "./access";
 import type { Attempt, AttemptOptions, NewAttempt } from "./attempt";
@@ -33,6 +33,7 @@ import { useConversation } from "./conversation";
 import { useDeadlineCheck, useSearchExpiry } from "./expiry";
 import { useQuestionBox } from "./question-box";
 import {
+  isSameQuestion,
   MAX_QUERY_LENGTH,
   previousQuestion,
   queryTooLong,
@@ -51,7 +52,12 @@ import {
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
 import type { Pressed, Sending } from "./sending";
-import { goesOutLater, queuedQuestion, sendingState } from "./sending";
+import {
+  goesOutLater,
+  isOnItsWay,
+  queuedQuestion,
+  sendingState,
+} from "./sending";
 import type { Notice } from "./session-notices";
 import {
   lookupMessage,
@@ -284,10 +290,32 @@ export function useSearchSession(
     );
   }
 
+  const deadline = useDeadlineCheck(history, !!reload, {
+    ended: expireSession,
+    changed(saved) {
+      work.cancel();
+      restore(saved);
+      storage.clear();
+      setNotice(
+        turnLimit(saved.session, {
+          message: (m) => m.searchUpdated,
+          tone: "info",
+        }),
+      );
+    },
+    failed(handle, err) {
+      work.cancel();
+      box.putBack();
+      keepReload(handle);
+      resumeFailed(err);
+    },
+  });
+
   const sending = sendingState({
     isTurn: work.isTurn,
     isLoading: isRunning,
     isLookingUp: stopped.checking,
+    isConfirming: deadline.isHolding,
     access,
     reload,
     reset: requiredReset,
@@ -306,11 +334,14 @@ export function useSearchSession(
   };
 
   /** The visitor sent a question that can't go out yet. The object is new each
-   * time, so that the page says so again. */
+   * time, so that the page shows the notice again. */
   function press(question: string) {
     firstSteps[sending]?.();
     // A question that waits for the check is sent after it.
-    const waits = access.verification?.query === question.trim();
+    const { query, agent: asked } = access.verification ?? {};
+    const waits =
+      !!query &&
+      isSameQuestion({ text: query, agent: asked }, { text: question, agent });
     setPressed({ question, goesOut: goesOutLater(sending) || waits });
   }
 
@@ -330,10 +361,16 @@ export function useSearchSession(
       return;
     }
     const current = history.current();
-    if (current) {
-      storage.clear();
-      history.withdraw(current.session);
-    }
+    if (!current) return;
+    storage.clear();
+    void history.withdraw(current.session).then((isOver) => {
+      if (isOver)
+        setNotice({
+          message: (m) => m.sessionExpired,
+          tone: "error",
+          reset: {},
+        });
+    });
   }
 
   function canSend(message: NewAttempt) {
@@ -485,26 +522,6 @@ export function useSearchSession(
     });
   }
 
-  const deadline = useDeadlineCheck(history, !!reload, {
-    ended: expireSession,
-    changed(saved) {
-      work.cancel();
-      restore(saved);
-      storage.clear();
-      setNotice(
-        turnLimit(saved.session, {
-          message: (m) => m.searchUpdated,
-          tone: "info",
-        }),
-      );
-    },
-    failed(handle, err) {
-      work.cancel();
-      box.putBack();
-      keepReload(handle);
-      resumeFailed(err);
-    },
-  });
   const expiring = useSearchExpiry(
     history,
     !!reload,
@@ -656,7 +673,7 @@ export function useSearchSession(
     setNotice({
       ...action,
       message: declined
-        ? (m) => `${localize(message, m)} ${m.traceDidNotStart}`
+        ? (m) => joinSentences(localize(message, m), m.traceDidNotStart)
         : message,
       tone: isPublicEntryMaintenance(err) ? "info" : "error",
     });
@@ -747,6 +764,12 @@ export function useSearchSession(
     retryOverview: history.retryOverview,
     canExportSnapshot: history.canExportSnapshot,
     filterWait,
+    editLocked: isOnItsWay(
+      sending,
+      deadline.isHolding,
+      sendWhenReady,
+      access.verification,
+    ),
     isRunning,
     alternate,
     swap: box.swap,

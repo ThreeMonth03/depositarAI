@@ -805,7 +805,7 @@ test("a reload during a question keeps the earlier searches", async ({
   await sent;
   await page.reload();
   await expect(page.locator(".state-notice")).toContainText(
-    "don’t know whether your question was answered",
+    "don’t know whether your previous question was answered",
   );
   await expect(action(page, 1)).toBeVisible();
   await expect(action(page, 2)).toBeVisible();

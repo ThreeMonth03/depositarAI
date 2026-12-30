@@ -11,8 +11,8 @@ export type Sending =
   // The question stays, and the visitor waits.
   | "running"
   | "busy"
-  // The question stays, and the visitor decides. A new search takes the list
-  // away, and a check of the browser leaves the page.
+  // The question stays, and the visitor decides. A new search takes the
+  // answers away, and a check of the browser leaves the page.
   | "choose"
   | "verify"
   // The question stays, and the page does this. The search can be another one
@@ -38,10 +38,24 @@ export const goesOutLater = (sending: Sending) =>
 export const canPress = (sending: Sending) =>
   !["running", "busy", "queued"].includes(sending);
 
+/** "Edit" would take the place of a question that runs or waits. */
+export const isOnItsWay = (sending: Sending, ...waiting: unknown[]) =>
+  sending === "running" || waiting.some(Boolean);
+
+/** Whether the notice about the access says that the question wasn't sent. */
+export const saysInAccess = ({
+  sending,
+  access,
+}: {
+  sending: Sending;
+  access: { verification: unknown };
+}) => !!access.verification || ["verify", "recheck"].includes(sending);
+
 export function sendingState({
   isTurn,
   isLoading,
   isLookingUp,
+  isConfirming,
   access: { status, verification },
   reload,
   reset,
@@ -51,6 +65,8 @@ export function sendingState({
   isTurn: boolean;
   isLoading: boolean;
   isLookingUp: boolean;
+  /** The site says first if the search is still open. */
+  isConfirming: boolean;
   access: Pick<
     ReturnType<typeof useAccess>["access"],
     "status" | "verification"
@@ -62,18 +78,19 @@ export function sendingState({
 }): Sending {
   const isChecking = status === "checking";
   const phase = verification?.phase;
-  const hasList = messages.some(
-    ({ result, savedSearch }) => !!savedSearch || !!result?.search,
+  const hasAnswer = messages.some(
+    ({ result, savedSearch }) => !!savedSearch || !!result,
   );
   const states: [Sending, unknown][] = [
     ["running", isTurn],
-    ["busy", isLoading || isLookingUp || trace.isWithdrawing],
+    ["busy", isLoading || isLookingUp || isConfirming],
+    ["busy", trace.isWithdrawing],
     ["busy", reload && isChecking],
     ["busy", phase === "automatic" || phase === "leaving"],
     ["verify", status === "verify"],
     ["load", reload],
     ["look up", reset?.lookup],
-    ["choose", reset && hasList],
+    ["choose", reset && hasAnswer],
     ["restart", reset],
     ["queued", isChecking],
     ["recheck", status !== "ready"],

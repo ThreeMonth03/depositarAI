@@ -196,7 +196,7 @@
 }
 
 /* Without a text there is nothing to send, so the arrow only shows its place. */
-.composer button:disabled {
+.composer button:is(:disabled, [aria-disabled="true"]) {
   border-color: transparent;
   background: none;
 }

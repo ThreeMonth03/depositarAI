@@ -15,8 +15,6 @@ import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
 const restoreSearch = "Go back to this search";
 const undoChange = "Undo";
 const retrySearch = "Try this search again";
-const checkReply = "Check for results";
-const restartKeepQuestion = "Start a new search and keep your question";
 
 function duration(value: number) {
   const divisor = value < 60 ? 1 : value < 3600 ? 60 : 3600;
@@ -269,8 +267,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "We couldn’t confirm that sharing stopped. Try again before searching.",
   turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,
   stoppedSent: "Stopped waiting. Your question may have reached the server.",
-  checkReply,
-  lookUpFirst: `Choose “${checkReply}” or “${restartKeepQuestion}”.`,
+  checkReply: "Check for results",
   stoppedUnsent: "Stopped waiting.",
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
@@ -279,7 +276,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   sessionExpired: "This search expired. Start a new search.",
   turnUnavailable: "Your search started but didn’t finish.",
   turnNotAdmitted: "The site didn’t get your question. You can send it again.",
-  replyUnknown: "We don’t know whether your question was answered.",
+  replyUnknown: "We don’t know whether your previous question was answered.",
   turnResultMissing:
     "Your question was answered, but the site no longer has the answer.",
   overviewBusy: "AI summaries are busy.",
@@ -464,7 +461,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "These numbers work in Taiwan. If you’re somewhere else, please call your local emergency number.",
   helpNote:
     "If you or someone close to you needs to talk, you can call these numbers in Taiwan: 1925 (day and night, free), 1995 Lifeline or 1980 Teacher Chang. In immediate danger, call 119.",
-  restartKeepQuestion,
+  restartKeepQuestion: "Start a new search and keep your question",
   retrySearch,
   turnNewReply: "A new reply is available.",
   askAgent: "Or ask:",
@@ -498,8 +495,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   close: "Close",
   accessChecking: "Checking access…",
   accessWillSend: "We’ll send your question when the access check finishes.",
-  accessNotSent: "Your question wasn’t sent.",
-  accessUnavailable: "We couldn’t check access. Please try again shortly.",
+  verificationWillSend: "We’ll send your question after you verify again.",
+  accessNotSent: "The question in the box wasn’t sent.",
+  accessUnavailable:
+    "The search service can’t be reached right now. Please try again later.",
   accessRecheck: "Check again",
   verifying: "Verifying your browser…",
   verificationDraftUnavailable:
@@ -528,7 +527,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   retryLater: (delay) =>
     `Choose “${retrySearch}” in about ${inUnit("en", delay, "second")}.`,
   filterWait: (seconds) =>
-    `You can change filters again in about ${duration(seconds)}.`,
+    `You can apply filters again in about ${duration(seconds)}.`,
   retryNow: `You can now choose “${retrySearch}”.`,
   feedbackRetry: "We couldn’t send your feedback. Please try again.",
   feedbackHelpful: "Helpful",

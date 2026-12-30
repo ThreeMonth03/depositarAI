@@ -1,8 +1,15 @@
 import type { ReactNode } from "react";
 
 import { CopyText } from "./copy-text";
-import { getMessages, getSiteAddress, localize, useMessages } from "./locale";
+import {
+  getMessages,
+  getSiteAddress,
+  joinSentences,
+  localize,
+  useMessages,
+} from "./locale";
 import { besideSearch, OutsideLink } from "./new-tab";
+import { saysInAccess } from "./search/sending";
 import type { SearchSession } from "./search/session";
 import type { useSearchFocus } from "./search-focus";
 import { RetryCountdown, useRetryCountdown } from "./search-progress";
@@ -28,14 +35,10 @@ function BusyCatalogLink({ search }: { search: SearchSession }) {
   );
 }
 
-function noticeText({ notice, checkingReply, canKeepText }: SearchSession) {
+function noticeText({ notice, checkingReply }: SearchSession) {
   const m = getMessages();
   if (checkingReply) return m.reconnectHint;
-  if (!notice) return "";
-  const text = localize(notice.message, m);
-  return notice.reset?.lookup && canKeepText
-    ? `${text} ${m.lookUpFirst}`
-    : text;
+  return notice ? localize(notice.message, m) : "";
 }
 
 /** What the page says about a question that the visitor sent too early. The
@@ -43,13 +46,13 @@ function noticeText({ notice, checkingReply, canKeepText }: SearchSession) {
  */
 function unsentText(search: SearchSession) {
   const m = getMessages();
-  const { pressed, notice, sending, trace, access } = search;
-  if (!pressed || pressed.goesOut) return "";
-  if (access.verification || access.status === "verify") return "";
-  if (trace.isWithdrawing) return `${m.traceDeleting} ${m.accessNotSent}`;
+  const { pressed, sending, trace } = search;
+  if (!pressed || pressed.goesOut || saysInAccess(search)) return "";
+  if (trace.isWithdrawing)
+    return joinSentences(m.traceDeleting, m.accessNotSent);
   if (sending === "withdraw")
-    return `${m.traceWithdrawalUnconfirmed} ${m.accessNotSent}`;
-  return notice || sending === "now" ? m.accessNotSent : "";
+    return joinSentences(m.traceWithdrawalUnconfirmed, m.accessNotSent);
+  return sending === "running" ? "" : m.accessNotSent;
 }
 
 export function SearchNotice(props: NoticeProps) {
@@ -58,9 +61,7 @@ export function SearchNotice(props: NoticeProps) {
   const { line } = props.focus;
   const { notice, deletionWarning, sending } = search;
   const warning = deletionWarning ? m.resetUnconfirmed : "";
-  const text = [warning, noticeText(search), unsentText(search)]
-    .filter(Boolean)
-    .join(" ");
+  const text = joinSentences(warning, noticeText(search), unsentText(search));
   const isError = !!warning || sending === "withdraw";
   const tone = notice?.tone ?? (isError ? "error" : "info");
   return (
@@ -81,8 +82,16 @@ function ResetActions({ search, focus, resetButton }: NoticeProps) {
   const m = useMessages();
   return (
     <>
-      {resetButton}
-      {search.canKeepText && (
+      {search.notice?.reset?.lookup && (
+        <button
+          className="pill"
+          onClick={search.checkReply}
+          disabled={search.checkingReply}
+        >
+          {m.checkReply}
+        </button>
+      )}
+      {search.canKeepText ? (
         <button
           className="pill"
           ref={restart}
@@ -93,15 +102,8 @@ function ResetActions({ search, focus, resetButton }: NoticeProps) {
         >
           {m.restartKeepQuestion}
         </button>
-      )}
-      {search.notice?.reset?.lookup && (
-        <button
-          className="pill"
-          onClick={search.checkReply}
-          disabled={search.checkingReply}
-        >
-          {m.checkReply}
-        </button>
+      ) : (
+        resetButton
       )}
     </>
   );
@@ -121,7 +123,6 @@ function NoticeActions(
     <>
       {until != null && <RetryCountdown left={left} />}
       <div className="notice-actions">
-        {notice.reset && <ResetActions {...props} />}
         {notice.resume && (
           <button className="pill" ref={retry} onClick={search.retry}>
             {m.retryReload}
@@ -137,6 +138,7 @@ function NoticeActions(
             {m.retrySearch}
           </button>
         )}
+        {notice.reset && <ResetActions {...props} />}
         {alternatives && (
           <>
             {alternatives.question && (

@@ -676,7 +676,7 @@ test("an anonymous identity refusal starts over instead of asking for login", as
       new PageTransitionEvent("pageshow", { persisted: true }),
     ),
   );
-  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("目前無法連線到搜尋服務");
   await expectNoLogin(page);
 });
 
@@ -687,7 +687,7 @@ test("a user principal never enables search", async ({ page }) => {
     route.fulfill({ json: { ...anonymousAccess, principal: user } }),
   );
   await page.goto("/");
-  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("目前無法連線到搜尋服務");
   await expect(page.getByRole("button", { name: "送出搜尋" })).toBeDisabled();
   await expectNoLogin(page);
 });

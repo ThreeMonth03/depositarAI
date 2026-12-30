@@ -92,6 +92,7 @@ export function useDeadlineCheck(
     controller: AbortController;
     done: Promise<boolean>;
   } | null>(null);
+  const [isHolding, setHolding] = useState(false);
   useEffect(
     () => () => checking.current?.controller.abort(),
     [opened, reloading],
@@ -125,22 +126,27 @@ export function useDeadlineCheck(
     async check(holdsQuestion = false) {
       const current = history.current();
       if (!current || reloading) return false;
+      if (holdsQuestion) setHolding(true);
       if (checking.current) {
         if (holdsQuestion) checking.current.holdsQuestion = true;
         return checking.current.done;
       }
       const controller = new AbortController();
       const done = confirm(current, controller).finally(() => {
-        if (checking.current?.controller === controller)
-          checking.current = null;
+        if (checking.current?.controller !== controller) return;
+        checking.current = null;
+        setHolding(false);
       });
       checking.current = { controller, done, holdsQuestion };
       return done;
     },
+    isHolding,
+    // A second question can come before the next render.
     isHoldingQuestion: () => !!checking.current?.holdsQuestion,
     cancel() {
       checking.current?.controller.abort();
       checking.current = null;
+      setHolding(false);
     },
   };
 }

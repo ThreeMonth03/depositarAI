@@ -238,6 +238,27 @@ test("a check keeps the agent of the question and of the draft", async ({
   expect(posts).toEqual([{ query: "3 feet", agent: "units" }]);
 });
 
+test("a check promises to send only the question with its agent", async ({
+  page,
+}) => {
+  await open(page, anonymousAccess);
+  await ask(page, "River");
+  (await holdNext(page, challenge)).resolve();
+  await units(page).click();
+  await box(page).fill("3 feet");
+  await box(page).press("Enter");
+  const notice = page.locator(".access-unavailable");
+  await expect(notice).toBeVisible();
+  await box(page).fill("3 feet");
+  await box(page).press("Enter");
+  await expect(notice).toContainText(
+    "We’ll send your question after you verify again.",
+  );
+  await units(page).click();
+  await box(page).press("Enter");
+  await expect(notice).toContainText("The question in the box wasn’t sent.");
+});
+
 for (const [name, typed] of [
   ["its question", ""],
   ["its question behind a draft", "Lakes"],

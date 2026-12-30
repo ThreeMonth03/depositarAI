@@ -3,29 +3,35 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { SiteNotice } from "./api/endpoints";
 import { useClipped } from "./clipped";
 import { Caret } from "./foldout-label";
-import { localize, useLocale, useMessages } from "./locale";
+import { joinSentences, localize, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import { saysInAccess } from "./search/sending";
 import type { SearchSession } from "./search/session";
 import { BusyNotice } from "./search-progress";
 
+type AccessSearch = Pick<
+  SearchSession,
+  "access" | "pressed" | "sending" | "setPressed"
+>;
+
 /** What happens to a question that the visitor sent too early. */
-function pressedLines(pressed: SearchSession["pressed"], m: Messages) {
-  const unsent = pressed && " " + m.accessNotSent;
-  const outcome = pressed?.goesOut ? " " + m.accessWillSend : unsent;
-  return { unsent, outcome };
+function pressedLines(search: AccessSearch, m: Messages) {
+  const { pressed } = search;
+  const unsent = pressed && saysInAccess(search) ? m.accessNotSent : undefined;
+  return {
+    unsent,
+    outcome: pressed?.goesOut ? m.accessWillSend : unsent,
+    verified: pressed?.goesOut ? m.verificationWillSend : unsent,
+  };
 }
 
 /** What the page says about the check before a visitor can search. */
-export function SearchAccess({
-  search,
-}: {
-  search: Pick<SearchSession, "access" | "pressed" | "setPressed">;
-}) {
+export function SearchAccess({ search }: { search: AccessSearch }) {
   const messages = useMessages();
   const { access, pressed, setPressed } = search;
   const { status, stop, verification } = access;
   const phase = verification?.phase;
-  const { unsent, outcome } = pressedLines(pressed, messages);
+  const { unsent, outcome, verified } = pressedLines(search, messages);
   if (status === "checking") {
     const checking = pressed?.goesOut
       ? messages.accessWillSend
@@ -52,10 +58,12 @@ export function SearchAccess({
         role="alert"
       >
         <span>
-          {status === "maintenance"
-            ? localize(access.maintenance, messages)
-            : messages.accessUnavailable}
-          {unsent}
+          {joinSentences(
+            status === "maintenance"
+              ? localize(access.maintenance, messages)
+              : messages.accessUnavailable,
+            unsent,
+          )}
         </span>
         <button className="pill" onClick={access.recheck}>
           {messages.accessRecheck}
@@ -65,16 +73,14 @@ export function SearchAccess({
   if (phase === "automatic" || phase === "leaving")
     return (
       <p className="access-status" role="status">
-        {messages.verifying}
-        {outcome}
+        {joinSentences(messages.verifying, outcome)}
       </p>
     );
   if (phase === "storage-unavailable")
     return (
       <div className="state-notice error access-unavailable" role="alert">
         <span>
-          {messages.verificationDraftUnavailable}
-          {unsent}
+          {joinSentences(messages.verificationDraftUnavailable, unsent)}
         </span>
         <button className="pill" onClick={access.confirmVerification}>
           {messages.verificationContinue}
@@ -89,10 +95,12 @@ export function SearchAccess({
       <div className="state-notice error access-unavailable" role="alert">
         <span>
           {verification?.condition && messages.verificationConditionsUnchanged}
-          {verification?.interrupted
-            ? messages.verificationInterrupted
-            : messages.verificationFailed}
-          {outcome}
+          {joinSentences(
+            verification?.interrupted
+              ? messages.verificationInterrupted
+              : messages.verificationFailed,
+            verified,
+          )}
         </span>
         <button className="pill" onClick={access.retryVerification}>
           {messages.verificationRetry}

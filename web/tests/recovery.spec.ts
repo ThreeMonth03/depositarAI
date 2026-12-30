@@ -77,7 +77,7 @@ for (const code of ["session_required", "unavailable"])
         : sendAccess(route, privateAccess);
     });
     await page.goto("/");
-    await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
+    await expect(activeAlert(page)).toContainText("目前無法連線到搜尋服務");
     await expect(
       page.getByRole("link", { name: "免費登入", exact: true }),
     ).toHaveCount(0);
@@ -834,7 +834,7 @@ test("a 204 without proof offers another read, never another POST", async ({
   await submitWithEnter(page, "氣候資料");
   await reconnect(page, 625);
   await expect(activeAlert(page)).toContainText(
-    "無法確認網站是否已回覆這個問題",
+    "無法確認網站是否已回覆上一個問題",
   );
   const check = page.getByRole("button", { name: "查看搜尋結果" });
   await check.click();
@@ -844,7 +844,7 @@ test("a 204 without proof offers another read, never another POST", async ({
   release.resolve();
   await expect(check).toBeEnabled();
   await expect(activeAlert(page)).toContainText(
-    "無法確認網站是否已回覆這個問題",
+    "無法確認網站是否已回覆上一個問題",
   );
   await expect(box).toHaveValue("氣候資料");
   expect(calls).toEqual(["POST", "GET", "GET"]);

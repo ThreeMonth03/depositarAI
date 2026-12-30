@@ -487,7 +487,7 @@ test("a stalled first lookup times out without authorizing another POST", async 
       "正在重新連線",
     );
     await expect(activeAlert(page)).toContainText(
-      "無法確認網站是否已回覆這個問題",
+      "無法確認網站是否已回覆上一個問題",
       { timeout: 12_000 },
     );
   } finally {
@@ -783,7 +783,7 @@ test("a guest who stays away gets the question back in a new search", async ({
   const { exchanges, lookups } = await stayAway(page, () => true);
   await page.clock.fastForward(120_000);
   await expect(activeAlert(page)).toContainText(
-    "無法確認網站是否已回覆這個問題",
+    "無法確認網站是否已回覆上一個問題",
   );
   await lookups.expectStarted(7);
   await expect(input(page)).toBeEnabled();
