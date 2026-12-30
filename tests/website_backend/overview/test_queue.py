@@ -7,14 +7,13 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 
-from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import FairQueue
 from depositarai.http_server.app_events import OverviewEvent
 from depositarai.website_backend import overview
 from depositarai.website_backend import upstream as private
-from depositarai.website_backend.sessions import Session, SessionError
+from depositarai.website_backend.sessions import SessionError
 from depositarai.website_backend.upstream import Upstream, UpstreamError
-from tests.support.dataset_fixtures import IDS, KEY
+from tests.support.dataset_fixtures import KEY
 from tests.support.web_support import SETTINGS
 
 from .fixtures import OverviewUpstream
@@ -23,11 +22,7 @@ from .pending import PendingOverviewFixture
 
 class BusyOverviewTests(PendingOverviewFixture):
     async def test_failed_session_read_keeps_the_unsent_overview(self):
-        request = OverviewRequest(
-            query="水質",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("水質")
         session = self.pending(request)
         upstream = OverviewUpstream(None)
         line = FairQueue(1)
@@ -45,12 +40,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         self.assertEqual(1, len(upstream.overviews))
 
     async def test_failed_version_check_allows_retry_before_dispatch(self):
-        request = OverviewRequest(
-            query="水質",
-            place="near:65000100",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("水質", place="near:65000100")
         session = self.pending(request)
         upstream = Upstream(SETTINGS)
         line = FairQueue(1)
@@ -90,12 +80,7 @@ class BusyOverviewTests(PendingOverviewFixture):
                 json={"status": "none", "sentences": [], "revision": "b" * 40},
             )
 
-        request = OverviewRequest(
-            query="水質",
-            place="near:65000100",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("水質", place="near:65000100")
         upstream = Upstream(SETTINGS)
         factory = httpx.AsyncClient
         with (
@@ -127,11 +112,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         sent.assert_not_called()
 
     async def test_busy_overview_keeps_the_request_for_a_retry(self):
-        request = OverviewRequest(
-            query="找氣候資料",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("找氣候資料")
         session = self.pending(request)
         upstream = OverviewUpstream(None)
         line = FairQueue(1, waiting=0)
@@ -147,13 +128,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         self.assertIsNone(session.overview)
 
     async def test_the_record_of_a_summary_has_its_time_with_the_wait(self):
-        session = self.pending(
-            OverviewRequest(
-                query="找氣候資料",
-                catalog_manifest_sha256="b" * 64,
-                dataset_ids=IDS[:2],
-            )
-        )
+        session = self.pending(self.request("找氣候資料"))
         state = {"request_id": "r", "owner": None, "access": Mock()}
         request = Mock(
             headers={"authorization": "Bearer " + "a" * 43},
@@ -178,22 +153,12 @@ class BusyOverviewTests(PendingOverviewFixture):
         self.assertEqual(1250, event.fields(False)["duration_ms"])
 
     async def test_overviews_alternate_between_source_networks(self):
-        def pending():
-            return Session(
-                0,
-                version=1,
-                overview=OverviewRequest(
-                    query="找氣候資料",
-                    catalog_manifest_sha256="b" * 64,
-                    dataset_ids=IDS[:2],
-                ),
-                overview_version=1,
-                previous_dataset_ids=tuple(IDS[:2]),
-            )
-
         upstream = OverviewUpstream(None)
         line = FairQueue(1, waiting=4, wait_seconds=5)
-        sessions = {name: pending() for name in ("a", "b", "c")}
+        sessions = {
+            name: self.pending(self.request("找氣候資料"))
+            for name in ("a", "b", "c")
+        }
 
         def ask(name, network):
             return self.summarize(
@@ -220,11 +185,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         self.assertEqual(2, len(upstream.overviews))
 
     async def test_overview_the_api_did_not_admit_is_kept_for_a_retry(self):
-        request = OverviewRequest(
-            query="找氣候資料",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("找氣候資料")
         session = self.pending(request)
         upstream = OverviewUpstream(None)
         upstream.overview_error = UpstreamError(429, 5)
@@ -245,11 +206,7 @@ class BusyOverviewTests(PendingOverviewFixture):
     async def test_refused_overview_cannot_restore_into_a_consumed_newer_turn(
         self,
     ):
-        request = OverviewRequest(
-            query="找氣候資料",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("找氣候資料")
         session = self.pending(request)
         upstream = OverviewUpstream(None)
         upstream.gate = asyncio.Event()

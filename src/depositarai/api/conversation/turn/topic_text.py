@@ -48,8 +48,10 @@ def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
     )
 
 
-# In quotation marks, it is a title.
-_THANKS = re.compile(r"(?<![「『“\"])(?:[謝谢]{2}|[感多][謝谢])[你您]?")
+# In quotation marks, they are a title.
+_THANKS = re.compile(
+    rf"{QUOTED_TITLE.pattern}|(?:[謝谢]{{2}}|[感多][謝谢])[你您]?"
+)
 
 
 def may_name_subject(query: str, mentions: Sequence[Mention]) -> bool:
@@ -59,7 +61,7 @@ def may_name_subject(query: str, mentions: Sequence[Mention]) -> bool:
     change a condition, as in 2015 年移除就好.
     """
     words = without_quantities(own_words(query, mentions))
-    words = _THANKS.sub(" ", words)
+    words = _THANKS.sub(lambda match: match[1] or " ", words)
     return bool(without_edits(words))
 
 
@@ -181,6 +183,12 @@ def switched_words(corrected: str):
 
 
 _PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)
+# Leads to a period: "in the" past year, "at the end of" 2019.
+_TO_PERIOD = re.compile(
+    r"\b(?:(?:after|at|before|by|during|for|from|in|over|since|until|within)\s+)?"
+    r"(?:(?:the\s+)?(?:start|beginning|end)\s+of\s+)?(?:the\s+(?:year\s+)?)?$",
+    re.I,
+)
 # The words that exclude a place leave the topic with it.
 _EXCEPT = re.compile(
     r"(?:除了|排除|不是|不要|不含|\b(?:except(?:\s+for)?|excluding|outside"
@@ -365,6 +373,9 @@ def _around(topic: str, match: re.Match[str], field: str):
         before = before[: prefix.start()] if prefix else before
         after = after[suffix.end() :] if suffix else after
         after = _ONLY.sub("", after.removeprefix("的"))
+        # "The" belongs to the flood in "maps of the 2019 flood".
+        if is_connecting(next(iter(after.split()), "")):
+            before = _TO_PERIOD.sub("", before)
     elif field == "place":
         located = cues.without_distance(before + match[0])
         before = _EXCEPT.sub("", located.removesuffix(match[0]))

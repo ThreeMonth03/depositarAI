@@ -99,8 +99,9 @@ def test_kinds_that_need_context_are_offered_with_it(state, shown, absent):
         ("2016年以後", {"unsure", "topic", "include", "from"}),
         ("從 2016 年開始", {"unsure", "topic", "include", "from"}),
         ("until 2016", {"unsure", "topic", "include", "until"}),
+        ("2017年底前", {"unsure", "topic", "include", "until"}),
         (
-            "2017年底前",
+            "2012+",
             {"unsure", "topic", "exclude", "include", "from", "until"},
         ),
         ("不限時間", {"unsure", "topic", "remove"}),

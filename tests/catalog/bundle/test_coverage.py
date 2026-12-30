@@ -2,13 +2,11 @@
 
 import unittest
 from datetime import date
-from pathlib import Path
 from unittest import mock
 
 from depositarai.catalog.build import (
     builder,
 )
-from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.coverage import (
     file_years,
     filename_periods,
@@ -59,10 +57,7 @@ class CatalogBundleTests(BundleFixture):
             for number, name in enumerate(names)
         ]
         result = builder.build_bundle(self.write_jsonl([package]), self.output)
-        bundle = CatalogBundle.load(
-            Path(result["bundle_path"]),
-            expected_manifest_sha256=result["manifest_sha256"],
-        )
+        bundle = self.load_built(result)
         metadata = bundle.condition_metadata[UUID_1]
         self.assertEqual(
             metadata["file_years"],
@@ -101,10 +96,7 @@ class CatalogBundleTests(BundleFixture):
             )
             packages.append(package)
         result = builder.build_bundle(self.write_jsonl(packages), self.output)
-        bundle = CatalogBundle.load(
-            Path(result["bundle_path"]),
-            expected_manifest_sha256=result["manifest_sha256"],
-        )
+        bundle = self.load_built(result)
         for package, status, source in zip(
             packages,
             ("complete", "partial", "complete"),
@@ -148,10 +140,7 @@ class CatalogBundleTests(BundleFixture):
         built = builder.build_bundle(self.write_jsonl(rows), self.output)
         with mock.patch("depositarai.catalog.coverage.SITE") as site:
             site.address = "https://open.example.org"
-            bundle = CatalogBundle.load(
-                built["bundle_path"],
-                expected_manifest_sha256=built["manifest_sha256"],
-            )
+            bundle = self.load_built(built)
         first = condition_fields(bundle.condition_metadata[UUID_1])
         second = condition_fields(bundle.condition_metadata[UUID_2])
         self.assertEqual(first["time_source"], "title")

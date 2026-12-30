@@ -1,14 +1,9 @@
 """Check which condition edits the browser can submit."""
 
-from pathlib import Path
-from typing import Any
 from unittest.mock import patch
 
 from depositarai.api.conversation.actions import EditConditions
-from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.facets import FacetLabels
-from depositarai.api.shared.config import Settings
 from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
@@ -22,29 +17,18 @@ from .fixtures import TurnFixture
 
 class WebHTTPTests(TurnFixture):
     def test_unsupported_notice_and_kept_conditions_reach_the_browser(self):
-        backend = ConversationFixture()
+        backend = self.use_conversation_engine(
+            rerank_enabled=True, rerank_candidates=20
+        )
         backend.plan = {
             **PLAN,
             "topic": "河岸護欄",
             "roles": {"2018 年": "include", "CSV": "include"},
         }
-        engine = ConversationEngine(
-            Settings(
-                "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
-            ),
-            backend,
-        )
-
-        async def run(payload: dict[str, Any], *_keys: Any):
-            return await engine.turn(
-                TurnRequest.model_validate(payload), "test"
-            )
-
         limit = "檔案大小小於 36 MB"
-        with patch.object(self.upstream, "turn", side_effect=run):
-            first = self.turn(query="找 2018 年河岸護欄 CSV")
-            backend.plan = {"kind": "refine", "topic": None}
-            second = self.turn(query=f"{limit}，保留年份", version=1)
+        first = self.turn(query="找 2018 年河岸護欄 CSV")
+        backend.plan = {"kind": "refine", "topic": None}
+        second = self.turn(query=f"{limit}，保留年份", version=1)
         self.assertEqual(200, first.status_code, first.text)
         self.assertEqual(200, second.status_code, second.text)
         initial = first.json()["result"]
@@ -182,7 +166,6 @@ class WebHTTPTests(TurnFixture):
             search["applied_conditions"]["formats"],
         )
 
-    @patch.object(FacetLabels, "supports_place", True)
     @patch.object(FacetLabels, "supports_place", True)
     def test_place_choice_belongs_to_the_current_search(self):
         backend = self.use_conversation_engine(rerank_enabled=True)

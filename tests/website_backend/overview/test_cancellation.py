@@ -7,14 +7,13 @@ from unittest.mock import Mock, patch
 
 import httpx
 
-from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import FairQueue
 from depositarai.http_server.app_events import OverviewEvent
 from depositarai.website_backend import upstream as private
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.sessions import Sessions
 from depositarai.website_backend.upstream import Upstream
-from tests.support.dataset_fixtures import IDS, KEY
+from tests.support.dataset_fixtures import KEY
 from tests.support.web_support import SETTINGS
 
 from .fixtures import OverviewUpstream
@@ -31,11 +30,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         await self.check_new_turn_while_waiting(False, reset=True)
 
     async def check_new_turn_while_waiting(self, shared, *, reset=False):
-        request = OverviewRequest(
-            query="Coastal surveys",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("Coastal surveys")
         session = self.pending(request)
         upstream = OverviewUpstream(None)
         store = (
@@ -95,13 +90,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         self.assertEqual("cancelled", event.outcome)
 
     async def test_a_withdrawal_while_waiting_asks_for_no_record(self):
-        session = self.pending(
-            OverviewRequest(
-                query="Coastal surveys",
-                catalog_manifest_sha256="b" * 64,
-                dataset_ids=IDS[:2],
-            )
-        )
+        session = self.pending(self.request("Coastal surveys"))
         session.capture_enabled = True
         session.overview_trace = (1, 1, "r")
         waiting = asyncio.Event()
@@ -119,11 +108,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         self.assertFalse(options["capture_stages"])
 
     async def test_cancelled_local_queue_preserves_only_current_offer(self):
-        request = OverviewRequest(
-            query="Coastal surveys",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("Coastal surveys")
         for newer in (False, True):
             with self.subTest(order=("queue", "cancel"), newer=newer):
                 session = self.pending(request)
@@ -226,12 +211,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         self.enterContext(patch.object(store, "_update", update))
 
     async def cancel_wait(self, wait, newer, cleanup):
-        request = OverviewRequest(
-            query="Coastal surveys",
-            place="near:65000100",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("Coastal surveys", place="near:65000100")
         stored = self.pending(request)
         store = RedisSessions("example.test", "fixture")
         self.addAsyncCleanup(store.close)
@@ -294,11 +274,7 @@ class BusyOverviewTests(PendingOverviewFixture):
             self.assertEqual("cancelled", event.outcome)
 
     async def test_cancellation_is_recorded_and_propagated(self):
-        request = OverviewRequest(
-            query="找氣候資料",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("找氣候資料")
         upstream = OverviewUpstream(None)
         upstream.overview_error = asyncio.CancelledError()
         session = self.pending(request)

@@ -59,11 +59,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         self.assertEqual({"kept": 1}, _overview_counts('{"kept":1}'))
 
     async def test_summary_outcomes_do_not_need_the_new_header(self):
-        request = OverviewRequest(
-            query="找氣候資料",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("找氣候資料")
         for status in ("none", "unavailable"):
             upstream = OverviewUpstream(None)
             upstream.sentences = OverviewResponse(
@@ -128,11 +124,7 @@ class BusyOverviewTests(PendingOverviewFixture):
                 self.assertEqual([], upstream.overviews)
 
     async def test_reordered_sources_are_not_cited_under_the_wrong_ranks(self):
-        request = OverviewRequest(
-            query="Coastal surveys",
-            catalog_manifest_sha256="b" * 64,
-            dataset_ids=IDS[:2],
-        )
+        request = self.request("Coastal surveys")
         session = self.pending(request, tuple(reversed(IDS[:2])))
         upstream = OverviewUpstream(None)
         reply = await self.summarize(session, upstream, FairQueue(1))

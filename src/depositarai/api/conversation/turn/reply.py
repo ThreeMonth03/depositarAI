@@ -209,8 +209,8 @@ def with_last_subject(
 ) -> Reply:
     """Keep a title as the subject of a search that has no other one.
 
-    This title is also a subject of other publishers. Any word beside it, such
-    as "from" or "only", can ask for the publisher.
+    Several other publishers write about this title, too. Any word beside it,
+    such as "from" or "only", can ask for the publisher.
     """
     if reply.kind != "new_search" or "topic" in reply.roles.values():
         return reply

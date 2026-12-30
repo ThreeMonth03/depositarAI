@@ -1,17 +1,12 @@
 """Check how questions refer to the cards in the order shown."""
 
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.public_replies import MESSAGES
-from depositarai.api.conversation.wire.types import TurnRequest
-from depositarai.api.shared.config import Settings
 from tests.support.dataset_fixtures import (
     IDS,
-    ConversationFixture,
     ranked_with_digests,
     record_metadata,
     result,
@@ -22,18 +17,10 @@ from .fixtures import TurnFixture
 
 class WebHTTPTests(TurnFixture):
     def test_catalog_followups_use_session_card_order_and_focus(self):
-        backend = ConversationFixture()
-        settings = Settings(
-            "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
+        backend = self.use_conversation_engine(
+            rerank_enabled=True, rerank_candidates=20
         )
-        engine = ConversationEngine(settings, backend)
-        calls = []
-
-        async def run(payload: dict[str, Any], *_args: Any, **_kwargs: Any):
-            calls.append(payload)
-            return await engine.turn(
-                TurnRequest.model_validate(payload), "test"
-            )
+        calls = self.upstream.calls
 
         first_record = result(1, 1.0)
         second_record = result(2, 0.5)
@@ -68,7 +55,6 @@ class WebHTTPTests(TurnFixture):
             ],
         }
         with (
-            patch.object(self.upstream, "turn", side_effect=run),
             patch(
                 "depositarai.api.conversation.catalog_records.sealed_bundle",
                 return_value=bundle,
@@ -120,7 +106,9 @@ class WebHTTPTests(TurnFixture):
             self.assertIn("2025-12", third.json()["result"]["message"]["text"])
 
     def test_the_second_one_is_the_second_card_of_the_page(self):
-        backend = ConversationFixture()
+        backend = self.use_conversation_engine(
+            rerank_enabled=True, rerank_candidates=20
+        )
         call = backend.call
 
         async def scored(
@@ -131,18 +119,10 @@ class WebHTTPTests(TurnFixture):
                 return ranked_with_digests(scores)
             return await call(operation, payload, timeout)
 
-        engine = ConversationEngine(
-            Settings(
-                "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
-            ),
-            backend,
-        )
-        replies = []
+        turn, replies = self.upstream.turn, []
 
-        async def run(payload: dict[str, Any], *_args: Any, **_kwargs: Any):
-            replies.append(
-                await engine.turn(TurnRequest.model_validate(payload), "test")
-            )
+        async def recorded(*args: Any, **options: Any):
+            replies.append(await turn(*args, **options))
             return replies[-1]
 
         records = [result(index, 1.0) for index in range(1, 6)]
@@ -157,7 +137,7 @@ class WebHTTPTests(TurnFixture):
         answers = "depositarai.api.conversation.catalog_records"
         with (
             patch.object(backend, "call", side_effect=scored),
-            patch.object(self.upstream, "turn", side_effect=run),
+            patch.object(self.upstream, "turn", side_effect=recorded),
             patch(f"{answers}.sealed_bundle", return_value=bundle),
             patch(
                 f"{answers}.catalog_display_metadata",
@@ -191,19 +171,10 @@ class WebHTTPTests(TurnFixture):
         self.assertIn(cards[1]["title"], text)
 
     def test_file_row_reply_keeps_the_last_successful_search_in_session(self):
-        backend = ConversationFixture()
-        backend.plan = {"kind": "new_search", "topic": "海流觀測"}
-        engine = ConversationEngine(
-            Settings(
-                "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
-            ),
-            backend,
+        backend = self.use_conversation_engine(
+            rerank_enabled=True, rerank_candidates=20
         )
-
-        async def run(payload: dict[str, Any], *_keys: Any):
-            return await engine.turn(
-                TurnRequest.model_validate(payload), "test"
-            )
+        backend.plan = {"kind": "new_search", "topic": "海流觀測"}
 
         file = {
             "id": IDS[2],
@@ -225,7 +196,6 @@ class WebHTTPTests(TurnFixture):
             },
         )
         with (
-            patch.object(self.upstream, "turn", side_effect=run),
             patch(
                 "depositarai.api.conversation.catalog_records.sealed_bundle",
                 return_value=titles,

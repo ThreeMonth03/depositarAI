@@ -216,7 +216,9 @@ def _found(
     found += phrases
     found += unread([*chosen, *asked, *unknown], found)
     named = unread(places_named, [*found, *kept])
-    lifted = lifted_fields(unquoted, [item.span for item in named])
+    # Like a place name, a publisher's title can contain a lift of its own.
+    rest = mask_spans(unquoted, (item.span for item in phrases))
+    lifted = lifted_fields(rest, [item.span for item in named])
     found += named
     for span, field in lifted:
         # 清除格式「PDF」 lifts one value and not the whole limit.

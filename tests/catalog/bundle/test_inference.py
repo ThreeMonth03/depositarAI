@@ -35,10 +35,7 @@ class CatalogBundleTests(BundleFixture):
         )
         source = self.write_jsonl([package])
         result = builder.build_bundle(source, self.output)
-        bundle = CatalogBundle.load(
-            result["bundle_path"],
-            expected_manifest_sha256=result["manifest_sha256"],
-        )
+        bundle = self.load_built(result)
         condition = bundle.condition_metadata[UUID_1]
         self.assertEqual("10009", condition["inferred_county"])
         self.assertEqual(spatial.UNKNOWN, condition["extent"])
@@ -282,10 +279,7 @@ class CatalogBundleTests(BundleFixture):
                 self.assertEqual([], corpus["language"])
         resource["description"] = "各河川測站每月水位與流量觀測資料"
         result = builder.build_bundle(self.write_jsonl([package]), self.output)
-        bundle = CatalogBundle.load(
-            result["bundle_path"],
-            expected_manifest_sha256=result["manifest_sha256"],
-        )
+        bundle = self.load_built(result)
         projected = condition_fields(bundle.condition_metadata[UUID_1])
         self.assertEqual("zho", projected["inferred_language"])
         self.assertEqual([], projected["language"])
@@ -308,10 +302,7 @@ class CatalogBundleTests(BundleFixture):
                 result = builder.build_bundle(
                     self.write_jsonl([package]), self.output
                 )
-                bundle = CatalogBundle.load(
-                    result["bundle_path"],
-                    expected_manifest_sha256=result["manifest_sha256"],
-                )
+                bundle = self.load_built(result)
                 projected = condition_fields(bundle.condition_metadata[UUID_1])
                 chinese = {
                     "language": {

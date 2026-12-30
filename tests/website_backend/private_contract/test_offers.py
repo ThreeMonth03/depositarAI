@@ -13,7 +13,7 @@ from depositarai.transport.version import (
     SUPPORTED_CONTRACTS,
 )
 
-from .fixtures import _page, _replies, _sent, _validate
+from .fixtures import _page, _replies, _sent, _validate, empty_search_reply
 
 
 @pytest.mark.parametrize("group,count", [("formats_include", 21), ("all", 7)])
@@ -21,13 +21,7 @@ from .fixtures import _page, _replies, _sent, _validate
 def test_empty_search_offers_reach_contract_38_and_later(
     version, group, count
 ):
-    reply = next(
-        item
-        for item in _replies()
-        if isinstance(item, TurnResponse)
-        and item.search
-        and not item.search.cards
-    )
+    reply = empty_search_reply()
     offer = {"group": group, "count": count}
     data = reply.model_dump()
     data["search"]["filter_suggestions"] = [offer]
@@ -195,13 +189,7 @@ def test_invalid_alternatives_cannot_replace_counted_choices(labels):
 
 @pytest.mark.parametrize("current", (False, True), ids=("older", "current"))
 def test_only_pages_with_removal_offers_show_four_suggestions(current):
-    result = next(
-        item.model_dump()
-        for item in _replies()
-        if isinstance(item, TurnResponse)
-        and item.search
-        and not item.search.cards
-    )
+    result = empty_search_reply().model_dump()
     search = result["search"]
     search["filter_suggestions"] = [
         {"group": group, "count": count}

@@ -17,7 +17,6 @@ from depositarai.api.conversation.wire.turn_replies import (
     TurnResponse,
 )
 from depositarai.api.conversation.wire.types import SearchState, ShownRecord
-from depositarai.api.shared.config import Settings
 from depositarai.extension import Table
 from depositarai.trace.contract import TRACE_VERSION, validate_event
 from depositarai.website_backend.trace import SearchTrace
@@ -32,6 +31,7 @@ from .fixtures import (
     LargeReplayBackend,
     ReplayHTTPBridge,
     TraceFixture,
+    api_settings,
 )
 
 
@@ -226,22 +226,12 @@ class ConsentedWebsiteTests(TraceFixture):
             source = LargeReplayBackend()
             source.plan["roles"] = {"2024": "include", "CSV": "include"}
             api = create_api(
-                Settings(
-                    "b" * 40,
-                    "b" * 64,
-                    Path("/catalog") / ("sha256-" + "1" * 64),
-                    key,
-                    True,
-                    20,
-                ),
+                api_settings(key, rerank_enabled=True, rerank_candidates=20),
                 source,
             )
             client = self.start(Upstream(settings), settings)
             bridge = ReplayHTTPBridge(api)
-            with patch(
-                "depositarai.website_backend.upstream.httpx.AsyncClient",
-                bridge.client,
-            ):
+            with bridge.mock_client():
                 _, headers = self.session(client)
                 first = self.turn(client, headers, top_k=5)
                 self.assertEqual(200, first.status_code, first.text)

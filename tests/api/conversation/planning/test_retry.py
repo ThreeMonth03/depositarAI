@@ -214,17 +214,22 @@ class PlanningBoundaryTests(PlanningCase):
 
     def test_thanks_beside_a_filter_are_no_forgotten_subject(self):
         plan = {"kind": "new_search", "roles": {"CSV": "only"}}
-        reply = self.scripted_turn("只要 CSV，謝謝", plan, first_search=True)
-        self.assertEqual(1, len(planner_requests(self.backend)))
-        self.assertTrue(reply.state.browse)
+        for query in ("只要 CSV，謝謝", "謝謝，只要 CSV"):
+            with self.subTest(query):
+                reply = self.scripted_turn(query, plan, first_search=True)
+                self.assertEqual(1, len(planner_requests(self.backend)))
+                self.assertTrue(reply.state.browse)
 
     def test_thanks_in_quotation_marks_are_a_subject(self):
         plan = {"kind": "new_search", "roles": {"CSV": "only"}}
         named = {**plan, "topic": "謝謝"}
-        reply = self.scripted_turn(
-            "找「謝謝」的資料，要 CSV", plan, named, first_search=True
-        )
-        self.assertEqual("謝謝", reply.state.topic)
+        for title in ("「謝謝」", "《謝謝你》", "‘謝謝你’", "「 謝謝你 」"):
+            for query in (f"找{title}的資料，要 CSV", f"{title}，只要 CSV"):
+                with self.subTest(query):
+                    reply = self.scripted_turn(
+                        query, plan, named, first_search=True
+                    )
+                    self.assertEqual("謝謝", reply.state.topic)
 
     def test_only_a_second_reply_with_a_topic_replaces_the_first(self):
         first = {"kind": "new_search", "roles": {"CSV": "include"}}

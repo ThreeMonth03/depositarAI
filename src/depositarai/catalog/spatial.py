@@ -36,10 +36,6 @@ MEMBERSHIP_TOLERANCE = 0.0002 + 1e-7
 MAX_RADIUS_KM = 50
 DATA = Path(__file__).with_name("geo_data")
 BOUNDARY_FILE = "boundaries-0.json.gz.b85"
-TABLE_FILES = tuple(
-    f"src/depositarai/catalog/geo_data/{name}"
-    for name in (BOUNDARY_FILE, "areas.json", "regions.json")
-)
 UNKNOWN = {"provenance": "unknown"}
 
 

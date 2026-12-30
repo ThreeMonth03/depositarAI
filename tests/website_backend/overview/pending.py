@@ -3,16 +3,27 @@
 import unittest
 from unittest.mock import AsyncMock, Mock
 
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.http_server.app_events import OverviewEvent
 from depositarai.http_server.settings import configure
 from depositarai.website_backend.overview import Overviews, UserOverview
 from depositarai.website_backend.sessions import Session
+from tests.support.dataset_fixtures import IDS
 
 
 class PendingOverviewFixture(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
         configure()
+
+    @staticmethod
+    def request(query: str, *, place: str | None = None):
+        return OverviewRequest(
+            query=query,
+            place=place,
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
 
     def pending(self, request, card_ids=None):
         return Session(

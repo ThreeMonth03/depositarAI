@@ -1,7 +1,6 @@
 """Check private endpoints, eligibility and malformed HTTP replies."""
 
 import asyncio
-from unittest.mock import patch
 
 import httpx
 
@@ -21,7 +20,7 @@ from depositarai.website_backend.upstream import Upstream, UpstreamError
 from tests.support.dataset_fixtures import IDS
 from tests.support.web_support import SETTINGS, plain_search
 
-from .fixtures import TransportFixture
+from .fixtures import TransportFixture, mock_upstream
 
 
 class TransportTests(TransportFixture):
@@ -47,19 +46,7 @@ class TransportTests(TransportFixture):
             result={"catalog_count": True},
             context_used={},
         )
-        factory = httpx.AsyncClient
-        with (
-            patch(
-                "depositarai.website_backend.upstream.read_secret",
-                return_value="1" * 64,
-            ),
-            patch(
-                "depositarai.website_backend.upstream.httpx.AsyncClient",
-                side_effect=lambda **kwargs: factory(
-                    transport=httpx.MockTransport(handle), **kwargs
-                ),
-            ),
-        ):
+        with mock_upstream(handle):
             self.assertFalse(asyncio.run(_can_replay(saved, upstream)))
             saved.count_snapshot = tuple(current)
             self.assertTrue(asyncio.run(_can_replay(saved, upstream)))
@@ -199,20 +186,5 @@ class TransportTests(TransportFixture):
 
     def test_eligibility_reply_at_the_byte_limit(self):
         body = b'{"status":"eligible"}'.ljust(256)
-        factory = httpx.AsyncClient
-        transport = httpx.MockTransport(
-            lambda request: httpx.Response(200, content=body)
-        )
-        with (
-            patch(
-                "depositarai.website_backend.upstream.read_secret",
-                return_value="1" * 64,
-            ),
-            patch(
-                "depositarai.website_backend.upstream.httpx.AsyncClient",
-                side_effect=lambda **options: factory(
-                    transport=transport, **options
-                ),
-            ),
-        ):
+        with mock_upstream(lambda request: httpx.Response(200, content=body)):
             self.assertTrue(asyncio.run(Upstream(SETTINGS).eligible(IDS[:1])))

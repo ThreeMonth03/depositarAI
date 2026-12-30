@@ -115,8 +115,15 @@ def test_full_title_survives_its_own_topics(label):
     assert bundle.publishers.by_name[publisher_key(label)] == (label,)
 
 
-def test_a_title_can_be_what_another_publisher_writes_about():
-    organizations = {"one": "Water Quality", "two": "水質", "three": "Bay Lab"}
+def test_a_title_can_be_what_other_publishers_write_about():
+    organizations = {
+        "one": "Water Quality",
+        "two": "水質",
+        "three": "Bay Lab",
+        "four": "Reef Lab",
+        "five": "Dune Lab",
+        "six": "Lake Lab",
+    }
     subjects = {
         "one": ("Water Quality of 2020", ["water quality"]),
         "two": ("水質", []),
@@ -141,13 +148,21 @@ def test_a_title_can_be_what_another_publisher_writes_about():
     # A dataset of its own says nothing about the other ones.
     own = titles(*subjects.items())
     assert not own.subjects
+    # Neither do two other publishers, however many datasets they have.
+    two = titles(
+        *subjects.items(),
+        *[("three", subjects["one"])] * 5,
+        ("four", subjects["one"]),
+    )
+    assert not two.subjects
     others = titles(
         *subjects.items(),
-        ("three", subjects["one"]),
-        ("one", ("水質監測", [])),
+        *((owner, subjects["one"]) for owner in ("four", "five", "six")),
+        *((owner, ("水質監測", [])) for owner in ("one", "four", "five")),
     )
     assert others.subjects == {"Water Quality", "水質"}
-    assert others.by_name == own.by_name
+    for name in ("water quality", "水質", "bay lab"):
+        assert others.by_name[name] == own.by_name[name]
 
 
 @pytest.mark.parametrize(

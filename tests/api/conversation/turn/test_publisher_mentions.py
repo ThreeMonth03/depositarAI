@@ -373,6 +373,17 @@ def test_words_of_publishing_without_a_publisher_give_no_notice():
         assert (item.field, item.text) == (field, text)
 
 
+def test_a_lift_inside_a_publisher_is_part_of_its_name():
+    title = "不分地區研究所"
+    for query in (title, f"{title}發布的雨量"):
+        (item,) = read_mentions(query, publisher_labels=[title])
+        assert item.field == "publisher" and item.values == (title,)
+    query = f"{title}，地區不限"
+    publisher, place = read_mentions(query, publisher_labels=[title])
+    assert publisher.values == (title,)
+    assert (place.field, place.text, place.cue) == ("place", "地區不限", "any")
+
+
 def test_a_name_with_two_owners_joins_no_list():
     names = {"moon lab": ("Moon Lab",), "wind lab": ()}
     (item,) = read_mentions("Wind Lab or Moon Lab", publisher_names=names)

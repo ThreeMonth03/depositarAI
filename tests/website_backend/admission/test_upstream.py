@@ -2,7 +2,6 @@
 
 import time
 from collections.abc import Callable
-from unittest.mock import patch
 
 import httpx
 
@@ -10,6 +9,7 @@ from depositarai.api.shared.admission import ScoreCacheSessionKey
 from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.upstream import Upstream, UpstreamError
 from tests.support.web_support import SETTINGS
+from tests.website_backend.upstream.fixtures import mock_upstream
 
 from .fixtures import AdmissionFixture
 
@@ -22,19 +22,7 @@ class WebAdmissionTests(AdmissionFixture):
         network: str | None = None,
         session: ScoreCacheSessionKey | None = None,
     ):
-        factory = httpx.AsyncClient
-        with (
-            patch(
-                "depositarai.website_backend.upstream.read_secret",
-                return_value="1" * 64,
-            ),
-            patch(
-                "depositarai.website_backend.upstream.httpx.AsyncClient",
-                side_effect=lambda **kwargs: factory(
-                    transport=httpx.MockTransport(handler), **kwargs
-                ),
-            ),
-        ):
+        with mock_upstream(handler):
             return await Upstream(SETTINGS).turn(
                 {"query": "氣候"}, client, network, session
             )

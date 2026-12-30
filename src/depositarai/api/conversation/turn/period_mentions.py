@@ -7,6 +7,7 @@ from itertools import pairwise
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar import checked_calendar
+from depositarai.api.conversation.dates.calendar_eras import _ERA
 from depositarai.api.conversation.dates.calendar_masking import (
     catalog_date_clause,
     same_clause,
@@ -55,6 +56,7 @@ from .mention_parts import (
 )
 from .operands import Operand, bare_recent_spans
 from .time_cues import (
+    _COMPOUND_PERIOD_SUFFIX,
     Guard,
     near_time_bound,
     range_operands,
@@ -115,6 +117,18 @@ _OF_YEAR = (
 _QUARTERS = re.compile(
     rf"(?<![a-z0-9])Q(?P<first>[1-4])(?P<link>{_RANGE_LINK.pattern})"
     rf"Q(?P<last>[1-4]){_OF_YEAR}",
+    re.I,
+)
+# 去年底, 今年年初 and 2019年底 give the whole year, and 上月底 the month. The
+# word behind them must be one of these, because 底泥 and 初級 are subjects.
+_EDGE = re.compile(
+    rf"(?P<period>{_NAMED_RE.pattern}|{_N}\s*[年月])\s*年?[初底末]"
+    r"(?=[的到至及和與与或前後后以之起開开\Wa-z]|$)",
+    re.I,
+)
+# What stands before the last period of a range: 去年底到, 2018至民國.
+_RANGE_START = re.compile(
+    rf"(?:{_N}|[年月起初底末]){_RANGE_LINK.pattern}(?:{_ERA}|[\w\s]*年)?\s*$",
     re.I,
 )
 # Each wording has a plain form that the shared readers know.
@@ -363,6 +377,28 @@ def names_year(text: str):
     return bool(relative_spans(text) or stated_years(text))
 
 
+def _edges(query: str):
+    """Yield 去年底 or 上月初 with its whole period, outside a title.
+
+    去年底到今年底前 stays, because 今年前 would be every year until this one.
+    """
+    unquoted = cues._without_quoted_text(query)
+    for edge in _EDGE.finditer(query):
+        start, end = edge.span()
+        bare = re.match("[前後后]", query[end:])
+        if unquoted[start:end] != edge[0]:
+            continue
+        if bare and (
+            _RANGE_START.search(query[:start])
+            or _COMPOUND_PERIOD_SUFFIX.match(query, end)
+        ):
+            continue
+        yield (start, end), edge["period"]
+        # Keep the bound distinct from a duration such as 110年前.
+        if bare and _ROC_YEAR.match(edge["period"]):
+            yield (end, end + 1), "以" + bare[0]
+
+
 def _with_civil_dates(
     query: str, context: dict[str, str] | None, year: str | None
 ):
@@ -371,8 +407,8 @@ def _with_civil_dates(
     One reader then serves every wording. Also return the original offset
     of every character.
     """
-    text, origin = query, range(len(query))
-    text, origin = _rewritten(text, origin, sorted(plain_forms(query)))
+    text, origin = _rewritten(query, range(len(query)), _edges(query))
+    text, origin = _rewritten(text, origin, sorted(plain_forms(text)))
     text, origin = _rewritten(text, origin, era_forms(text, _YEARS))
     text, origin = _rewritten(text, origin, _civil_forms(text, context, year))
     return text, origin

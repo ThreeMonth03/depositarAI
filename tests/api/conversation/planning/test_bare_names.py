@@ -198,7 +198,7 @@ class TitleAsSubjectTests(PlanningCase):
     ):
         rows = {
             title: {"publisher": (title,), "title": "", "keywords": keywords}
-            for title in ("Water Quality", "Bay Lab")
+            for title in ("Water Quality", "Bay Lab", "Reef Lab", "Dune Lab")
         }
         documents = [
             {"dataset_id": key, "organization_id": key} for key in rows

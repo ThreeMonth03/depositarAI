@@ -13,6 +13,8 @@ from collections.abc import (
 from pathlib import Path
 from typing import Any
 
+from depositarai.catalog.bundle import CatalogBundle
+
 UUID_1 = "00000000-0000-4000-8000-000000000001"
 UUID_2 = "00000000-0000-4000-8000-000000000002"
 
@@ -116,6 +118,13 @@ class BundleFixture(unittest.TestCase):
                 stream.write(b"\n")
         path.chmod(0o600)
         return path
+
+    @staticmethod
+    def load_built(report: Mapping[str, Any]):
+        return CatalogBundle.load(
+            report["bundle_path"],
+            expected_manifest_sha256=report["manifest_sha256"],
+        )
 
     @staticmethod
     def read_jsonl(path: str | Path):

@@ -34,10 +34,7 @@ class CatalogBundleTests(BundleFixture):
         second.pop("x_min")
         source = self.write_jsonl([first, second])
         info = builder.build_bundle(source, self.output)
-        bundle = CatalogBundle.load(
-            info["bundle_path"],
-            expected_manifest_sha256=info["manifest_sha256"],
-        )
+        bundle = self.load_built(info)
         original = bundle.condition_metadata[UUID_1]["extent"]
         inferred = bundle.condition_metadata[UUID_2]["extent"]
         self.assertEqual(
@@ -78,10 +75,7 @@ class CatalogBundleTests(BundleFixture):
         package.update(x_min=121.28, x_max=121.31, y_min=24.55, y_max=24.59)
         package["spatial"] = {"type": "Point", "coordinates": [999, 0]}
         info = builder.build_bundle(self.write_jsonl([package]), self.output)
-        bundle = CatalogBundle.load(
-            info["bundle_path"],
-            expected_manifest_sha256=info["manifest_sha256"],
-        )
+        bundle = self.load_built(info)
         metadata = bundle.condition_metadata[UUID_1]
         self.assertEqual(("invalid_geometry",), metadata["spatial_issues"])
         extent = metadata["extent"]

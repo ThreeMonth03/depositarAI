@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
 import unittest
 from pathlib import Path
 
-ROOT = next(
-    parent
-    for parent in Path(__file__).resolve().parents
-    if (parent / "src/depositarai").is_dir() and (parent / "deploy").is_dir()
-)
+from tests.deployment.fixtures.isolated import ROOT, run_isolated
+
 FIXTURES = Path(__file__).with_name("fixtures")
 PACKAGE_PATHS = (
     "src/depositarai",
@@ -38,42 +33,18 @@ class PythonPackageLayoutTests(unittest.TestCase):
         self,
     ) -> None:
         script = FIXTURES / "conversation_version_import.py"
-        completed = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", str(script), str(ROOT)],
-            cwd=ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
+        completed = run_isolated(str(script), str(ROOT))
         self.assertEqual(0, completed.returncode, completed.stderr)
 
     def test_package_imports_keep_implementations_and_heavy_deps_unloaded(
         self,
     ) -> None:
-        # -I ignores caller PYTHONPATH/site settings; -S needs no installed app
-        # dependencies; -B avoids creating source artifacts in the checkout.
         packages = tuple(
             path.removeprefix("src/").replace("/", ".")
             for path in PACKAGE_PATHS
         )
         script = FIXTURES / "lightweight_package_imports.py"
-        completed = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-S",
-                "-B",
-                str(script),
-                str(ROOT),
-                *packages,
-            ],
-            cwd=ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
+        completed = run_isolated(str(script), str(ROOT), *packages)
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual("package imports are lightweight\n", completed.stdout)
         self.assertEqual("", completed.stderr)

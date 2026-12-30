@@ -19,6 +19,8 @@ from .search_terms import column_words, search_terms
 _PAIRED = re.compile(r"(.+?)\s*\(([^()]+)\)")
 _BILINGUAL = re.compile(rf"({HAN.pattern}+)\s+([A-Za-z][A-Za-z .&'-]*)")
 _YEAR = re.compile(r"(?:民國\s*)?\d{1,4}\s*(?:年度?)?")
+# A title is a subject, too, if this many other publishers write about it.
+_MIN_WRITERS = 3
 _LANGUAGES = language_names()
 _FORMAT_NAMES = format_names({*EXTENSION_FORMATS.values(), *_ALIASES.values()})
 _LICENCES = {
@@ -33,7 +35,7 @@ class PublisherNames:
     by_name: Mapping[str, tuple[str, ...]]
     with_second_spelling: int
     collisions: int
-    # The full titles that are also a subject of other publishers.
+    # The full titles that are also a subject of several other publishers.
     subjects: frozenset[str] = frozenset()
 
 
@@ -74,11 +76,11 @@ def _spellings(title: str):
 
 
 def _topics(records: Iterable[Mapping[str, Any]], titles: Mapping[str, str]):
-    """Find the subjects, and each title that is one of another publisher."""
+    """Find the subjects, and each title that several others write about."""
     # A standalone word used as a subject is unsafe even after a verb.
     # Use the catalog's own keywords and title tokens, plus function words.
     words: set[str] = set(ENGLISH_WORDS)
-    shared: set[str] = set()
+    writers: dict[str, set[tuple[str, ...]]] = defaultdict(set)
     for forms in (*_FORMAT_NAMES.values(), *_LANGUAGES.values()):
         words.update(publisher_key(form) for form in forms)
     for record in records:
@@ -88,13 +90,20 @@ def _topics(records: Iterable[Mapping[str, Any]], titles: Mapping[str, str]):
             subjects.add(topic)
             subjects.update(search_terms(topic))
             subjects.update(column_words(topic))
-        named = {titles[word] for word in titles.keys() & subjects}
-        shared.update(named.difference(record.get("publisher", ())))
+        writer = tuple(record.get("publisher", ()))
+        for word in titles.keys() & subjects:
+            if titles[word] not in writer:
+                writers[titles[word]].add(writer)
         words.update(subjects)
         words.update(
             publisher_key(w) for w in record.get("resource_formats", ())
         )
         words.update(publisher_key(w) for w in record.get("licence", ()))
+    shared = {
+        title
+        for title, others in writers.items()
+        if len(others) >= _MIN_WRITERS
+    }
     return words, frozenset(shared)
 
 
