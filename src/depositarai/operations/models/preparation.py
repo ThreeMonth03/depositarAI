@@ -69,12 +69,13 @@ class BlobTransportError(OSError):
     """A retryable failure opening or reading a registry response."""
 
 
-def directory(path: str | Path):
+def directory(path: str | Path, option: str = "the folder"):
     path = Path(path)
-    if not path.is_absolute() or path.resolve() != path:
-        raise ValueError("use an absolute path without symlink components")
-    if not path.is_dir():
-        raise ValueError("directory does not exist")
+    if not path.is_absolute() or path.resolve() != path or not path.is_dir():
+        raise ValueError(
+            f"{option} must be the absolute path of a folder, without links, "
+            f"not {str(path)!r}"
+        )
     return path
 
 
@@ -549,7 +550,7 @@ def _verify_inventory(
 
 
 def verify(destination: str | Path):
-    destination = directory(destination)
+    destination = directory(destination, "--destination")
     with model_source.open_private_root(destination) as root:
         receipt_info = os.stat(RECEIPT, dir_fd=root.fd, follow_symlinks=False)
         raw_receipt = private_io.read_file(
@@ -581,17 +582,18 @@ def verify(destination: str | Path):
 
 
 def prepare(source: str | Path, destination: str | Path):
-    source = directory(source)
+    source = directory(source, "--source")
     destination = Path(destination)
-    parent = directory(destination.parent)
+    above = "the folder above --destination"
+    parent = directory(destination.parent, above)
     if not is_private_directory(parent.stat()):
-        raise ValueError("destination parent must be operator-owned mode 0700")
+        raise ValueError(f"{above} must belong to you with the mode 0700")
     if (
         destination in (ROOT, Path.home(), Path("/"))
         or destination.exists()
         or destination.is_symlink()
     ):
-        raise ValueError("use a new dedicated model directory")
+        raise ValueError("--destination must not exist yet")
     files = plan(source)
     with model_source.create_private_root(parent, destination.name) as root:
         # Pre-create/validate every parent before copying multi-GB artifacts.
