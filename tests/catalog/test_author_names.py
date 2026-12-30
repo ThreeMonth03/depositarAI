@@ -96,6 +96,9 @@ NAMES = (
     "Example Co., Ltd.",
     "Line Example",
     "مريم",
+    # A joiner belongs to the spelling in these scripts.
+    "محمد\u200cرضا",
+    "क्\u200dषितिज; क्\u200cषितिज",
     "3M",
     "範例大學(水利系、土木系)",
     "Expedition 2019-2021",
@@ -117,6 +120,13 @@ def test_the_text_before_the_first_contact_is_left(value, expected):
     name = author_name(value)
     assert name == expected
     assert author_name(name) == name
+
+
+def test_hidden_characters_are_removed_from_a_name():
+    for hidden in ("\u202e", "&#8238;", "&amp;#x202e;", "\x1b", "\u200c"):
+        assert author_name(f"Ann{hidden} Le{hidden}e") == ANN
+        assert author_name(f"Ann Lee te{hidden}l 1234") == ANN
+        assert author_name(f"Ann{hidden}\nBob{hidden}") == "Ann; Bob"
 
 
 def test_a_long_credit_ends_after_a_whole_author():
