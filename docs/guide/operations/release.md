@@ -489,7 +489,8 @@ requests and settings fixed. Record the same cases after each fresh start.
 Use [`model_swap`](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#compare-a-new-model-image)
 to compare the recordings. It counts reworded replies in `wording_changed`, and first replies of the
 planner that nobody could read in `unreadable_before` and `unreadable_after`.
-If it returns 2, correct the recordings and compare again.
+If it returns 2, correct the recordings and compare again. After 0 too, check the refusals and the
+citations as the table says, because the command doesn't judge them.
 
 **If the command returns 1, [go back](#go-back) unless the release notes name the change.**
 Then continue only if every case is `same` or `new_differs`. Go back for `failed` or `old_differs`.
@@ -549,8 +550,8 @@ wait for one of its requests.
         "$COMPARISON_RESULT"
     ```
 
-Going back needs no comparison, unless you have accepted the new image already. Then give Finish the
-same `result.json` once more.
+Going back needs no comparison. Leave out [Finish](#finish) there, but keep `result.json`. If you
+have accepted the new image already, the next Finish with the old one asks for this file.
 
 If [`install`](install.md) made your site, it leaves the refresh off then. Don't compare anything,
 but [make the catalog anew](update-the-site.md#make-the-catalog-anew).

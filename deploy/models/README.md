@@ -1,7 +1,8 @@
 # Get the model files
 
-**For a site of your own, you need only [the reranker](#reranker) from this page,** and only if you
-have [a card for it](../../docs/guide/operations/models.md#use-your-own-card-for-the-reranker). The command
+**For a site of your own, you need only [the reranker](#reranker) from this page,** and only if it
+runs on [your own card](../../docs/guide/operations/models.md#use-your-own-card-for-the-reranker) or
+[the CPU](../../docs/guide/operations/models.md#the-reranker-on-the-cpu). The command
 [`install`](../../docs/guide/operations/install.md) gets the embedding model by itself. With
 [two cards](../../docs/guide/operations/models.md#use-two-cards-in-one-machine), it also gets the
 answer model. We haven't published the file for the subject check. If AI should look for missing

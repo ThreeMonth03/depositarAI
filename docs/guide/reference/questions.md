@@ -303,7 +303,7 @@ from the entry of the dataset, and [file_quotes.py] also looks into the
    answer too, they stand below it.
 
 So the model writes no word of the answer. If neither the entry nor a passage has the answer,
-the page says that it found none. If the model fails or is too slow, the page shows the answer
+the page says that it found none. If step 3 fails or takes too long, the page shows the answer
 from the entry alone.
 
 A sentence can state a number, so 「有幾個測站？」 (how many stations are there?) can get a quote.
@@ -311,7 +311,8 @@ A question for rows, an average or a comparison leads to the file itself.
 
 A number in the message decides which dataset is meant, whatever the model says: 「第二筆」,
 "dataset 2", "#2" or "in number 2". The model decides about "station number 2", because that
-can be something else. If the question names no dataset, all datasets on the page count.
+can be something else. If the question names no dataset, the one that you asked about last counts,
+or else all on the page.
 If the page asks which dataset is meant, a reply with only its number or title chooses the dataset.
 The answer is then about the open question, in the language of that question. If the files leave
 more than one answer, the page asks for the file next. A new question that ends with a question
@@ -372,11 +373,11 @@ A saved reply can be shown again without another model call. A reply of distress
 no saved search or summary. A repeated search or a change in the condition bar uses the
 saved search, and a summary uses its cards. None takes a new message.
 
-**Search anyway** uses the exact question of the refusal, including a first reply of
-distress. The page offers it as long as a conversation has no search yet, and after
-distress only for the first message. The visitor explicitly asks to search it. The scope model can still refuse it
-as unsafe. A site with only the answer model skips a second judgment. The first decision
-about keeping the words still applies.
+The button **Search for “…” anyway** uses the exact question of the refusal. After a first reply of
+distress, it says **I was looking for datasets**. The page offers it as long as a conversation has
+no search yet, and after distress only for the first message. The visitor explicitly asks to search
+it. The scope model can still refuse it as unsafe. A site with only the answer model skips a second
+judgment. The first decision about keeping the words still applies.
 
 ## Without a usable answer
 
@@ -395,7 +396,7 @@ The site can ask the answer model once more:
   either, the page asks. After 「你好」 (hello), it asks at once.
 - **It refuses your message, although it has read it as a question about data in the check.** If it
   refuses again, that counts. The first refusal stands after any other answer in the check, or none,
-  as after *Search anyway*. It also stands if the subject check found the message unsafe.
+  as after **Search for “…” anyway**. It also stands if the subject check found the message unsafe.
 
 Only a message that passed the judge reaches the planner. If the subject check had refused it
 and the planner fails, nothing is searched. After `data` from the answer model, the page asks to

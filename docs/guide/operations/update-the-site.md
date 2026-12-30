@@ -73,10 +73,10 @@ python3 scripts/depositarai.py install ~/my-site/site.yaml
 and the language models take the longest to load. If `install` stops, start it again, or the next
 night has no refresh. The commands also bring [the right Helm](../operations.md#the-version-of-helm).
 
-**A version with another image of the embedding needs a new catalog.** `install --check` warns you.
-Then `install` ends with `the timers of the refresh don't start`, and it doesn't help to start it
-again. The site runs, but the nightly refresh and the hourly check for withdrawn datasets stay off
-until you [make the catalog anew](#make-the-catalog-anew).
+**A version with another image of the embedding needs a new catalog.** If the refresh is on,
+`install --check` warns you. Then `install` ends with `the timers of the refresh don't start`, and
+it doesn't help to start it again. The site runs, but the nightly refresh and the hourly check for
+withdrawn datasets stay off until you [make the catalog anew](#make-the-catalog-anew).
 
 If visitors use your site, then [write down the settings](visitor-data.md#what-was-in-force). If a
 [machine in front](machine-in-front.md) leads to it, `install` doesn't change that machine. [Make its
