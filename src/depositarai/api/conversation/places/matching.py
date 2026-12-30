@@ -42,7 +42,7 @@ _SEPARATE_AXES = re.compile(
 )
 _COORDINATES = re.compile(
     r"(?:(?:座[標标]|[經经][緯纬]度|coordinates?)\s*+|(?<!\s)\s++|)"
-    rf"(?:[([]\s*+)?{_PAIR}\s*+[,、]\s*+{_PAIR}(?![\d.])",
+    rf"(?:[([]\s*+)?{_PAIR}\s*+[,、]\s*+{_PAIR}(?!\.?\d)",
     re.I,
 )
 _RADIUS = re.compile(
@@ -163,12 +163,24 @@ def _coordinates(text: str):
             _COORD_LEAD.search(text)
             or _RADIUS.search(text)
             or re.search(_NEAR, text)
+            or _near_point(pair)
         ):
             return None
         lon, lat = _lon_lat(pair)
     else:
         return None
     return spatial.coordinate_area(lon, lat, _radius(text))
+
+
+def _near_point(pair: re.Match[str]):
+    """Whether "near" leads to one point. "24, 121" can be a list."""
+    text = pair.string
+    return (
+        _NEAR_PREFIX.search(text[: pair.start()] + " ")
+        and "." in pair[1]
+        and "." in pair[2]
+        and not _COORDINATES.search(text, pair.end())
+    )
 
 
 def _qualified_region(lead: str, tail: str):

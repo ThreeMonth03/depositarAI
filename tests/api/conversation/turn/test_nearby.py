@@ -147,6 +147,43 @@ def test_a_city_or_district_is_no_search_word(query, subject, area, copied):
 
 
 @both_replies
+@pytest.mark.parametrize("role", ["include", "near"])
+@pytest.mark.parametrize(
+    "place",
+    ["near 25.05, 121.5", "around (121.5, 25.05)", "near 25.05, 121.5."],
+)
+def test_near_a_coordinate_uses_its_district(place, role, copied):
+    result = commit_reply(
+        query := f"stations {place}",
+        SearchState(),
+        kind="new_search",
+        topic=query if copied else "stations",
+        roles={"1": role},
+    )
+    assert result.state.place == "near:65000020"
+    assert result.state.topic.rstrip(" .") == "stations"
+    assert result.notices == ()
+
+
+@pytest.mark.parametrize(
+    ("places", "names"),
+    [
+        ("25.05, 121.5 or 22.6, 120.3", ["25.05, 121.5", "22.6, 120.3"]),
+        (
+            "25.05, 121.5 but not near 22.6, 120.3",
+            ["25.05, 121.5", "22.6, 120.3"],
+        ),
+        ("24, 121", ["near 24"]),
+        ("24.1, 121", ["near 24"]),
+    ],
+)
+def test_two_points_or_whole_numbers_are_no_area(places, names):
+    result = first_search(f"rain near {places}", "rain", copied=False)
+    assert result.state.place is None
+    assert all(name in result.notices[0] for name in names)
+
+
+@both_replies
 @pytest.mark.parametrize(
     ("query", "subject", "park", "area"),
     [

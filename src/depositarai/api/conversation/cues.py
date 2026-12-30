@@ -340,7 +340,7 @@ _SPATIAL_WORDING = re.compile(
     rf"|\b(?:lat(?:itude)?|lon(?:gitude)?|lng)\b\s*[:=]?\s*{_COORDINATE}"
     rf"(?![0-9.])|(?:[南北][緯纬]|[東东西][經经])\s*{_COORDINATE}\s*度?"
     rf"|(?<![0-9.]){_DECIMAL_COORDINATE}\s*[,、]\s*{_DECIMAL_COORDINATE}"
-    r"(?![0-9.]))",
+    r"(?!\.?[0-9]))",
     re.IGNORECASE,
 )
 _DISTANCE_FILLER = re.compile(

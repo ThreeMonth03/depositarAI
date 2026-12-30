@@ -310,7 +310,7 @@ def _area_key(mention: Mention, role: str):
         role = "near" if anchor.feature == anchor.name else "include"
     if kind == "county" and role == "near":
         kind = "near"
-    elif role == "near" and kind != "radius":
+    elif role == "near" and kind not in {"near", "radius"}:
         raise ValueError("only a town or county has neighbours")
     elif kind == "county" and mention.cue not in {
         "only",
