@@ -11,6 +11,23 @@ from tests.api.conversation.fixtures.catalog_counts import (
 
 
 class CatalogQuestions(CatalogCase):
+    def test_a_count_and_a_list_by_year_offer_the_filters_of_their_cards(self):
+        for row in self.rows:
+            row["publisher"] = ["Bay Lab"]
+        for query, plan in (
+            ("How many datasets?", {"kind": "count", "roles": {}}),
+            ("2020", {"kind": "new_search", "roles": {"1": "include"}}),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {**plan, "topic": None}
+                search = self.run_turn(query=query, top_k=2).search
+                self.assertEqual("catalog-selection", search.ranking)
+                facets = search.model_dump()["facets"]
+                option = {"value": "Bay Lab", "count": 2}
+                self.assertEqual([option], facets["publisher"])
+                # No dataset of this catalog has a licence.
+                self.assertNotIn("licence", facets)
+
     def test_a_count_takes_the_narrower_of_two_licences_like_a_search(self):
         self.rows[0]["licence"] = ["open", "cc-by"]
         for row in self.rows[1:]:
