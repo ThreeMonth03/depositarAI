@@ -684,16 +684,18 @@ class RedisSessions(Sessions):
     async def _restore_overview(
         self, key: str, owner: str | None, session: Session
     ):
-        raw, latest = await self._load(key, owner)
-        if (
-            latest.version
-            == latest.overview_version
-            == session.overview_version
-            and latest.overview is None
-        ):
-            await self._update(
-                key, raw, replace(latest, overview=session.overview)
-            )
+        for _ in range(2):
+            with suppress(_UncertainCommandError):
+                raw, latest = await self._load(key, owner)
+                if latest.overview is not None or not (
+                    latest.version
+                    == latest.overview_version
+                    == session.overview_version
+                ):
+                    return
+                restored = replace(latest, overview=session.overview)
+                if await self._update(key, raw, restored):
+                    return
 
     async def _return_offer(
         self,

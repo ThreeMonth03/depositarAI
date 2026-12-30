@@ -189,7 +189,8 @@ class Upstream(FakeUpstream):
             }
         )
 
-    async def overview(self, payload, **_options):
+    async def overview(self, payload, *, on_dispatch, **_options):
+        on_dispatch()
         self.overviews.append(payload)
         if self.catalog != payload["catalog_manifest_sha256"]:
             raise UpstreamError(503)

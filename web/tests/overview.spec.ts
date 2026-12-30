@@ -726,6 +726,43 @@ test("two clicks in one task start only one overview retry", async ({
   await expect(page.locator("html")).toHaveAttribute("data-overviews", "2");
 });
 
+for (const [code, sent, again] of [
+  ["unavailable", 4, 1],
+  // The model was asked for this one, and the website allows only one.
+  ["upstream_unavailable", 1, 0],
+] as const)
+  test(`a summary that ends with ${code} ${again ? "keeps" : "has no"} button`, async ({
+    page,
+  }) => {
+    let calls = 0;
+    await page.route("**/api/overview", (route) =>
+      ++calls > sent
+        ? route.fulfill({ json: summaryReply })
+        : route.fulfill({
+            status: 503,
+            headers: { "Retry-After": "1" },
+            json: { error: { code } },
+          }),
+    );
+    await pauseClock(page);
+    const requests = await observeRequests(page, "POST", "/api/overview");
+    await page.goto("/");
+    await ask(page, "颱風路徑");
+    for (let attempt = 1; attempt < sent; attempt++) {
+      await requests.finished(attempt);
+      await page.clock.runFor(2000);
+    }
+    await expect(overview(page)).toContainText("無法產生 AI 摘要。");
+    await requests.expectStarted(sent);
+    await page.clock.resume();
+    const retry = overview(page).getByRole("button", { name: "再試一次" });
+    await expect(retry).toHaveCount(again);
+    if (!again) return;
+    await retry.click();
+    await expect(overview(page).locator(".overview-cite")).toHaveCount(1);
+    expect(calls).toBe(sent + 1);
+  });
+
 test("a public overview that stays busy can be retried by hand", async ({
   page,
 }) => {

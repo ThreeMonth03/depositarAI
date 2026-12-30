@@ -169,12 +169,14 @@ async def _still_current(
     """Tell whether no newer turn, reset or expiry came during the wait.
 
     Redis gave us a detached copy of the session, so it has to be read again.
+
+    :raises UpstreamError: if nobody can tell now
     """
     try:
         return (await latest()).version == version
     except SessionError as error:
         if error.status != 410:
-            raise
+            raise UpstreamError from None
         return False
 
 
@@ -271,13 +273,12 @@ class Overviews:
                     network=network,
                 )
         except (Busy, UpstreamError) as error:
-            if isinstance(error, Busy) or error.status == 429:
-                event.outcome = "busy"
-                # The summary didn't run, so the page can ask for it again.
+            reply = _failed_reply(error, dispatched, event)
+            if reply.status_code == 429 or not dispatched:
                 _restore_overview(session, version, saved)
-                return problem(429, "busy", error.retry_after)
-            self.trace.finish_overview(session, link, request, None)
-            return upstream_problem(error)
+            else:
+                self.trace.finish_overview(session, link, request, None)
+            return reply
         except asyncio.CancelledError:
             event.outcome = "cancelled"
             if not dispatched:
@@ -290,6 +291,18 @@ class Overviews:
         return _overview_reply(
             result, page_rank_by_source, version, event, include_fields
         )
+
+
+def _failed_reply(
+    error: Busy | UpstreamError, dispatched: bool, event: OverviewEvent
+):
+    """Let the page ask again for a summary that didn't run."""
+    if isinstance(error, Busy) or error.status == 429:
+        event.outcome = "busy"
+        return problem(429, "busy", error.retry_after)
+    if not dispatched:
+        return problem(503, "unavailable", error.retry_after)
+    return upstream_problem(error)
 
 
 def _overview_reply(

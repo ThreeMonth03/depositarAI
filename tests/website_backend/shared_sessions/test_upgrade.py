@@ -15,7 +15,10 @@ from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import FairQueue
 from depositarai.website_backend.overview import Overviews, UserOverview
 from depositarai.website_backend.public_reply import browser_turn
-from depositarai.website_backend.redis_sessions import RedisSessions
+from depositarai.website_backend.redis_sessions import (
+    RedisSessions,
+    _UncertainCommandError,
+)
 from depositarai.website_backend.session_limits import SNAPSHOT_TTL_SECONDS
 from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import SavedReply, Session
@@ -164,6 +167,45 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
 
 
 class OverviewRestoreTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_failed_or_late_write_gets_one_more_try(self):
+        store = RedisSessions("example.test", "fixture")
+        self.addAsyncCleanup(store.close)
+        saved = Session(
+            0,
+            version=1,
+            overview=OverviewRequest(
+                query="找氣候資料",
+                catalog_manifest_sha256="b" * 64,
+                dataset_ids=["00000000-0000-4000-8000-000000000001"],
+            ),
+            overview_version=1,
+        )
+        empty = replace(saved, overview=None)
+        later = replace(empty, version=2)
+        lost = _UncertainCommandError(503, "session_store_unavailable")
+        for reads, writes in (
+            ([lost, empty], [1]),
+            ([empty, empty], [lost, 1]),
+            ([empty, empty], [0, 1]),
+            ([empty, empty], [0, 0]),
+            ([empty, saved], [lost]),
+            ([empty, later], [0]),
+        ):
+            loaded = [r if r is lost else (b"raw", r) for r in reads]
+            with (
+                self.subTest(reads=reads, writes=writes),
+                mock.patch.object(store, "_load", side_effect=loaded) as load,
+                mock.patch.object(
+                    store, "_update", side_effect=writes
+                ) as update,
+            ):
+                await store._restore_overview("key", None, saved)
+                self.assertEqual(2, load.await_count)
+                self.assertEqual(
+                    [mock.call("key", b"raw", saved)] * len(writes),
+                    update.await_args_list,
+                )
+
     async def test_retry_only_restores_the_original_empty_slot(self):
         store = RedisSessions("example.test", "fixture")
         self.addAsyncCleanup(store.close)

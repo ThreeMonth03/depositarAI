@@ -26,15 +26,19 @@ type OverviewTarget = {
 };
 const overviewBudgetMs = 55_000;
 
-function retryAfter(error: unknown) {
-  if (
+/** The website has not asked the model for the summary yet. */
+function isUnsent(error: unknown): error is ApiError {
+  return (
     error instanceof ApiError &&
     error.status === 503 &&
     !error.charged &&
     !isPublicEntryMaintenance(error) &&
     error.code !== "upstream_unavailable"
-  )
-    return error.retryAfterSeconds ?? 2;
+  );
+}
+
+function retryAfter(error: unknown) {
+  if (isUnsent(error)) return error.retryAfterSeconds ?? 2;
   return busyRetryAfter(error);
 }
 
@@ -84,7 +88,7 @@ function failureOf(err: unknown) {
   return {
     state: "failed" as const,
     message,
-    retry: maintenance || isBusy,
+    retry: maintenance || isBusy || isUnsent(err),
     until,
   };
 }
