@@ -131,7 +131,7 @@ def read_result(value: Mapping[str, Any]):
     parts = [p.text or p.resource.text or p.uri for p in result.content]
     text = "\n".join(filter(None, parts))
     if result.failed:
-        if not text and result.structured is not None:
+        if not text.strip() and result.structured is not None:
             text = json.dumps(result.structured, ensure_ascii=False)
         raise ToolError(text)
     if result.structured is not None:
