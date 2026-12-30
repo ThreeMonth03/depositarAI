@@ -7,7 +7,7 @@ import { useMessages } from "./locale";
 import { useSearchSession } from "./search/session";
 import { selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
-import { useSearchFocus } from "./search-focus";
+import { KeepFocus, useSearchFocus } from "./search-focus";
 import {
   followMovedChapter,
   SearchHelp,
@@ -221,7 +221,7 @@ function SearchApp() {
   }
 
   return (
-    <>
+    <KeepFocus epoch={epoch} composer={composer}>
       <div
         className={`app-shell ${hasConversation ? "has-conversation" : "home"}`}
         hidden={showHelp}
@@ -262,7 +262,7 @@ function SearchApp() {
           returnToSearch={returnToSearch}
         />
       )}
-    </>
+    </KeepFocus>
   );
 }
 

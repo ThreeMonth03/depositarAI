@@ -248,7 +248,7 @@ test("a condition that is set stands once, and its label changes it", async ({
   await page.keyboard.press("Enter");
   await expect(label).toHaveAttribute("aria-expanded", "true");
   const list = toolbar(page).getByRole("form");
-  await expect(list).toHaveAccessibleName("修改條件：發布者 " + publisher);
+  await expect(list).toHaveAccessibleName("發布者");
   const own = list.getByRole("checkbox", { name: publisher });
   await expect(own).toBeChecked();
   await page.keyboard.press("Escape");

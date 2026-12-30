@@ -152,6 +152,7 @@ export const filters = {
   modifyCondition: (label: string) => `修改條件：${label}`,
   removeCondition: (label: string) => `移除條件：${label}`,
   addCondition: (name: string) => `新增${name}條件`,
+  addExclusion: (name: string) => `排除${name}`,
   removeRelaxedCondition: (label: string) => `移除「${label}」`,
   noFacetOptions: "目前沒有符合的選項。",
   filterBudget: "選取的條件太多，請移除幾項。",

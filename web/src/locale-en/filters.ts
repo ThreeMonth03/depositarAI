@@ -171,6 +171,7 @@ export const filters: typeof chinese = {
   modifyCondition: (label) => `Edit filter: ${label}`,
   removeCondition: (label) => `Remove filter: ${label}`,
   addCondition: (name) => `Add ${name.toLowerCase()} filter`,
+  addExclusion: (name) => `Exclude ${name.toLowerCase()}`,
   removeRelaxedCondition: (label) => `Remove “${label}”`,
   noFacetOptions: "No matching options.",
   filterBudget: "You’ve selected too many filters. Remove some of them.",

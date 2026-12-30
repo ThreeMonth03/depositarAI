@@ -269,6 +269,49 @@ for (const [language, expired, typed] of [
     await expect(page.locator(".message").first()).toContainText(typed);
   });
 
+for (const [place, held] of [
+  ["the question box", true],
+  ["a filter", true],
+  ["a filter in a hidden tab", true],
+  ["New search", true],
+  ["Help", false],
+  ["nothing", false],
+] as const)
+  test(`the focus after a search has expired, from ${place}`, async ({
+    page,
+  }) => {
+    const start = new Date("2026-10-16T12:00:00Z");
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1000));
+    await mockSearch(page, "expired", [], Promise.resolve());
+    await page.goto("/?lang=en");
+    await submitWithEnter(page, "river water");
+    await searchEnded(page, 1);
+    const box = page.getByRole("search").getByRole("textbox");
+    const help = page.locator(".help-link");
+    if (place === "nothing")
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    else {
+      const focused = {
+        "the question box": box,
+        "New search": newSearch(page, "en"),
+        Help: help,
+        "a filter": page.getByRole("button", { name: "Edit filter: CSV" }),
+      }[place === "a filter in a hidden tab" ? "a filter" : place];
+      await focused.focus();
+      await expect(focused).toBeFocused();
+    }
+    const isHidden = place.endsWith("hidden tab");
+    if (isHidden) await visibility(page, true);
+    await page.clock.fastForward(1800_000);
+    if (isHidden) await visibility(page, false);
+    await expect(activeAlert(page)).toContainText("expired");
+    await expect(page.locator(".result-card")).toHaveCount(0);
+    if (held) await expect(box).toBeFocused();
+    else if (place === "Help") await expect(help).toBeFocused();
+    else await expect(page.locator("body")).toBeFocused();
+  });
+
 for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
   test(`one status read after ${scenario} respects New search`, async ({
     page,

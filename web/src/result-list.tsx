@@ -109,11 +109,7 @@ export type Source = Pick<OverviewSentence, "field" | "resource_id"> & {
 /** Only the card that a citation has just opened leads back to it. */
 function sourceForCard(id: string, source: Source | undefined) {
   if (source?.id !== id) return {};
-  return {
-    summaryHref: "#" + source.citation,
-    field: source.field,
-    resource_id: source.resource_id,
-  };
+  return { summaryHref: "#" + source.citation, source };
 }
 
 export function ResultList({

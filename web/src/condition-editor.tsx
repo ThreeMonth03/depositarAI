@@ -474,6 +474,13 @@ function valueOptions({
   };
 }
 
+const chosenBySide = (
+  filter?: Partial<Record<Side, string[]>> | null,
+): Record<Side, string[]> => ({
+  include: filter?.include ?? [],
+  exclude: filter?.exclude ?? [],
+});
+
 /** The values to include or to exclude. One panel changes both. */
 function ValueEditor({ state, tools, group, facets, props }: PickerProps) {
   const { disabled } = props;
@@ -487,7 +494,9 @@ function ValueEditor({ state, tools, group, facets, props }: PickerProps) {
   const exclude = side === "exclude";
   const [mode, setMode] = useState(filter?.mode ?? "any");
   const [lookup, setLookup] = useState("");
-  const [values, setValues] = useState<string[]>(filter?.[side] ?? []);
+  // What is chosen on one side stays while the panel shows the other one.
+  const [drafts, setDrafts] = useState(() => chosenBySide(filter));
+  const values = drafts[side];
   const { term, matching, options, retained, maximum, overBudget, available } =
     valueOptions({ state, tools, facets, field, side, values, lookup });
   function condition(): ConditionValue {
@@ -526,11 +535,12 @@ function ValueEditor({ state, tools, group, facets, props }: PickerProps) {
           checked={values.includes(value)}
           disabled={!values.includes(value) && values.length >= maximum}
           onChange={(event) =>
-            setValues(
-              event.target.checked
+            setDrafts({
+              ...drafts,
+              [side]: event.target.checked
                 ? [...values, value]
                 : values.filter((item) => item !== value),
-            )
+            })
           }
         />
         <span>{label}</span>
@@ -549,11 +559,8 @@ function ValueEditor({ state, tools, group, facets, props }: PickerProps) {
           <select
             value={side}
             disabled={disabled}
-            onChange={(event) => {
-              const next =
-                event.target.value === "exclude" ? "exclude" : "include";
-              setSide(next);
-              setValues(filter?.[next] ?? []);
+            onChange={({ target }) => {
+              setSide(target.value === "exclude" ? "exclude" : "include");
             }}
           >
             <option value="include">{m.includeFilter}</option>

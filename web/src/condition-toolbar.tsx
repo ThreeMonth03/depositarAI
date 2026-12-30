@@ -388,7 +388,7 @@ export function ConditionToolbar(props: ToolbarProps) {
         props={{
           id,
           form,
-          label: panelLabel(panel.group, chips)(m),
+          label: nameOf(panel.group, m),
           disabled,
           apply,
           close,
@@ -488,17 +488,6 @@ function isEscapeIn(element: HTMLElement | null, event: KeyboardEvent) {
 
 type Label = (messages: Messages) => string;
 
-const addingTo =
-  (group: EditorGroup): Label =>
-  (messages) =>
-    messages.addCondition(nameOf(group, messages));
-
-function panelLabel(group: EditorGroup, chips: ConditionChip[]): Label {
-  const chip = chips.find((item) => item.id && item.group === group);
-  if (!chip) return addingTo(group);
-  return (messages) => messages.modifyCondition(chip.label());
-}
-
 /** What the search shows as the words of the visitor. */
 function editLabel(
   edit: ConditionEdit,
@@ -506,7 +495,14 @@ function editLabel(
   chips: ConditionChip[],
 ): Label {
   const chip = "id" in edit && chips.find((item) => item.id === edit.id);
-  if (!chip) return addingTo(group);
+  if (!chip) {
+    // The panel can add to the other side than the one that it opened with.
+    const side = "value" in edit ? edit.value.group : group;
+    return (messages) =>
+      side.endsWith("_exclude")
+        ? messages.addExclusion(nameOf(group, messages))
+        : messages.addCondition(nameOf(group, messages));
+  }
   return (messages) =>
     edit.op === "remove"
       ? messages.removeCondition(chip.label())

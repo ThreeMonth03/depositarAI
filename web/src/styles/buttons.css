@@ -1,6 +1,6 @@
 /*
  * What does something is a button with a shape:
- * - .primary-action, solid: the main action of a view, one at a time
+ * - .primary-action, solid: the main action of the header, a panel or a notice
  * - .pill, outlined: every other one
  * - .condition-control, tinted, with a cross: a filter in force
  *
@@ -8,15 +8,17 @@
  * with buttons, a link is a .pill as well.
  */
 .primary-action {
+  max-width: 100%;
   min-height: var(--target);
-  padding-inline: var(--space-4);
+  padding: var(--space-1) var(--space-4);
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: calc(var(--target) / 2);
   color: var(--on-action);
   background: var(--action);
   font-size: var(--text-base);
   font-weight: 650;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .primary-action:is(:hover, :active):not(:disabled, [aria-disabled="true"]) {

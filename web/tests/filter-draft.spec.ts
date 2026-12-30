@@ -263,6 +263,132 @@ test("a resize preserves the edit and Escape focuses the visible trigger", async
   await expect(bar.getByRole("button", { name: /^Filters/ })).toBeFocused();
 });
 
+const formats = ["CSV", "PDF", "JSON", "ZIP"];
+
+test("each side of a filter keeps its choice while the panel is open", async ({
+  page,
+}) => {
+  const edits: unknown[] = [];
+  const applied_conditions = {
+    ...conditions,
+    formats: { mode: "any" as const, include: ["CSV"], exclude: ["ZIP"] },
+  };
+  await fixture(page, (route) => {
+    edits.push(route.request().postDataJSON().edit);
+    return reply(route, results({ applied_conditions }), { formats });
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  const bar = page.getByRole("group", { name: "Edit search filters" });
+  await bar.getByRole("button", { name: "Edit filter: CSV" }).click();
+  const editor = bar.getByRole("form", { name: "Format", exact: true });
+  const side = editor.getByRole("combobox", { name: "Format filter" });
+  const chosen = () =>
+    editor
+      .getByRole("checkbox")
+      .evaluateAll((boxes) =>
+        (boxes as HTMLInputElement[]).map(
+          ({ checked, labels }) =>
+            labels![0].textContent + (checked ? " chosen" : ""),
+        ),
+      );
+  const expectChosen = (values: string[]) =>
+    expect.poll(chosen).toEqual(values);
+  await expectChosen(["CSV chosen", "PDF", "JSON"]);
+  await editor.getByRole("checkbox", { name: "PDF" }).check();
+  await side.selectOption("exclude");
+  await expectChosen(["PDF", "JSON", "ZIP chosen"]);
+  await editor.getByRole("checkbox", { name: "JSON" }).check();
+  await side.selectOption("include");
+  await expectChosen(["CSV chosen", "PDF chosen", "JSON"]);
+  await side.selectOption("exclude");
+  await expectChosen(["PDF", "JSON chosen", "ZIP chosen"]);
+  await editor.getByRole("button", { name: "Apply and search" }).click();
+  await searchEnded(page, 2);
+  expect(edits[1]).toMatchObject({
+    op: "update",
+    value: { group: "formats_exclude", values: ["ZIP", "JSON"] },
+  });
+});
+
+for (const { lang, chip, field, exclude, apply, sent } of [
+  {
+    lang: "en",
+    chip: "Edit filter: CSV",
+    field: "Format",
+    exclude: "Exclude",
+    apply: "Apply and search",
+    sent: "Exclude format",
+  },
+  {
+    lang: "zh-TW",
+    chip: "修改條件：CSV",
+    field: "格式",
+    exclude: "排除",
+    apply: "套用並搜尋",
+    sent: "排除格式",
+  },
+]) {
+  test(`a filter panel has the name of its field, and sends the chosen side in ${lang}`, async ({
+    page,
+  }) => {
+    const edits: unknown[] = [];
+    await fixture(page, (route) => {
+      edits.push(route.request().postDataJSON().edit);
+      return reply(route);
+    });
+    await page.goto(`/?lang=${lang}`);
+    await submitWithEnter(page, "River water quality");
+    await searchEnded(page, 1);
+    const bar = page.locator(".condition-tools");
+    await bar.getByRole("button", { name: chip }).click();
+    const editor = bar.getByRole("form", { name: field, exact: true });
+    await editor.getByRole("combobox").first().selectOption({ label: exclude });
+    await expect(editor).toBeVisible();
+    await editor.getByRole("checkbox", { name: "PDF" }).check();
+    await editor.getByRole("button", { name: apply }).click();
+    await searchEnded(page, 2);
+    expect(edits[1]).toMatchObject({
+      op: "add",
+      value: { group: "formats_exclude", values: ["PDF"] },
+    });
+    await expect(page.locator(".message.user .message-text").last()).toHaveText(
+      sent,
+    );
+  });
+
+  test(`no button is wider than its row with large text in ${lang}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 780 });
+    await fixture(page, (route) => reply(route));
+    await page.goto(`/?lang=${lang}`);
+    await page.addStyleTag({ content: "html { font-size: 200% }" });
+    await submitWithEnter(page, "River water quality");
+    await searchEnded(page, 1);
+    await page
+      .locator(".condition-tools")
+      .getByRole("button", { name: chip })
+      .click();
+    const wide = await page
+      .locator(".primary-action, .condition-editor .pill")
+      .evaluateAll((buttons) =>
+        buttons
+          .filter((button) => {
+            const row = button.parentElement!.getBoundingClientRect();
+            const { left, right } = button.getBoundingClientRect();
+            return (
+              left < row.left - 1 ||
+              right > row.right + 1 ||
+              button.scrollWidth > button.clientWidth
+            );
+          })
+          .map(({ textContent }) => textContent),
+      );
+    expect(wide).toEqual([]);
+  });
+}
+
 test("on a phone, the question box waits below an open filter", async ({
   page,
 }) => {

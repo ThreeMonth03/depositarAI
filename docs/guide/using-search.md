@@ -22,9 +22,10 @@ The site keeps your questions, and some sites also send them to an AI service of
 ## Narrow the results
 
 Write a follow-up below the results, or use the buttons above them, such as **Period**, **Place**
-and **Format**. **More** shows the rest of the buttons. A filter that is set has a label instead of
-a button: select the label to change the filter, or **×** to remove it. The other conditions of
-your search stay as they are.
+and **Format**. **More** shows the rest of the buttons. On a phone, **Filters** shows all of them.
+A filter that is set has a label instead of a button: select the label to change the filter, or
+**×** to remove it. If the label can't be selected, as for a file extension, you can only remove
+the filter. The other conditions of your search stay as they are.
 
 | You want | Write |
 | --- | --- |

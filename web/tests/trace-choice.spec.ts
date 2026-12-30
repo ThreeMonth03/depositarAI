@@ -718,7 +718,6 @@ for (const reason of ["expiry", "account restoration"] as const)
         );
       });
     await expect(page.locator(".message")).toHaveCount(0);
-    if (reason === "expiry") await newSearch(page).click();
     await openTrace(page);
     await expect(choice(page)).not.toBeChecked();
   });

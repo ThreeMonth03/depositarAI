@@ -12,7 +12,7 @@ test.use({ launchOptions: { args: ["--disable-gpu"] } });
 
 const query = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
 const findMap = (page: Page) =>
-  page.getByRole("form", { name: "新增地區條件", exact: true });
+  page.getByRole("form", { name: "地區", exact: true });
 const mapTrigger = (page: Page) =>
   page.getByRole("button", { name: "地區", exact: true });
 const summary = (page: Page) => page.getByRole("region", { name: "AI 摘要" });

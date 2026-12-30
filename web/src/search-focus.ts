@@ -1,9 +1,40 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import type { ReactNode } from "react";
+import {
+  Component,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
 import type { Control } from "./composer";
 import { takeLinkedQuestion } from "./search/question-link";
 import { MAX_QUERY_LENGTH, previousQuestion } from "./search/question-texts";
 import type { SearchSession } from "./search/session";
+
+type KeepFocusProps = { epoch: number; composer: Control; children: ReactNode };
+
+/**
+ * Focus the search box if the end of a search takes the focused element away.
+ * A layout effect would only see that nothing has the focus any more.
+ */
+export class KeepFocus extends Component<KeepFocusProps> {
+  getSnapshotBeforeUpdate({ epoch }: KeepFocusProps) {
+    return epoch === this.props.epoch ? null : document.activeElement;
+  }
+
+  componentDidUpdate(
+    _props: unknown,
+    _state: unknown,
+    focused: Element | null,
+  ) {
+    if (focused && !focused.isConnected) this.props.composer.current?.focus();
+  }
+
+  render() {
+    return this.props.children;
+  }
+}
 
 export function useSearchFocus(
   search: SearchSession,

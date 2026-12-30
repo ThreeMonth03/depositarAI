@@ -1002,9 +1002,7 @@ test("the toolbar combines flat format groups with one ordered time interval", a
   ).toBeVisible();
   await expect(byName(page, "修改條件：CSV 或 JSON")).toBeVisible();
   await byName(page, "修改條件：2024 年").click();
-  await expect(toolbar(page).getByRole("form")).toHaveAccessibleName(
-    "修改條件：2024 年",
-  );
+  await expect(toolbar(page).getByRole("form")).toHaveAccessibleName("時間");
   await expect(toolbar(page).getByLabel("起始年份")).toHaveValue("2024");
   await byName(page, "修改條件：CSV 或 JSON").click();
   await expect(toolbar(page).getByLabel("起始年份")).toHaveCount(0);
@@ -1574,9 +1572,7 @@ for (const [device, viewport] of Object.entries({
         ["language", "語言"],
       ]) {
         await byName(page, name).click();
-        const editor = toolbar(page).getByRole("form", {
-          name: `新增${name}條件`,
-        });
+        const editor = toolbar(page).getByRole("form", { name });
         await expect(editor).toBeVisible();
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),

@@ -161,4 +161,17 @@ test("a long excerpt shows three lines, and a cited one all of them", async ({
   await page.locator(".overview-cite").click();
   await expect(button(cards.nth(2))).toHaveAttribute("aria-expanded", "true");
   expect(await isCut(cards.nth(2))).toBe(false);
+
+  // Who closes it keeps it closed, until the next visit of the same source.
+  await button(cards.nth(2)).click();
+  const toggle = cards.nth(2).locator(".card-toggle");
+  for (const open of ["false", "true"]) {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", open);
+  }
+  await expect(button(cards.nth(2))).toHaveAttribute("aria-expanded", "false");
+  expect(await isCut(cards.nth(2))).toBe(true);
+  await page.locator(".overview-cite").click();
+  await expect(button(cards.nth(2))).toHaveAttribute("aria-expanded", "true");
+  expect(await isCut(cards.nth(2))).toBe(false);
 });

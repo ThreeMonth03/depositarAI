@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { Caret } from "./foldout-label";
+import { useCitation } from "./result-cards";
 import { keepInPlace } from "./search-position";
 
 /** Scroll to the line of the first mark. The first lines may not have it. */
@@ -27,9 +28,12 @@ export function ShortText({
   children: ReactNode;
 }) {
   const text = useRef<HTMLParagraphElement>(null);
-  const [choice, setChoice] = useState<boolean>();
+  const citation = useCitation();
+  const [choice, setChoice] = useState<{ open: boolean; citation: object }>();
   const [long, setLong] = useState(false);
-  const open = choice ?? !!source;
+  // Each visit opens the text, also one that was closed by hand before.
+  const isVisited = !!source && choice?.citation !== citation;
+  const open = isVisited || !!choice?.open;
 
   useLayoutEffect(() => {
     const element = text.current;
@@ -64,7 +68,7 @@ export function ShortText({
           aria-expanded={open}
           onClick={({ currentTarget }) => {
             keepInPlace(currentTarget, () => {
-              setChoice(!open);
+              setChoice({ open: !open, citation });
             });
           }}
         >

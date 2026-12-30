@@ -261,9 +261,7 @@ export function useSearchSession(
   function stopWaiting() {
     const pending = work.current();
     if (!pending) return;
-    const active = work.owns(pending);
     work.cancel();
-    if (!active) return;
     if (pending.kind === "resume") {
       stopRecovery();
       return;
@@ -433,7 +431,8 @@ export function useSearchSession(
 
   function expireSession() {
     const held = notice?.retry?.afterExpiry;
-    work.expire();
+    // An answer that is still on its way has lost its search.
+    work.cancel();
     clearSession();
     if (held) {
       const { message, tone, retry } = notice;

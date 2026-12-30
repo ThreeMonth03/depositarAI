@@ -16,7 +16,6 @@ type Operation = { kind: "resume"; controller: AbortController } | Turn;
 type RunningRequest = {
   operation: Operation;
   waiting: TurnWait | null;
-  expired: boolean;
 };
 
 /** A single foreground request owns the controls until it finishes or leaves. */
@@ -40,15 +39,15 @@ export function useRunningRequest() {
   }
 
   function begin(operation: Operation, waiting: TurnWait | null = null) {
-    publish({ operation, waiting, expired: false });
+    publish({ operation, waiting });
   }
 
   function owns(operation: Operation) {
-    return owner.current?.operation === operation && !owner.current.expired;
+    return owner.current?.operation === operation;
   }
 
   function finish(operation: Operation) {
-    if (owner.current?.operation === operation) publish(null);
+    if (owns(operation)) publish(null);
   }
 
   function cancel() {
@@ -71,33 +70,20 @@ export function useRunningRequest() {
     return undefined;
   }
 
-  function expire() {
-    const operation = owner.current?.operation;
-    if (operation?.kind !== "turn") {
-      cancel();
-      return;
-    }
-    // Keep the input locked until the outstanding turn settles. Its answer
-    // and any further progress reports have lost their session.
-    publish({ operation, waiting: null, expired: true });
-  }
-
   function wait(operation: Operation, waiting: TurnWait | null) {
-    if (owns(operation)) publish({ operation, waiting, expired: false });
+    if (owns(operation)) publish({ operation, waiting });
   }
 
-  const isRunning = !!runningRequest && !runningRequest.expired;
   return {
     runningRequest,
-    isRunning,
-    drafting: isRunning && runningRequest.operation.kind === "turn",
+    isRunning: !!runningRequest,
+    drafting: runningRequest?.operation.kind === "turn",
     current: () => owner.current?.operation,
     begin,
     owns,
     finish,
     cancel,
     retire,
-    expire,
     wait,
   };
 }
