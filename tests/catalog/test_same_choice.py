@@ -66,6 +66,11 @@ DATASETS: dict[str, dict[str, Any]] = {
         "license_title": "Not specified",
     },
     "a year in the title": {"title": "113年度雨量"},
+    "a blank beside the title": {"title": "110年度雨量", "start_time": "  "},
+    "an extra beside the title": {
+        "title": "110年度雨量",
+        "extras": [{"key": "start_time", "value": "2022"}],
+    },
     "two years in the title": {"title": "108–109年度雨量"},
     "a distant file": {
         "title": "108年度雨量",
@@ -261,7 +266,13 @@ def test_only_a_complete_period_can_come_from_the_title(choices: Any):
     _, _, items = program["read_catalog"]()
     assert {
         names[item["id"]] for item in items if program["from_title"](item)
-    } == {"a year in the title", "two years in the title", "a distant file"}
+    } == {
+        "a year in the title",
+        "a blank beside the title",
+        "an extra beside the title",
+        "two years in the title",
+        "a distant file",
+    }
 
 
 def test_each_file_has_its_own_formats(choices: Any):

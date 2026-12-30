@@ -59,6 +59,8 @@ class FilterFacts(NamedTuple):
     # The formats of each file, and whether it can have no other.
     # The files are in the order of the record.
     formats: Sequence[tuple[Collection[str], bool]]
+    # Whether the years are those of the title, for lack of a usable date.
+    from_title: bool = False
 
 
 def read_records(path: str | Path):
@@ -170,6 +172,9 @@ def add_dataset(
     identity = record["id"]
     name = record.get("name") or identity
     start, end = record.get("start_time"), record.get("end_time")
+    if facts and facts.from_title:
+        # The offline program takes years without a date for a title's.
+        start = end = None
     organization = record.get("organization")
     if isinstance(organization, dict):
         organization = organization.get("title")

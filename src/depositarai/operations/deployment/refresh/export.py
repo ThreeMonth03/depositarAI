@@ -127,6 +127,7 @@ def filter_facts(metadata: Mapping[str, Any]):
         (start, end),
         fields["file_years_outside_coverage"],
         [resource_formats(entry) for entry in metadata["resource_evidence"]],
+        from_title=fields["time_source"] == "title",
     )
 
 
