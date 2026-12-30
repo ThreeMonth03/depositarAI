@@ -6,6 +6,7 @@ A page that lost the connection, or was loaded again, asks for both.
 import json
 import re
 from collections.abc import Mapping
+from typing import NamedTuple
 
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -75,26 +76,30 @@ def session_token(request: Request):
     return auth[7:]
 
 
+class TurnAttempt(NamedTuple):
+    version: int
+    identifier: str
+    protected: bool  # The server never runs it a second time.
+
+
 def read_attempt(header: str):
     match = TURN_ATTEMPT.fullmatch(header)
     if match is None:
         raise SessionError(422, "invalid_request")
-    return int(match[2]), match[3], bool(match[1])
+    return TurnAttempt(int(match[2]), match[3], bool(match[1]))
 
 
 def _lookup_attempts(header: str):
     parts = header.split(",", MAX_LOOKUP_ATTEMPTS)
     if len(parts) > MAX_LOOKUP_ATTEMPTS:
         raise SessionError(422, "invalid_request")
-    version, first, protected = read_attempt(parts[0])
-    if len(parts) == 1:
-        return version, (first,)
-    candidates = [read_attempt(part) for part in parts[1:]]
-    if protected or any(
-        other != version or fenced for other, _, fenced in candidates
+    attempts = [read_attempt(part) for part in parts]
+    version = attempts[0].version
+    if len(attempts) > 1 and any(
+        attempt.protected or attempt.version != version for attempt in attempts
     ):
         raise SessionError(422, "invalid_request")
-    return version, (first, *(attempt for _, attempt, _ in candidates))
+    return version, tuple(attempt.identifier for attempt in attempts)
 
 
 def needs_same_catalog(result: Mapping[str, object]):
