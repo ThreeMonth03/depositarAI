@@ -18,7 +18,7 @@ from .cluster import (
     check,
 )
 from .preflight import admin, catalog_index_name
-from .record import FIRST_SLOTS, RefreshStateError, name
+from .record import FIRST_SLOTS, RefreshStateError, api_name
 from .recovery import ROLLOUT_TIMEOUT_MARGIN, idle_api, retired_slot
 
 
@@ -99,7 +99,7 @@ def _delete(
         # Keep cleanup marked failed until foreground deletion verifies drain.
         progress.idle_api = "failed"
         idle_api(cluster, state, slot, progress, wait=False)
-    target = name(slot)
+    target = api_name(slot)
     cluster.call(
         "delete",
         "deployment",

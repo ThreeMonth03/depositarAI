@@ -19,7 +19,7 @@ from .preflight import catalog_index_name
 from .record import (
     FIRST_SLOTS,
     SLOT,
-    name,
+    api_name,
 )
 
 # The conversation API startup probe allows 60 failures at 10 s intervals.
@@ -44,8 +44,12 @@ def recover(
             slot = service["spec"]["selector"][SLOT]
             check(slot in {pending["slot"], active["slot"]})
             if slot != active["slot"]:
-                serving_api = cluster.get("deployment", name(active["slot"]))
-                candidate = cluster.get("deployment", name(pending["slot"]))
+                serving_api = cluster.get(
+                    "deployment", api_name(active["slot"])
+                )
+                candidate = cluster.get(
+                    "deployment", api_name(pending["slot"])
+                )
                 check_withdrawals(serving_api["spec"], candidate["spec"])
             # Even a no-op selector change fences a queued forward patch.
             switch = cluster.switch(service, slot, active["slot"], timeout=5)
@@ -76,7 +80,7 @@ def undo_return(
 
 
 def scale_down_candidate(cluster: Cluster, slot: str, *, fence: bool = False):
-    deployment = name(slot)
+    deployment = api_name(slot)
     row = cluster.call(
         "get",
         "deployment",
@@ -108,7 +112,7 @@ def set_api_replicas(
     cluster.call(
         "patch",
         "deployment",
-        name(slot),
+        api_name(slot),
         "--type=json",
         "-p",
         json.dumps(patch),
@@ -123,7 +127,7 @@ def warm_rollback_target(cluster: Cluster, state: dict[str, Any]):
     service = cluster.service(state["service_uid"], timeout=5)
     routed = service["spec"]["selector"][SLOT]
     check(routed in {slot, pending["slot"]})
-    deployment = cluster.get("deployment", name(slot), timeout=5)
+    deployment = cluster.get("deployment", api_name(slot), timeout=5)
     replicas = deployment["spec"]["replicas"]
     if replicas and routed == slot:
         return
@@ -230,7 +234,7 @@ def wait_for_api(cluster: Cluster, release: Mapping[str, Any]):
     cluster.call(
         "rollout",
         "status",
-        "deployment/" + name(release["slot"]),
+        "deployment/" + api_name(release["slot"]),
         timeout=API_ROLLOUT_SECONDS,
         kubectl_timeout_margin=ROLLOUT_TIMEOUT_MARGIN,
     )

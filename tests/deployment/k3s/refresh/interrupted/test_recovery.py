@@ -213,7 +213,7 @@ class RecoveryTests(RefreshFixture):
         self.set_window(day=22)
         self.assertEqual(1, self.run_cli("--record-scheduled-result")[0])
         self.assertFalse(archive.exists())
-        spec = self.standbys[record.name(self.routed)]["spec"]
+        spec = self.standbys[record.api_name(self.routed)]["spec"]
         name = refresh_cluster.withdrawal_list(spec)
         data = self.cluster.get("configmap", name)["data"]
         mounted = self.root / eligibility.FILE_NAME

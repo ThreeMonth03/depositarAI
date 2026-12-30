@@ -49,7 +49,7 @@ from .previous import use_previous
 from .promotion import promote
 from .record import (
     RefreshStateError,
-    name,
+    api_name,
     rejected,
     require_clear_journal,
     resume,
@@ -97,8 +97,8 @@ def refresh_once(
         cluster.deadline = deadline - VERIFY_RESERVE
         candidate = state["pending"]
         cluster.probe(cluster.target(candidate)[1], candidate, retry=False)
-        row = cluster.get("deployment", name(candidate["slot"]))
-        active = cluster.get("deployment", name(state["active"]["slot"]))
+        row = cluster.get("deployment", api_name(candidate["slot"]))
+        active = cluster.get("deployment", api_name(state["active"]["slot"]))
         check_withdrawals(active["spec"], row["spec"])
         service = cluster.service(state["service_uid"])
         deadline = promotion_deadline(schedule, deadline)

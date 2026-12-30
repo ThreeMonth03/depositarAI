@@ -20,7 +20,7 @@ from .promotion import promote
 from .record import (
     FIRST_SLOTS,
     SLOT,
-    name,
+    api_name,
     rejected,
     rollback_catalog,
     serves_restored,
@@ -57,11 +57,11 @@ def previous_target(
     reuse.verify_stored_inventory(
         client, bundle.catalog, preflight.catalog_index_name(previous)
     )
-    row = cluster.get("deployment", name(slot))
+    row = cluster.get("deployment", api_name(slot))
     spec = row["spec"]
     check(spec["selector"]["matchLabels"][SLOT] == slot)
     check(spec["replicas"] in (0, 1))
-    active = cluster.get("deployment", name(state["active"]["slot"]))
+    active = cluster.get("deployment", api_name(state["active"]["slot"]))
     check_withdrawals(active["spec"], spec)
     return row
 

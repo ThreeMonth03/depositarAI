@@ -456,7 +456,7 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
         )
         retire.assert_not_called()
         self.assertEqual(state, self.state())
-        self.assertIn(record.name(previous["slot"]), self.standbys)
+        self.assertIn(record.api_name(previous["slot"]), self.standbys)
         self.assertIn(
             refresh_preflight.catalog_index_name(previous), self.indexes
         )

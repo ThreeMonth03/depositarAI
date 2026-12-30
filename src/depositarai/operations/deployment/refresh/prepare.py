@@ -43,7 +43,7 @@ from .record import (
     COMPARED,
     NAMESPACE,
     RefreshStateError,
-    name,
+    api_name,
     rejected,
 )
 from .recovery import retired_slot
@@ -166,8 +166,8 @@ def prepare_catalog(
     spec, headroom = capacity.refresh_capacity(
         cluster,
         NAMESPACE,
-        name(active["slot"]),
-        name(generation),
+        api_name(active["slot"]),
+        api_name(generation),
         retired_slot(cfg, state),
     )
     state["day"] = schedule.prepare_end.date().isoformat()

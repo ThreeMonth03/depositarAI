@@ -394,7 +394,7 @@ class RefreshFixture(unittest.TestCase):
         if verb == "rollout":
             self.assertEqual("status", kind)
             self.assertNotEqual(
-                "deployment/" + record.name(self.routed), args[0]
+                "deployment/" + record.api_name(self.routed), args[0]
             )
             return None
         if kind == "nodes":
@@ -444,7 +444,7 @@ class RefreshFixture(unittest.TestCase):
             if args[0] == "--all-namespaces":
                 return {"items": self.capacity_pods()}
             slot = args[1].removeprefix(record.SLOT + "=")
-            return {"items": self.standby_pods(record.name(slot))}
+            return {"items": self.standby_pods(record.api_name(slot))}
         if args[0] == "filtered-embedding":
             return self.deployment("seed")
         if "--ignore-not-found" in args:
@@ -531,7 +531,7 @@ class RefreshFixture(unittest.TestCase):
         }
         return {
             "metadata": {
-                "name": record.name(slot),
+                "name": record.api_name(slot),
                 "uid": f"fixture-{slot}",
                 "resourceVersion": "1",
             },
@@ -610,7 +610,7 @@ class RefreshFixture(unittest.TestCase):
 
     def change_standby(self, verb, kind, deployment, *args):
         if verb == "delete":
-            self.assertNotEqual(record.name(self.routed), deployment)
+            self.assertNotEqual(record.api_name(self.routed), deployment)
             if kind == "deployment":
                 self.standbys.pop(deployment, None)
             else:
@@ -650,8 +650,8 @@ class RefreshFixture(unittest.TestCase):
         release = active if self.wrong_candidate_manifest else candidate
         self.manifests[candidate["slot"]] = release["manifest"]
         slot = candidate["slot"]
-        self.standbys[record.name(slot)] = self.deployment(slot)
-        self.standbys[record.name(slot)]["spec"] = spec
+        self.standbys[record.api_name(slot)] = self.deployment(slot)
+        self.standbys[record.api_name(slot)]["spec"] = spec
 
     def create_candidate(self, row, budget):
         row["metadata"]["uid"] = "fixture-candidate"

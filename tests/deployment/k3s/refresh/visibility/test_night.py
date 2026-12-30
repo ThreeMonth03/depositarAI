@@ -310,7 +310,7 @@ class NightlyVisibilityTests(RefreshFixture):
     def test_hourly_check_before_the_pending_deployment_exists(self):
         journal = self.pending_switch()
         self.routed = journal["active"]["slot"]
-        del self.standbys[record.name(journal["pending"]["slot"])]
+        del self.standbys[record.api_name(journal["pending"]["slot"])]
         self.check_return(True, waiting=1, status="incomplete")
 
     def test_rollback_refuses_a_different_withdrawal_list(self):

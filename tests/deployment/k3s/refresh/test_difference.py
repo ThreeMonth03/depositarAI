@@ -432,7 +432,7 @@ class RecipeRetirementTests(DifferenceFixture):
         self.assertEqual("withdrawn", result["status"])
         self.withdrawn = publish.call_args.args[3]
         for slot in ("active", "previous"):
-            deployment = record.name(self.before[slot]["slot"])
+            deployment = record.api_name(self.before[slot]["slot"])
             spec = self.standbys[deployment]["spec"]
             name = cluster.withdrawal_list(spec)
             listed = self.cluster.get("configmap", name)

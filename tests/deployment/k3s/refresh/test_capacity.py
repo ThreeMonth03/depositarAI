@@ -82,7 +82,7 @@ class CapacityTests(RefreshFixture):
         self.assertEqual(CAPACITY, report["capacity"])
         evaluation_call.assert_called_once()
         _, _, namespace, planned, live = evaluation_call.call_args.args
-        deployment = record.name(self.routed)
+        deployment = record.api_name(self.routed)
         self.assertEqual(record.NAMESPACE, namespace)
         self.assertEqual({record.API: self.standbys[record.API]}, live)
         self.assertEqual(
@@ -96,7 +96,7 @@ class CapacityTests(RefreshFixture):
         self.assertEqual("refreshed", self.run_window(day=16)["status"])
         active = self.routed
         previous = self.state()["previous"]
-        self.standbys[record.name(active)]["spec"]["strategy"] = {
+        self.standbys[record.api_name(active)]["spec"]["strategy"] = {
             "type": "Recreate"
         }
         self.extent(EXTENT_B)
@@ -152,7 +152,7 @@ class CapacityTests(RefreshFixture):
         self.standbys[record.API]["spec"]["replicas"] = 0
         self.extent(EXTENT_A)
         self.assertEqual("refreshed", self.run_window(day=16)["status"])
-        standby = record.name(self.state()["previous"]["slot"])
+        standby = record.api_name(self.state()["previous"]["slot"])
         self.standbys[standby]["spec"]["replicas"] = 0
         for day, extent in ((17, EXTENT_B), (18, EXTENT_A)):
             self.extent(extent)

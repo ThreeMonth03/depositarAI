@@ -18,9 +18,7 @@ from depositarai.operations.deployment.refresh.record import (
     API,
     FIRST_SLOTS,
     SLOT,
-)
-from depositarai.operations.deployment.refresh.record import (
-    name as deployment_name,
+    api_name,
 )
 from depositarai.operations.shared.paths import repository_root
 from depositarai.operations.shared.source_identity import run_captured_command
@@ -296,7 +294,7 @@ class ReleaseCommands:
         self.manifest = manifest
         self.refresh_root = root
         self.routed = (
-            deployment_name(slot) if slot and slot not in FIRST_SLOTS else None
+            api_name(slot) if slot and slot not in FIRST_SLOTS else None
         )
         self.route = None
         self.resume = self.version_plan = None

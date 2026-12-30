@@ -25,8 +25,8 @@ from .cluster import (
 )
 from .preflight import admin, catalog_index_name
 from .record import (
+    api_name,
     candidate_spec,
-    name,
 )
 from .timing import RefreshDeferredError
 
@@ -93,9 +93,9 @@ def deploy(
     *,
     spec: dict[str, Any] | None = None,
 ):
-    deployment_name = name(candidate["slot"])
+    deployment_name = api_name(candidate["slot"])
     if spec is None:
-        template = cluster.get("deployment", name(active["slot"]))["spec"]
+        template = cluster.get("deployment", api_name(active["slot"]))["spec"]
         spec = candidate_spec(template, claim, candidate)
     cluster.create(
         "ConfigMap",

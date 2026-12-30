@@ -39,7 +39,7 @@ from depositarai.transport.http import HTTPRequest
 from .catalog_report import checked_catalog
 from .cluster import Cluster
 from .file_problems import READ_ERRORS, active_catalog, failed, settings
-from .record import name
+from .record import api_name
 
 MAX_SECONDS = 120 * 60
 # In the gap between two questions, a visitor who waits gets the cards. Then
@@ -108,7 +108,8 @@ def site_api(config: Mapping[str, Any]):
     with active_catalog(config) as (_, active, _):
         slot = active["slot"]
     cluster = Cluster(config, time.monotonic() + 60)
-    spec = cluster.get("deployment", name(slot))["spec"]["template"]["spec"]
+    row = cluster.get("deployment", api_name(slot))
+    spec = row["spec"]["template"]["spec"]
     return cluster, spec["containers"][0]
 
 
