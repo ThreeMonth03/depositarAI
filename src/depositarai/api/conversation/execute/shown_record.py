@@ -24,6 +24,7 @@ from depositarai.api.retrieval.results import coverage_counties, place_relation
 from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.catalog import spatial
 from depositarai.catalog.errors import BundleError
+from depositarai.catalog.search_terms import literal_text
 from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
 from depositarai.site import BUILT_IN, SITE
@@ -60,22 +61,44 @@ def earlier_search_notice(
     return turn.response("ok", text, reason="earlier_search")
 
 
+def _only_picks(message: str, record: ShownRecord | None):
+    """Whether a message has only the number or the title of a card."""
+    name = re.sub(r"^\W+|\W+$", "", literal_text(message))
+    return cues.is_rank(message) or bool(
+        record and name in literal_text(record.title)
+    )
+
+
 async def answer_record_question(
-    turn: TurnContext,
+    turn: TurnContext[TurnRequest],
     request: TurnRequest,
     records: list[ShownRecord],
     rank: int | None,
 ) -> TurnResponse:
     """Answer from the catalog or a file, or ask which dataset is meant."""
     record = _meant_record(request, records, rank)
+    asked, question = request.record_question, request.query
+    # With one dataset in focus, the site has asked for the file instead.
+    for_card = _meant_record(request, records, None) is None
+    picked = for_card and _only_picks(question, record)
+    # A new question takes the place of the open one.
+    replaces = for_card and not picked and re.search(r"[?？]\s*$", question)
     turn.plan = CatalogTurnPlan(
         action="ask_about_identified_record",
         record_rank=record and record.rank,
-        continue_record_question=request.record_question is not None,
+        continue_record_question=asked is not None and not replaces,
     )
-    question = request.query
-    if request.record_question:
-        question = f"{request.record_question}\n{question}"
+    if asked and picked:
+        # 第一筆 after "How many files does it have?" asks nothing itself.
+        # The open question says what to answer, and in which language.
+        question = asked
+        focus = record and record.dataset_id
+        request = request.model_copy(
+            update={"query": asked, "focused_dataset_id": focus}
+        )
+        turn.use_message(request)
+    elif asked:
+        question = f"{asked}\n{question}"
     if record is None:
         return await _answer_from_any(turn, records, rank, question)
     try:

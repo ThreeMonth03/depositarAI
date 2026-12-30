@@ -643,6 +643,13 @@ def stated_rank(text: str):
     return ranks.pop() if len(ranks) == 1 else None
 
 
+def is_rank(text: str):
+    """Whether a text has only a position: 第二筆資料, "the 2nd one" or 2."""
+    rest = _PLAIN_RANK.sub("", _RESULT_RANK.sub("", _normalized(text)))
+    only = r"\W*(?:the\b\W*)?\d{0,2}(?:[資资]料)?集?\W*"
+    return bool(re.fullmatch(only, rest, re.I))
+
+
 def requests_code(text: str):
     """Recognize direct requests to write code."""
     return bool(_CODE_REQUEST.match(_normalized(text)))

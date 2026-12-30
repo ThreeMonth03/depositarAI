@@ -18,6 +18,93 @@ from .fixtures.records import CatalogRecordFixture, resource, selection
 
 
 class CatalogueFollowupTests(CatalogRecordFixture):
+    async def test_a_picked_card_answers_the_open_question(self):
+        """The number or the title of the card changes nothing else."""
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        self.docs[0]["resource_count"] = len(self.resources[IDS[0]])
+        title, metadata = "河口監測與製圖", self.bundle.condition_metadata
+        metadata[IDS[0]]["inferred_county"] = "63000"
+        picks = (
+            "1",
+            "第一筆。",
+            "第一筆資料集",
+            "the first one",
+            "河口",
+            title,
+        )
+        for question, answer in (
+            ("How many files does it have?", "has 5 files"),
+            ("有幾個檔案？", "有 5 個檔案"),
+            ("What format is its file?", "Catalog format — CSV"),
+            ("檔案是什麼格式？", "目錄格式 — CSV"),
+            ("Does it cover Taipei City?", "covers at least part"),
+            ("這筆涵蓋臺北市嗎？", "至少涵蓋一部分"),
+        ):
+            for pick in picks:
+                with self.subTest(question=question, pick=pick):
+                    first = await self.turn(question, None, ids=IDS[:2])
+                    self.assertEqual("catalog_reference", first.reason)
+                    reply = await self.turn(
+                        pick, ids=IDS[:2], record_question=question
+                    )
+                    self.assertIn(answer, reply.message)
+
+    async def talk(self, *steps: tuple[str, int | None, str]):
+        """Send messages as the website does, and check each reply."""
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        session = Session(1, previous_dataset_ids=tuple(IDS[:2]))
+        for message, record, expected in steps:
+            reply = await self.turn(
+                message,
+                record,
+                ids=IDS[:2],
+                record_question=session.record_question,
+                focused_dataset_id=session.focused_dataset_id,
+            )
+            self.assertIn(expected, reply.message, message)
+            _commit(session, reply, TurnRequest(query=message))
+
+    async def test_a_picked_card_leads_to_the_question_for_its_file(self):
+        """The name of a file can also stand in the title of its dataset."""
+        self.resources[IDS[0]][:] = [
+            resource(2, "河口監測與製圖", "CSV", size=381),
+            resource(3, "歷史測站", "CSV", size=99),
+        ]
+        self.selection = selection((1, ["size"]))
+        await self.talk(
+            ("How many bytes is the CSV?", None, "Which displayed dataset"),
+            ("1", 1, "Which file do you mean?"),
+            ("河口監測與製圖", 1, "381"),
+        )
+
+    async def test_a_new_question_takes_the_place_of_the_open_one(self):
+        self.docs[0]["resource_count"] = 5
+        await self.talk(
+            ("Who made it?", None, "Which displayed dataset"),
+            ("有幾個檔案？", None, "哪一筆已顯示的資料集"),
+            # Neither of these asks something else.
+            ("7?", None, "哪一筆已顯示的資料集"),
+            ("the rivers", None, "Which displayed dataset"),
+            ("1", 1, "這筆資料集有 5 個檔案。"),
+        )
+
+    async def test_a_gone_card_is_said_in_the_language_of_the_question(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        del self.bundle.condition_metadata[IDS[0]]
+        reply = await self.turn(
+            "第一筆", ids=IDS[:2], record_question="Who made it?"
+        )
+        self.assertIn("I can’t check this dataset now", reply.message)
+
+    async def test_a_message_with_its_own_question_gets_that_answer(self):
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+        reply = await self.turn(
+            "第一筆是什麼格式？",
+            ids=IDS[:2],
+            record_question="How many files does it have?",
+        )
+        self.assertIn("目錄格式 — CSV", reply.message)
+
     async def test_a_ranked_file_count_keeps_its_card(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         self.docs[0]["resource_count"] = len(self.resources[IDS[0]])

@@ -247,6 +247,10 @@ A question for rows, an average or a comparison leads to the file itself.
 A number in the message decides which dataset is meant, whatever the model says: 「第二筆」,
 "dataset 2", "#2" or "in number 2". The model decides about "station number 2", because that
 can be something else. If the question names no dataset, all datasets on the page count.
+If the page asks which dataset is meant, a reply with only its number or title chooses the dataset.
+The answer is then about the open question, in the language of that question. If the files leave
+more than one answer, the page asks for the file next. A new question that ends with a question
+mark takes the place of the open one.
 
 If the entry answers with a size, a date or a version, nobody looks into the files.
 「第二筆的授權是什麼」 (what is the licence of number 2) gets no quote either, because a report
