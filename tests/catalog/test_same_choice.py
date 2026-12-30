@@ -78,6 +78,13 @@ DATASETS: dict[str, dict[str, Any]] = {
         "license_id": "local",
         "extras": [{"key": "isopen", "value": True}],
     },
+    "extras named like filters": {
+        "extras": [
+            {"key": "language", "value": ["zho"]},
+            {"key": "data_type", "value": "table"},
+            {"key": "organization", "value": "Water Office"},
+        ],
+    },
     "a title named open": {
         "license_id": "local",
         "license_title": "Open",
@@ -263,6 +270,7 @@ def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
         ({"publisher": "River Office"}, "a full-width letter", "match"),
         ({"publisher": "River & Sea"}, "an HTML entity", "match"),
         ({"language": "zho"}, "nothing", "unknown"),
+        ({"language": "zho"}, "extras named like filters", "unknown"),
         ({"data_type": "table"}, "nothing", "outside"),
         ({"year": 2023}, "a year in the title", "unknown"),
         ({"year": 2023}, "a blank beside the title", "unknown"),

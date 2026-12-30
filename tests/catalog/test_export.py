@@ -130,6 +130,16 @@ def test_an_extra_cannot_give_a_licence(tmp_path):
     ) == [(None, None), ("local", 0)]
 
 
+@pytest.mark.parametrize("name", ["language", "organization", "license_id"])
+def test_an_extra_named_like_a_filter_keeps_its_value(tmp_path, name):
+    extra = {"key": name, "value": "River Office"}
+    output = write(tmp_path, package(1, extras=[extra]))
+    [(raw,)] = rows(output, "SELECT raw FROM datasets")
+    record = json.loads(raw)
+    assert record[f"extra_{name}"] == "River Office"
+    assert record.get(name) != "River Office"
+
+
 ODD_VALUES = [None, {"en": "Water"}, ["x"], 7, 10**30, True, "\ud800"]
 
 
