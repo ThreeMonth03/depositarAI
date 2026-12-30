@@ -89,19 +89,19 @@ class PlannerDecision(NamedTuple):
 
 
 _REFUSAL = (
-    "我無法依「{}」計算有幾筆資料集。請開始新搜尋，並重新說明主題和條件。",
-    "I can’t count datasets by “{}”. Please start a new search and give "
+    "無法依「{}」計算資料集的筆數。請開始新搜尋，並重新說明主題和條件。",
+    "Datasets can’t be counted by “{}”. Please start a new search and give "
     "the topic and the filters again.",
 )
 
 
 _SEARCH_INSTEAD = (
     "這次為你搜尋資料集，沒有統計筆數。",
-    "I searched for datasets without counting them.",
+    "This is a search for datasets, without a count.",
 )
 _COUNT_UNAVAILABLE = (
-    "暫時無法確認哪些資料集可以統計。請你稍後再試。",
-    "I can’t verify which datasets to count. Please try again later.",
+    "暫時無法計算筆數，請稍後再試。",
+    "The datasets can’t be counted right now. Please try again later.",
 )
 _WHOLE_CATALOG = re.compile(r"\bwhole catalog\b|整個資料集目錄")
 _DATASETS = r"\bdata(?:sets?)?\b|資料集?"

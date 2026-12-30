@@ -120,7 +120,9 @@ class WebHTTPTests(TurnFixture):
             {"start": "2017", "end": "2024-10"}, result.state.time.model_dump()
         )
         self.assertEqual(bounds, applied.time.model_dump(include=set(bounds)))
-        self.assertEqual(["期間已改為 2017 年～2024 年 10 月。"], result.notices)
+        self.assertEqual(
+            ["期間已改為 2017 年～2024 年 10 月。"], result.notices
+        )
         (payload,) = [p for op, p, _ in backend.calls if op == "retrieve"]
         self.assertEqual(original.topic, payload["query"])
         self.assertEqual(bounds, payload["conditions"]["time"])

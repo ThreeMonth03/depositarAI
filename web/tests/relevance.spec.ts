@@ -216,14 +216,14 @@ test("a comparison shows a match below the band without calling it close", async
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
     const reply = await response.json();
-    reply.result.followup_notice = { text: "我無法直接回答或比較數值。" };
+    reply.result.followup_notice = { text: "網站無法直接回答或比較數值。" };
     reply.result.comparison_visible_count = 3;
     await route.fulfill({ response, json: reply });
   });
   await page.goto("/");
   await ask(page, "颱風路徑");
   await expect(lastAnswer(page).locator(".turn-notice")).toHaveText(
-    "我無法直接回答或比較數值。",
+    "網站無法直接回答或比較數值。",
   );
   const visible = results(page).locator(".result-card:visible");
   await expect(visible.locator(".card-rank")).toHaveText(["1.", "2.", "3."]);
@@ -242,7 +242,7 @@ test("leaves the displayed cards open after a file row request", async ({
   const before = await titles.allTextContents();
   expect(before).toHaveLength(2);
   await ask(page, "請列出這份 CSV 檔案第 20 列到第 35 列");
-  await expect(lastAnswer(page)).toContainText("無法讀取檔案內容");
+  await expect(lastAnswer(page)).toContainText("無法計算檔案中的數值");
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(titles).toHaveText(before);
 });
@@ -337,7 +337,7 @@ test("explains the file-content limit and keeps the earlier results", async ({
   await ask(page, "颱風路徑");
   await ask(page, "裡面有寫到怎麼用 pandas 嗎？");
   await expect(lastAnswer(page).locator(".message-text")).toHaveText(
-    /^我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。（參考編號 [0-9a-f]{12}）$/,
+    /^網站只能讀取部分檔案的開頭，無法計算檔案中的數值。請開啟資料集查看原始檔案。（參考編號 [0-9a-f]{12}）$/,
   );
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(results(page).locator(".result-card:visible")).toHaveCount(2);

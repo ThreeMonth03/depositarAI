@@ -75,7 +75,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         ]
         self.selection = selection((1, ["size"]))
         await self.talk(
-            ("How many bytes is the CSV?", None, "Which displayed dataset"),
+            ("How many bytes is the CSV?", None, "Which dataset do you mean"),
             ("1", 1, "Which file do you mean?"),
             ("河口監測與製圖", 1, "381"),
         )
@@ -83,11 +83,11 @@ class CatalogueFollowupTests(CatalogRecordFixture):
     async def test_a_new_question_takes_the_place_of_the_open_one(self):
         self.docs[0]["resource_count"] = 5
         await self.talk(
-            ("Who made it?", None, "Which displayed dataset"),
-            ("有幾個檔案？", None, "哪一筆已顯示的資料集"),
+            ("Who made it?", None, "Which dataset do you mean"),
+            ("有幾個檔案？", None, "哪一筆資料集"),
             # Neither of these asks something else.
-            ("7?", None, "哪一筆已顯示的資料集"),
-            ("the rivers", None, "Which displayed dataset"),
+            ("7?", None, "哪一筆資料集"),
+            ("the rivers", None, "Which dataset do you mean"),
             ("1", 1, "這筆資料集有 5 個檔案。"),
         )
 
@@ -97,7 +97,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         reply = await self.turn(
             "第一筆", ids=IDS[:2], record_question="Who made it?"
         )
-        self.assertIn("I can’t check this dataset now", reply.message)
+        self.assertIn("This dataset can’t be checked now", reply.message)
 
     async def test_a_message_with_its_own_question_gets_that_answer(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
@@ -262,7 +262,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         self.choose("測站點位", "format")
         reply = await self.turn("測站點位是什麼格式？")
         self.assertIn(
-            "摘自資源說明 — 測站點位 — 供繪製樣站位置。", reply.message
+            "摘自檔案說明 — 測站點位 — 供繪製樣站位置。", reply.message
         )
 
     async def test_answer_labels_fallback_and_keeps_unlinked_resource_text(
@@ -440,7 +440,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
             ("What format is the first dataset?", "withdrawn"),
             ("第一筆是什麼格式？", "撤下"),
             ("第一筆的授權是什麼？", "撤下"),
-            ("第九筆是什麼格式？", "序號"),
+            ("第九筆是什麼格式？", "編號"),
         ):
             with self.subTest(query=query):
                 reply = await self.turn(query, ids=IDS[:2])
@@ -506,7 +506,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         self.assertEqual([], reply.catalog_sources)
         self.assertNotIn("河口", reply.message)
         # Asking for its number again would only repeat this reply.
-        self.assertNotIn("序號", reply.message)
+        self.assertNotIn("編號", reply.message)
         self.assertIn("撤下", reply.message)
 
     async def test_ambiguity_and_unsafe_requests_have_no_answer_model_call(
@@ -577,7 +577,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         self.selection = selection((6, ["size"]))
         reply = await self.turn("How large is the file?")
         self.assertEqual("catalog_metadata", reply.reason)
-        self.assertIn("limited evidence", reply.message)
+        self.assertIn("doesn’t say enough", reply.message)
         self.assertNotIn("132570", reply.message)
 
     async def test_ambiguous_file_without_cited_choices_still_asks_for_name(
@@ -608,7 +608,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         self.selection = selection((1, ["size"]), status="ambiguous_file")
         reply = await self.turn("How large is this file?", ids=IDS[:2])
         self.assertEqual("catalog_reference", reply.reason)
-        self.assertIn("Which displayed dataset", reply.message)
+        self.assertIn("Which dataset do you mean", reply.message)
         self.assertIsNone(reply.catalog_record_id)
         self.assertEqual([], reply.catalog_sources)
 
@@ -623,12 +623,12 @@ class CatalogueFollowupTests(CatalogRecordFixture):
             "Where is the handout on the second card?", ids=IDS[:2]
         )
         self.assertEqual("catalog_metadata", reply.reason)
-        self.assertIn("Resource with a matching catalog name", reply.message)
+        self.assertIn("File with a matching name", reply.message)
         self.assertEqual(
             ["[Handout] Shore field course"],
             [source.name for source in reply.catalog_sources],
         )
-        self.assertNotIn("limited evidence", reply.message)
+        self.assertNotIn("doesn’t say enough", reply.message)
         self.assertIsNone(reply.followup_notice)
 
     async def test_latest_keeps_ties_at_mixed_precision(self):

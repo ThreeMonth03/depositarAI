@@ -84,7 +84,7 @@ export const datasets = {
   descriptionCheck: "完整度說明",
   descriptionCheckOf: (title: string) => `完整度說明：${title}（另開新視窗）`,
   fileVersion: (date: string) => `檔案版本 ${date}`,
-  checkedDetail: "顯示我們讀到的檔案內容",
+  checkedDetail: "顯示網站讀到的檔案內容",
   cardDetails: "詳細資料",
   labelled: (label: string, text: string) => `${label}：${text}`,
   withNote: (text: string, note: string) => `${text}（${note}）`,
@@ -129,7 +129,7 @@ export const datasets = {
   processStep: "資料如何製作",
   summarySources: {
     remarks: "摘自資料集備註：",
-    resource_description: "摘自資源說明：",
+    resource_description: "摘自檔案說明：",
     archived_extract: "摘自檔案內容：",
   },
   quotedFrom: (name: string) => `摘自 ${name}：`,

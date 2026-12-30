@@ -54,7 +54,7 @@ MISSING_LINK = "此目錄未提供檔案連結"
 SUMMARY_LABELS = {
     "remarks": ("摘自資料集備註", "From dataset remarks"),
     "process_step": ("摘自處理步驟", "From processing steps"),
-    "resource_description": ("摘自資源說明", "From resource descriptions"),
+    "resource_description": ("摘自檔案說明", "From file descriptions"),
     "archived_extract": ("摘自檔案內容", "From archived file contents"),
 }
 NO_LICENCE = Text("沒有標示授權", "No licence listed")

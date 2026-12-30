@@ -106,7 +106,7 @@ class PlanningBoundaryTests(PlanningCase):
                 self.assertEqual("degraded", result.status)
                 self.assertEqual(SearchState(topic=query), result.state)
                 self.assertEqual(
-                    "I searched for datasets without counting them.",
+                    "This is a search for datasets, without a count.",
                     result.message,
                 )
                 self.assertEqual(2, len(planner_requests(self.backend)))

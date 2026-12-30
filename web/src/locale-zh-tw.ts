@@ -84,7 +84,7 @@ const notices: NoticeCatalog = {
   plan_unavailable: () =>
     "這次直接以你輸入的文字搜尋，沒有套用訊息中的條件，也沒有 AI 摘要。如需篩選，請使用結果上方的篩選條件。",
   file_contents_unavailable: () =>
-    "我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。",
+    "網站只能讀取部分檔案的開頭，無法計算檔案中的數值。請開啟資料集查看原始檔案。",
   preference_unapplied: () => "你的偏好沒有當成篩選條件，請在資料集頁面確認。",
   no_preferred_area_match: () => "目前的結果都無法確認涵蓋你提到的地區。",
   recency_order: () =>
@@ -95,7 +95,7 @@ const notices: NoticeCatalog = {
     "相關資料集可能含有你要的數據，可開啟資料集頁面查閱原始數值。",
   lunar_time_unapplied: () =>
     "沒有依農曆日期篩選。若要限定期間，請輸入國曆日期或起訖範圍。",
-  direct_value_unavailable: () => "我無法直接回答或比較數值。",
+  direct_value_unavailable: () => "網站無法直接回答或比較數值。",
   version_excluded: () => "已排除目錄中能辨識的這個版本。",
   version_unconfirmed: () =>
     "無法從目錄確認哪個檔案是你要的版本，可開啟資料集查看檔案。",

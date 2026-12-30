@@ -491,10 +491,10 @@ def _unnamed_columns(passages: Sequence[Passage], english: bool):
     # The names of a table are one passage.
     return "".join(
         f"\n“{passage.quote.file.name}” has {passage.columns} columns. "
-        f"We have the names of {passage.names}."
+        f"This site has the names of {passage.names}."
         if english
         else f"\n「{passage.quote.file.name}」共有 {passage.columns} 欄，"
-        f"我們只有其中 {passage.names} 欄的欄名。"
+        f"網站只取得其中 {passage.names} 欄的欄名。"
         for passage in passages
         if passage.columns > passage.names
     )
@@ -534,18 +534,18 @@ def _message(title: str | None, found: bool, english: bool):
         if found:
             return (
                 f"{lead}These passages from {'its' if title else 'their'} "
-                "files may answer your question. We have read only the "
+                "files may answer your question. This site reads only the "
                 "beginning of each file."
             )
         return (
-            f"{lead}We found no answer in the parts we have read. We have "
-            "read only the beginning of each file, and we don’t look up or "
-            "calculate values. Open the files to be sure."
+            f"{lead}The parts of the files that were read don’t have the "
+            "answer. This site reads only the beginning of each file, and it "
+            "can’t look up or calculate values. Open the files to check."
         )
     lead = f"《{title}》" if title else "這些資料集"
     if found:
-        return f"{lead}的檔案裡有這些相關段落。我們只讀過每個檔案的開頭。"
+        return f"{lead}的檔案中有這些相關段落。網站只讀取每個檔案的開頭。"
     return (
-        f"在{lead}的檔案裡，我們讀過的部分找不到答案。"
-        "每個檔案只讀了開頭，本站也不會查詢或計算數值。想確定請開啟檔案。"
+        f"{lead}的檔案中，已讀取的部分沒有答案。網站只讀取每個檔案的開頭，"
+        "也無法查詢或計算數值，請開啟檔案確認。"
     )

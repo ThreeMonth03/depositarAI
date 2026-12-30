@@ -39,7 +39,7 @@ After these messages, visitors can go on without you:
 | The page says | Why |
 | --- | --- |
 | What kind of dataset are you looking for?<br>想找哪一類資料集 | The message had no subject, but for example only a year. |
-| I can’t read or calculate values from the files.<br>我無法讀取檔案內容或計算檔案中的數值。 | The question was about rows or a calculation. The visitor opens the file. |
+| This site can read only the beginning of some files<br>網站只能讀取部分檔案的開頭 | The question was about rows or a calculation. The visitor opens the file. |
 | Your question is too long.<br>你的問題太長<br>Your question has an invisible character<br>你的問題含有看不見的字元<br>We couldn’t read that query.<br>無法讀取這個問題<br>This filter couldn’t be applied.<br>無法套用這項條件<br>The site doesn’t know the time zone of your browser.<br>網站無法辨識瀏覽器的時區 | Something in the message has to change. A question needs at least one word or number. The log has the reason in `turn_refused`. The page doesn't send a question that is too long, so that one isn't in the log. |
 | Your earlier searches are still running.<br>先前的搜尋還在進行<br>Automatic retries have ended.<br>自動重試已結束 | The visitor has a search in another tab, or the page has sent this one too often. |
 | This search expired<br>本次搜尋已到期<br>Your previous search expired.<br>先前的搜尋已到期<br>搜尋已到期或狀態不同步<br>Your filters changed or expired.<br>條件已變更或失效<br>This search is no longer kept.<br>這次搜尋已不再保留<br>“Search anyway” has expired.<br>「仍要搜尋」已失效<br>question limit. Start a new search.<br>次提問的上限 | A conversation ends after [some time or many questions](../reference/limits.md#fixed-limits), or went on in another tab. |

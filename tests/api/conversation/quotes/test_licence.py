@@ -31,13 +31,18 @@ ROOT = repository_root()
             "Licence — CC BY",
             "Besides the licence, ",
         ),
-        ("第二筆的授權是什麼？", 2, "沒有標示授權", "目錄資料不足以"),
-        ("Second one, licence?", 2, "No licence listed", "The catalog has"),
+        ("第二筆的授權是什麼？", 2, "沒有標示授權", "目錄的說明不足以"),
+        (
+            "Second one, licence?",
+            2,
+            "No licence listed",
+            "The catalog doesn’t",
+        ),
         (
             "第三筆是什麼授權？",
             3,
             "授權 — Terms of the trail club",
-            "目錄沒有可核對的資源記錄",
+            "目錄沒有列出檔案",
         ),
     ],
 )

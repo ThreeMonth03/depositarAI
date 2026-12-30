@@ -165,8 +165,8 @@ test("only one cited card can have a named source field", () => {
 });
 
 for (const [lang, label] of [
-  ["en", "Shows what we read in the file"],
-  ["zh-TW", "顯示我們讀到的檔案內容"],
+  ["en", "Shows what this site read in the file"],
+  ["zh-TW", "顯示網站讀到的檔案內容"],
 ]) {
   test(`a file citation opens the names of one file and returns to its link in ${lang}`, async ({
     page,

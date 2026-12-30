@@ -26,7 +26,7 @@ from tests.api.conversation.fixtures.quotes import (
 @pytest.mark.parametrize(
     ("query", "lead"),
     [
-        (QUESTION, "《埤塘調查》的檔案裡有這些相關段落。"),
+        (QUESTION, "《埤塘調查》的檔案中有這些相關段落。"),
         (
             "How was the water of the first dataset measured?",
             "《埤塘調查》\nThese passages from its files may answer",
@@ -178,15 +178,14 @@ def test_an_unusable_choice_keeps_the_present_answer(
     [
         (
             QUESTION,
-            "目錄資料不足以確認所問細節",
-            "\n檔案裡我們讀過的部分也找不到答案。"
-            "\n查過的檔案：2 個（共 2 個）。",
+            "目錄的說明不足以回答這個問題",
+            "\n檔案中已讀取的部分也沒有答案。\n查過的檔案：2 個（共 2 個）。",
         ),
         (
             "Does the first dataset mention otters?",
-            "The catalog has limited evidence",
-            "\nWe found no answer in the parts of its files that we have read "
-            "either.\nFiles we looked in: 2 of 2.",
+            "The catalog doesn’t say enough",
+            "\nThe parts of its files that this site has read don’t have the "
+            "answer either.\nFiles we looked in: 2 of 2.",
         ),
     ],
 )

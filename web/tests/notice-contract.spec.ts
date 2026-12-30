@@ -66,7 +66,8 @@ const copy = {
   ambiguous_place: "“River District” can mean A, B.",
   degraded: "Search is busy. This time, we searched for your message as",
   plan_unavailable: "This time, we searched for your message as you typed it.",
-  file_contents_unavailable: "I can’t read or calculate values from the files.",
+  file_contents_unavailable:
+    "This site can read only the beginning of some files,",
   preference_unapplied: "Preferences weren’t applied as filters.",
   no_preferred_area_match:
     "None of these results is known to cover the place that you named.",
@@ -74,8 +75,9 @@ const copy = {
   search_unchanged: "This message didn’t change the search.",
   value_not_answered: "Relevant datasets may contain the values you need.",
   lunar_time_unapplied: "The lunar date filter wasn’t applied.",
-  direct_value_unavailable: "I can’t answer or compare the values directly.",
-  version_excluded: "I excluded the specified version",
+  direct_value_unavailable:
+    "This site can’t answer or compare values directly.",
+  version_excluded: "The version that you named is left out",
   version_unconfirmed: "The catalog doesn’t show which file is the version",
   version_unlinked: "File version 2026-01-08: shore_v20260108.",
 } satisfies Record<Notice["code"], string>;

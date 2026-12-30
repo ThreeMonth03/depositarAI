@@ -90,7 +90,7 @@ export const datasets: typeof chinese = {
   descriptionCheckOf: (title) =>
     `Description check: ${title} (opens in a new tab)`,
   fileVersion: (date) => `File version ${date}`,
-  checkedDetail: "Shows what we read in the file",
+  checkedDetail: "Shows what this site read in the file",
   cardDetails: "Details",
   labelled: (label, text) => `${label}: ${text}`,
   withNote: (text, note) => `${text} (${note})`,
@@ -140,7 +140,7 @@ export const datasets: typeof chinese = {
   processStep: "How it was made",
   summarySources: {
     remarks: "From dataset notes: ",
-    resource_description: "From the resource description: ",
+    resource_description: "From the file description: ",
     archived_extract: "From file contents: ",
   },
   quotedFrom: (name) => `From ${name}: `,

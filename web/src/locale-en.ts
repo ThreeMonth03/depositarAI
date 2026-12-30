@@ -81,7 +81,7 @@ const notices: NoticeCatalog = {
   plan_unavailable: () =>
     "This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filters above the results.",
   file_contents_unavailable: () =>
-    "I can’t read or calculate values from the files. Open a dataset to view its original files.",
+    "This site can read only the beginning of some files, and it can’t calculate values. Open a dataset to see its files.",
   preference_unapplied: () =>
     "Preferences weren’t applied as filters. Check them on the dataset page.",
   no_preferred_area_match: () =>
@@ -95,9 +95,9 @@ const notices: NoticeCatalog = {
   lunar_time_unapplied: () =>
     "The lunar date filter wasn’t applied. Enter a Gregorian date or range.",
   direct_value_unavailable: () =>
-    "I can’t answer or compare the values directly.",
+    "This site can’t answer or compare values directly.",
   version_excluded: () =>
-    "I excluded the specified version where the catalog identified it.",
+    "The version that you named is left out where the catalog identifies it.",
   version_unconfirmed: () =>
     "The catalog doesn’t show which file is the version you asked for. Open the dataset to check its files.",
   version_unlinked: ({ value, date }) =>
