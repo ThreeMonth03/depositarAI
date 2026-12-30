@@ -17,8 +17,8 @@ from depositarai.api.conversation.format_wording import (
     file_evidence_text,
     split_clauses,
 )
-from depositarai.api.conversation.wire.file_edits import format_word_values
 
+from .file_words import format_word_values
 from .wording import (
     ALL_OF_IT,
     count_refusals,

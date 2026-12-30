@@ -13,7 +13,7 @@ from .dates.calendar import calendar_text
 from .dates.calendar_masking import TOKEN_START
 from .dates.civil_dates import stated_civil_periods
 from .dates.time import literal_spec, relative_literals
-from .wire.file_edits import (
+from .turn.file_words import (
     FORMAT_ALIASES,
     FORMAT_SPECIFIER,
     FORMAT_WORDS,

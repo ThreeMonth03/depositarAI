@@ -16,10 +16,6 @@ from depositarai.api.conversation.format_wording import (
     required_together,
     split_clauses,
 )
-from depositarai.api.conversation.wire.file_edits import (
-    FORMAT_WORDS,
-    format_word_values,
-)
 from depositarai.catalog.names import WORDS, one_of
 
 from .file_polarity import (
@@ -31,6 +27,10 @@ from .file_polarity import (
     refuses_run,
     separates_values,
     suffix_operation,
+)
+from .file_words import (
+    FORMAT_WORDS,
+    format_word_values,
 )
 from .mention_parts import Cue, Found, _direction, _signed
 from .operands import Operand

@@ -28,8 +28,9 @@ from depositarai.api.conversation.format_wording import (
     split_clauses,
     stated_formats,
 )
-from depositarai.api.conversation.wire.file_edits import format_word_values
 from depositarai.conditions.predicates import date_bounds
+
+from .file_words import format_word_values
 
 
 @dataclass(frozen=True)
