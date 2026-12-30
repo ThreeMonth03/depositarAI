@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     Reading,
     planner_slots,
@@ -110,6 +111,33 @@ def test_a_topic_explains_a_name_only_as_often_as_it_has_it(
     for role in ("include", "unsure"):
         (*given,) = conditions(query, topic, role).values()
         assert given == ([expected] if expected else [])
+
+
+@pytest.mark.parametrize(
+    ("query", "topic", "subject", "name"),
+    [
+        (
+            "Budgets for East Lab from East Lab",
+            "Budgets for East Lab",
+            "Budgets for East Lab",
+            "East Lab",
+        ),
+        ("介紹中文的書，中文版", "介紹中文的書", "介紹中文的書", "中文"),
+        # A refused name is no part of the subject.
+        ("不要甲院的潮位", "甲院的潮位", "潮位", "甲院"),
+    ],
+)
+def test_the_subject_keeps_its_name_beside_a_notice(
+    query, topic, subject, name
+):
+    found = read_mentions(query, publisher_labels=PUBLISHERS)
+    raw = {"topic": topic, "kind": "new_search", "roles": {"1": "unsure"}}
+    reply = read_reply(json.dumps(raw), query, SearchState(), found, {})
+    applied = apply_roles(
+        SearchState(), reply.mentions, reply.roles, reply.topic, reply.kind
+    )
+    assert applied.state == SearchState(topic=subject)
+    assert [item.text for item in applied.named] == [name]
 
 
 def test_the_other_conditions_get_their_numbers_before_a_name():
