@@ -11,7 +11,7 @@ from depositarai.api.shared.rerank_replay import (
     replay_release_id,
     validate_replay_candidates,
 )
-from depositarai.catalog.formats import format_labels
+from depositarai.catalog.query import normalize_query
 from depositarai.environment import is_commit
 from depositarai.reranker.contract import (
     MODEL_DIGESTS,
@@ -20,6 +20,8 @@ from depositarai.reranker.contract import (
     PROMPT_SHA256,
     text_sha256,
 )
+
+from .results import card_fields
 
 
 def start_capture() -> dict[str, Any]:
@@ -103,8 +105,13 @@ def rebuild_replay(
     revision: str | None,
     *,
     stages: Any,
+    topic: str | None,
 ):
-    """Rebuild verified score inputs and exact reranker request batches."""
+    """Rebuild verified score inputs and exact reranker request batches.
+
+    :param topic: The text of the search, or only its topic. It can have
+        chosen the names of files on the cards.
+    """
     if (
         bundle is None
         or bundle.bundle_id != value["bundle_id"]
@@ -128,20 +135,31 @@ def rebuild_replay(
         for row in bundle.documents
         if row["dataset_id"] in input_ids
     }
+    queries = [query["text"] for query in value["queries"]]
+    # Which words chose the names of files on a card isn't in the record.
+    hints = [normalize_query(text) for text in (topic, *queries) if text]
     rebuilt = []
     for entry in value["inputs"]:
-        row = documents.get(entry["dataset_id"])
+        key = entry["dataset_id"]
+        row = documents.get(key)
         if row is None:
             raise ValueError("catalog_dataset")
-        # The reranker read the formats that the card showed.
-        labels = format_labels(
-            row, bundle.condition_metadata[entry["dataset_id"]]
-        )
-        document = passage({**row, "resource_formats": labels})
-        if text_sha256(document) != entry["passage_sha256"]:
+        # The reranker read what the card showed.
+        for hint in (*hints, ""):
+            fields = card_fields(
+                row,
+                bundle.condition_metadata[key],
+                bundle.display.get(key),
+                wanted_formats=None,
+                interval=None,
+                topic=hint,
+            )
+            document = passage({**row, **fields})
+            if text_sha256(document) == entry["passage_sha256"]:
+                break
+        else:
             raise ValueError("passage_sha256")
-        query = value["queries"][entry["query_index"]]["text"]
-        rebuilt.append((query, document))
+        rebuilt.append((queries[entry["query_index"]], document))
     calls = [
         {
             "query": rebuilt[batch[0]][0],

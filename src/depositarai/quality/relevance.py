@@ -11,6 +11,7 @@ from depositarai.api.shared.rerank_replay import (
     validate_replay_candidates,
 )
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.errors import UnsafeQueryError
 
 from .contract import (
     JUDGE_FAILURES,
@@ -26,6 +27,7 @@ def _replay_status(
     bundle: CatalogBundle | None,
     *,
     stages: Mapping[str, Any] | None,
+    topic: str | None,
 ):
     replay = search.get("rerank_replay")
     if search.get("rerank_status") != "applied":
@@ -40,7 +42,7 @@ def _replay_status(
         missing = ["search_identity"]
     else:
         missing = _replay_input_issues(
-            replay, identifiers, report, bundle, stages=stages
+            replay, identifiers, report, bundle, stages=stages, topic=topic
         )
     if missing:
         report["issues"].append("reranker_replay_not_measured")
@@ -57,6 +59,7 @@ def _replay_input_issues(
     bundle: CatalogBundle | None,
     *,
     stages: Mapping[str, Any] | None,
+    topic: str | None,
 ):
     if type(replay) is not dict:
         return ["invalid_replay"]
@@ -67,11 +70,16 @@ def _replay_input_issues(
         return ["catalog_identity"]
     try:
         rebuild_replay(
-            replay, identifiers, bundle, report["revision"], stages=stages
+            replay,
+            identifiers,
+            bundle,
+            report["revision"],
+            stages=stages,
+            topic=topic,
         )
     except ReplayCoverageError as error:
         return [error.reason]
-    except (TypeError, ValueError) as error:
+    except (TypeError, ValueError, UnsafeQueryError) as error:
         reason = str(error)
         return [
             reason
@@ -208,6 +216,15 @@ def _relevance_conditions(rows: Sequence[Mapping[str, Any]], card_count: int):
     }
 
 
+def _searched(result: Any):
+    """Return the text of the search, or the topic if the capture has none."""
+    result = result if type(result) is dict else {}
+    text, state = result.get("retrieval_text"), result.get("state")
+    if type(text) is dict:
+        return text.get("query")
+    return state.get("topic") if type(state) is dict else None
+
+
 def evaluate_replay_and_relevance(
     turn: Mapping[str, Any],
     report: dict[str, Any],
@@ -233,7 +250,12 @@ def evaluate_replay_and_relevance(
             return
     else:
         replay = _replay_status(
-            search, report, identifiers, bundle, stages=reply.get("stages")
+            search,
+            report,
+            identifiers,
+            bundle,
+            stages=reply.get("stages"),
+            topic=_searched(result),
         )
         about = {"category": case["category"], "reranker_replay": replay}
     judgments = review_judgments(turn, report.get("catalog_manifest_sha256"))

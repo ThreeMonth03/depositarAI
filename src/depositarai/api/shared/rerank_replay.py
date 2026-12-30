@@ -20,7 +20,7 @@ from depositarai.reranker.contract import (
 )
 
 MAX_REPLAY_CANDIDATES = 2 * MAX_CANDIDATES
-PASSAGE_VERSION = 1
+PASSAGE_VERSION = 2
 
 
 def passage(card: Mapping[str, Any]):
@@ -28,6 +28,9 @@ def passage(card: Mapping[str, Any]):
     # Grounded resource excerpts precede long metadata notes so the independent
     # 512-token tokenizer cap can still retain source content.
     context = []
+    # In place of a text, a card can show the names of files.
+    if names := card.get("presentation", {}).get("file_names"):
+        context.append("Resource: " + " · ".join(names))
     for resource in card_resources(card["resource_context"]):
         context.append(
             "Resource: " + resource["name"] + " (" + resource["format"] + ")"

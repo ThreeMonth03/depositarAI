@@ -66,7 +66,9 @@ def _report(
         return report
     bundle = (
         CatalogBundle.load(
-            bundle_path, expected_manifest_sha256=cast(str, manifest)
+            bundle_path,
+            expected_manifest_sha256=cast(str, manifest),
+            retain_display=True,
         )
         if bundle_path is not None
         else None

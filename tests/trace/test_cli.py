@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from depositarai.api.shared.stages import StageTrace
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.operations.evaluation import quality
 from depositarai.trace.cli import main
 from depositarai.trace.limits import TraceLimits
 from depositarai.trace.store import TraceStore
@@ -345,7 +346,9 @@ class CLITests(unittest.TestCase):
 
     def test_quality_marks_only_the_turn_whose_replay_lacks_a_candidate(self):
         path, manifest = sealed_bundle(self, self.base)
-        bundle = CatalogBundle.load(path, expected_manifest_sha256=manifest)
+        bundle = CatalogBundle.load(
+            path, expected_manifest_sha256=manifest, retain_display=True
+        )
         first = event(manifest=manifest, bundle=bundle)
         first["stages"]["rerank"].append(
             {"dataset_id": UNDISPLAYED, "score": -3.0}
@@ -376,6 +379,17 @@ class CLITests(unittest.TestCase):
             {"status": "available", "missing": []},
             intact["relevance"]["reranker_replay"],
         )
+        # The other command reads the exported file and agrees.
+        with redirect_stdout(io.StringIO()) as printed:
+            quality.main(
+                [
+                    *("--input", str(self.base / "quality/capture.json")),
+                    *("--bundle", str(path)),
+                    *("--expected-manifest-sha256", manifest),
+                ]
+            )
+        report = json.loads(printed.getvalue())
+        self.assertEqual([affected, intact], report["cases"][0]["turns"])
 
     def _quality_turns(self, path, manifest, expected):
         output = self.base / "quality"

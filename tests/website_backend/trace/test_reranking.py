@@ -27,7 +27,7 @@ from depositarai.reranker.contract import (
 from depositarai.serialization import canonical_json
 from depositarai.trace.contract import validate_event
 from depositarai.website_backend.upstream import Upstream
-from tests.support.dataset_fixtures import KEY
+from tests.support.dataset_fixtures import KEY, condition_document
 from tests.support.private_files import private_text
 
 from .fixtures import (
@@ -119,7 +119,10 @@ class ConsentedWebsiteTests(TraceFixture):
             bundle_id="1" * 64,
             manifest_sha256="b" * 64,
             documents=documents,
-            condition_metadata={row["dataset_id"]: {} for row in documents},
+            condition_metadata={
+                row["dataset_id"]: condition_document() for row in documents
+            },
+            display={},
         )
         self.assertEqual(MODEL_ID, replay["model_id"])
         self.assertEqual(MODEL_REVISION, replay["model_revision"])
@@ -136,7 +139,12 @@ class ConsentedWebsiteTests(TraceFixture):
         self.assertNotIn("unused retrieval wording", json.dumps(event))
         displayed = [card["dataset_id"] for card in search["cards"]]
         inputs, requests = rebuild_replay(
-            replay, displayed, bundle, "b" * 40, stages=event["stages"]
+            replay,
+            displayed,
+            bundle,
+            "b" * 40,
+            stages=event["stages"],
+            topic="氣候",
         )
         self.assertGreater(len(inputs), len(displayed))
         self.assertEqual(

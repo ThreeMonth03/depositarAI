@@ -149,6 +149,10 @@ one:
    a score. On the CPU, it reads only the first 20. The best 20 stay. The page gets the first
    `top_k` of them, and the numbers beside the filters count only these.
 
+Some datasets say little more than their title, and the names of their files say the rest, as in
+`2019_water_temperature.csv`. The passage that the reranker reads has the file names that the
+card shows in place of a text.
+
 In its own language, the topic can have [words of the message](questions.md#words-that-the-topic-lost)
 after it. The translations don't get them.
 

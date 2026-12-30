@@ -126,6 +126,16 @@ class RetrievalTests(RetrievalCase):
                 self.assertEqual(expected, file.matching_columns)
                 self.assertEqual(headers, file.columns)
 
+    async def test_the_reranker_reads_the_file_names_on_a_card(self):
+        self.backend.retrieval = report("氣候", count=1)
+        [row] = self.backend.retrieval["results"]
+        row.update(notes="", presentation={"file_names": ["daily depth.csv"]})
+        await self.search(top_k=1)
+        self.assertIn(
+            "\nResource: daily depth.csv\n",
+            self.backend.calls[1][1]["passages"][0],
+        )
+
     async def test_resource_context_survives_rerank_and_fallback(self):
         self.backend.retrieval = report("氣候", count=5)
         row = self.backend.retrieval["results"][4]

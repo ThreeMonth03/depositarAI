@@ -310,7 +310,7 @@ def _file_names(title: str, metadata: Mapping[str, Any], topic: str):
     """Name up to two files that say more than the title."""
     subject = subject_terms(topic)
     known = subject_terms(title)
-    ranked: dict[str, tuple[bool, int]] = {}
+    ranked: dict[str, tuple[int, bool, int]] = {}
     for file in metadata.get("resources", ()):
         whole = " ".join(unicodedata.normalize("NFKC", file["name"]).split())
         name = citation_text(
@@ -320,14 +320,18 @@ def _file_names(title: str, metadata: Mapping[str, Any], topic: str):
         if not name or name != whole or "removed]" in name:
             continue
         words = subject_terms(_EXTENSION.sub("", name))
-        if (added := len(words - known)) < 2:
+        new = words - known
+        if len(new) < 2:
             continue
         # Many files begin with the title, which the card shows above.
         if name.startswith(title) and (
             gap := _AFTER_TITLE.match(name, len(title))
         ):
             name = name[gap.end() :]
-        ranked.setdefault(name, (not subject & words, -added))
+        # What the question adds to the title tells the files apart.
+        ranked.setdefault(
+            name, (-len(subject & new), not subject & words, -len(new))
+        )
     return sorted(ranked, key=ranked.__getitem__)[:MAX_FILES_IN_SUMMARY]
 
 

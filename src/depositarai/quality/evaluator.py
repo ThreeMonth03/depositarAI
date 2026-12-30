@@ -163,7 +163,12 @@ def evaluate(
     *,
     bundle: CatalogBundle | None = None,
 ) -> dict[str, Any]:
-    """Report failures and retain planned turns with missing evidence."""
+    """Report failures and retain planned turns with missing evidence.
+
+    :param bundle: The catalog of the capture, loaded with
+        ``retain_display=True``. Without the names of the files, a right
+        ranking can look like a wrong one (``passage_sha256``).
+    """
     validate_cases(capture, captured=True, allow_empty=plan is not None)
     if plan is not None:
         bind_plan(capture, plan)

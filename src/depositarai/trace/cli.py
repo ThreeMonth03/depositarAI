@@ -122,7 +122,9 @@ def _export(args: argparse.Namespace, store: TraceStore):
 def _quality(args: argparse.Namespace, store: TraceStore):
     plan = load_cases(args.plan)
     bundle = CatalogBundle.load(
-        args.bundle, expected_manifest_sha256=args.expected_manifest_sha256
+        args.bundle,
+        expected_manifest_sha256=args.expected_manifest_sha256,
+        retain_display=True,
     )
     exported = store.export(args.shared_search_id)
     value = capture(exported, plan, args.case, bundle)

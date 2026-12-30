@@ -2,7 +2,8 @@
 
 import copy
 
-from depositarai.reranker.contract import MODEL_DIGESTS
+from depositarai.api.shared.rerank_replay import passage
+from depositarai.reranker.contract import MODEL_DIGESTS, text_sha256
 from tests.quality.fixtures import (
     ReviewFixture,
 )
@@ -102,6 +103,47 @@ class RelevanceQualityTests(ReviewFixture):
             search["rerank_replay"]["model_sha256"] = digest
             report, _ = self.evaluate_turn(value)
             self.assertEqual("passed", report["status"])
+
+    def test_the_topic_of_the_search_can_have_chosen_the_names(self):
+        value, search = self.assessed_turn(
+            "air-quality-english-pm25", ["relevant"], 1
+        )
+        state = value["response"]["result"]["state"]
+        first, second = names = [
+            state["topic"] + " north.csv",
+            "monthly mean pressure at each of the coastal stations.csv",
+        ]
+        self.bundle.display = {
+            IDS[0]: {
+                "resources": [
+                    {"id": name, "name": name, "description": ""}
+                    for name in (second, first)
+                ]
+            }
+        }
+        row = self.bundle.documents[0]
+        row["notes"] = ""
+        [entry] = search["rerank_replay"]["inputs"]
+        entry["passage_sha256"] = text_sha256(
+            passage(row | {"presentation": {"file_names": names}})
+        )
+        report, _ = self.evaluate_turn(value)
+        self.assertEqual("passed", report["status"])
+        words = state["topic"]
+        for topic in ("", 5, "a\0b", None):
+            with self.subTest(topic=topic):
+                state["topic"] = topic
+                _, row = self.evaluate_turn(value)
+                self.assertEqual(
+                    "not_measured",
+                    row["relevance"]["reranker_replay"]["status"],
+                )
+        # The search also has words of the message that the topic lost.
+        value["response"]["result"]["retrieval_text"] = {"query": words}
+        _, row = self.evaluate_turn(value)
+        self.assertEqual(
+            "available", row["relevance"]["reranker_replay"]["status"]
+        )
 
     def test_replay_accepts_explicit_partial_and_full_cache_hits(self):
         for calls, hits in (([[0]], [1]), ([], [0, 1])):
