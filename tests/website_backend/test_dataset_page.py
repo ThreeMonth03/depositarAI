@@ -22,7 +22,7 @@ from depositarai.api.conversation import dataset_check
 from depositarai.api.conversation.wire.types import DatasetCheck, FoundFact
 from depositarai.api.retrieval.index import condition_parts
 from depositarai.catalog.resources import canonical_dataset_url
-from depositarai.conditions import found_facts
+from depositarai.conditions import completeness, found_facts
 from depositarai.http_server import request_audit
 from depositarai.website_backend import app as website
 from depositarai.website_backend import dataset_page, upstream
@@ -70,9 +70,13 @@ def entries(html):
         re.S,
     )
     return {
-        name: (state, unescape(value), spoken)
+        name: (state, unescape(value.replace("<br>", "")), spoken)
         for state, spoken, name, value in rows
     }
+
+
+def headings(html):
+    return re.findall(r"<h2>(.*?)</h2>", html)
 
 
 @pytest.fixture
@@ -121,59 +125,98 @@ def test_a_complete_description(site):
     assert "<strong>10</strong> / 10" in html
     assert "最後更新 2026-03-04" in html
     assert canonical_dataset_url("example-bay-water") in Reading(html).links
-    assert "評分規則（第 1 版）" in html.replace("\u00a0", " ")
-    assert "結構化資料" in html
-    assert "已填 10 項。" in html.replace("\u00a0", " ")
-    assert "先補" not in html
+    assert "評分規則第 2 版" in html.replace("\u00a0", " ")
+    assert "已填寫 10 項。" in html.replace("\u00a0", " ")
+    # The entry has the name of the publisher, so nothing repeats it.
+    assert html.count("範例海洋研究室") == 1
+    assert headings(html) == [
+        *("主題與範圍", "內容與來源", "授權與格式", "檔案欄位"),
+    ]
     found = entries(html)
     assert list(found) == [
-        *("描述", "關鍵字", "時間", "地區", "語言", "資料類型"),
-        *("製作過程", "授權", "檔案格式", "發布單位"),
+        *("描述", "關鍵字", "資料期間", "地區"),
+        *("語言", "資料類型", "製作過程", "發布單位或作者"),
+        *("授權", "檔案格式"),
     ]
     assert {(state, spoken) for state, _, spoken in found.values()} == {
-        ("stated", "已填")
+        ("stated", "已填寫")
     }
-    assert found["時間"][1] == "資料期間：2021-01-04 到 2023-12-25"
+    assert found["資料期間"][1] == "2021-01-04 到 2023-12-25"
+    assert found["資料類型"][1] == "結構化資料"
+    assert found["發布單位或作者"][1] == "範例海洋研究室"
     assert found["授權"][1] == "CC BY 4.0"
     assert found["關鍵字"][1].endswith("等 5 個")
-    # Two files have the same columns, and nobody has read the picture.
+    # Two files have the same columns. The page doesn't mention the picture.
     assert "<h3>2021-2022.csv、2023.csv</h3>" in html
-    assert "5 個欄位，這些檔案都一樣" in html
-    assert "另外 1 個檔案，目前沒有讀出欄位。" in html
+    assert "<p>日期、測站、水溫、鹽度、溶氧量</p>" in html
+    assert "1 個檔案" not in html
     assert "bay@" not in html and "email" not in html
     assert "嘉義" in found["地區"][1]
 
 
-def test_gaps_name_what_to_add_first(site):
+@pytest.mark.parametrize(
+    ("language", "missing", "author", "period", "legend"),
+    [
+        (
+            "en",
+            "Not given",
+            "Author: 陳範例",
+            "2023 (read from the title, possibly the period of the project)",
+            "2 given, 5 missing, 3 found by this site (unconfirmed, half a "
+            "point each).",
+        ),
+        (
+            "zh-TW",
+            "未填寫",
+            "作者：陳範例",
+            "2023（由標題判讀，可能為計畫年份）",
+            "已填寫 2 項，缺少 5 項，本站判讀 3 項（發布者未確認，"
+            "各計 0.5 分）。",
+        ),
+    ],
+)
+def test_a_missing_entry_has_no_remark(
+    site, language, missing, author, period, legend
+):
+    html = site.get(f"/dataset/{GAPS}?lang={language}").text
+    assert "<strong>3.5</strong> / 10" in html
+    assert f"<p>{legend}</p>" in html.replace("\u00a0", " ")
+    # A phone needs breaks inside it, but none between a number and its word.
+    kept = {"en": "3\u00a0found by this", "zh-TW": "判讀\u00a03\u00a0項（"}
+    assert kept[language] in html
+    rows = {
+        key: entries(html)[name[language != "zh-TW"]]
+        for key, name in dataset_page._NAMES.items()
+    }
+    gaps = "notes", "tags", "data_type", "process", "licence"
+    assert {rows[key][:2] for key in gaps} == {("missing", missing)}
+    # The number and the address after the name of the author stay out.
+    assert html.count("陳範例") == 1
+    assert rows["publisher"][:2] == ("stated", author)
+    assert "example.org" not in html and "0912" not in html
+    # The counts say it for all three.
+    assert len(re.findall("未確認|confirmed", html)) == 1
+    assert rows["time"][:2] == ("read", period)
+    # Nothing follows the columns, and nobody gets advice.
+    assert len(headings(html)) == 4
+
+
+def test_what_the_site_read_itself_says_where(site):
     html = site.get(f"/dataset/{GAPS}?lang=en").text
-    assert '<html lang="en">' in html
-    assert "<strong>2.5</strong> / 10" in html
-    counts = "1 given, 3 found by this site (half a point each), 6 missing."
-    assert counts in html.replace("\u00a0", " ")
-    assert "Add “Licence” first" in html
-    assert "With it, the score is at least 3.5." in html
     found = entries(html)
-    end = "The publisher hasn't confirmed it."
-    assert found["Period"] == (
+    assert found["Language"] == (
         "read",
-        "Found in the title: 2023. This may be the year of the project, "
-        "and not the time that the data covers.",
+        "Chinese (read from the text of the record)",
         "Found by this site",
     )
-    assert (
-        found["Language"][1]
-        == f"Found in the text of the record: Chinese. {end}"
-    )
-    assert found["Description"][::2] == ("missing", "Missing")
-    assert found["Licence"][1].startswith("Not given. Readers can't tell")
+    assert found["Place"][1].endswith(" (read from the files)")
     assert "This row looks like data" in html
     assert "first row" not in html
     assert ", 120.4512, " in html
-    assert "No publisher given" in html
-    assert "None, or only the title." in found["Description"][1]
-    assert found["Place"][1].startswith("Found in the files: ")
-    first = html.split('<section class="first">')[1].split("</section>")[0]
-    assert "Not given." not in first
+    html = site.get(f"/dataset/{GAPS}?lang=zh-TW").text
+    found = entries(html)
+    assert found["語言"][1] == "中文（由資料集文字判讀）"
+    assert found["地區"][1].endswith("（由檔案判讀）")
 
 
 def test_a_link_to_another_site_opens_in_a_new_tab(site):
@@ -202,8 +245,7 @@ def test_unconfirmed_year_agrees_with_the_title_on_the_dataset_page():
         html = page.check(check).decode()
     assert entries(html)["Period"] == (
         "read",
-        "Found in the title: 2023. This may be the year of the project, "
-        "and not the time that the data covers.",
+        "2023 (read from the title, possibly the period of the project)",
         "Found by this site",
     )
 
@@ -214,14 +256,13 @@ def test_texts_of_the_catalog_are_escaped_and_cut(site):
     assert "Weather &amp; Climate Group" in html
     # It ends after a whole word.
     assert entries(html)["Description"][1].endswith(" means that…")
-    assert "No columns read from 8 other files so far." in html
-    assert "13 columns" in html
+    # The page has two of the ten files, and doesn't mention the others.
+    assert html.count("<h3>") == 2
+    assert "No columns" not in html and " 8 " not in html
     assert '<h1 class="long">' in html
     assert ", observer, " in html or ", observer</p>" in html
     assert "remarks" not in html
-    assert "3 columns, the same" not in html
-    assert "Scoring rules (version 1)" in html.replace("\u00a0", " ")
-    assert html.count(", …</p>") == 1
+    assert "Scoring rules, version 2" in html.replace("\u00a0", " ")
 
 
 def test_no_text_of_a_reply_can_write_html():
@@ -387,8 +428,18 @@ def test_title_and_publisher_do_not_show_a_phone_number(site, monkeypatch):
     reply = site.get(f"/dataset/{COMPLETE}?lang=en")
     assert reply.status_code == 200
     assert "<h1>Rain</h1>" in reply.text
-    assert "No publisher given" in reply.text
+    assert entries(reply.text)["Organization or author"][:2] == (
+        "missing",
+        "Not given",
+    )
     assert phone not in reply.text
+
+
+def test_page_reply_and_citation_name_the_same_author(site):
+    bundle = dataset_check.sealed_bundle(site.catalog)
+    check = dataset_check.check_dataset(site.catalog, GAPS).check
+    assert bundle.display[GAPS]["citation"]["author"] == "陳範例"
+    assert check.items["publisher"].words.zh == "作者：陳範例"
 
 
 def test_only_the_whole_lowercase_id_reaches_the_checker(site, monkeypatch):
@@ -484,38 +535,20 @@ def test_a_reply_that_contradicts_itself_shows_no_page(site):
             assert "Not available right now" in reply.text, name
 
 
-def test_a_dataset_without_files_needs_one_first(site):
-    check = dataset_check.check_dataset(site.catalog, COMPLETE).check
-    none = {"zh": "這個資料集沒有檔案。", "en": "This dataset has no files."}
-    item = {"state": "missing", "words": none, "source": ""}
-    check = DatasetCheck.model_validate(
-        {
-            **check.model_dump(),
-            "score": 9,
-            "items": {**check.model_dump()["items"], "formats": item},
-            "missing": ["formats"],
-            "file_count": 0,
-            "tables": [],
-        }
-    )
+def test_a_dataset_without_files_has_no_part_about_columns(site):
+    data = dataset_check.check_dataset(site.catalog, COMPLETE).model_dump()
+    data = data["check"]
+    words = completeness._NO_FILES._asdict()
+    data["items"]["formats"] = {"state": "missing", "words": words}
+    data["items"]["formats"]["source"] = ""
+    data.update(score=9, missing=["formats"], file_count=0, tables=[])
+    check = DatasetCheck.model_validate(data)
     html = dataset_page._Page("zh-TW", "/dataset/x").check(check).decode()
-    assert "<h2>給發布者：先加上檔案</h2>" in html
-    assert "這個資料集沒有檔案。補上後至少\u00a010\u00a0分。" in html
-    assert "沒有填" not in html
+    assert entries(html)["檔案格式"][:2] == ("missing", "資料集沒有檔案")
+    assert headings(html) == ["主題與範圍", "內容與來源", "授權與格式"]
     html = dataset_page._Page("en", "/dataset/x").check(check).decode()
-    assert "<h2>For the publisher: Add a file first</h2>" in html
-    assert "This dataset has no files." in html
-    assert "Not given. This dataset" not in html
-    # The first missing entry may be the licence, even without files.
-    data = check.model_dump()
-    data["items"]["licence"] = {**item, "words": {"zh": "", "en": ""}}
-    data.update(score=8, missing=["licence", "formats"])
-    html = (
-        dataset_page._Page("en", "/dataset/x")
-        .check(DatasetCheck.model_validate(data))
-        .decode()
-    )
-    assert "Add “Licence” first" in html
+    assert entries(html)["File format"][1] == "The dataset has no files"
+    assert "<h3>" not in html
 
 
 def test_problems_ask_to_come_back(site):
@@ -606,7 +639,8 @@ def test_a_single_unnamed_file_and_unknown_width(site):
     data["title"] = "A" * 60
     data["tables"] = [
         {"files": [""], "columns": ["site"], "count": 1, "named": True},
-        {"files": ["wide"], "columns": ["date"], "count": None, "named": True},
+        {"files": ["wide"], "columns": ["date"], "count": 9, "named": True},
+        {"files": ["old"], "columns": ["rain"], "count": None, "named": True},
     ]
     page = dataset_page._Page("en", "/dataset/x")
     html = page.check(DatasetCheck.model_validate(data)).decode()
@@ -615,17 +649,15 @@ def test_a_single_unnamed_file_and_unknown_width(site):
     long = page.check(DatasetCheck.model_validate(data)).decode()
     assert '<h1 class="long">' in long
     assert "<h3>Unnamed file</h3>" in html
-    assert "<p>1 column</p>" in html
-    assert "No columns read from 1 other file so far." in html
-    assert "The first columns" in html
-    assert html.count(", …</p>") == 1
+    assert "<p>site</p>" in html
     assert "<p>date, …</p>" in html
-    data["tables"] = []
-    html = page.check(DatasetCheck.model_validate(data)).decode()
-    assert "No columns read from 3 files so far." in html
+    assert "<p>1 column name shown</p><p>rain</p>" in html
+    old = dataset_page._Page("zh-TW", "/dataset/x")
+    zh = old.check(DatasetCheck.model_validate(data)).decode()
+    assert "<p>顯示 1 個欄名</p><p>rain</p>" in zh
 
 
-def test_an_unreadable_period_needs_a_correction(site):
+def test_an_unreadable_period_says_so(site):
     check = dataset_check.check_dataset(site.catalog, COMPLETE).check
     data = check.model_dump()
     data["items"]["time"] = {
@@ -636,9 +668,8 @@ def test_an_unreadable_period_needs_a_correction(site):
     data.update(score=9, missing=["time"])
     page = dataset_page._Page("en", "/dataset/x")
     html = page.check(DatasetCheck.model_validate(data)).decode()
-    assert entries(html)["Period"][1].startswith("The entry can't be read.")
-    assert "Add “Period” first" in html
-    assert "With it, the score is at least 10." in html
+    assert entries(html)["Period"][:2] == ("unreadable", "Can't be read")
+    assert "<p>9 given, 1 missing.</p>" in html.replace("\u00a0", " ")
 
 
 FOUND = {
@@ -654,16 +685,16 @@ FOUND = {
     [
         (
             "en",
-            "Not given. AI found this in the description: “The stations "
+            "Not given\nAI found this in the description: “The stations "
             "measure every ten minutes”",
             "Sentences that AI found don't count towards the score, and AI "
             "can be wrong.",
         ),
         (
             "zh-TW",
-            "沒有填。AI 在描述裡找到：「The stations measure every ten "
+            "未填寫\nAI 於描述中找到：「The stations measure every ten "
             "minutes」",
-            "AI 找到的句子不計分，AI 也可能看錯。",
+            "AI 找到的句子不計分，且可能有誤。",
         ),
     ],
 )
@@ -679,33 +710,13 @@ def test_ai_found_a_missing_entry_in_the_record(site, language, row, note):
     assert {key for key in new if new[key] != old[key]} == {name}
     assert new[name] == ("missing", row, old[name][2])
     assert html.count(note) == 1
-    # The score, the counts and the advice for the publisher stay, too.
+    # The score and the counts stay, too.
     for part in ("number", "strip"):
         [was, now] = (
             re.findall(rf'class="{part}".*?</', text, re.S)
             for text in (before, html)
         )
         assert was == now
-
-
-def test_the_advice_for_the_publisher_quotes_no_sentence(site):
-    def advice(html):
-        [text] = re.findall(
-            r'<section class="first">.*?</section>', html, re.S
-        )
-        return text
-
-    path = f"/dataset/{LONG}?lang=en"
-    before = site.get(path).text
-    assert "Add “Place” first" in advice(before)
-    site.answer({LONG: {"place": "ten example mountain weather stations"}})
-    html = site.get(path).text
-    row = entries(html)["Place"][1]
-    assert row == (
-        "Not given. AI found this in the title: “ten example mountain "
-        "weather stations”"
-    )
-    assert advice(html) == advice(before)
 
 
 @pytest.mark.parametrize(
@@ -783,6 +794,7 @@ def test_each_of_the_five_entries_can_have_a_sentence(tmp_path):
     record = {
         **RECORDS[1],
         "title": "Nests",
+        "author": "",
         "notes": ". ".join(sentences.values()),
         "isopen": True,
     }
@@ -798,12 +810,11 @@ def test_each_of_the_five_entries_can_have_a_sentence(tmp_path):
         page = dataset_page._Page(language, "/dataset/x")
         rows = entries(page.check(check).decode())
         for key, sentence in sentences.items():
-            row = rows[page.of(dataset_page._ITEMS[key][0])][1]
+            row = rows[page.of(dataset_page._NAMES[key])][1]
             assert "AI " in row, key
             assert row.endswith(words.format(sentence)), key
     # This entry has words of its own, and they stay.
-    assert row != rows["授權"][1]
-    assert rows["授權"][1].startswith("發布者只標示為開放")
+    assert rows["授權"][1].startswith("僅標示為開放，未註明授權")
 
 
 def test_an_old_sentence_is_never_shown(site, monkeypatch):
@@ -859,27 +870,27 @@ def test_an_older_website_gets_no_new_field(site, version, monkeypatch):
 @pytest.mark.parametrize(
     ("place", "file", "zh", "en"),
     [
-        ("title", "", "標題裡", "the title"),
-        ("notes", "", "描述裡", "the description"),
-        ("remarks", "", "備註裡", "the remarks"),
-        ("process", "", "製作過程裡", "the method"),
-        ("keywords", "", "關鍵字裡", "the keywords"),
-        ("file_name", "", "檔名裡", "a file name"),
+        ("title", "", "標題", "the title"),
+        ("notes", "", "描述", "the description"),
+        ("remarks", "", "備註", "the remarks"),
+        ("process", "", "製作過程", "the method"),
+        ("keywords", "", "關鍵字", "the keywords"),
+        ("file_name", "", "檔名", "a file name"),
         (
             "file_description",
             "a.pdf",
-            "檔案「a.pdf」的說明裡",
+            "檔案「a.pdf」的說明",
             "the description of the file “a.pdf”",
         ),
-        ("file_text", "a.pdf", "檔案「a.pdf」裡", "the file “a.pdf”"),
-        ("file_text", "", "未命名檔案裡", "an unnamed file"),
+        ("file_text", "a.pdf", "檔案「a.pdf」", "the file “a.pdf”"),
+        ("file_text", "", "未命名檔案", "an unnamed file"),
     ],
 )
 def test_the_row_names_the_place_of_the_sentence(place, file, zh, en):
     found = FoundFact(quote="x", place=place, file=file)
     for language, words in (
-        ("zh-TW", f"AI 在{zh}找到：「x」"),
-        ("en", f" AI found this in {en}: “x”"),
+        ("zh-TW", f"AI 於{zh}中找到：「x」"),
+        ("en", f"AI found this in {en}: “x”"),
     ):
         page = dataset_page._Page(language, "/dataset/x")
         assert page._sentence(found) == words

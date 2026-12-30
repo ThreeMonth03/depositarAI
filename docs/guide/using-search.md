@@ -86,7 +86,7 @@ name any terms either, ask the publisher before you use the data.
 ## See how complete a description is
 
 **Description check**, under **Details** in a result, opens a page about its description. The page
-shows what is given for ten entries, and tells the publisher which missing one to add first. A
+shows what is given for ten entries. The columns of the CSV files follow if the site has read any. A
 program counts the points by fixed rules, without an AI model:
 
 | Points | When |
@@ -99,11 +99,24 @@ If AI found a sentence about a missing entry elsewhere in the record, the page s
 score stays the same. Not every site has this. The sentence stands in the record word for word, but AI
 may have misunderstood it.
 
-The ten entries are the description, the keywords, the period, the place, the language, the data
-type, the method, the licence, the file format and the publisher. Some of them have a rule of their
-own:
+These are the ten entries:
 
-- **Description:** One that only repeats the title gets no point.
+| Entry | Why it matters |
+| --- | --- |
+| Description | Without it, readers can only guess the content from the title. |
+| Keywords | They help people who search in other words to find the dataset. |
+| Period | Without it, a search for certain years can't confirm that the dataset fits. |
+| Place | Without it, a search for a certain place can't confirm that the dataset fits. |
+| Language | Without it, a search for one language can't confirm that the dataset fits. |
+| Data type | It says whether the data is a table, a document or an image, for example. |
+| Method | It says how the data was made, so readers can judge whether to rely on it. |
+| Organization or author | It says whom to ask about the data. |
+| Licence | It says whether others may use the data, and on which terms. |
+| File format | It says which kind of program opens the files. |
+
+Some of them have a rule of their own:
+
+- **Description:** One that repeats the title, or adds only one or two characters, gets no point.
 - **Period:** Years in the title, such as 「民國112年」, get half a point. Often they are the years of
   a project and not of its data. A column with the name "date" gets none, because the name doesn't
   say which years the file covers.
@@ -111,6 +124,9 @@ own:
   columns for both latitude and longitude, or a column for coordinates (座標). Without column names,
   its first row needs a longitude and a latitude of Taiwan side by side, with at least three
   decimals each.
+- **Organization or author:** The page names the organization, or else the author, after the word
+  "Author:". The text after the first sign of a contact, such as "Tel", "@" or a long number, is left
+  out. If no name is left, the entry is missing. A search for a publisher finds only organizations.
 - **Licence:** "License not specified" gets no point. Neither does a dataset that is only marked as
   open, because nobody can tell under which licence.
 - **File format:** The page names the same formats as the result. A reading that confirms the
@@ -118,8 +134,8 @@ own:
   When a publisher leaves the format out, depositar may fill it in from the address of the file.
   That earns a full point too, because the catalog doesn't record who filled it in.
 
-The page suggests the licence first, then the description and the file format, because people need
-these three before all others.
+**Version 2 of these rules came in December 2026.** In version 1, only an organization
+counted, so a dataset with only an author had one point less.
 
 **The score says nothing about the quality of the data.** Good data can have a poor description.
 Only the publisher can improve it, on depositar. The page usually shows the change on the next day.
