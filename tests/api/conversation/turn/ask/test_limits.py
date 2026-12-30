@@ -81,13 +81,16 @@ def test_the_answer_for_a_replaced_limit_does_not_matter():
         )
 
 
-def test_a_lunar_date_ends_like_a_period():
+def test_a_lunar_date_ends_and_stays_like_a_period():
     date = {"calendar": "lunar", "text": "農曆三月"}
     state = SearchState.model_validate(
         {"topic": "tides", "unapplied_time": date}
     )
     left = searched("Cover the whole timeline", ["period"], state)
     assert left == SearchState(topic="tides")
+    reply = {"kind": "new_search", "topic": "eels"}
+    left = searched("Change the topic to eels", [], state, **reply)
+    assert left == state.updated({"topic": "eels"})
 
 
 @pytest.mark.parametrize(

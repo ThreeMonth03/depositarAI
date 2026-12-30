@@ -54,6 +54,22 @@ def test_message_describes_the_search_in_words():
     assert "宜蘭" in sent["search"]["place"]
 
 
+def test_the_planner_can_tell_all_of_these_files_from_one_of_them():
+    state = SearchState.model_validate(
+        {
+            "browse": True,
+            "formats": {"include": ["CSV", "PDF"], "mode": "all"},
+            "extensions": {"include": ["csv", "tsv"]},
+        }
+    )
+    sent = json.loads(turn_message("tides", state, (), {}))
+    # A list of every dataset has no subject.
+    assert sent["search"] == {
+        "file format": "CSV and PDF",
+        "file suffix": "csv or tsv",
+    }
+
+
 @pytest.mark.parametrize("choice", CHOICES, ids=lambda one: one.name)
 def test_the_planner_sees_a_filter_but_no_words_of_the_catalog(choice):
     """Only a value that the table of the conditions names is sent."""
