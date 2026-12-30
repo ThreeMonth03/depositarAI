@@ -65,6 +65,22 @@ DATASETS: dict[str, dict[str, Any]] = {
         "license_id": " ",
         "license_title": "Not specified",
     },
+    "the open flag": {
+        "license_id": "local",
+        "license_title": "Free",
+        "isopen": True,
+    },
+    "just the open flag": {"license_id": "UNKNOWN", "isopen": True},
+    "an extra with the open flag": {
+        "license_id": "local",
+        "extras": [{"key": "isopen", "value": True}],
+    },
+    "a title named open": {
+        "license_id": "local",
+        "license_title": "Open",
+        "isopen": False,
+    },
+    "an ID named open": {"license_id": "open", "isopen": False},
     "a year in the title": {"title": "113年度雨量"},
     "a blank beside the title": {"title": "110年度雨量", "start_time": "  "},
     "an extra beside the title": {
@@ -191,6 +207,7 @@ def test_both_choose_the_same_formats(choices: Any, name: str):
     ("field", "value"),
     [
         ("licence", "cc-by"),
+        ("licence", "open"),
         ("publisher", "Water Office"),
         ("language", "zho"),
         ("data_type", "table"),
@@ -209,7 +226,7 @@ def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
         licence="cc-by", include_uncertain=True
     )
     assert by_licence["uncertain_by_reason"] == {
-        "licence_missing": len(DATASETS) - 2
+        "licence_missing": len(DATASETS) - 6
     }
     result = program["search_datasets"](
         publisher="Water Office", licence="cc-by", include_uncertain=True
@@ -226,6 +243,11 @@ def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
         ({"licence": "cc-by"}, "unknown", "unknown"),
         ({"licence": "cc-by"}, "blank", "unknown"),
         ({"licence": "cc-by"}, "nothing", "unknown"),
+        ({"licence": "open"}, "the open flag", "match"),
+        ({"licence": "open"}, "just the open flag", "match"),
+        ({"licence": "open"}, "an extra with the open flag", "outside"),
+        ({"licence": "open"}, "a title named open", "outside"),
+        ({"licence": "open"}, "an ID named open", "unknown"),
         ({"publisher": "Water Office"}, "nothing", "outside"),
         ({"publisher": "Water Office"}, "blank", "outside"),
         ({"language": "zho"}, "nothing", "unknown"),

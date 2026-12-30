@@ -115,6 +115,21 @@ def test_an_extra_cannot_refill_a_missing_mapped_field(tmp_path, monkeypatch):
     ) == [("", "Water")]
 
 
+def test_an_extra_cannot_give_a_licence(tmp_path):
+    wrong = {"isopen": True, "license_id": "cc-by", "license_title": "Free"}
+    extras = [{"key": k, "value": v} for k, v in wrong.items()]
+    output = write(
+        tmp_path,
+        package(1, extras=extras),
+        package(2, license_id="local", isopen=False, extras=extras),
+    )
+    assert rows(
+        output,
+        "SELECT license, json_extract(raw, '$.isopen') FROM datasets"
+        " ORDER BY id",
+    ) == [(None, None), ("local", 0)]
+
+
 ODD_VALUES = [None, {"en": "Water"}, ["x"], 7, 10**30, True, "\ud800"]
 
 

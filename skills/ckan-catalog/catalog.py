@@ -256,6 +256,7 @@ def read_catalog():
             item["file_years"] = json.loads(item["file_years"] or "null")
             item["files"] = files[key]
             item["license_id"] = record.get("license_id")
+            item["isopen"] = record.get("isopen") is True
             # A title such as "Not specified" cannot supply a missing ID.
             if fold(item["license_id"]) in ("", "notspecified", "unknown"):
                 item["licence"] = item["license_id"] = None
@@ -381,6 +382,9 @@ def dataset_filters(item, query):
         if key == "licence":
             values.append(item["license_id"])
         known = {fold(v) for v in values} - {""}
+        if key == "licence":
+            # Only CKAN's flag says that a licence is open, never its name.
+            known = known - {"open"} | ({"open"} if item["isopen"] else set())
         if not known and key in ("licence", "language"):
             missing.add(key + "_missing")
         elif query[key] not in known:
