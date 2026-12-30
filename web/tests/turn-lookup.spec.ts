@@ -47,6 +47,36 @@ test("only proof of non-admission authorizes another POST", async () => {
   }
 });
 
+test("without protection, a lost question is never sent again", async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = async (_, init) => {
+    calls.push(init!.method!);
+    if (calls.length === 1)
+      return Response.json(
+        { error: { code: "attempt_capacity" } },
+        { status: 409 },
+      );
+    if (init?.method === "POST") throw new TypeError("lost reply");
+    return new Response(null, {
+      status: 204,
+      headers: { "X-Search-Turn-Status": "not_admitted" },
+    });
+  };
+  try {
+    const result = await sendTurn(
+      { ...submission },
+      "session",
+      () => true,
+      () => {},
+    );
+    expect(result).toMatchObject({ uncommitted: "unknown" });
+    expect(calls).toEqual(["POST", "POST", "GET"]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("a busy session is checked before repeating a turn", async () => {
   const original = globalThis.fetch;
   const methods: string[] = [];

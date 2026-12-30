@@ -545,8 +545,7 @@ async function searchAsGuest(
     return lookup(route);
   });
   await page.route("**/api/turn", (route) => {
-    const attempt = route.request().headers()["x-search-turn"];
-    exchanges.push(`POST ${attempt}`);
+    exchanges.push(`POST ${identity(route.request()).attempt}`);
     return reply(route);
   });
   await openAndSubmit(page);
@@ -614,13 +613,14 @@ test("a guest looks up a lost reply without resending", async () => {
       undefined,
       false,
     );
-    expect(result).toMatchObject({
-      uncommitted: "unknown",
-    });
+    expect(result).toMatchObject({ uncommitted: "not_admitted" });
     expect(calls.map(({ method }) => method)).toEqual(["POST", "GET", "GET"]);
-    for (const { headers } of calls) {
+    for (const { headers, method } of calls) {
+      const prefix = method === "POST" ? "v2:" : "";
       expect(new Headers(headers).get("Authorization")).toBe("Bearer session");
-      expect(new Headers(headers).get("X-Search-Turn")).toBe(`0:${attempt}`);
+      expect(new Headers(headers).get("X-Search-Turn")).toBe(
+        `${prefix}0:${attempt}`,
+      );
     }
   } finally {
     globalThis.fetch = original;
@@ -806,7 +806,7 @@ test("a guest whose reply is gone gets the question back", async ({ page }) => {
   expect(exchanges).toHaveLength(2);
 });
 
-test("a guest sends a search that never arrived again by hand", async ({
+test("a guest goes on in the same search after a question never arrived", async ({
   page,
 }) => {
   let isLost = true;
@@ -816,21 +816,23 @@ test("a guest sends a search that never arrived again by hand", async ({
       isLost ? route.abort("connectionreset") : route.continue(),
     lookup: (route) => route.continue(),
   });
-  await reconnect(page, 625);
-  await expect(activeAlert(page)).toContainText(
-    "無法確認網站是否已回覆這個問題",
-  );
-  await expect(input(page)).toHaveValue("氣候資料");
-  await expect(input(page)).toBeDisabled();
-  expect(exchanges).toHaveLength(2);
-  isLost = false;
-  await restart(page).click();
-  await expect(input(page)).toHaveValue("氣候資料");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.locator(".results")).toHaveCount(1);
-  await expect(input(page)).toHaveValue("");
-  await expect(page.locator(".message.user")).toHaveCount(1);
-  expect(exchanges).toHaveLength(3);
+  for (const [version, question] of ["氣候資料", "只要 CSV"].entries()) {
+    if (version) await submit(page, question);
+    await reconnect(page, 625);
+    await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
+    await expect(input(page)).toHaveValue(question);
+    const lost = exchanges.splice(0);
+    expect(lost).toEqual([lost[0], `GET ${attemptOf(lost[0])}`]);
+    isLost = false;
+    await page.getByRole("button", { name: "重試這次搜尋" }).click();
+    await expect(page.locator(".assistant")).toHaveCount(version + 1);
+    await composerReady(page);
+    await expect(input(page)).toHaveValue("");
+    expect(exchanges.splice(0)).toEqual([
+      expect.stringMatching(`^POST ${version}:[a-f0-9]{32}$`),
+    ]);
+    isLost = true;
+  }
 });
 
 test("a guest whose search has ended keeps the question", async ({ page }) => {

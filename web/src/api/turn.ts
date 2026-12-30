@@ -228,7 +228,7 @@ async function reconcileWhileBusy(
 }
 
 async function retryInterruptedTurn(
-  resend: (() => Promise<TurnResponse>) | null,
+  resend: () => Promise<TurnResponse>,
   reconcile: ReconcileTurn,
   waiting: Waiting<TurnWait>,
   firstFailure: unknown,
@@ -244,7 +244,7 @@ async function retryInterruptedTurn(
   async function lookUp() {
     const hint = busyRetryAfter(failure) ?? 0;
     const delayMs = withJitter(Math.max(backoffMs, hint * 1000));
-    const canResend = resend !== null && delayMs < remaining();
+    const canResend = delayMs < remaining();
     // Keep time for a final read if the next backoff would use the budget.
     await wait(
       canResend ? delayMs : Math.min(delayMs, remaining() / 2),
@@ -268,12 +268,12 @@ async function retryInterruptedTurn(
     }
   }
 
-  async function resendTurn(send: () => Promise<TurnResponse>) {
+  async function resendTurn() {
     onWait?.(null);
     pending = false;
     const started = performance.now();
     try {
-      return await send();
+      return await resend();
     } catch (error) {
       if (!isCurrent()) return null;
       if (!isSwitchFailure(error) && busyRetryAfter(error) === null) {
@@ -297,13 +297,12 @@ async function retryInterruptedTurn(
     const { checked, canResend } = lookup;
     if (!("uncommitted" in checked)) return checked;
     if (
-      !resend ||
       !canResend ||
       checked.uncommitted !== "not_admitted" ||
       remaining() === 0
     )
       return checked;
-    const sent = await resendTurn(resend);
+    const sent = await resendTurn();
     if (sent !== undefined) return sent;
   }
   return finishLookup();
@@ -461,7 +460,7 @@ export async function sendTurn(
   const waiting = { isCurrent, onWait, signal };
   let attempt = firstAttempt;
   // The website can prove for a protected attempt that it never arrived.
-  let protectedAttempt = mayResend;
+  let protectedAttempt = true;
   const send = async (protect: boolean) => {
     beforePost?.(turnLookup(submission, protect));
     const turn = await readTurn(
@@ -507,17 +506,11 @@ export async function sendTurn(
           submission.attempt = attempt;
         }
         first = false;
-        protectedAttempt = mayResend;
-        return send(protectedAttempt);
+        return send(true);
       },
       { ...waiting, attempts: busyRetries },
     ).catch((error) => {
-      if (
-        !protectedAttempt ||
-        attempt !== firstAttempt ||
-        !isAttemptCapacity(error) ||
-        !isCurrent()
-      )
+      if (attempt !== firstAttempt || !isAttemptCapacity(error) || !isCurrent())
         throw error;
       // The website protects a limited number of attempts for each question.
       // After that, it still takes one from the visitor without protection.
@@ -531,7 +524,7 @@ export async function sendTurn(
       onWait({ kind: "reconnect" });
       try {
         return await retryInterruptedTurn(
-          protectedAttempt ? () => send(true) : null,
+          () => send(true),
           reconcile,
           waiting,
           error,
