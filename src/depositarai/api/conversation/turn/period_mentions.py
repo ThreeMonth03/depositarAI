@@ -80,6 +80,9 @@ YEARLESS = re.compile(
     rf"|(?:the\s+)?(?P<english_half>{_HALVES})\s+half{OF_THAT_YEAR}",
     re.I,
 )
+_TO_MONTH = re.compile(
+    rf"(?:\s*\d{{1,2}}\s*[日號号])?{_RANGE_LINK.pattern}", re.I
+)
 _WITHIN = r"\s*(?:以?[內内]|[間间]?以?[來来])"
 _YEAR_NAMES = one_of(_PERIODS["year_part"]).replace(r"\ ", r"\s+")
 _NAMED_YEAR = rf"(?:{_YEAR_NAMES}|(?:1[6-9]|20)\d\d)"
@@ -330,18 +333,22 @@ def _civil_forms(text: str, context: dict[str, str] | None, year: str | None):
         if literal:
             yield (match.start(), end), literal
     # Without a year in force, a quarter is one of this year.
-    parts = YEARLESS if year else YEAR_PART
+    pattern = YEARLESS if year else YEAR_PART
     unquoted = "" if names_year(text) else without_titles(text)
     period = next(periods(unquoted), None)
-    for part in parts.finditer(unquoted):
-        if period and period.end() <= part.start():
-            continue
+    parts = [
+        part
+        for part in pattern.finditer(unquoted)
+        if not period or part.start() < period.end()
+    ]
+    if year:
+        yield from _parts_of_year(text, parts, year)
+        return
+    for part in parts:
         before = text[: part.start()]
-        if year:
-            yield part.span(), _part_of_year(part, year)
-        elif re.search(rf"{THAT_YEAR}$", before):
+        if re.search(rf"{THAT_YEAR}$", before):
             continue
-        elif literal := _civil_literal("今年", context, before):
+        if literal := _civil_literal("今年", context, before):
             yield part.span(), literal + part[0]
 
 
@@ -359,6 +366,19 @@ def _relative_form(
     return now.end(), f" {bounds[0]}到{today[0]}"
 
 
+def _parts_of_year(text: str, parts: Iterable[re.Match[str]], year: str):
+    end = None
+    for part in parts:
+        # A quarter, a half and a range of months have groups.
+        month = part.lastgroup is None
+        if month and end and _TO_MONTH.fullmatch(text, end, part.start()):
+            # The reader of 12月25日到1月5日 finds the second year itself.
+            end = None
+            continue
+        yield part.span(), _part_of_year(part, year)
+        end = part.end() if month else None
+
+
 def _part_of_year(part: re.Match[str], year: str):
     """Write 那年3到6月 with the year in force instead of 那年."""
     literal = f"西元{year}年"
@@ -372,7 +392,7 @@ def _part_of_year(part: re.Match[str], year: str):
         return f"{text} {year}"
     if first := part["first_month"]:
         last = text.partition(part["link"])[2].strip()
-        return f"{literal}{first}月到{literal}{last}"
+        return f"{literal}{first}月到{last}"
     return literal + text
 
 
