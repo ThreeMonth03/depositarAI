@@ -10,6 +10,7 @@ from depositarai.catalog.public_values import (
     between_contacts,
     citation_text,
     link_labels,
+    without_contacts,
 )
 from depositarai.catalog.resources import (
     MAX_COLUMN_TOTAL_CHARS,
@@ -195,12 +196,15 @@ def _without_link_labels(text: str):
     return "".join(parts) + text[end:]
 
 
-def _process_step(document: Mapping[str, Any], metadata: Mapping[str, Any]):
-    return _independent_text(
+def process_text(document: Mapping[str, Any], metadata: Mapping[str, Any]):
+    """Return the processing steps without links and contact details."""
+    text = _independent_text(
         _without_link_labels(metadata.get("process_step") or ""),
         DISPLAY_STRING_LIMITS["process_step"],
         document["title"],
     )
+    # A link can have an "@", which looks like a contact, so links go first.
+    return " ".join(without_contacts(text).split())
 
 
 def _file_description(file: Mapping[str, Any], title: str):
@@ -350,7 +354,7 @@ def fallback(
     if remarks is None:
         return {}
     if process is None:
-        process = _process_step(document, metadata)
+        process = process_text(document, metadata)
     if remarks:
         source, text = "remarks", remarks
     elif process:

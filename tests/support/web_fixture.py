@@ -40,6 +40,7 @@ from tests.support.dataset_fixtures import (
     facet_bundle,
     planner_reply,
     ranked_with_digests,
+    record_metadata,
     report,
     result,
 )
@@ -622,7 +623,10 @@ def conversation(slot: SearchSlot | None = None):
         catalog,
         documents=rows,
         condition_metadata={
-            key: {"title": titles.get(key, key), **metadata.get(key, {})}
+            key: {
+                **record_metadata(titles.get(key, key)),
+                **metadata.get(key, {}),
+            }
             for key in titles | metadata
         },
     )
@@ -657,7 +661,14 @@ def conversation(slot: SearchSlot | None = None):
                 ),
                 patch(
                     "depositarai.api.conversation.catalog_records.catalog_display_metadata",
-                    return_value={key: {"resources": ()} for key in titles},
+                    return_value={
+                        key: {
+                            "resources": (),
+                            "process_step": "",
+                            "citation": {},
+                        }
+                        for key in titles
+                    },
                 ),
                 patch(
                     "depositarai.api.conversation.execute.browse.sealed_bundle",

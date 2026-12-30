@@ -50,15 +50,23 @@ def test_a_cut_reply_is_rejected_even_if_its_json_is_complete():
             ask(TASK, "Rules", {}, {})
 
 
-@pytest.mark.parametrize("checks", [False, True])
-@pytest.mark.parametrize("reason", [OUTSIDE_SCHEMA, OVER_LIMITS])
-def test_only_a_caller_that_checks_the_limits_gets_a_reply_over_them(
-    reason, checks
+@pytest.mark.parametrize("reason", [OUTSIDE_SCHEMA, OVER_LIMITS, "length"])
+@pytest.mark.parametrize(
+    ("checks", "taken"),
+    [
+        ({}, ()),
+        ({"checks_limits": True}, (OVER_LIMITS,)),
+        ({"checks_schema": True}, (OUTSIDE_SCHEMA, OVER_LIMITS)),
+    ],
+)
+def test_only_a_caller_that_checks_a_wrong_reply_gets_it(
+    reason, checks, taken
 ):
     with answering("{}", done_reason=reason) as generate:
         generate.return_value["status"] = "incomplete"
-        if checks and reason == OVER_LIMITS:
-            assert ask(TASK, "Rules", {}, {}, checks_limits=True) == {}
+        if reason in taken:
+            assert ask(TASK, "Rules", {}, {}, **checks) == {}
             return
-        with pytest.raises(ReplyError, match=f"{TASK}: .* breaks the schema"):
-            ask(TASK, "Rules", {}, {}, checks_limits=checks)
+        fault = "is cut off" if reason == "length" else "breaks the schema"
+        with pytest.raises(ReplyError, match=f"{TASK}: .* {fault}"):
+            ask(TASK, "Rules", {}, {}, **checks)

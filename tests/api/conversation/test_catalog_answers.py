@@ -2,7 +2,7 @@ import unittest
 
 from depositarai.api.conversation import catalog_answers, catalog_records
 from depositarai.api.conversation.catalog_answers import render_answer
-from depositarai.api.conversation.catalog_records import Resource
+from depositarai.api.conversation.catalog_records import Evidence, Resource
 from depositarai.api.conversation.execute.periods import (
     _series_key,
     adjacent_request,
@@ -146,28 +146,28 @@ class ResourceMatchingTests(unittest.TestCase):
         csv, pdf = (2, ["size"]), (3, ["format"])
         for citations in ((csv, pdf), (pdf, csv)):
             with self.subTest(citations=citations):
-                status, text, links = render_answer(
+                answer = render_answer(
                     selection(*citations, order="latest"),
-                    (doc, {}, None, rows, tuple(rows)),
+                    Evidence(doc, {}, None, {}, rows, tuple(rows)),
                     "Latest files?",
                     True,
                 )
-                self.assertEqual("answer", status)
+                self.assertEqual("answer", answer.status)
                 self.assertCountEqual(
-                    ["CSV", "PDF"], [link.format for link in links]
+                    ["CSV", "PDF"], [link.format for link in answer.links]
                 )
-                self.assertNotIn("rain_v1", text)
-                self.assertEqual(1, text.count("Size (bytes) — 123"))
-                self.assertIn("Catalog format — PDF", text)
+                self.assertNotIn("rain_v1", answer.text)
+                self.assertEqual(1, answer.text.count("Size (bytes) — 123"))
+                self.assertIn("Catalog format — PDF", answer.text)
 
         # Tied CSV versions must leave room for the other cited format.
         tied = [*rows, *([rows[1]] * 7)]
-        _, _, links = render_answer(
+        links = render_answer(
             selection(csv, pdf, order="latest"),
-            (doc, {}, None, rows, tuple(tied)),
+            Evidence(doc, {}, None, {}, rows, tuple(tied)),
             "Latest files?",
             True,
-        )
+        ).links
         self.assertEqual(8, len(links))
         self.assertIn("PDF", [link.format for link in links])
 

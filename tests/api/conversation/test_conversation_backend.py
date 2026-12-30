@@ -95,7 +95,12 @@ TASKS = {
         "conversation_catalog_answer",
         RESOURCES,
         request_body(catalog_answers.PROMPT, RESOURCES, answer_schema()),
-        {"status": "insufficient", "citations": [], "order": "latest"},
+        {
+            "status": "insufficient",
+            "citations": [],
+            "order": "latest",
+            "dataset": ["publisher"],
+        },
     ),
     "file quotes": (
         "conversation_file_quotes",

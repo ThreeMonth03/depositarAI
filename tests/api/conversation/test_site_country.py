@@ -65,7 +65,7 @@ OURS = {
         "9a83be4a4346e8e42b552f1a96b70ef5dc28ba01be602c67a875129443d1e6d1"
     ),
     "catalog answer": (
-        "df7aae8ec813eed06b5720d73a97eed43e998987d157833f6ea9161fa612b2ac"
+        "f03afed6c0ccf44cf9b14dea72f7d32ea7b39191ac8afa27fd09c515548c2b41"
     ),
     "file quotes": (
         "955425c274ed49cfeade3117870748ae73473b63eb1cca0fa0e2fe99fb8868e1"

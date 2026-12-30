@@ -151,6 +151,7 @@ def _downloads(settings: Settings, identifier: str, card: Card):
     evidence = catalog_records.evidence(settings, identifier, question)
     assert evidence is not None
     selection = {
+        "dataset": [],
         "status": "answer",
         "order": "as_selected",
         "citations": [

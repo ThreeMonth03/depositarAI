@@ -26,10 +26,10 @@ from tests.api.conversation.fixtures.quotes import (
 @pytest.mark.parametrize(
     ("query", "lead"),
     [
-        (QUESTION, "《埤塘調查》的檔案中有這些相關段落。"),
+        (QUESTION, "檔案中有這些相關段落。"),
         (
             "How was the water of the first dataset measured?",
-            "《埤塘調查》\nThese passages from its files may answer",
+            "These passages from its files may answer",
         ),
     ],
 )

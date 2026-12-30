@@ -13,6 +13,7 @@ from tests.support.dataset_fixtures import (
     IDS,
     ConversationFixture,
     ranked_with_digests,
+    record_metadata,
     result,
 )
 
@@ -40,7 +41,7 @@ class WebHTTPTests(TurnFixture):
             documents=[first_record, second_record],
             by_id={IDS[0]: first_record, IDS[1]: second_record},
             condition_metadata={
-                row["dataset_id"]: {"title": row["title"]}
+                row["dataset_id"]: record_metadata(row["title"])
                 for row in (first_record, second_record)
             },
         )
@@ -59,6 +60,7 @@ class WebHTTPTests(TurnFixture):
             )
         }
         backend.catalog_answer = {
+            "dataset": [],
             "status": "answer",
             "order": "as_selected",
             "citations": [
@@ -74,7 +76,12 @@ class WebHTTPTests(TurnFixture):
             patch(
                 "depositarai.api.conversation.catalog_records.catalog_display_metadata",
                 return_value={
-                    key: {"resources": value} for key, value in corpus.items()
+                    key: {
+                        "resources": value,
+                        "process_step": "",
+                        "citation": {},
+                    }
+                    for key, value in corpus.items()
                 },
             ),
         ):
@@ -143,7 +150,8 @@ class WebHTTPTests(TurnFixture):
             documents=records,
             by_id={row["dataset_id"]: row for row in records},
             condition_metadata={
-                row["dataset_id"]: {"title": row["title"]} for row in records
+                row["dataset_id"]: record_metadata(row["title"])
+                for row in records
             },
         )
         answers = "depositarai.api.conversation.catalog_records"
@@ -154,7 +162,12 @@ class WebHTTPTests(TurnFixture):
             patch(
                 f"{answers}.catalog_display_metadata",
                 return_value={
-                    row["dataset_id"]: {"resources": ()} for row in records
+                    row["dataset_id"]: {
+                        "resources": (),
+                        "process_step": "",
+                        "citation": {},
+                    }
+                    for row in records
                 },
             ),
         ):
@@ -207,7 +220,8 @@ class WebHTTPTests(TurnFixture):
             documents=rows,
             by_id={row["dataset_id"]: row for row in rows},
             condition_metadata={
-                row["dataset_id"]: {"title": row["title"]} for row in rows
+                row["dataset_id"]: record_metadata(row["title"])
+                for row in rows
             },
         )
         with (
@@ -219,7 +233,12 @@ class WebHTTPTests(TurnFixture):
             patch(
                 "depositarai.api.conversation.catalog_records.catalog_display_metadata",
                 return_value={
-                    row["dataset_id"]: {"resources": [file]} for row in rows
+                    row["dataset_id"]: {
+                        "resources": [file],
+                        "process_step": "",
+                        "citation": {},
+                    }
+                    for row in rows
                 },
             ),
         ):
@@ -228,6 +247,7 @@ class WebHTTPTests(TurnFixture):
             backend.calls.clear()
             backend.plan = {"kind": "record_question", "record": 1}
             backend.catalog_answer = {
+                "dataset": [],
                 "status": "needs_file_contents",
                 "citations": [],
                 "order": "as_selected",

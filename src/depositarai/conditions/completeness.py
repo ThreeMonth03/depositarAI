@@ -18,7 +18,11 @@ from depositarai.catalog.choices import CHOICES_BY_NAME, Text
 from depositarai.catalog.coordinates import points
 from depositarai.catalog.formats import declared_format, format_labels
 from depositarai.catalog.licences import LICENCE, card_licence, licence_name
-from depositarai.catalog.public_values import citation_text, link_labels
+from depositarai.catalog.public_values import (
+    citation_text,
+    link_labels,
+    without_contacts,
+)
 from depositarai.catalog.regions import ENGLISH_COUNTY_NAMES
 from depositarai.catalog.search_terms import catalog_comparison_key
 from depositarai.catalog.shortening import cut_text
@@ -94,7 +98,7 @@ def completeness(
 
 def _short(text: str):
     """Leave out contact details, and cut it after about two lines."""
-    text = citation_text(text.replace("[email removed]", ""))
+    text = without_contacts(text)
     width = 0
     for end, character in enumerate(text):
         width += 1 + (unicodedata.east_asian_width(character) in "WF")

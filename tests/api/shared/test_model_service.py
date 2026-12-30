@@ -253,6 +253,7 @@ def call(operation, timeout=5, calls=None):
     payloads = {
         "conversation_plan": question.model_dump(),
         "scope": {"query": "找氣候資料"},
+        "conversation_catalog_answer": {"resources": [{"name": "a.csv"}]},
     }
     return asyncio.run(
         (calls or backend()).call(operation, payloads[operation], timeout)
@@ -464,6 +465,21 @@ class ServiceCallTests(ServiceCase):
             self.assertEqual(
                 {"error": "planner_incomplete"}, call("conversation_plan")
             )
+
+    def test_a_choice_that_leaves_out_the_entries_keeps_its_files(self):
+        operation = "conversation_catalog_answer"
+        choice = {
+            "citations": [{"resource": 1, "fields": ["size"]}],
+            "order": "as_selected",
+            "status": "answer",
+        }
+        self.answers(completion(json.dumps(choice)))
+        self.assertEqual({"dataset": [], **choice}, call(operation))
+        # Every other fault still discards the whole choice.
+        del choice["order"]
+        for text in (json.dumps(choice), "[]", "No."):
+            self.answers(completion(text))
+            self.assertEqual({}, call(operation))
 
     def test_a_refusal_in_words_is_not_a_reply(self):
         self.answers(completion("No."))

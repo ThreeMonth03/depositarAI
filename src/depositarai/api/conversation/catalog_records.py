@@ -4,11 +4,8 @@ import asyncio
 import contextlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
-from depositarai.api.retrieval.card_fields import (
-    licence_line,
-)
 from depositarai.api.retrieval.card_text import fallback
 from depositarai.api.retrieval.file_years import file_matches_period
 from depositarai.api.retrieval.schemas import (
@@ -27,7 +24,7 @@ from depositarai.api.shared.catalog import (
 from depositarai.api.shared.catalog_limits import MAX_MATCHED_RESOURCES
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
-from depositarai.catalog.choices import CHOICES_BY_NAME, Text
+from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.formats import file_urls
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
@@ -37,6 +34,7 @@ from depositarai.catalog.search_terms import (
 from depositarai.conditions.predicates import resource_formats
 
 from . import cues
+from .entry_lines import EntryLine, EntryName, entry_lines, no_public_files
 from .file_versions import filename_version
 from .format_wording import stated_formats
 from .turn.condition_names import names_choice
@@ -75,13 +73,16 @@ class Resource:
         }
 
 
-Evidence = tuple[
-    Mapping[str, Any],
-    Mapping[str, Any],
-    Text | None,
-    list[Resource],
-    tuple[Resource, ...],
-]
+class Evidence(NamedTuple):
+    document: Mapping[str, Any]
+    # What stands in for a missing description, as on the card.
+    derived: Mapping[str, Any]
+    # Only for a question that asks for it in words that the program knows.
+    licence: Text | None
+    entries: Mapping[EntryName, EntryLine]
+    # The best files for the question, and all files in catalog order.
+    offered: list[Resource]
+    resources: tuple[Resource, ...]
 
 
 def shown_records(settings: Settings, request: TurnRequest):
@@ -205,11 +206,7 @@ def evidence(
     question: str,
     period: Interval | None = None,
 ):
-    """Return evidence for one eligible dataset, or None if unavailable.
-
-    The tuple holds the document, summary, requested licence if any,
-    the best files for the question and all files in catalog order.
-    """
+    """Return evidence for one eligible dataset, or None if unavailable."""
     for document, metadata, conditions in _catalog_rows(
         settings, (identifier,)
     ):
@@ -218,7 +215,8 @@ def evidence(
         ordered = _rank_resources(
             document, metadata, rows, search_terms(question), interval
         )
-        return (
+        entries = entry_lines(document, conditions, metadata)
+        return Evidence(
             document,
             fallback(
                 document,
@@ -228,9 +226,8 @@ def evidence(
                 evidence=conditions.get("resource_evidence", ()),
                 interval=interval,
             ),
-            licence_line(document, conditions)
-            if asks_licence(question)
-            else None,
+            entries["licence"].text if asks_licence(question) else None,
+            entries,
             ordered[:MAX_EVIDENCE],
             rows,
         )
@@ -255,8 +252,7 @@ def file_count_answer(
 ):
     """Use the card total and all format evidence, beyond the citations."""
     metadata = sealed_bundle(settings).condition_metadata[record.dataset_id]
-    access = CHOICES_BY_NAME["file_access"]
-    if note := access.on_card.get(metadata.get("inferred_file_access", "")):
+    if note := no_public_files(metadata):
         return note[int(english)]
     total = record.file_count
     text = (

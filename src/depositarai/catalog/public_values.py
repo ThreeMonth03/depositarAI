@@ -175,6 +175,11 @@ def citation_text(value: str, *, version: bool = False):
     return clean
 
 
+def without_contacts(value: str):
+    """Leave out contact details, also those that the catalog removed."""
+    return citation_text(value.replace("[email removed]", ""))
+
+
 def between_contacts(value: str) -> list[str]:
     """Return the pieces of a text that no contact detail interrupts."""
     return _GAP.split(_without_contacts(value, "\0", "\0"))

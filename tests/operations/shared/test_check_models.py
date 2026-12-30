@@ -98,7 +98,7 @@ class Model(Service):
     def status(self, _text, schema):
         if "citations" in schema["properties"]:
             said_file = {"resource": 1, "fields": ["name"]}
-            reply = {"status": "answer", "order": "latest"}
+            reply = {"status": "answer", "order": "latest", "dataset": []}
             return said(reply | {"citations": [said_file]})
         return said({"status": "found", "passages": [1]})
 

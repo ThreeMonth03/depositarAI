@@ -271,6 +271,19 @@ def condition_document(
     }
 
 
+def record_metadata(title: str):
+    """The empty description fields of a shown catalog record."""
+    return {
+        **condition_document(),
+        "title": title,
+        "resource_evidence": [],
+        "spatial_issues": [],
+        "keywords": [],
+        "language": [],
+        "data_type": [],
+    }
+
+
 def upload(name):
     """A platform upload URL whose stored file name is *name*."""
     return (
@@ -389,6 +402,7 @@ class ConversationFixture:
         self.retrieval = None
         self.translation = {"topic_zh": None}
         self.catalog_answer = {
+            "dataset": [],
             "status": "insufficient",
             "citations": [],
             "order": "as_selected",

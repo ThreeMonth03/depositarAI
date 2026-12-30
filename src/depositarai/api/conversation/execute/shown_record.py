@@ -11,6 +11,7 @@ from depositarai.api.conversation import (
     cues,
     file_quotes,
 )
+from depositarai.api.conversation.catalog_answers import CatalogAnswer
 from depositarai.api.conversation.catalog_records import Evidence
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.notices import area_label
@@ -22,7 +23,8 @@ from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import ShownRecord, TurnRequest
 from depositarai.api.retrieval.results import coverage_counties, place_relation
-from depositarai.api.retrieval.schemas import ResourceLink
+from depositarai.api.shared.admission import Busy
+from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.catalog import readable
 from depositarai.catalog.search_terms import literal_text
 from depositarai.conditions.clock import normalize_context
@@ -121,12 +123,9 @@ async def answer_record_question(
         answered, quoted = await _catalog_and_files(
             turn, record, evidence, question
         )
-    status, text, links = answered
     if not catalog_records.still_eligible(turn.settings, record.dataset_id):
         return _ask_another(turn)
-    return quoted or _record_reply(
-        turn, request, records, record, status, text, links
-    )
+    return quoted or _record_reply(turn, request, records, record, answered)
 
 
 def _record_reply(
@@ -134,14 +133,14 @@ def _record_reply(
     request: TurnRequest,
     records: list[ShownRecord],
     record: ShownRecord,
-    status: str,
-    text: str,
-    links: list[ResourceLink],
+    answered: CatalogAnswer,
 ):
-    if status == "needs_file_contents":
-        return _unreadable_files(turn)
+    status, text, links, entries, known = answered
+    if status == "needs_file_contents" and not known:
+        return _unreadable_files(turn, text, record.dataset_id)
     unclear = status == "ambiguous_file"
-    if unclear and len(records) > 1 and not request.focused_dataset_id:
+    one = entries or request.focused_dataset_id or len(records) == 1
+    if unclear and not one:
         return _ask_which(turn)
     return turn.response(
         "clarification_required" if unclear else "ok",
@@ -278,12 +277,17 @@ async def _answer_from_any(
     return _unreadable_files(turn) if about_files else _ask_which(turn)
 
 
-def _unreadable_files(turn: TurnContext):
+def _unreadable_files(
+    turn: TurnContext, text: str = "", dataset_id: str | None = None
+):
+    # The text has the title of the dataset. The website has to know which one,
+    # to check it before it shows a saved copy.
     return turn.response(
         "rejected",
-        MESSAGES["file_contents_unavailable"],
+        text or MESSAGES["file_contents_unavailable"],
         reason="file_contents_unavailable",
         catalog_sources=[],
+        catalog_record_id=dataset_id if text else None,
     )
 
 
@@ -330,7 +334,7 @@ async def _adjacent_answer(
     )
     if record.dataset_id not in shown:
         return None
-    resources = evidence[-1]
+    resources = evidence.resources
     matching = periods.adjacent_resources(
         question,
         resources,
@@ -343,7 +347,7 @@ async def _adjacent_answer(
     text, links = catalog_answers.render_period_answer(
         evidence, matching, needs_translation(question)
     )
-    return "answer", text, links
+    return CatalogAnswer("answer", text, links)
 
 
 async def _catalog_and_files(
@@ -361,9 +365,15 @@ async def _catalog_and_files(
             fmt.upper(),
             needs_translation(turn.request.query),
         )
-        return ("answer", f"《{record.title}》\n{text}", []), None
-    answered = await _model_answer(turn, evidence, question)
-    status, text, links = answered
+        text = f"《{record.title}》\n{text}"
+        return CatalogAnswer("answer", text, []), None
+    answered = catalog_answers.render_answer(
+        await _choice(turn, evidence, question),
+        evidence,
+        question,
+        needs_translation(turn.request.query),
+    )
+    status, text, links, entries, known = answered
     if status not in OPEN_STATUSES:
         return answered, None
     described = status == "described"
@@ -372,33 +382,47 @@ async def _catalog_and_files(
         if status in {"insufficient", "partial"}
         else None
     )
+    above = text if described else entries
     quoted = await file_quotes.answer(
-        turn, [record], question, about_files=not described, nothing=nothing
+        turn,
+        [record],
+        question,
+        about_files=not described,
+        nothing=nothing,
+        titled=bool(above),
     )
     if nothing and quoted and not quoted.quotes:
-        return (status, f"{text}\n{quoted.message}", links), None
-    if quoted and described:
-        both = f"{text}\n{quoted.message}"
-        update = {"message": both, "catalog_sources": links}
+        return answered._replace(text=f"{text}\n{quoted.message}"), None
+    if quoted and above:
+        update: dict[str, Any] = {"message": f"{above}\n{quoted.message}"}
+        if known:
+            # Then a file without an answer is no refusal.
+            update |= {"status": "ok", "reason": "catalog_metadata"}
+        if described:
+            update["catalog_sources"] = links
         quoted = quoted.model_copy(update=update)
     return answered, quoted
 
 
-async def _model_answer(turn: TurnContext, evidence: Evidence, question: str):
-    *_, offered, resources = evidence
+async def _choice(turn: TurnContext, evidence: Evidence, question: str):
     clock = normalize_context(turn.clock)
-    output = {}
-    if offered:
-        output = await turn.call(
+    try:
+        return await turn.call(
             "conversation_catalog_answer",
             catalog_answers.answer_payload(
                 question,
-                offered,
-                len(resources),
+                evidence,
                 clock["reference_date"] if clock else None,
             ),
             ANSWER_TIMEOUT_S,
         )
-    return catalog_answers.render_answer(
-        output, evidence, question, needs_translation(turn.request.query)
-    )
+    except (BackendFailure, Busy) as error:
+        if evidence.offered:
+            raise
+        # The program can still say that the dataset has no files.
+        turn.log_failure(
+            "conversation_catalog_answer_failed",
+            stage=turn.stage,
+            kind=type(error).__name__,
+        )
+        return {}

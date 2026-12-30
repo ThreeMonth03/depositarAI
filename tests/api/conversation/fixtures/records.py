@@ -17,6 +17,7 @@ from tests.support.dataset_fixtures import (
     IDS,
     ConversationFixture,
     formats,
+    record_metadata,
     result,
 )
 from tests.support.dataset_fixtures import resource as format_evidence
@@ -58,6 +59,7 @@ def selection(
     return {
         "status": status,
         "order": order,
+        "dataset": [],
         "citations": [
             {"resource": number, "fields": list(fields)}
             for number, fields in citations
@@ -91,7 +93,7 @@ class CatalogRecordFixture(unittest.IsolatedAsyncioTestCase):
             by_id={row["dataset_id"]: row for row in self.docs},
             condition_metadata={
                 row["dataset_id"]: {
-                    "title": row["title"],
+                    **record_metadata(row["title"]),
                     "resource_evidence": [
                         format_evidence(item["url"], item["format"])
                         for item in self.resources[row["dataset_id"]]
@@ -104,7 +106,8 @@ class CatalogRecordFixture(unittest.IsolatedAsyncioTestCase):
             "depositarai.api.conversation.catalog_records.catalog_display_metadata"
         )
         corpus.return_value = {
-            key: {"resources": value} for key, value in self.resources.items()
+            key: {"resources": value, "process_step": "", "citation": {}}
+            for key, value in self.resources.items()
         }
         self.metadata = corpus.return_value
         self.selection = selection((1, ["format"]))

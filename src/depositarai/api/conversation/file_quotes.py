@@ -415,12 +415,14 @@ async def answer(
     *,
     about_files: bool,
     nothing: str | None = None,
+    titled: bool = False,
 ):
     """Quote the files of the shown datasets, if they answer the question.
 
     :param about_files: whether the catalog has no answer. Then the reply
         also says that the files have none, and has no quotes.
     :param nothing: the shorter notice after a partial catalog answer.
+    :param titled: whether the reply stands below the title of its dataset.
     :return: ``None`` if the caller has to answer without the files.
     """
     if cues.needs_file_rows(question):
@@ -462,7 +464,9 @@ async def answer(
             turn.settings, passage.quote.dataset_id
         )
     ]
-    return _reply(turn, shown, records, found, nothing) if shown else None
+    if not shown:
+        return None
+    return _reply(turn, shown, records, found, nothing, titled)
 
 
 def _reply(
@@ -471,11 +475,13 @@ def _reply(
     records: Sequence[ShownRecord],
     found: bool,
     nothing: str | None,
+    titled: bool,
 ):
     quotes = [passage.quote for passage in passages]
     titles = {quote.dataset_id: quote.dataset_title for quote in quotes}
     identifier, title = titles.popitem()
     several = bool(titles)
+    title = "" if titled else title
     english = needs_translation(turn.request.query)
     text = _message(None if several else title, found, english)
     if not found:
@@ -539,11 +545,13 @@ def _file_count(count: int, total: int, english: bool):
 
 
 def _message(title: str | None, found: bool, english: bool):
+    """Name the dataset, if there is one and its title isn't empty."""
     if english:
         lead = f"《{title}》\n" if title else ""
         if found:
             return (
-                f"{lead}These passages from {'its' if title else 'their'} "
+                f"{lead}These passages from "
+                f"{'their' if title is None else 'its'} "
                 "files may answer your question. This site reads only the "
                 "beginning of each file."
             )
@@ -552,10 +560,12 @@ def _message(title: str | None, found: bool, english: bool):
             "answer. This site reads only the beginning of each file, and it "
             "can’t look up or calculate values. Open the files to check."
         )
-    lead = f"《{title}》" if title else "這些資料集"
+    lead = f"《{title}》的" if title else ""
+    if title is None:
+        lead = "這些資料集的"
     if found:
-        return f"{lead}的檔案中有這些相關段落。網站只讀取每個檔案的開頭。"
+        return f"{lead}檔案中有這些相關段落。網站只讀取每個檔案的開頭。"
     return (
-        f"{lead}的檔案中，已讀取的部分沒有答案。網站只讀取每個檔案的開頭，"
+        f"{lead}檔案中，已讀取的部分沒有答案。網站只讀取每個檔案的開頭，"
         "也無法查詢或計算數值，請開啟檔案確認。"
     )
