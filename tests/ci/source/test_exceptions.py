@@ -30,6 +30,8 @@ LISTS = (
 )
 ESLINT_LIST = "web/eslint-suppressions.json"
 DEPENDABOT = ".github/dependabot.yml"
+PUBLIC_TEXT = ".github/security/public-text.toml"
+OLD_FINDINGS = ".gitleaksignore"
 # These stay behind on purpose. The comment beside each hold says why.
 HELD_FOR_GOOD = {
     "@types/node",
@@ -124,12 +126,27 @@ def hold_errors(text):
     above = re.findall(r"^(.*)\n *- dependency-name:", text, re.M)
     for hold, comment in zip(holds, above, strict=True):
         name = hold["dependency-name"]
-        if not comment.lstrip().startswith("#"):
+        if not re.match(r" *#.*\w", comment):
             yield f"{DEPENDABOT}: {name} needs a reason above it."
         if "*" in str(hold) or not hold.keys() & {"versions", "update-types"}:
             yield f"{DEPENDABOT}: {name} must say which updates it leaves out."
         if name not in HELD_FOR_GOOD and not REVIEW.search(comment):
             yield f"{DEPENDABOT}: {name} needs an end date above it."
+
+
+def leak_errors(public_text, old_findings):
+    """Check the public values and the old findings of Gitleaks."""
+    for rule in tomllib.loads(public_text)["rules"]:
+        for group in rule.get("allowlists", []):
+            if not group.get("description", "").strip():
+                yield (
+                    f"{PUBLIC_TEXT}: a group of {rule['id']} needs a "
+                    f"description with the reason: {group}"
+                )
+    # One comment can stand above several findings.
+    unexplained = r"^\W*\n([0-9a-f]{40}:.*)"
+    for finding in re.findall(unexplained, f"\n{old_findings}", re.M):
+        yield f"{OLD_FINDINGS}: {finding} needs a reason above it."
 
 
 def test_exceptions_have_a_current_review():
@@ -140,6 +157,8 @@ def test_exceptions_have_a_current_review():
     for path in git("ls-files", ".github", "*.toml", "*.y*ml").splitlines():
         errors += comment_errors(path, at_base(path), TODAY)
     errors += hold_errors((ROOT / DEPENDABOT).read_text())
+    leaks = (PUBLIC_TEXT, OLD_FINDINGS)
+    errors += leak_errors(*((ROOT / path).read_text() for path in leaks))
     if len(errors) > 1:
         pytest.fail("\n".join(errors), pytrace=False)
 
@@ -262,6 +281,7 @@ def test_a_date_in_a_comment_ends_on_that_day(tmp_path, event):
         ("# Review by 2027-01-22.\n- dependency-name: a\n  versions: [b]", 0),
         ("# Too new.\n- dependency-name: a\n  update-types: [b]", 1),
         ("\n- dependency-name: node\n  update-types: [a]", 1),
+        ("#\n- dependency-name: node\n  update-types: [a]", 1),
         ("# Too new.\n- dependency-name: node", 1),
         ("# Too new.\n- dependency-name: node\n  versions: ['*']", 1),
     ],
@@ -269,6 +289,22 @@ def test_a_date_in_a_comment_ends_on_that_day(tmp_path, event):
 def test_a_hold_has_a_reason_a_limit_and_an_end_date(hold, errors):
     text = "updates:\n- ignore:\n" + indent(hold, "  ")
     assert len(list(hold_errors(text))) == errors
+
+
+@pytest.mark.parametrize(
+    ("description", "comment", "errors"),
+    [
+        ('description = "Made-up."', "# The name of an argument.", 0),
+        ("", "", 2),
+        ('description = " "', "#", 2),
+        ('description = "Made-up."', "# This is about nothing.\n", 1),
+    ],
+)
+def test_each_leak_exception_has_a_reason(description, comment, errors):
+    rules = "[[rules]]\nid = 'email'\n[[rules.allowlists]]\n" + description
+    finding = "a" * 40 + ":file.py:generic-api-key:"
+    findings = f"{comment}\n{finding}1\n{finding}2\n"
+    assert len(list(leak_errors(rules, findings))) == errors
 
 
 def test_container_exceptions_name_images_that_we_ship():
