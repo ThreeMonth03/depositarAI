@@ -147,6 +147,43 @@ def test_a_city_or_district_is_no_search_word(query, subject, area, copied):
 
 
 @both_replies
+@pytest.mark.parametrize("role", ["include", "near"])
+@pytest.mark.parametrize(
+    "place",
+    ["near 25.05, 121.5", "around (121.5, 25.05)", "near 25.05, 121.5."],
+)
+def test_near_a_coordinate_uses_its_district(place, role, copied):
+    result = commit_reply(
+        query := f"stations {place}",
+        SearchState(),
+        kind="new_search",
+        topic=query if copied else "stations",
+        roles={"1": role},
+    )
+    assert result.state.place == "near:65000020"
+    assert result.state.topic.rstrip(" .") == "stations"
+    assert result.notices == ()
+
+
+@pytest.mark.parametrize(
+    ("places", "names"),
+    [
+        ("25.05, 121.5 or 22.6, 120.3", ["25.05, 121.5", "22.6, 120.3"]),
+        (
+            "25.05, 121.5 but not near 22.6, 120.3",
+            ["25.05, 121.5", "22.6, 120.3"],
+        ),
+        ("24, 121", ["near 24"]),
+        ("24.1, 121", ["near 24"]),
+    ],
+)
+def test_two_points_or_whole_numbers_are_no_area(places, names):
+    result = first_search(f"rain near {places}", "rain", copied=False)
+    assert result.state.place is None
+    assert all(name in result.notices[0] for name in names)
+
+
+@both_replies
 @pytest.mark.parametrize(
     ("query", "subject", "park", "area"),
     [
@@ -194,6 +231,13 @@ def test_a_city_or_district_is_no_search_word(query, subject, area, copied):
         ),
         ("宜蘭縣中山公園附近的樹木", "樹木", "中山公園", "near:10002020"),
         (
+            "water quality near Sun Moon Lake in Nantou County",
+            "water quality",
+            "Sun Moon Lake",
+            "near:10008090",
+        ),
+        ("南投縣日月潭附近的水質", "水質", "日月潭", "near:10008090"),
+        (
             "trees near 中山公園 in Yilan County",
             "trees",
             "中山公園",
@@ -207,6 +251,61 @@ def test_the_city_says_which_park_is_meant(query, subject, park, area, copied):
     assert_searched_words(result, subject, park)
     assert not result.state.place_choices
     assert result.notices == ()
+
+
+@both_replies
+@pytest.mark.parametrize(
+    ("village", "area"),
+    [("新竹圍仔", "prefer:10020020"), ("新竹圍仔腳", "prefer:65000010")],
+)
+def test_a_village_can_begin_with_the_name_of_a_county(village, area, copied):
+    result = first_search(f"{village}的河川", "河川", copied)
+    assert result.state.place == area
+    assert_searched_words(result, "河川", village)
+    assert not result.state.place_choices
+    assert result.notices == ()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "stations near coordinates 25.05, 121.5 and 24.15, 120.67",
+        "stations near coordinates 24.15, 120.67 and 25.05, 121.5.",
+        "座標 25.05, 121.5 和 24.15, 120.67 附近的測站",
+    ],
+)
+def test_a_neighbourhood_of_two_points_is_only_search_text(query):
+    result = commit_reply(
+        query,
+        SearchState(),
+        kind="new_search",
+        topic="測站",
+        roles={"1": "near"},
+    )
+    assert result.state.place is None
+    assert "25.05, 121.5" in result.notices[0]
+    assert "24.15, 120.67" in result.notices[0]
+
+
+@pytest.mark.parametrize(
+    "query", ["新竹和新竹圍仔的水質", "新竹圍仔與新竹圍仔腳的水質"]
+)
+def test_a_second_hsinchu_keeps_the_question_which_one(query):
+    result = first_search(query, "水質", copied=False)
+    assert result.state.place is None
+    assert [*result.state.place_choices] == ["新竹"]
+
+
+@pytest.mark.parametrize(
+    ("query", "names"),
+    [
+        ("北部和中部的水質", ["北部", "中部"]),
+        ("臺北新都市計畫", ["臺北"]),
+    ],
+)
+def test_a_clear_place_is_no_part_of_a_village(query, names):
+    # 北部和中部 is a village in Yunlin, and 臺北新都 one in Taoyuan.
+    assert [item.text for item in read_mentions(query)] == names
 
 
 @both_replies

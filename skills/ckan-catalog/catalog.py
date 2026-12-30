@@ -21,6 +21,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+from uuid import UUID
 
 DB = Path("catalog.sqlite")
 ETAG = DB.with_suffix(".etag")
@@ -45,6 +46,7 @@ FROM datasets ORDER BY id
 LABELS = "SELECT dataset_id, kind, value FROM labels"
 FIELDS = ("publisher", "licence", "language", "data_type")
 COLUMN_MODES = ("columns_any", "columns_all")
+COUNTS = "Matches {matched} Uncertain {uncertain}"
 EVIDENCE = ("title", "labels", "description", "name", "columns", "pdf")
 SUMMARY = (
     "ref",
@@ -286,6 +288,11 @@ def read_catalog():
                     labels[key][name].append(record[name])
             item["labels"] = dict(labels[key])
             items.append(item)
+        ids = {label(item["license_id"]) for item in items}
+        for item in items:
+            # A title that is the ID of another licence finds nothing.
+            title = {label(item["licence"])} - ids
+            item["licences"] = title | {label(item["license_id"])}
         return site, snapshot, items
 
 
@@ -338,13 +345,24 @@ def check_handle(value, snapshot, message):
         raise ValueError(CHANGED)
 
 
+def written_id(value):
+    """Write a UUID as a citation does. CKAN can also use capitals."""
+    try:
+        return str(UUID(value))
+    except ValueError:
+        return value
+
+
 def inspect_dataset(ref, read=read_catalog, *, allow_id=False):
     site, snapshot, items = read()
     if not allow_id:
         check_handle(ref, snapshot, REF)
     for item in items:
-        if item["ref"] == ref or (allow_id and item["id"] == ref):
+        if item["ref"] == ref or (
+            allow_id and written_id(item["id"]) == written_id(ref)
+        ):
             item = dict(item, built=site.get("built"))
+            del item["licences"]
             item["unknown"] = [
                 k
                 for k in FIELDS
@@ -390,12 +408,12 @@ def overlap(wanted, item):
 
 def compared(item, key):
     """Return the names by which a filter finds the dataset."""
+    if key == "licence":
+        # Only CKAN's flag says that a licence is open, never its name.
+        names = item["licences"] - {"", "open"}
+        return names | {"open"} if item["isopen"] else names
     values = [item[key]] if key in item else item["labels"].get(key, [])
-    if key != "licence":
-        return {label(v) for v in values} - {""}
-    names = {label(v) for v in (*values, item["license_id"])} - {"", "open"}
-    # Only CKAN's flag says that a licence is open, never its name.
-    return names | {"open"} if item["isopen"] else names
+    return {label(v) for v in values} - {""}
 
 
 def dataset_filters(item, query):
@@ -562,12 +580,18 @@ def page(items, snapshot, cursor, limit, query):
     return items[start:end], keys[end - 1] if end < len(items) else None
 
 
-def counts_for(rows, query):
-    counts = {"matched": 0, "uncertain": 0}
+def matching(rows, query):
+    """Return the datasets that match, then those that nobody can judge."""
+    matches, uncertain = [], []
     for row in rows:
         if item := match(row, query):
-            counts["uncertain" if item["unknown"] else "matched"] += 1
-    return counts
+            (uncertain if item["unknown"] else matches).append((row, item))
+    return matches, uncertain
+
+
+def counts_for(rows, query):
+    matches, uncertain = matching(rows, query)
+    return {"matched": len(matches), "uncertain": len(uncertain)}
 
 
 def alternatives(rows, query):
@@ -600,12 +624,9 @@ def search(read, /, limit=5, cursor=None, include_uncertain=False, **filters):
         raise ValueError("Use true or false for include_uncertain.")
     query = query_for(filters)
     site, snapshot, rows = read()
-    matches, uncertain = [], []
-    reasons = Counter()
-    for row in rows:
-        if item := match(row, query):
-            (uncertain if item["unknown"] else matches).append(item)
-            reasons.update(item["unknown"])
+    found = matching(rows, query)
+    matches, uncertain = ([item for _, item in part] for part in found)
+    reasons = Counter(r for item in uncertain for r in item["unknown"])
     counts = (
         order(matches, uncertain, query["terms"]) if "terms" in query else {}
     )
@@ -661,20 +682,15 @@ def frequencies(groups, key=label):
 def overview(read=read_catalog, /, **filters):
     query = query_for(filters)
     site, _, rows = read()
-    chosen, uncertain = [], 0
-    for row in rows:
-        if found := match(row, query):
-            if found["unknown"]:
-                uncertain += 1
-            else:
-                chosen.append(row)
+    matches, uncertain = matching(rows, query)
+    chosen = [row for row, _ in matches]
     labels = [row["labels"] for row in chosen]
     result = {
         "built": site.get("built"),
         "address": site.get("address"),
         "datasets": len(chosen),
         "files": sum(len(row["files"]) for row in chosen),
-        "uncertain": uncertain,
+        "uncertain": len(uncertain),
         "data_types": frequencies(v.get("data_type", []) for v in labels),
         "publishers": frequencies([row["publisher"]] for row in chosen),
         "topics": frequencies(
@@ -703,6 +719,10 @@ STRING = {"type": "string"}
 WORDS = {"type": "array", "items": STRING, "minItems": 1}
 INTEGER = {"type": "integer"}
 YEAR_RANGE = {"type": "array", "items": INTEGER, "minItems": 2, "maxItems": 2}
+IN_ONE_FILE = (
+    " in the same file, with uncertain results for missing names in "
+    "incomplete headers."
+)
 FILTERS = {
     **dict.fromkeys((*FIELDS, "format"), STRING),
     "licence": dict(STRING, description="A dataset without one is uncertain."),
@@ -712,18 +732,12 @@ FILTERS = {
     "terms": dict(WORDS, description="Any phrase in metadata or files."),
     "columns_any": dict(
         WORDS,
-        description=(
-            "Match any exact CSV column name in the same file, "
-            "with uncertain results for missing names in incomplete headers."
-        ),
+        description="Match any exact CSV column name" + IN_ONE_FILE,
         examples=[["水溫", "temperature"]],
     ),
     "columns_all": dict(
         WORDS,
-        description=(
-            "Match all exact CSV column names in the same file, "
-            "with uncertain results for missing names in incomplete headers."
-        ),
+        description="Match all exact CSV column names" + IN_ONE_FILE,
         examples=[["station_id", "date"]],
     ),
     "year": {"oneOf": [INTEGER, YEAR_RANGE]},
@@ -859,6 +873,12 @@ def mcp():
         print(json.dumps(reply), flush=True)
 
 
+def print_fields(indent, values, fields):
+    for field in fields:
+        if values.get(field) not in (None, "", [], {}):
+            print(indent, field, values[field])
+
+
 def print_item(item):
     print(item["ref"], item["title"], item["link"])
     print("ID", item["id"])
@@ -867,9 +887,7 @@ def print_item(item):
         period = "{} – {} (from the title)".format(*item["years"])
     print("Publisher", item["publisher"] or "?", "Period", period)
     print("Licence", item["licence"] or "?")
-    for field in ("unknown", "hits"):
-        if item.get(field):
-            print(" ", field, item[field])
+    print_fields(" ", item, ("unknown", "hits"))
     for file in item["files"]:
         print_file(file)
 
@@ -877,25 +895,17 @@ def print_item(item):
 def print_file(file):
     formats = "/".join(file["formats"]) or file["format"]
     print(" ", file["name"], formats, file["link"])
-    for field in ("description", "size", "last_modified"):
-        if field in file:
-            print("  ", field, file[field])
+    print_fields("  ", file, ("description", "size", "last_modified"))
     for group in file["column_collisions"]:
         print("  Saved names", *group, "match. Check the original header.")
-    for field in (
-        "columns_seen",
-        "columns_matched",
-        "hits",
-        "unknown",
-    ):
-        if file.get(field):
-            print("  ", field, file[field])
+    found = ("columns_seen", "columns_matched", "hits", "unknown")
+    print_fields("  ", file, found)
 
 
 def human(result):
     print("Catalog", result["built"])
     if "items" in result:
-        print("Matches", result["matched"], "Uncertain", result["uncertain"])
+        print(COUNTS.format(**result))
         if result["by_evidence"]:
             counts = result["by_evidence"].items()
             print("Best evidence", ", ".join(f"{k} {v}" for k, v in counts))
@@ -904,14 +914,7 @@ def human(result):
         for name, count in result["without"].items():
             print("Without", name, count, "datasets.")
         for name, counts in result["alone"].items():
-            print(
-                "Alone",
-                name,
-                "Matches",
-                counts["matched"],
-                "Uncertain",
-                counts["uncertain"],
-            )
+            print("Alone", name, COUNTS.format(**counts))
     for item in result.get("items", [result]):
         print_item(item)
     if result.get("next"):

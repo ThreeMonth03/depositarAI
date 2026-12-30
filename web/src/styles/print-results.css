@@ -1,4 +1,12 @@
+.print-only {
+  display: none;
+}
+
 @media print {
+  .print-only {
+    display: block;
+  }
+
   .app-shell:has(.results)
     :is(
       button:not(:where(.condition-control > :first-child)),
@@ -14,16 +22,6 @@
       .answer-feedback,
       .more-results > [hidden]
     ) {
-    display: none;
-  }
-
-  /* Keep the count of omitted results without the button or arrow. */
-  .app-shell:has(.results) .more-results-toggle[aria-expanded="false"] {
-    display: contents;
-    color: var(--ink);
-  }
-
-  .more-results-toggle > span {
     display: none;
   }
 

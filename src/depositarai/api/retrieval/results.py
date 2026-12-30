@@ -390,16 +390,19 @@ def place_relation(
         from depositarai.catalog.regions import current_place_code
 
         code = current_place_code(code)
+    neighbors = spatial.areas()[code][1] if kind == "near" else ()
     extent = metadata.get("extent", spatial.UNKNOWN)
     if extent["provenance"] == "unknown":
         county = metadata.get("inferred_county")
         if not county:
             return "unknown"
-        return "county_only" if county == code[:5] else "outside"
+        if any(town.startswith(county) for town in (code, *neighbors)):
+            return "county_only"
+        return "outside"
     codes = extent["codes"]
     if code in codes:
         return "town"
-    if kind == "near" and not set(codes).isdisjoint(spatial.areas()[code][1]):
+    if not set(codes).isdisjoint(neighbors):
         return "nearby"
     return "outside"
 

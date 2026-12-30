@@ -75,21 +75,23 @@ function resultLabel(
   return m.resultCountGeneral(shown.length);
 }
 
-/** Which part of the list shows each card, by its index. */
+/** Which part of the list shows each card, by its index. A card is relevant
+ * enough if one of its copies is. */
 function placeCards(
   { cards }: Search,
   visibleCount: number,
   areaFilter: boolean,
   conditioned: boolean,
+  copies?: Map<number, number[]>,
 ) {
   const primary: number[] = [];
   const weaker: number[] = [];
   const pending: number[] = [];
   const noLocation: number[] = [];
   for (const [index, card] of cards.entries()) {
-    if (index >= visibleCount) weaker.push(index);
-    else if (areaFilter && card.condition_parts.place === "unknown")
-      noLocation.push(index);
+    const best = Math.min(index, ...(copies?.get(index) ?? []));
+    if (best >= visibleCount) weaker.push(index);
+    else if (areaFilter && placeUnknown(card)) noLocation.push(index);
     else if (conditioned && card.condition_status !== "match")
       pending.push(index);
     else primary.push(index);
@@ -97,14 +99,16 @@ function placeCards(
   return { primary, pending, noLocation, weaker };
 }
 
-/** The map counts groups whose members all have an unknown place, including
- * those below the relevance cut. */
-function countUnknownPlaces(cards: Card[], groups: Map<number, number[]>) {
-  return [...groups].filter(([index, members]) =>
-    [index, ...members].every(
-      (member) => cards[member].condition_parts.place === "unknown",
-    ),
-  ).length;
+const placeUnknown = (card: Card) => card.condition_parts.place === "unknown";
+
+/** Put a copy that surely lies in the area before those that may not. It then
+ * stands for its group. */
+function confirmedFirst(cards: Card[], order: number[], areaFilter: boolean) {
+  if (!areaFilter) return order;
+  return [
+    ...order.filter((index) => !placeUnknown(cards[index])),
+    ...order.filter((index) => placeUnknown(cards[index])),
+  ];
 }
 
 // A plain search takes the words as written, so other words can help.
@@ -128,8 +132,14 @@ export function resultSections(
     relevant ?? cards.length,
     comparisonVisibleCount,
   );
-  const parts = placeCards(search, visibleCount, areaFilter, conditioned);
-  const duplicates = groupDuplicates(cards, Object.values(parts).flat());
+  const place = (copies?: Map<number, number[]>) =>
+    placeCards(search, visibleCount, areaFilter, conditioned, copies);
+  const order = Object.values(place()).flat();
+  const duplicates = groupDuplicates(
+    cards,
+    confirmedFirst(cards, order, areaFilter),
+  );
+  const parts = place(duplicates);
   const representatives = (indexes: number[]) =>
     indexes.filter((index) => duplicates.has(index));
   const shown = representatives(parts.primary);
@@ -141,7 +151,8 @@ export function resultSections(
     : 0;
   const unconfirmed = pending.length + noLocation.length + overlap;
   const unknownLocationCount = mapArea
-    ? countUnknownPlaces(cards, duplicates)
+    ? [...duplicates.keys()].filter((index) => placeUnknown(cards[index]))
+        .length
     : 0;
   const { partFailed, incomplete } = shortcomings(search, result);
   return {

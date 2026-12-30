@@ -78,6 +78,33 @@ test("a district selection counts only confirmed intersections", async () => {
   }
 });
 
+test("a copy that surely lies in the area stands for its group", () => {
+  const cards = sampleCards(2);
+  cards[0].condition_status = "unknown";
+  cards[0].condition_parts = { place: "unknown" };
+  cards[1].condition_parts = { place: "match" };
+  for (const card of cards)
+    card.presentation = { duplicate_key: "a".repeat(64) };
+  const sections = resultSections(
+    results({
+      cards,
+      applied_conditions: {
+        time: null,
+        formats: null,
+        place: "bbox:139.0000000,35.0000000,140.0000000,36.0000000",
+      },
+      relevant_count: 1,
+    }).search!,
+  );
+  expect(sections.locationCount).toBe(1);
+  expect(sections.unknownLocationCount).toBe(0);
+  // The group stays relevant, because its other copy is.
+  expect(sections.primary).toEqual([1]);
+  expect(sections.noLocation).toEqual([]);
+  expect(sections.weaker).toEqual([]);
+  expect(sections.duplicates.get(1)).toEqual([0]);
+});
+
 test("reranking alone can leave an empty search incomplete", () => {
   const search = results({
     cards: [],

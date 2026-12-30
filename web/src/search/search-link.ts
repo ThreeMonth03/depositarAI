@@ -3,6 +3,7 @@ import { namesSubject } from "../crisis-lines";
 import { conditionChips } from "../result-conditions";
 import type { SearchMessage } from "./messages";
 import { questionFromFilters } from "./question-from-filters";
+import { questionForSearch } from "./question-texts";
 
 /** The question that a link to this search carries, if it can carry one. */
 export type SearchLink = {
@@ -37,7 +38,7 @@ export function searchLink(
   // The typed words name their own filters, but not those of the buttons.
   const added = literal || editedFilters ? conditionChips(result.state) : [];
   return {
-    text: question,
+    text: questionForSearch(question),
     tooLong: false,
     leftOut: added.map(({ label }) => label()),
   };

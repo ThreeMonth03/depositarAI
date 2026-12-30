@@ -188,6 +188,9 @@ def without_conditions(
             at += shift
         for match in copied_in(mention, topic, named, subject, at=at):
             before, after = _around(topic, match, mention.field)
+            if mention.cue == "exclude":
+                # "Near" has left already in "not near Taipei".
+                before = re.sub(r"\bnot\s*$", "", before, flags=re.I)
             topic = f"{before} {after}"
     # A repeated condition has the same copies, so one of each is enough.
     others = {
@@ -212,7 +215,9 @@ _LEFT_OVER = re.compile(
 
 def trimmed(topic: str):
     """Drop the connecting words that removed conditions leave behind."""
-    return _LEFT_OVER.sub("", " ".join(topic.split()))
+    topic = _LEFT_OVER.sub("", " ".join(topic.split()))
+    # A full stop or empty brackets alone are no topic.
+    return topic if re.search(r"\w", topic) else ""
 
 
 def copy_key(mention: Mention):

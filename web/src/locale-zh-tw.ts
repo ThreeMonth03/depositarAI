@@ -201,6 +201,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   overviewSource: (rank: number, title: string) =>
     `來源：第 ${rank} 筆「${title}」`,
   showMore: "看更多",
+  resultsNotPrinted: (count: number) => `另有 ${String(count)} 筆結果未列印。`,
   keywordSearchNotice: "這次只比對了你輸入的詞，結果可能不完整。",
   partFailed: "這次搜尋有一部分沒有完成。",
   missingDataset: "這裡少了你要的資料集嗎？",

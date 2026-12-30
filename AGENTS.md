@@ -19,6 +19,9 @@ of Issues, sub-issues and PRs. Read [STYLE.md](STYLE.md) for code and documentat
   the intended outcome, write scope, shared interfaces, dependencies, resources
   and acceptance criteria. One coordinating agent maintains this shared view;
   with one agent, perform planning before implementation.
+- Give each Issue one subject. A later idea gets an Issue of its own, not a new
+  criterion. A quality target names its last measurement and the date of it, and
+  the Issue then closes with the numbers, whether the target is reached or not.
 - Check semantic overlap as well as paths: producer/consumer schemas, query
   normalization, catalog recipes and runtime bindings can conflict across files.
   Assign shared contract changes to one owner and test both consumers.

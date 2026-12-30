@@ -120,6 +120,14 @@ def entries(value: Any):
     return [item for item in items if isinstance(item, dict)]
 
 
+# Filters read these fields. The site reads an extra of the same name only if
+# its settings map it.
+_FILTERED = (
+    *("isopen", "license_id", "license_title"),
+    *("language", "data_type", "organization"),
+)
+
+
 def public_record(package: Mapping[str, Any]):
     """Return the publishable fields, with CKAN extras beside the others."""
     package = dict(package)
@@ -127,11 +135,10 @@ def public_record(package: Mapping[str, Any]):
     for extra in entries(package.pop("extras", None)):
         key = str(extra.get("key"))
         # A mapped field has its value already, also if that is empty.
-        # Only CKAN's own fields say which licence a record has.
-        if key in ("isopen", "license_id", "license_title") or (
-            key in SITE.fields and key in package
-        ):
+        if key in SITE.fields and key in package:
             continue
+        if key in _FILTERED:
+            key = f"extra_{key}"
         if package.get(key) in (None, "", [], {}):
             package[key] = extra.get("value")
     # Only the site's file list can supply files, even when it is empty.
@@ -189,7 +196,7 @@ def add_dataset(
         name,
         record.get("title", ""),
         record.get("notes", ""),
-        f"{site}/dataset/{quote(str(name))}",
+        f"{site}/dataset/{quote(str(name), safe='')}",
         organization,
         record.get("author"),
         record.get("license_title") or record.get("license_id"),

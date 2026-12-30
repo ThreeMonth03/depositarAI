@@ -24,6 +24,7 @@ from depositarai.api.retrieval.conditions import (
     executable_conditions,
     public_conditions,
 )
+from depositarai.api.retrieval.facets import result_facets
 from depositarai.api.retrieval.index import (
     area_members,
     condition_parts,
@@ -44,7 +45,7 @@ from depositarai.api.shared.catalog import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import current_explanation
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.choices import CHOICES, empty_choices
 from depositarai.catalog.errors import BundleError, ProtocolError
 from depositarai.catalog.search_terms import mentions_topic, topic_patterns
 from depositarai.conditions.predicates import combine
@@ -537,6 +538,11 @@ def _selected_search(
             "context_used": context,
             "parsed_conditions": filters.parsed,
             "applied_conditions": filters.applied if conditions else None,
+            "facets": result_facets(
+                [metadata[key] for key in identifiers],
+                conditions,
+                empty_choices(metadata),
+            ),
             "filter_scope": "catalog_selection" if conditions else "none",
             "condition_counts": ConditionCounts.model_validate(counts),
             "relevant_count": None,

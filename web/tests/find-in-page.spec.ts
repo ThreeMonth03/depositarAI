@@ -50,10 +50,19 @@ test("a match opens the cards and allows refolding", async ({ page }) => {
   await expect(group).toHaveAttribute("hidden", "until-found");
   await expect(visible).toHaveCount(2);
 
+  // On paper, a sentence stands in place of the button.
+  const folded = list.getByText("3 more results are not printed.");
+  await expect(folded).toBeHidden();
+  await page.emulateMedia({ media: "print" });
+  await expect(folded).toBeVisible();
+  await expect(toggle).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+
   await group.dispatchEvent("beforematch");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await page.emulateMedia({ media: "print" });
   await expect(visible).toHaveCount(5);
+  await expect(folded).toHaveCount(0);
   await expect(toggle).toBeHidden();
 });
 

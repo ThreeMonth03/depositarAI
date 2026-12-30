@@ -220,6 +220,77 @@ def test_a_refusal_before_a_location_keeps_the_location():
     assert not applied.notices
 
 
+@pytest.mark.parametrize("words", ["not near", "not around"])
+@pytest.mark.parametrize(
+    ("places", "names"),
+    [
+        ("Taipei", ["Taipei"]),
+        ("25.05, 121.5.", ["25.05, 121.5"]),
+        ("Taipei or Kaohsiung", ["Taipei", "Kaohsiung"]),
+        ("Taipei, Hualien or Yilan", ["Taipei", "Hualien", "Yilan"]),
+    ],
+)
+def test_a_refused_neighbourhood_cannot_become_a_filter(words, places, names):
+    query = f"rainfall {words} {places}"
+    found = read_mentions(query)
+    assert [item.text for item in found] == names
+    for item in found:
+        assert allowed_roles(item, SearchState()) == ("unsure", "exclude")
+    applied = run(query, ["exclude"] * len(names), "rainfall", "new_search")
+    assert applied.state.place is None
+    (notice,) = applied.notices
+    assert all(name in notice for name in names)
+
+
+@pytest.mark.parametrize("place", ["Taipei", "25.05, 121.5"])
+def test_a_refused_neighbourhood_leaves_a_copied_question(place):
+    query = f"Rain not near {place}"
+    applied = run(query, ["exclude"], query, "new_search")
+    assert applied.state.topic == "Rain"
+
+
+@pytest.mark.parametrize(
+    ("rest", "roles", "area"),
+    [
+        (
+            "Taipei, within 5 km of 24.15, 120.67",
+            ["include"],
+            "radius:120.6700000,24.1500000,5.000000",
+        ),
+        ("Sun Moon Lake in Nantou County or Taipei", ["near"] * 2, None),
+        ("Sun Moon Lake in Nantou County", ["include"], "prefer:10008"),
+        (
+            "Taipei or around Sun Moon Lake in Nantou County",
+            ["near"] * 2,
+            None,
+        ),
+        ("Taipei or near Kaohsiung", ["exclude", "near"], "near:64000"),
+        ("Taipei, only near 25.05, 121.5", ["near"] * 2, "near:63000"),
+    ],
+)
+def test_not_near_applies_only_to_a_list_of_every_place(rest, roles, area):
+    query = f"rainfall not near {rest}"
+    assert "exclude" not in {item.cue for item in read_mentions(query)}
+    applied = run(query, roles, "rainfall", "new_search")
+    assert applied.state.place == area
+
+
+@pytest.mark.parametrize("role", ["include", "near", "unsure"])
+def test_a_copied_refusal_without_a_subject_keeps_the_other_filter(role):
+    query = "not near Sun Moon Lake in Nantou County, CSV only"
+    applied = run(query, [role, "only"], query, "new_search")
+    assert applied.state.formats.include == ["CSV"]
+
+
+@pytest.mark.parametrize(
+    "query", ["25.05, 121.5.", "near 25.05, 121.5.", "near Taipei in 2020?"]
+)
+def test_punctuation_alone_is_no_topic(query):
+    unsure = ["unsure"] * len(read_mentions(query))
+    applied = run(query, unsure, query, "new_search")
+    assert not applied.state.topic
+
+
 def test_a_replacement_can_still_show_the_refused_place():
     applied = run(
         "不要台北，改成台南",
@@ -416,3 +487,29 @@ def test_an_excluded_limit_ends_and_the_person_is_told(query, field):
     assert getattr(applied.state, field) is None
     assert applied.placed == {"1": "ended"}
     assert applied.notices
+
+
+@pytest.mark.parametrize(
+    "period", [{"start": "2020", "end": None}, {"start": None, "end": "2023"}]
+)
+@pytest.mark.parametrize("verb", ["remove", "exclude"])
+def test_a_period_with_two_ends_does_not_end_an_open_one(period, verb):
+    state = SearchState(topic="water", time=period)
+    query = f"{verb} 2020 to 2023"
+    applied = run(query, [verb], state=state.model_dump())
+    assert applied.state == state
+    assert applied.placed == {"1": "notice"}
+    assert "2020 to 2023" in applied.notices[0]
+
+
+@pytest.mark.parametrize(
+    "query", ["取消2020年至今", "取消2020年到現在", "Remove 2020 to now"]
+)
+def test_a_period_until_today_names_the_period_from_its_start(query):
+    since = {"start": "2020", "end": None}
+    state = SearchState(topic="water", time=since)
+    applied = run(query, ["remove"], state=state.model_dump())
+    assert applied.state.time is None
+    assert not applied.notices
+    until = SearchState(topic="water", time={"start": None, "end": "2020"})
+    assert run(query, ["remove"], state=until.model_dump()).state == until

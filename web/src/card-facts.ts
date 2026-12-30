@@ -134,7 +134,10 @@ export function countyNames(
 }
 
 /** The counties of a dataset, and how they relate to the chosen town. */
-export function cardArea(card: Card, m: Messages) {
+export function cardArea(
+  card: Pick<Card, "coverage_counties" | "place_relation">,
+  m: Messages,
+) {
   const { coverage_counties: counties, place_relation: relation } = card;
   const names = countyNames(counties, m);
   if (relation === "unknown" || !names || (!names.length && counties?.length))

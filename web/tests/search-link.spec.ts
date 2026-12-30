@@ -73,6 +73,12 @@ test("a site without a language model links to the typed words", () => {
   expect(link(typed, results())?.leftOut).toHaveLength(2);
   expect(link({ ...typed, question: "suicide rates" })).toBeUndefined();
   expect(link({ ...typed, question: undefined })).toBeUndefined();
+  // Of a pasted citation, the site searches for the ID alone.
+  const id = "11111111-1111-4111-8111-111111111111";
+  const address = "https://example.org/dataset/water";
+  const fields = { id, type: "dataset", title: "Water", URL: address };
+  const question = JSON.stringify([{ ...fields, note: "Read again" }]);
+  expect(link({ ...typed, question })?.text).toBe(id);
 });
 
 test("a search that failed in part links to the typed words", () => {

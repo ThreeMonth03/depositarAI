@@ -149,6 +149,30 @@ def test_late_terminal_reply_fails_once_and_frees_slot(monkeypatch, cancel):
     assert not slots._slots["answer"]._held_until
 
 
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_a_refused_connection_counts_and_holds_no_slot(monkeypatch, cancelled):
+    slots = ModelSlots(answer=2)
+    request = HTTPRequest("POST", "https://example.test/api/chat", ())
+    deadline = CallDeadline(5)
+
+    def send(*args, **kwargs):
+        if cancelled:
+            deadline.cancel()
+        raise ConnectionRefusedError
+
+    transport = Mock(return_value=Mock(send=send))
+    monkeypatch.setattr(model_slots, "UrllibTransport", transport)
+    with pytest.raises(ConnectionRefusedError):
+        slots.exchange(
+            "answer", request, timeout=5, max_bytes=32, deadline=deadline
+        )
+    samples = slots.metrics()
+    failed = 0 if cancelled else 1
+    assert f'failed_total{{role="answer"}} {failed}\n' in samples
+    assert 'unconfirmed_total{role="answer"} 0\n' in samples
+    assert not slots._slots["answer"]._held_until
+
+
 def test_a_call_that_hangs_until_its_deadline_counts(monkeypatch):
     """Its caller gives up in the same moment, but didn't leave early."""
     clock = Mock(return_value=100)

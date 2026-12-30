@@ -131,6 +131,7 @@ test("the topic-only offer clears all filters in one edit", async ({
             resource_formats: ["CSV"],
             temporal_coverage: { start: null, end: null, status: "absent" },
             licence: null,
+            coverage_counties: [], // At sea.
           },
         },
       ];
@@ -145,6 +146,7 @@ test("the topic-only offer clears all filters in one edit", async ({
   await setYears(page, "2090");
   const button = relax(page).getByRole("button");
   await expect(button).toHaveText("只搜尋「氣候」：27 筆");
+  await expect(relax(page)).toContainText("有地理範圍");
   await expect(
     relax(page).getByRole("link", { name: "氣候觀測" }),
   ).toHaveAttribute("href", "https://data.depositar.io/dataset/climate");

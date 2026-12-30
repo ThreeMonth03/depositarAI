@@ -130,6 +130,16 @@ def test_an_extra_cannot_give_a_licence(tmp_path):
     ) == [(None, None), ("local", 0)]
 
 
+@pytest.mark.parametrize("name", ["language", "organization", "license_id"])
+def test_an_extra_named_like_a_filter_keeps_its_value(tmp_path, name):
+    extra = {"key": name, "value": "River Office"}
+    output = write(tmp_path, package(1, extras=[extra]))
+    [(raw,)] = rows(output, "SELECT raw FROM datasets")
+    record = json.loads(raw)
+    assert record[f"extra_{name}"] == "River Office"
+    assert record.get(name) != "River Office"
+
+
 ODD_VALUES = [None, {"en": "Water"}, ["x"], 7, 10**30, True, "\ud800"]
 
 
@@ -151,6 +161,12 @@ def test_no_shape_of_a_field_stops_the_file(tmp_path, value):
 
     [(count,)] = rows(output, "SELECT count(*) FROM datasets")
     assert count == len(fields) + 2
+
+
+def test_a_link_has_the_whole_name_of_a_dataset_in_one_part(tmp_path):
+    output = write(tmp_path, package(1, name="rain/wind"))
+    [(link,)] = rows(output, "SELECT link FROM datasets")
+    assert link == "https://ckan.example.test/dataset/rain%2Fwind"
 
 
 def test_a_text_that_is_no_string_is_written_as_json(tmp_path):

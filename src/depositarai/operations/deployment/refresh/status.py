@@ -110,14 +110,30 @@ def running(fd: int, *, shared: bool = False):
     )
 
 
+def _refusal():
+    """Read the last refused start, if there was one.
+
+    A damaged record doesn't say its day. It counts until a refresh has
+    written its result after it.
+    """
+    path = STATUS_FILE.with_name("last-refusal.json")
+    try:
+        refused = strict_json(path.read_bytes())
+        ended = datetime.fromisoformat(refused["ended_at"])
+        if not (ended.tzinfo and refused["status"]):
+            raise ValueError
+    except FileNotFoundError:
+        return {}
+    except _INVALID:
+        if path.stat().st_mtime_ns < STATUS_FILE.stat().st_mtime_ns:
+            return {}
+        raise
+    return refused
+
+
 def _read():
     # A refused start never replaces an attempt, even if it writes last.
-    try:
-        refused = strict_json(
-            STATUS_FILE.with_name("last-refusal.json").read_bytes()
-        )
-    except FileNotFoundError:
-        refused = {}
+    refused = _refusal()
     try:
         result = strict_json(STATUS_FILE.read_bytes())
     except FileNotFoundError:

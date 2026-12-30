@@ -42,7 +42,7 @@ _SEPARATE_AXES = re.compile(
 )
 _COORDINATES = re.compile(
     r"(?:(?:座[標标]|[經经][緯纬]度|coordinates?)\s*+|(?<!\s)\s++|)"
-    rf"(?:[([]\s*+)?{_PAIR}\s*+[,、]\s*+{_PAIR}(?![\d.])",
+    rf"(?:[([]\s*+)?{_PAIR}\s*+[,、]\s*+{_PAIR}(?!\.?\d)",
     re.I,
 )
 _RADIUS = re.compile(
@@ -63,6 +63,7 @@ _REREAD_REGIONS = 12
 _FEATURE_NAME = re.compile(
     r"[\u3400-\u9fff]{2,}(?:[溪河川湖潭島嶼灣山港站]|水庫|公園)"
 )
+NOT_NEAR = re.compile(r"\bnot\s+(?:near|around)\s+", re.I)
 _IN = re.compile(r"\s+in\s+", re.I)
 _YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
 _FILE_FORMATS = frozenset((*FORMATS, *EXTENSION_FORMATS.values()))
@@ -163,12 +164,34 @@ def _coordinates(text: str):
             _COORD_LEAD.search(text)
             or _RADIUS.search(text)
             or re.search(_NEAR, text)
+            or _near_point(pair)
         ):
             return None
         lon, lat = _lon_lat(pair)
     else:
         return None
     return spatial.coordinate_area(lon, lat, _radius(text))
+
+
+def two_points(text: str):
+    """Whether a text names two points. The site can search near only one."""
+    first = _COORDINATES.search(text)
+    return bool(first and _COORDINATES.search(text, first.end()))
+
+
+def _near_point(pair: re.Match[str]):
+    """Whether "near" leads to one point. "24, 121" can be a list.
+
+    "Not near" is no search around a point.
+    """
+    text = pair.string
+    return (
+        _NEAR_PREFIX.search(text[: pair.start()] + " ")
+        and "." in pair[1]
+        and "." in pair[2]
+        and not two_points(text)
+        and not NOT_NEAR.search(text)
+    )
 
 
 def _qualified_region(lead: str, tail: str):
@@ -491,14 +514,40 @@ def _qualified(text: str):
     """A county beside a name narrows its candidates, even without 'near'."""
     hits = tuple(place_spans(text))
     for match, keys in _place_tokens(text):
+        if len(keys) > 1:
+            yield from _longer_villages(text, match, hits)
         county = keys[0].removeprefix("county:") if len(keys) == 1 else ""
         if len(county) != 5:
             continue
         if match["english"] and (child := _english_child(text, match.start())):
-            yield child, Anchor(match[0], (county,), child, match[0])
+            known = _codes(text, child)
+            yield child, _in_county(match[0], county, child, known)
         for hit in hits:
             if item := _beside(match, county, hit):
                 yield item
+
+
+def _codes(text: str, name: str):
+    """Give the towns of a feature only if the table has the whole name.
+
+    "Not near" is no search around the feature.
+    """
+    found, codes = _table_name(name)
+    return () if found != name or NOT_NEAR.search(text) else codes
+
+
+def _longer_villages(text: str, county: re.Match[str], hits: Iterable[_Hit]):
+    """新竹圍仔 is a village in Chiayi City, not a part of 新竹.
+
+    With a second 新竹 in the text, the site still asks which one is meant.
+    """
+    if text.count(county[0]) > 1:
+        return
+    for start, end, kind, codes in hits:
+        longer = start == county.start() and end > county.end()
+        if longer and kind == "settlement":
+            name = text[start:end]
+            yield name, Anchor(name, tuple(sorted(codes)), name)
 
 
 def _beside(parent: re.Match[str], county: str, hit: _Hit):
@@ -513,13 +562,18 @@ def _beside(parent: re.Match[str], county: str, hit: _Hit):
         word = child
     else:
         return None
-    scoped = tuple(sorted(c for c in codes if c.startswith(county)))
-    if scoped and kind != "linear":
-        feature = "" if kind == "town" else child
-        return word, Anchor(child, scoped, feature, parent[0])
-    if kind != "town":
-        return word, Anchor(parent[0], (county,), child, parent[0])
-    return None
+    if kind == "town":
+        towns = tuple(sorted(c for c in codes if c.startswith(county)))
+        return (word, Anchor(child, towns, "", parent[0])) if towns else None
+    known = () if kind == "linear" else codes
+    return word, _in_county(parent[0], county, child, known)
+
+
+def _in_county(parent: str, county: str, feature: str, codes: tuple[str, ...]):
+    """Place a feature in its towns of the county, or in the whole county."""
+    if towns := tuple(sorted(c for c in codes if c.startswith(county))):
+        return Anchor(feature, towns, feature, parent)
+    return Anchor(parent, (county,), feature, parent)
 
 
 def _english_child(text: str, end: int):

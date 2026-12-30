@@ -51,6 +51,7 @@ from .turn.roles import (
     COUNT_KINDS,
     KINDS,
     SEARCH_KINDS,
+    narrowed,
     plain_roles,
 )
 from .turn.topic_text import may_name_subject, says_more
@@ -448,6 +449,10 @@ def _for_its_search(
     if reply.base:
         read, roles = ReadMessage.read_again(turn, read, roles, reply.base)
     roles = fitted_roles(roles, read.condition_mentions, read.state)
+    mentions = narrowed(
+        read.condition_mentions, roles, turn.retrieval.facets.metadata or {}
+    )
+    read = read._replace(condition_mentions=mentions)
     reply = searched_if_uncountable(
         turn.request, read, replace(reply, roles=roles)
     )

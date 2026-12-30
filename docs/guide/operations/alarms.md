@@ -385,11 +385,12 @@ same role failed within about five minutes. The API counts from zero after a res
 can be missed. Both model alarms use the
 [visibility check's metrics](withdraw-a-dataset.md#prepare-the-list).
 
-**First,** look at the role in **Search quality and use**. Compare
-`depositar_model_call_elapsed_seconds` with `depositar_model_limit_seconds`. If
-`depositar_model_failed_total` rose, the server answered with errors (5xx) or a complete reply came
-too late. If `depositar_model_unconfirmed_total` rose, replies are missing. Read the server's log
-for that role.
+**First,** look at the role in **Search quality and use**. The [small monitoring](monitoring.md) has
+no such dashboard. There, [open Prometheus](monitoring.md#see-that-it-works) and type the names below.
+Compare `depositar_model_call_elapsed_seconds` with `depositar_model_limit_seconds`. If
+`depositar_model_failed_total` rose, the API couldn't connect to the server, the server answered
+with errors (5xx), or a complete reply came too late. If `depositar_model_unconfirmed_total` rose,
+replies are missing. Read the server's log for that role.
 
 **If it persists,** check an outside service's status and quota. For a local
 model, [check its Pod](#search-workload-has-unready-or-missing-pods) and
@@ -508,14 +509,14 @@ write their address range into `abuse_allowlist` in `entryPolicy`.
 
 ### Sustained public entry admission rejections
 
-**What it means.** For two minutes, the entry refused 12 requests in a minute or more, because they
-came too fast or were too many at once. A class that opens the site together can do that.
+**What it means.** For two minutes, the access log had 12 or more refused requests in each minute.
+They came too fast or were too many at once. A class that opens the site together can do that. If
+one visitor is refused often, the log keeps only a sample, so the real number can be higher.
 
 **Is it urgent?** No, if it ends within some minutes.
 
 **First,** open **Defenses by layer** in Grafana. Look at **Quota and rate denials by layer**.
 The dashboard shows changes in cumulative event counts, including passed challenges.
-Access logs can be samples.
 
 **If it doesn't stop,** and one source causes it, [limit the entry](#close-or-limit-the-entry). If
 they are real visitors, compare their number with the

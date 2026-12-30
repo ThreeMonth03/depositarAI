@@ -30,6 +30,9 @@ from tests.support.dataset_fixtures import searched_as_text
         ("桃竹苗", ["include"], None, "桃竹苗 朱鷺", "桃竹苗"),
         ("南部附近", ["near"], None, "南部 朱鷺", "南部"),
         ("換成日本的", ["include"], None, "日本 朱鷺", "日本"),
+        ("只看日本", ["include"], None, "日本 朱鷺", "日本"),
+        ("only in Japan", ["include"], None, "Japan 朱鷺", "Japan"),
+        ("只看東北部", ["include"], None, "東北部 朱鷺", "東北部"),
         (
             "日本和花蓮的水獺",
             ["include"] * 2,

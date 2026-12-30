@@ -362,6 +362,22 @@ def test_the_first_fault_after_a_warning_gets_a_new_alarm(
     assert [body["code"] for _, body in pings] == expected
 
 
+@pytest.mark.parametrize("answer", ["rejected", TimeoutError])
+def test_the_next_check_repeats_a_reset_that_did_not_arrive(
+    tmp_path, monkeypatch, run, answer
+):
+    monkeypatch.setenv("HEARTBEAT_URL_FILE", str(tmp_path / "disk.url"))
+    warning = "disk_images_blocks_warning"
+    fault = "disk_images_blocks"
+    send = Mock(side_effect=["delivered", answer, *["delivered"] * 4])
+    monkeypatch.setattr(heartbeat, "report", send)
+    for code in (warning, fault, fault, fault):
+        monkeypatch.setitem(heartbeat.CHECKS, "disk", lambda: code)
+        assert run("disk").delivery == "delivered"
+    sent = [call.args[0] for call in send.call_args_list]
+    assert sent == [warning, "ok", fault, "ok", fault, fault]
+
+
 def test_second_disk_and_bind_mounts_reach_healthchecks_once(
     disk, monkeypatch, run, pings
 ):

@@ -559,6 +559,17 @@ class RetrievalResultTests(unittest.TestCase):
                 expected, results.place_relation(row, f"{kind}:{code}")
             )
 
+    def test_a_county_can_include_a_neighbour_across_the_border(self):
+        # Beitou in Taipei City borders Tamsui in New Taipei City.
+        row = {"extent": results.spatial.UNKNOWN, "inferred_county": "63000"}
+        self.assertIn("63000120", results.spatial.areas()["65000100"][1])
+        self.assertEqual(
+            "county_only", results.place_relation(row, "near:65000100")
+        )
+        self.assertEqual(
+            "outside", results.place_relation(row, "county:65000100")
+        )
+
     def test_a_single_hit_must_still_have_a_positive_score(self):
         with self.assertRaises(ResultError):
             results.validate_result(result(1, 0))

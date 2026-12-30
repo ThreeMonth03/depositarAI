@@ -1,9 +1,9 @@
 """Set the subject and the filters."""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from depositarai.api.shared.backend import (
     BackendFailure,
@@ -28,10 +28,7 @@ from .turn.apply import (
     Applied,
     apply_roles,
 )
-from .turn.roles import (
-    SEARCH_KINDS,
-    narrowed,
-)
+from .turn.roles import SEARCH_KINDS
 from .turn.subjects import without_area, without_open_names
 from .wire.condition_edits import (
     ChoosePlace,
@@ -80,9 +77,7 @@ class ApplyPlan(MessagePiece[PlannerDecision, TurnRequest]):
     ):
         turn.stage = "state_application"
         with observe_stage("Check"):
-            result = apply_plan(
-                turn.request, value, turn.retrieval.facets.metadata or {}
-            )
+            result = apply_plan(turn.request, value)
             if isinstance(result, Applied):
                 return "needs_topic", _missing_topic(turn, result)
             plan = result.plan
@@ -96,7 +91,6 @@ class ApplyPlan(MessagePiece[PlannerDecision, TurnRequest]):
 def apply_plan(
     request: TurnRequest,
     value: PlannerDecision,
-    labels: Mapping[str, Mapping[str, Any]],
 ) -> Applied | PlannedSearch:
     """Apply the decision or return pending conditions for clarification."""
     state, mentions = (
@@ -105,7 +99,6 @@ def apply_plan(
     )
     reply = value.plan
     previous = request.state
-    mentions = narrowed(mentions, reply.roles, labels)
     applied = apply_roles(
         state, mentions, reply.roles, reply.topic, reply.kind
     )
@@ -185,14 +178,20 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
         )
 
     async def _check_catalog_values(
-        self, turn: TurnContext, edit: ConditionEdit
+        self, turn: TurnContext[ConditionEditRequest], edit: ConditionEdit
     ):
         if isinstance(edit, SetCondition) and isinstance(
             edit.value, SetCatalogCondition
         ):
-            field, _ = edit.value.group.rsplit("_", 1)
+            field, side = edit.value.group.rsplit("_", 1)
             known = (await self.catalog_values(turn))[field]
-            if not known.issuperset(edit.value.values):
+            # The panel sends the whole list again. A refresh of the catalog
+            # can have removed a label that is in force.
+            in_force = getattr(turn.request.state, field)
+            added = {*edit.value.values}.difference(
+                getattr(in_force, side, ())
+            )
+            if not known.issuperset(added):
                 raise InvalidCatalogConditionError(
                     "unknown catalog condition value"
                 )

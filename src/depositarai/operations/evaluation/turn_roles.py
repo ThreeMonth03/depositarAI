@@ -275,7 +275,7 @@ class _Replay:
                 if scope is not None
                 else None,
             }
-        applied = apply_plan(request, decision, {})
+        applied = apply_plan(request, decision)
         if not isinstance(applied, PlannedSearch):
             return {**row, "kind": "clarify", "notices": list(applied.notices)}
         return {
@@ -331,7 +331,7 @@ def replay(
         return asyncio.run(runner.decide(turn, request, judged, exact))
     query, state, mentions = request.query, read.state, read.condition_mentions
     if exact:
-        applied = apply_plan(request, exact, {})
+        applied = apply_plan(request, exact)
         changes = condition_changes(turn.state, applied.state)
         return {
             "id": turn.id,

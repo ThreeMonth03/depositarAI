@@ -114,6 +114,30 @@ class CatalogQuestions(CatalogCase):
                 )
                 self.assertIn(f": {name}.", answer(reply))
 
+    def test_a_count_names_the_area_that_is_on_the_map(self):
+        for place, names in (
+            (
+                "radius:121.5644680,25.0339640,0.001000",
+                (
+                    "座標 121.564468, 25.033964 周圍 0.001 公里",
+                    "within 0.001 km of 121.564468, 25.033964",
+                ),
+            ),
+            (
+                "bbox:120.0000000,22.0000000,121.0000000,24.0000000",
+                ("地圖框選", "map selection"),
+            ),
+        ):
+            state = SearchState(browse=True).with_place(place)
+            questions = ("其中有幾筆？", "How many of these are there?")
+            for question, name in zip(questions, names, strict=True):
+                with (
+                    self.subTest(name=name),
+                    patch(f"{BROWSE}.area_members", return_value=frozenset()),
+                ):
+                    reply = self.ask(question, state=state)
+                    self.assertIn(name, answer(reply))
+
     def test_a_nearby_count_adds_the_place_to_the_saved_subject(self):
         state = SearchState(topic="water quality")
         self.bundle.documents[0]["title"] = "Sun Moon Lake water quality"

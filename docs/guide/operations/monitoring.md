@@ -9,8 +9,11 @@ of the search every 15 seconds, and Grafana raises an alarm when
 
 This is the small version of our monitoring. It stores no questions and nothing else about visitors,
 and shows its alarms only on the page of Grafana. It needs 6 GiB of disk space and room for three
-images. You can have the [alarms by e-mail](alarms-by-e-mail.md) too. For logs and charts, take the
-[full version](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md).
+images. You can have the [alarms by e-mail](alarms-by-e-mail.md) too.
+
+It doesn't see the website or its entry, so none of its alarms tells you that visitors get errors.
+A [check from outside](open-to-visitors.md#set-up-the-checks-from-outside) does. For logs and charts,
+take the [full version](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md).
 
 Work on the machine of the site, in the folder `~/depositarAI`. In each new shell, [set the names of
 the site](install.md#set-the-names) and then these:

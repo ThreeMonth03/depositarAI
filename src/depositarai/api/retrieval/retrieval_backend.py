@@ -344,8 +344,11 @@ def _example(group: str, row: Mapping[str, Any], metadata: Mapping[str, Any]):
         "inferred_language": metadata.get("inferred_language"),
     }
     if group == "place":
+        # An area at sea has no county, but the card says that it is mapped.
         counties = coverage_counties(metadata)
-        return {**facts, "coverage_counties": counties} if counties else facts
+        if counties is None:
+            return facts
+        return {**facts, "coverage_counties": counties}
     if group in {"all", "time"} or group.startswith(("formats_", "licence_")):
         return facts
     name = group.rsplit("_", 1)[0]

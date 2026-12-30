@@ -16,6 +16,7 @@ from depositarai.catalog.search_terms import word_edges
 from .condition_names import is_language_name, lifts_value
 from .file_polarity import (
     continues_list,
+    separates_values,
 )
 from .mention_parts import Cue, Found, Mention, kept_or
 from .wording import (
@@ -63,7 +64,8 @@ def names_place(mention: Mention) -> bool:
     """Whether the phrase is a place name, and no distance or 那附近."""
     return mention.field == "place" and (
         bool(mention.values)
-        or not (mention.cue or _MEASURED.search(mention.text))
+        or mention.cue in {"", "only"}
+        and not _MEASURED.search(mention.text)
     )
 
 
@@ -109,8 +111,32 @@ def read_places(text: str):
         found.append(
             Found(first, "place", keys, cue, anchor=features.get(name))
         )
-    found.extend(_distances(text, named, area, omission, word))
-    return found, nearest
+    distances = [*_distances(text, named, area, omission, word)]
+    areas = [match.span() for match, _ in tokens]
+    return _refused(text, found, distances, areas), nearest
+
+
+def _refused(
+    text: str,
+    names: list[Found],
+    distances: list[Found],
+    areas: Iterable[tuple[int, int]],
+):
+    """Refuse every place if "not near" leads to one list of them all.
+
+    With any other place in the message, "not near" changes nothing. A
+    distance or a point beside a name is such a place, too.
+    """
+    found = names + distances
+    lead = places.NOT_NEAR.search(text)
+    if not lead or (names and distances):
+        return found
+    end = lead.end()
+    for start, last in sorted({*areas, *(item.span for item in found)}):
+        if start != lead.end() and not separates_values(text[end:start]):
+            return found
+        end = last
+    return [item._replace(cue="exclude") for item in found]
 
 
 def _place_occurrences(
