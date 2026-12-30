@@ -12,7 +12,8 @@ import argparse
 import json
 import logging
 import re
-from collections.abc import Mapping, Set
+import sys
+from collections.abc import Callable, Mapping, Set
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -26,6 +27,7 @@ from depositarai.serialization import strict_json
 
 from . import withdrawal_status
 from .cluster import withdrawal_list
+from .file_problems import READ_ERRORS
 
 if TYPE_CHECKING:
     from depositarai.catalog.bundle import CatalogBundle
@@ -41,6 +43,10 @@ RECIPE_CHANGED = "refresh_recipe_changed"
 MAX_BYTES = 4 * 1024**2
 # Long enough for the next night, whenever somebody accepts.
 LASTS = timedelta(hours=30)
+UNREADABLE = """\
+Check the path of refresh-settings.json, the folder that it names as root, and
+your rights to both. If differences.json in this folder is damaged, delete it.
+The next run that needs approval writes it again."""
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -81,19 +87,25 @@ def _validate_approval(program: str, entry: Mapping[str, Any]):
 
 
 def _read(fd: int):
+    """Read the differences, and refuse a file with a mistake."""
+    try:
+        raw = private_io.read_file(fd, FILE, mode=0o600, max_bytes=MAX_BYTES)
+    except FileNotFoundError:
+        return {}
+    found = strict_json(raw)
+    for item in found.items():
+        _validate_approval(*item)
+        _report(*item)  # This needs every field.
+    return found
+
+
+def _read_or_nothing(fd: int):
     """Read the differences. A file that can't be read accepts nothing.
 
     An approval is optional, but the hourly check must go on without it.
     """
     try:
-        found = strict_json(
-            private_io.read_file(fd, FILE, mode=0o600, max_bytes=MAX_BYTES)
-        )
-        for item in found.items():
-            _validate_approval(*item)
-            _report(*item)  # This needs every field.
-    except FileNotFoundError:
-        return {}
+        return _read(fd)
     except (
         OSError,
         ValueError,
@@ -108,14 +120,18 @@ def _read(fd: int):
             error,
         )
         return {}
-    return found
 
 
 @contextmanager
-def _differences(root: Path | str, *, write: bool = False):
+def _differences(
+    root: Path | str,
+    *,
+    write: bool = False,
+    read: Callable[[int], dict[str, Any]] = _read_or_nothing,
+):
     """Give the last difference of each program. The caller has the lock."""
     with private_io.opened_directory(Path(root)) as fd:
-        found = _read(fd)
+        found = read(fd)
         yield found
         if write:
             private_io.write_json(
@@ -325,7 +341,7 @@ def run(config: Mapping[str, Any], accept: str | None = None):
     root = Path(config["root"])
     with (
         private_io.locked_directory(root),
-        _differences(root, write=accept is not None) as found,
+        _differences(root, write=accept is not None, read=_read) as found,
     ):
         chosen = {
             program: entry
@@ -355,5 +371,8 @@ def main():
         report = run(strict_json(args.config.read_bytes()), args.accept)
     except BlockingIOError:
         report = {"status": "skipped", "reason": "refresh_lock_busy"}
+    except READ_ERRORS:
+        print(UNREADABLE, file=sys.stderr)
+        return 1
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return int(report["status"] in {"skipped", "unknown"})
