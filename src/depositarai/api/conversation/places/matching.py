@@ -491,16 +491,31 @@ def _qualified(text: str):
     """A county beside a name narrows its candidates, even without 'near'."""
     hits = tuple(place_spans(text))
     for match, keys in _place_tokens(text):
+        if len(keys) > 1:
+            yield from _longer_villages(text, match, hits)
         county = keys[0].removeprefix("county:") if len(keys) == 1 else ""
         if len(county) != 5:
             continue
         if match["english"] and (child := _english_child(text, match.start())):
-            name, codes = _table_name(child)
-            known = codes if name == child else ()
-            yield child, _in_county(match[0], county, child, known)
+            yield child, _in_county(match[0], county, child, _codes(child))
         for hit in hits:
             if item := _beside(match, county, hit):
                 yield item
+
+
+def _codes(name: str):
+    """Give the towns of a feature only if the table has the whole name."""
+    found, codes = _table_name(name)
+    return codes if found == name else ()
+
+
+def _longer_villages(text: str, county: re.Match[str], hits: Iterable[_Hit]):
+    """新竹圍仔 is a village in Chiayi City, not a part of 新竹."""
+    for start, end, kind, codes in hits:
+        longer = start == county.start() and end > county.end()
+        if longer and kind == "settlement":
+            name = text[start:end]
+            yield name, Anchor(name, tuple(sorted(codes)), name)
 
 
 def _beside(parent: re.Match[str], county: str, hit: _Hit):
@@ -522,9 +537,7 @@ def _beside(parent: re.Match[str], county: str, hit: _Hit):
     return word, _in_county(parent[0], county, child, known)
 
 
-def _in_county(
-    parent: str, county: str, feature: str, codes: tuple[str, ...]
-):
+def _in_county(parent: str, county: str, feature: str, codes: tuple[str, ...]):
     """Place a feature in its towns of the county, or in the whole county."""
     if towns := tuple(sorted(c for c in codes if c.startswith(county))):
         return Anchor(feature, towns, feature, parent)

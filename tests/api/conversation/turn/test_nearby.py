@@ -218,6 +218,31 @@ def test_the_city_says_which_park_is_meant(query, subject, park, area, copied):
 
 @both_replies
 @pytest.mark.parametrize(
+    ("village", "area"),
+    [("新竹圍仔", "prefer:10020020"), ("新竹圍仔腳", "prefer:65000010")],
+)
+def test_a_village_can_begin_with_the_name_of_a_county(village, area, copied):
+    result = first_search(f"{village}的河川", "河川", copied)
+    assert result.state.place == area
+    assert_searched_words(result, "河川", village)
+    assert not result.state.place_choices
+    assert result.notices == ()
+
+
+@pytest.mark.parametrize(
+    ("query", "names"),
+    [
+        ("北部和中部的水質", ["北部", "中部"]),
+        ("臺北新都市計畫", ["臺北"]),
+    ],
+)
+def test_a_clear_place_is_no_part_of_a_village(query, names):
+    # 北部和中部 is a village in Yunlin, and 臺北新都 one in Taoyuan.
+    assert [item.text for item in read_mentions(query)] == names
+
+
+@both_replies
+@pytest.mark.parametrize(
     ("query", "subject", "park", "areas"),
     [
         (
