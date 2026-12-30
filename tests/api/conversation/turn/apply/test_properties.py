@@ -27,7 +27,7 @@ from depositarai.api.conversation.turn.roles import (
     ROLES,
     SEARCH_KINDS,
     allowed_roles,
-    keeps,
+    says_to_keep,
 )
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CATALOG_FIELDS
@@ -622,7 +622,7 @@ def messages(draw):
     roles = {
         key: draw(st.sampled_from(allowed_roles(mention, state)))
         for key, mention in numbered(mentions[:MAX_MENTIONS]).items()
-        if not keeps(state, mention)
+        if not says_to_keep(state, mention)
     }
     kinds = SEARCH_KINDS if state.has_search else ("new_search",)
     return query, state, mentions, roles, draw(st.sampled_from(kinds))

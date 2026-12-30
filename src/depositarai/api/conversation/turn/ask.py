@@ -34,8 +34,8 @@ from .limits import (
     FIELD_MEANINGS,
     LIMIT_ROLES,
     asked_limits,
-    in_force,
     own_limits,
+    subject_and_filters,
 )
 from .mention_parts import MAX_MENTIONS, Mention, conditions_of, numbered
 from .place_mentions import names_place
@@ -56,8 +56,8 @@ from .roles import (
     OVERRULED_KINDS,
     SEARCH_KINDS,
     fitted_role,
-    keeps,
     offered_roles,
+    says_to_keep,
 )
 from .topic_text import (
     corrected_words,
@@ -157,11 +157,11 @@ def turn_message(
     slots = planner_slots(mentions, *searches)
     question = before.open_question
     earlier = {
-        str(number): in_force(search)
+        str(number): subject_and_filters(search)
         for number, search in enumerate(before.searches, 1)
     }
     given = {
-        "search": in_force(state) if state.has_search else None,
+        "search": subject_and_filters(state) if state.has_search else None,
         **({"earlier": earlier} if earlier else {}),
         "shown": {
             str(number): title[:MAX_TITLE_CHARS]
@@ -198,7 +198,7 @@ def planner_slots(
         key: item
         for key, item in slots.items()
         if key in first
-        and not all(keeps(search, item) for search in (state, *others))
+        and not all(says_to_keep(search, item) for search in (state, *others))
     }
 
 

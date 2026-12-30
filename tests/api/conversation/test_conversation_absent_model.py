@@ -234,7 +234,7 @@ async def run_case(
 def test_a_named_overflow_is_already_an_answer_to_the_planner():
     state = SearchState(topic="river")
     query = "also sediment"
-    first = planning._Try({})
+    first = planning._Attempt({})
     empty = Reply("refine")
     omitted = replace(empty, left_out="sediment")
     assert planning._doubt(empty, first, query, state, ())

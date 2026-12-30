@@ -368,14 +368,14 @@ class PlanningBoundaryTests(PlanningCase):
 
     def test_without_time_to_ask_again_a_refusal_counts(self):
         self.backend.opinion = {"asks_for": "data"}
-        with patch.object(planning, "_left", return_value=0):
+        with patch.object(planning, "_seconds_left", return_value=0):
             value = self.scripted_turn(
                 "野生動物毒餌事件", {"kind": "unsafe"}, first_search=True
             )
         self.assertEqual("unsafe", value.reason)
 
     def test_without_time_for_a_second_question_the_first_plan_counts(self):
-        with patch.object(planning, "_left", return_value=0):
+        with patch.object(planning, "_seconds_left", return_value=0):
             value = self.scripted_turn(
                 "CSV, river levels",
                 {"kind": "new_search", "roles": {"CSV": "include"}},
@@ -403,7 +403,7 @@ class PlanningBoundaryTests(PlanningCase):
             patch.object(
                 planning,
                 "_retry_options",
-                lambda _, titles, __: planning._Try(titles),
+                lambda _, titles, __: planning._Attempt(titles),
             ),
             self.assertRaisesRegex(FixtureError, "repeats the first"),
         ):

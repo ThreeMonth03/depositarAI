@@ -131,7 +131,7 @@ class PlanningBoundaryTests(PlanningCase):
         self.engine.search.facets.bundle = browse_bundle()
         query = "How many herons did the survey find in Tainan in 2020?"
         first = {"kind": "count", "topic": "herons"}
-        with patch.object(planning, "_left", return_value=4.99):
+        with patch.object(planning, "_seconds_left", return_value=4.99):
             result = self.scripted_turn(query, first, first_search=True)
         self.assertEqual("degraded", result.status)
         self.assertEqual(SearchState(topic=query), result.state)

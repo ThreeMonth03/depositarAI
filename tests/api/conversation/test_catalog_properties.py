@@ -193,7 +193,7 @@ def test_a_saved_count_keeps_all_the_prior_filters_and_the_map_origin():
 
 def test_a_missing_subject_only_retries_a_first_search_with_filters():
     query = "CSV, river levels"
-    first = planning._Try({})
+    first = planning._Attempt({})
     reply = Reply(kind="new_search")
     mentions = read_mentions(query)
     start = SearchState()
@@ -211,7 +211,7 @@ def test_a_missing_subject_only_retries_a_first_search_with_filters():
 
 def test_an_unhelpful_retry_cannot_discard_the_original_filter():
     query = "CSV, river levels"
-    first = planning._Try({1: "Weather"})
+    first = planning._Attempt({1: "Weather"})
     reply = Reply(kind="new_search", roles={"1": "include"})
     doubt = planning._doubt(
         reply, first, query, SearchState(), read_mentions(query)

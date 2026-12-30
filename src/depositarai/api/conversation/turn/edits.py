@@ -27,7 +27,7 @@ from depositarai.conditions.predicates import date_bounds
 from depositarai.conditions.query import is_area_preference
 
 from .mention_parts import Mention
-from .roles import holds
+from .roles import has_condition
 from .topic_text import NAMED_ROLES
 
 Edit = tuple[Mention, str]
@@ -98,7 +98,11 @@ def _beside_kept(chosen: Mapping[str, Edit]):
 
 
 def _still_holds(state: SearchState, mention: Mention, role: str):
-    return role == "remove" and mention.cue != "any" and holds(state, mention)
+    return (
+        role == "remove"
+        and mention.cue != "any"
+        and has_condition(state, mention)
+    )
 
 
 # What the planner's "include" means beside such wording.

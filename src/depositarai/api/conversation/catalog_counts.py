@@ -120,7 +120,7 @@ _TOTAL = re.compile(
 )
 
 
-def _count_topic(
+def _subject_and_quotes(
     query: str, topic: str, kind: str, within: SearchState | None
 ):
     """Count by the subject, leaving the grouping field out of the text."""
@@ -314,7 +314,9 @@ def _count_decision(
     if _refuses_topic(query, read, reply.topic or current.topic):
         return "refuse"
     topic = _scope_topic(query, within, reply)
-    subject, quoted = _count_topic(query, topic or "", reply.kind, within)
+    subject, quoted = _subject_and_quotes(
+        query, topic or "", reply.kind, within
+    )
     scope = _count_filters(read, reply, subject)
     if isinstance(scope, str):
         return scope

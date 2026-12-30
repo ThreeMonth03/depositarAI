@@ -96,7 +96,7 @@ class PlannerRetry(StrEnum):
 
 
 @dataclass(frozen=True)
-class _Try:
+class _Attempt:
     """How to ask the planner, and what was wrong with its first reply."""
 
     shown: dict[int, str]
@@ -108,26 +108,26 @@ class _Try:
 
 def _retry_options(doubt: str, titles: dict[int, str], state: SearchState):
     if doubt in {PlannerRetry.POSSIBLE_SEARCH, PlannerRetry.ASKED_BACK}:
-        return _Try(titles, note="possible_search")
+        return _Attempt(titles, note="possible_search")
     if doubt == PlannerRetry.REFUSED_ALONE:
-        return _Try(titles, note="refused")
+        return _Attempt(titles, note="refused")
     if doubt == PlannerRetry.NO_TOPIC:
-        return _Try(titles, note="no_topic")
+        return _Attempt(titles, note="no_topic")
     if doubt == PlannerRetry.NO_CHANGE:
-        return _Try(titles, note="unchanged")
+        return _Attempt(titles, note="unchanged")
     if doubt == PlannerRetry.UNUSABLE_COUNT:
-        return _Try(titles, note="unusable", search_only=True)
+        return _Attempt(titles, note="unusable", search_only=True)
     if doubt == PlannerRetry.UNREADABLE:
-        return _Try(titles, note="unusable")
+        return _Attempt(titles, note="unusable")
     # A title may have steered the whole reply, so the second question only
     # numbers the datasets. Its topic often lacks the old subject or the new
     # words, so the message is the topic.
-    return _Try(dict.fromkeys(titles, ""), state.has_search, "unusable")
+    return _Attempt(dict.fromkeys(titles, ""), state.has_search, "unusable")
 
 
 def _doubt(
     reply: Reply,
-    asked: _Try,
+    asked: _Attempt,
     query: str,
     state: SearchState,
     mentions: tuple[Mention, ...],
@@ -165,7 +165,7 @@ def _doubt(
 def _against_check(
     turn: TurnContext[TurnRequest],
     reply: Reply,
-    asked: _Try,
+    asked: _Attempt,
     mentions: Sequence[Mention],
 ):
     """Doubt a reply without a search if a check read a question about data.
@@ -185,7 +185,7 @@ def _against_check(
     return ""
 
 
-def _spare(reply: Reply | None, doubt: str, asked: _Try):
+def _spare(reply: Reply | None, doubt: str, asked: _Attempt):
     """Return a reply that still counts if no better one comes.
 
     A title may have steered its kind and its roles as well as its topic.
@@ -198,7 +198,7 @@ def _spare(reply: Reply | None, doubt: str, asked: _Try):
     return reply if harmless else None
 
 
-def _left(turn: TurnContext):
+def _seconds_left(turn: TurnContext):
     """Return the seconds for the planner before a plain search must start."""
     return turn.deadline - time.monotonic() - PLAIN_RESERVE_S
 
@@ -341,15 +341,15 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         state = judged.read.state
         titles = {record.rank: record.title for record in records}
         begun = time.monotonic()
-        ask = partial(self._try, turn, judged, titles)
-        first = _Try(titles, retry_counts=self.retry_counts)
+        ask = partial(self._ask_and_check, turn, judged, titles)
+        first = _Attempt(titles, retry_counts=self.retry_counts)
         with planner_attempt(None):
             reply, doubt = await ask(first)
         if reply and not doubt:
             return reply
         spare = _spare(reply, doubt, first)
         spent = time.monotonic() - begun
-        if _left(turn) >= max(MIN_RETRY_S, spent):
+        if _seconds_left(turn) >= max(MIN_RETRY_S, spent):
             retry = _retry_options(doubt, titles, state)
             try:
                 with planner_attempt(doubt):
@@ -367,12 +367,12 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             return spare
         raise PlanUnavailableError(doubt)
 
-    async def _try(
+    async def _ask_and_check(
         self,
         turn: TurnContext[TurnRequest],
         judged: Judged,
         titles: dict[int, str],
-        asked: _Try,
+        asked: _Attempt,
     ):
         """Return a reply and why it is in doubt, if it is."""
         state, mentions = judged.read.state, judged.read.condition_mentions
@@ -449,7 +449,7 @@ class AnswerAboutDataset(MessagePiece[Question, TurnRequest]):
         is if the model gives no usable answer, or if the time is needed for
         the answer about the dataset.
         """
-        request, spare = turn.request, _left(turn) - ANSWER_TIMEOUT_S
+        request, spare = turn.request, _seconds_left(turn) - ANSWER_TIMEOUT_S
         topics = request.earlier_topics
         if not topics or request.record_question or spare < MIN_RETRY_S:
             return 0

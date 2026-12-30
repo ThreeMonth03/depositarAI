@@ -35,8 +35,8 @@ from .roles import (
     SEARCH_KINDS,
     UNREAD_CUES,
     allowed_roles,
-    holds,
-    keeps,
+    has_condition,
+    says_to_keep,
 )
 from .subjects import (
     _loose_places,
@@ -450,7 +450,7 @@ def _shown(state: SearchState, mention: Mention, place: Placement):
         return True
     if place in {"text", "topic"}:
         # In "PDF readers as PDF", the second PDF filters by the first too.
-        return bool(mention.values) and holds(state, mention)
+        return bool(mention.values) and has_condition(state, mention)
     return place in {"state", "order"}
 
 
@@ -480,7 +480,7 @@ def _accepted_role(mention: Mention, role: str | None, state: SearchState):
 
 def _settled_role(mention: Mention, role: str | None, state: SearchState):
     """Return a role that can be applied, completed by a written bound."""
-    if keeps(state, mention):
+    if says_to_keep(state, mention):
         return "keep"
     if mention.bare and role == "unsure" and mention.cue != "undecided":
         # In budgets of Moon Lab by Moon Lab, the topic keeps one of the two.
@@ -489,8 +489,8 @@ def _settled_role(mention: Mention, role: str | None, state: SearchState):
     if role in {None, "topic"} or mention.cue == "any":
         return role
     if role == "exclude" and mention.field in _NOT_EXCLUDED:
-        return "remove" if holds(state, mention) else None
-    if not (_can_set(mention, role) or _in_force(mention, role, state)):
+        return "remove" if has_condition(state, mention) else None
+    if not (_can_set(mention, role) or _already_applied(mention, role, state)):
         return None
     if not (mention.values or mention.cue == "lunar" or names_place(mention)):
         return None
@@ -504,7 +504,7 @@ def _can_set(mention: Mention, role: str | None):
     return choice is None or role == "remove" or side in choice.from_question
 
 
-def _in_force(mention: Mention, role: str | None, state: SearchState):
+def _already_applied(mention: Mention, role: str | None, state: SearchState):
     side = "exclude" if role == "exclude" else "include"
     held = getattr(getattr(state, mention.field, None), side, ())
     return {*mention.values} <= {*held}
