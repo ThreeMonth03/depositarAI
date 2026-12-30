@@ -109,6 +109,15 @@ def test_a_cut_summary_cannot_earn_a_gain_by_dropping_everything(
     assert all(not row["gains"] and not row["losses"] for row in rows)
 
 
+def test_only_the_first_draft_of_a_source_counts(monkeypatch, capsys):
+    first = {"source": 1, "match": "no", "contains": "記錄海水溫度"}
+    reply = {"datasets": [first, {**first, "match": "yes"}]}
+    rows, _ = run(monkeypatch, capsys, "overview", cycle([reply]))
+    side = rows[0]["baseline"]
+    assert side["verdicts"] == {"1": "no"}
+    assert side["failures"] == ["missing_yes:1", "discarded:1"]
+
+
 def test_trials_require_a_pinned_model(monkeypatch):
     monkeypatch.setenv("SEARCH_API_ANSWER_API", "openai")
     monkeypatch.setattr(model_service, "read_key", lambda name: "test")

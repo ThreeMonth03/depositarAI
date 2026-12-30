@@ -147,7 +147,9 @@ CASES = (
 def _judge(
     case: _Case, datasets: list[dict[str, Any]], drafts: list[dict[str, Any]]
 ):
-    yes = {entry["source"] for entry in drafts if entry["match"] == "yes"}
+    # The page keeps the first draft of a source.
+    verdicts = {entry["source"]: entry["match"] for entry in reversed(drafts)}
+    yes = {source for source, match in verdicts.items() if match == "yes"}
     with capture_stages(True) as trace:
         ask.checked_sentences(
             drafts, datasets, case.query, english=case.language == "en"
@@ -163,6 +165,7 @@ def _judge(
         for row in checks
         if row["decision"]
         in {
+            "invalid_sources",
             "metadata_fallback",
             "invalid_text",
             "wrong_language",
@@ -170,7 +173,7 @@ def _judge(
     )
     return {
         "failures": failures,
-        "verdicts": {entry["source"]: entry["match"] for entry in drafts},
+        "verdicts": verdicts,
         "checks": checks,
     }
 
