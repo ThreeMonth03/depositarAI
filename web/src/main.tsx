@@ -72,6 +72,8 @@ function SearchApp() {
     </button>
   );
   function fillQuery(query: string) {
+    // The box can keep its words while they go to somebody else.
+    search.setPressed(undefined);
     composer.current?.setText(query);
     composer.current?.focus();
   }

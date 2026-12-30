@@ -271,6 +271,7 @@ export function SearchBox({
             chosen={agent}
             disabled={isRunning}
             onChoose={(name) => {
+              search.setPressed(undefined);
               setAgent(name);
               composer.current?.focus();
             }}
