@@ -63,7 +63,8 @@ def names_place(mention: Mention) -> bool:
     """Whether the phrase is a place name, and no distance or 那附近."""
     return mention.field == "place" and (
         bool(mention.values)
-        or not (mention.cue or _MEASURED.search(mention.text))
+        or mention.cue in {"", "only"}
+        and not _MEASURED.search(mention.text)
     )
 
 
