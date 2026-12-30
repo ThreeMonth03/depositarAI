@@ -19,7 +19,6 @@ from depositarai.catalog.search_terms import (
     column_words,
     literal_text,
 )
-from depositarai.conditions.predicates import time_relation
 from depositarai.conditions.query import is_map_area, validate_conditions
 
 from .candidates import SearchHints
@@ -28,7 +27,7 @@ from .facets import FacetLabels
 from .languages import translated_forms
 from .pins import pin_first
 from .ranking import ordered_rows
-from .results import ValidatedSearch, add_card_facts
+from .results import ValidatedSearch, add_card_facts, label_period
 from .schemas import RetrievalText
 from .search_run import SearchRun
 
@@ -217,12 +216,7 @@ def _label_cards(
         )
         for resource in card["resource_context"]:
             query.label(resource)
-        if (
-            asked
-            and card["condition_parts"].get("time") == "match"
-            and (relation := time_relation(card["temporal_coverage"], asked))
-        ):
-            card["time_relation"] = relation
+        label_period(card, asked)
     scores = result.get("_scores")
     if scores is not None:
         result["rerank_scores"] = [

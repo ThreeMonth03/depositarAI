@@ -31,7 +31,7 @@ from depositarai.api.retrieval.index import (
     inspect_target,
 )
 from depositarai.api.retrieval.pins import catalog_time
-from depositarai.api.retrieval.results import catalog_card
+from depositarai.api.retrieval.results import catalog_card, label_period
 from depositarai.api.retrieval.schemas import (
     ConditionCounts,
     Conditions,
@@ -512,9 +512,9 @@ def _selected_search(
             settings, key, bundle.display.get(key, {})
         ):
             card["citation"] = citation
-        cards.append(
-            dict(card, condition_status=status, condition_parts=parts)
-        )
+        card.update(condition_status=status, condition_parts=parts)
+        label_period(card, time)
+        cards.append(card)
     if not withdrawals(settings).ids.isdisjoint(identifiers):
         return None
     warnings = []
