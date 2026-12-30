@@ -6,6 +6,7 @@
 !src/depositarai/__init__.py
 !src/depositarai/serialization.py
 !src/depositarai/reranker/*.py
+!deploy/docker/reranker/python-etcd-LICENSE
 !scripts/ci/install/install-os-packages.sh
 !scripts/ci/install/os-packages/noble.packages
 

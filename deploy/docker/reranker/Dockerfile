@@ -34,6 +34,12 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     && printf '%s\n' 'import site; site.addsitedir("/usr/local/lib/python3.12/dist-packages")' \
         > /opt/conda/lib/python3.12/site-packages/pytorch-base.pth \
     && /opt/conda/bin/python -I -B -m pip check
+# Three packages come without the text of their licence. The first two have the
+# Apache License, which Ubuntu brings.
+RUN set -e; for name in kernels tokenizers; do \
+        install -D -m 0644 /usr/share/common-licenses/Apache-2.0 "/usr/share/licenses/$name/LICENSE"; \
+    done
+COPY deploy/docker/reranker/python-etcd-LICENSE /usr/share/licenses/python-etcd/LICENSE
 WORKDIR /app
 COPY src/depositarai/ /app/depositarai/
 RUN cp /tmp/reranker-requirements.lock /app/depositarai/reranker/requirements.lock

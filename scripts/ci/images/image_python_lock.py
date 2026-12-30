@@ -34,15 +34,11 @@ DIST_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 FIXED_VERSION = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.!+_-]*")
 
 
-def canonical_name(name: str) -> str:
-    return re.sub(r"[-_.]+", "-", name).lower()
-
-
 def distribution_index(rows) -> tuple[dict[str, str], list[str]]:
     packages = {}
     errors = []
     for name, version in rows:
-        normalized = canonical_name(name)
+        normalized = python_inventory.canonical_name(name)
         if not DIST_NAME.fullmatch(normalized) or not FIXED_VERSION.fullmatch(
             version
         ):
@@ -204,8 +200,8 @@ def verify(name: str, image: str) -> bool:
     result = compare(installed, expected, reviewed)
     errors = sorted(duplicates) + result.errors
     without = observed["without_licence"]
-    # The next image of the reranker gets the texts that it lacks.
-    if name in {"conversation-api", "web"}:
+    # We choose the packages of the images that our lock names.
+    if groups:
         errors += [f"no licence text of {package}" for package in without]
     print(
         json.dumps(
