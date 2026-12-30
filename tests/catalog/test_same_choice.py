@@ -87,6 +87,10 @@ DATASETS: dict[str, dict[str, Any]] = {
         "title": "110年度雨量",
         "extras": [{"key": "start_time", "value": "2022"}],
     },
+    "empty HTML beside the title": {
+        "title": "113年度雨量",
+        **period("<p></p>", "\u200b"),
+    },
     "two years in the title": {"title": "108–109年度雨量"},
     "a distant file": {
         "title": "108年度雨量",
@@ -253,6 +257,8 @@ def test_a_missing_publisher_overrules_an_uncertain_licence(choices: Any):
         ({"language": "zho"}, "nothing", "unknown"),
         ({"data_type": "table"}, "nothing", "outside"),
         ({"year": 2023}, "a year in the title", "unknown"),
+        ({"year": 2023}, "a blank beside the title", "unknown"),
+        ({"year": 2023}, "empty HTML beside the title", "unknown"),
         ({"year": 2023}, "two years in the title", "unknown"),
         ({"year": 2024}, "two years in the title", "outside"),
         ({"year": 2024}, "a distant file", "unknown"),
@@ -292,6 +298,7 @@ def test_only_a_complete_period_can_come_from_the_title(choices: Any):
         "a year in the title",
         "a blank beside the title",
         "an extra beside the title",
+        "empty HTML beside the title",
         "two years in the title",
         "a distant file",
     }
