@@ -5,7 +5,10 @@ import { ApiError, isSessionChanged } from "../api/errors";
 import type { TurnLookup, TurnReconciliation } from "../api/turn";
 import { readTurnReply } from "../api/turn";
 import limits from "../generated/limits";
-import type { PublicResume } from "../generated/public-types";
+import type {
+  PublicResume,
+  PublicTurnReply as Reply,
+} from "../generated/public-types";
 import { isPublicSessionStatus } from "../generated/public-validators.mjs";
 import { isResultLimit } from "./result-limits";
 
@@ -219,6 +222,12 @@ function canRestore(
   return lookup?.version === 0 && sent && "uncommitted" in sent;
 }
 
+/** Only a list repeats a saved search. A help reply has the same version. */
+function withoutShown(searches: PublicResume["searches"], reply?: Reply) {
+  if (!reply?.result.search) return searches;
+  return searches.filter(({ version }) => version !== reply.version);
+}
+
 function restoreSession(
   { token, expiresAt, lookup, summary }: Handle,
   sent: TurnReconciliation | undefined,
@@ -243,14 +252,12 @@ function restoreSession(
     summaryOnRequest: false,
   };
 
-  if (!canRestore(resume, recovered.reply, lookup, sent)) return null;
-  if (recovered.reply) session.version = recovered.reply.version;
-  const earlier = searches.filter(
-    (item) => item.version !== recovered.reply?.version,
-  );
+  const { reply } = recovered;
+  if (!canRestore(resume, reply, lookup, sent)) return null;
+  if (reply) session.version = reply.version;
   return {
     session,
-    searches: earlier,
+    searches: withoutShown(searches, reply),
     extensions,
     expiresAt: deadline ?? expiresAt,
     sent,
