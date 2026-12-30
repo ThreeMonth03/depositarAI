@@ -48,8 +48,10 @@ def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
     )
 
 
-# In quotation marks, it is a title.
-_THANKS = re.compile(r"(?<![「『“\"])(?:[謝谢]{2}|[感多][謝谢])[你您]?")
+# In quotation marks, they are a title.
+_THANKS = re.compile(
+    rf"{QUOTED_TITLE.pattern}|(?:[謝谢]{{2}}|[感多][謝谢])[你您]?"
+)
 
 
 def may_name_subject(query: str, mentions: Sequence[Mention]) -> bool:
@@ -59,7 +61,7 @@ def may_name_subject(query: str, mentions: Sequence[Mention]) -> bool:
     change a condition, as in 2015 年移除就好.
     """
     words = without_quantities(own_words(query, mentions))
-    words = _THANKS.sub(" ", words)
+    words = _THANKS.sub(lambda match: match[1] or " ", words)
     return bool(without_edits(words))
 
 
