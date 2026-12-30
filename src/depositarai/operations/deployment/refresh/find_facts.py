@@ -71,8 +71,6 @@ def ask(
     prompt: str,
     schema: Mapping[str, Any],
     texts: Mapping[str, Any],
-    *,
-    max_tokens: int,
 ):
     """Ask once without reasoning. A cut or damaged reply is an error."""
     time.sleep(GAP_SECONDS)
@@ -83,7 +81,7 @@ def ask(
         _load(client, MODEL)
     query = json.dumps(texts, ensure_ascii=False)
     reply = client.generate(
-        prompt, query, schema, think=False, max_tokens=max_tokens
+        prompt, query, schema, think=False, max_tokens=MAX_TOKENS
     )
     if reply["status"] == "ok":
         with suppress(ValueError):
@@ -143,7 +141,7 @@ def _night(config: Mapping[str, Any]):
         client = connect(cluster, api, *model)
         if isinstance(client, str):
             return f"Nothing to do: {client}."
-    asker = partial(ask, client, max_tokens=MAX_TOKENS)
+    asker = partial(ask, client)
     folder = Path(config["root"], "cache", found_facts.FOLDER)
     # A release holds the lock of the refresh, and `install` looks at this
     # one, too. So take it first, and then read the catalog.
