@@ -444,7 +444,9 @@ the machine off, or as soon as you see that it was off:
     ```
 
 3. When the machine runs again, delete the old logs, and wait until both Redis stores have written a
-    new file. If visitors can share searches, start `depositarai-trace-expiry.service` too:
+    new file. If visitors can share searches, start `depositarai-trace-expiry.service` too. A site
+    without the public entry has no store for quotas, so leave out `pod/quota-redis-0` here and
+    `quota` in the next command:
 
     ```sh
     sudo systemctl start depositarai-k3s-expiry.service && echo "The old logs are gone."

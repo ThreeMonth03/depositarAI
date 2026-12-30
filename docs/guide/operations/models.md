@@ -382,7 +382,7 @@ refuses a list for it.
 
 | Model | Memory on a card | On the CPU |
 |---|---|---|
-| Subject check | 5.8 GB | About 6 GB, a guess. With four cores of a Xeon E5-2620 v4, half of the messages took more than 52 seconds, but a search waits only 20. |
+| Subject check | 5.8 GB | About 6 GB, a guess. With four cores of a Xeon E5-2620 v4, half of the messages took more than 52 seconds, but a search waits only 30. |
 | Answer model | Up to 7.2 GB on each of two cards. On one card about 14 GB, a guess. | More than 16 GB, a guess, so raise `limits.answer-model.memory`. We guess that it is too slow for a search. |
 | Reranker | 5.1 GB | Not possible yet |
 | Embedding | Its file has 0.3 GB. We haven't tried a card, and don't know whether its vectors are the same there. | The normal place |

@@ -223,15 +223,15 @@ the question. The page **Data and privacy** of each site says how it is there, a
 service.
 
 To make the search better, the site also keeps your questions, your filters and the results that you
-open. Its monitoring keeps them for one year at most. The programs of the site also write them into
-log files. A full file is deleted within two days, but the newest one stays until it is full or its
-program is replaced, so it has no fixed limit.
+open. If its monitoring collects them, they stay there for up to 365 days. The programs of the
+site also write them into log files. Older files are deleted about two days after the last entry.
+The newest one stays until it is full or its program is replaced, so it has no fixed limit.
 
 Before the site keeps your question, it masks the usual forms of e-mail addresses, the numbers of
 Taiwanese IDs and residence permits, Taiwanese telephone numbers that begin with “0”, and those that
-begin with “+”, unless its operator has chosen to keep your own words. It can't recognize names,
-postal addresses and other telephone numbers, so please leave them out. Only the people who maintain
-the site and its server can read these records.
+begin with “+”. If its operator has chosen so, the site also keeps your own words. It can't
+recognize names, postal addresses and other telephone numbers, so please leave them out. Only the
+people who maintain the site and its server can read these records.
 
 If you turn on **Help improve search**, the site also records your whole next search in your own
 words, without masking anything. It deletes this record after seven days, or earlier if you ask for
@@ -243,8 +243,8 @@ The page **Data and privacy** has all the details and is binding.
 
 For one number, [ask the site](#ask-how-many-datasets-there-are). To compare many datasets or make
 your own statistics, use the whole catalog as one file. If the operator of the site offers it, you
-find it under **Help**. It has the descriptions and the lists of files, is about 17 MB, and is new
-every day. Its format is SQLite, a common format for databases.
+find it under **Help**. It has the descriptions and the lists of files. When the catalog changes,
+the site writes a new file, usually at night. Its format is SQLite, a common format for databases.
 
 For a question such as "Which CSV files have a water temperature column?", save the
 [guide and the program](https://github.com/ThreeMonth03/depositarAI/tree/main/skills/ckan-catalog)

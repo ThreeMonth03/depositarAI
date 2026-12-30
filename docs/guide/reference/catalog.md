@@ -103,7 +103,8 @@ to you.
     `--header-policy absent`.
 
 3. Read the files. Each run takes up to 20 of them and ends with 2 while some are left,
-   so repeat it until it ends with 0:
+   so repeat it as long as it does. If it ends with 1 and the status `partial`, [some
+   files couldn't be read](#if-a-file-cant-be-read), and you can go on without them:
 
     ```sh
     python3 scripts/depositarai.py profile-resources run \
@@ -219,8 +220,9 @@ bundle.
 | `document_source_url_malformed`, `…_headers_invalid`, `…_metadata_invalid` | The link, the answer or the entry is unusual. |
 | `empty_text`, `unsupported_format`, `parse_error` | The PDF file has no text, the file isn't what its entry says, or it is damaged. |
 
-`--retry-failed` tries the downloads again, up to three times for each file. Any other
-error stops the run, because it can come from your disk or the network.
+With `--retry-failed`, a run tries failed downloads once more if that can help, after all new
+files and up to three times in all for each file. Any other error stops the run, because it can
+come from your disk or the network.
 
 ### If the hourly check fails
 

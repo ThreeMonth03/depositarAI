@@ -224,10 +224,12 @@ from the entry of the dataset, and [file_quotes.py] also looks into the
 [texts of its files](catalog.md#contents-of-csv-and-pdf-files):
 
 1. A program cuts the texts into passages of up to 240 characters. The column names of a CSV
-   file are one passage. The 80 that share the most words with the question go on. If there
-   are more, and some are in the other language, the site also translates the question.
-   Passages with a word of the translation then get every second place. If there is no time
-   to translate, only the original words count.
+   file are one passage. Each word of the question that stands in a passage, or in the title or
+   the file name above it, counts, and a rare word counts more. Up to 80 go on: first the best
+   one of each dataset, then of each other file, then the rest. If there are more than 80, and
+   some are in the other language, the site also translates the question. Passages with a word of
+   the translation then take turns with the others. If there is no saved translation and no time
+   for one, only the original words count.
 2. The reranker takes the 12 that fit the original question best. It reads both languages.
    Of a long list of columns, it gets those with a word of the question first, because it
    doesn't read to the end. If it is off, busy or too slow, the shared words decide.

@@ -435,8 +435,9 @@ the shared searches is a user unit, read it with `systemctl --user cat` as its a
 } | tee /dev/stderr | sed -En 's/^ExecStart="?([^" ]+).*/\1/p' | xargs sudo readlink -f
 ```
 
-There must be three units and three paths. If none of them has `/releases/` or `/release-tools/` in
-it, delete both folders and what this section says about them.
+It prints four units and the path of each Python. Read all lines of the units too, because a unit
+can name a folder in its arguments or in `ExecStopPost`. If `/releases/` and `/release-tools/` stand
+nowhere, delete both folders and what this section says about them.
 
 ### The search user of the first installation
 

@@ -81,7 +81,7 @@ reranker sorts that one.
 | `The joined list was full`, `Exact match missed the candidate cut` | It was in a list, but others stood higher when the lists were joined. Nothing is wrong. |
 | `Other datasets ranked higher` | It was in the joined list, but not among the first ones after the sorting. Nothing is wrong. |
 | `Outside the newest results` | The question asked for the newest datasets, and others are newer. |
-| `Beyond the page` | It is further down in the list. `--top-k 20` gives up to twenty, and so does **Show more results**. The page offers that button only if all ten fit well. |
+| `Beyond the page` | It is further down in the list. `--top-k 20` gives up to twenty, and so does the button **Show more results**, if the page has it. |
 | `Shown` | It is on the page. |
 | `Unconfirmed` | It is on the page, in the part for datasets whose description doesn't say whether they meet a filter. |
 | `Weaker match`, `Folded into another card` | It is on the page, behind the button for weaker matches or on the first card of its copies. |
