@@ -51,7 +51,9 @@ test("a manual summary waits for a click and expires with the turn", async ({
   await expect(summaryNews(page)).toHaveText("AI 摘要已就緒。");
   await expect(overview(page).locator(".overview-title")).toBeFocused();
   await expect(overview(page).locator(".overview-cite")).toHaveCount(2);
-  expect(requests).toEqual([
+  // If the site is busy, the page asks again by itself.
+  const asked = new Set(requests.map((sent) => JSON.stringify(sent)));
+  expect([...asked].map((sent) => JSON.parse(sent) as unknown)).toEqual([
     expect.objectContaining({ version: 2, manual: true }),
   ]);
 });
