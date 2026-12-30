@@ -70,6 +70,7 @@ function Loading({ stop }: { stop?: () => void }) {
   );
 }
 
+/** What a screen reader hears. It names the first wait and doesn't count. */
 function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
   if (overview.state === "loading" && overview.stop) return m.overviewBusy;
   if (overview.state === "loading" && overview.manual)
@@ -129,6 +130,13 @@ function useOverviewPreview(overview: OverviewView) {
   };
 }
 
+function failureText(
+  { message, waiting }: Extract<OverviewView, { state: "failed" }>,
+  left: number,
+) {
+  return waiting ? waiting(left) : message;
+}
+
 /** What stands in place of the summary: an offer, or why there is none. */
 function SummaryOffer({
   overview,
@@ -146,7 +154,9 @@ function SummaryOffer({
   const reason = useId();
   return (
     <p className="overview-status">
-      <span id={reason}>{failed && localize(overview.message, m)}</span>{" "}
+      <span id={reason}>
+        {failed && localize(failureText(overview, left), m)}
+      </span>{" "}
       {onRetry && (
         <button
           className="pill overview-retry"
