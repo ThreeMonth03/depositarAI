@@ -22,6 +22,7 @@ _FIELDS = (
     "reason",
     "cause",
     "kind",
+    "exception",
     "step",
     "fallback",
     "input_kind",
@@ -84,7 +85,7 @@ def _model_calls(values: object):
 def _shown(field: str, value: str):
     if _CODE.fullmatch(value) or value in _REASONS:
         return value
-    if field in ("kind", "cause") and _EXCEPTION.fullmatch(value):
+    if field in ("kind", "cause", "exception") and _EXCEPTION.fullmatch(value):
         return value
     return "hidden, see the log"
 

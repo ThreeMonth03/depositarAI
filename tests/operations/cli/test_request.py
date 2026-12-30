@@ -262,6 +262,7 @@ class CLIStartupTests(unittest.TestCase):
             *(("cause", str(reason)) for reason in reasons),
             ("cause", BackendTimeout.__name__),
             ("kind", TimeoutError.__name__),
+            ("exception", ValueError.__name__),
         ):
             with self.subTest(value=value):
                 self.assertEqual(
