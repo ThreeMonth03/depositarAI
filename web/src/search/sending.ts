@@ -109,7 +109,7 @@ export function sendingState({
     ["busy", access, reload && isChecking],
     ["busy", access, phase === "automatic" || phase === "leaving"],
     ["verify", access, status === "verify"],
-    ["load", status === "ready" ? notice : access, reload],
+    ["load", status === "maintenance" ? access : notice, reload],
     ["look up", notice, reset?.lookup],
     ["choose", notice, reset && hasAnswer],
     ["restart", notice, reset],
