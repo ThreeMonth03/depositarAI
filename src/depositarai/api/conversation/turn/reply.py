@@ -258,8 +258,6 @@ def _decided(
         topic = _own_topic(roles, query, mentions)
     if state.has_search:
         kind, topic = _next_search(kind, topic, state, query, mentions, roles)
-    elif kind == "refine":
-        topic = _joined(state.topic, topic)
     limits = own_limits(raw, query, state, mentions)
     return Reply(
         kind, topic, roles, raw.get("record"), foreign, reread, limits=limits

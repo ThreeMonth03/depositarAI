@@ -28,6 +28,7 @@ from typing import Any
 from pydantic import Field
 
 from depositarai.api.conversation.actions import apply_plan
+from depositarai.api.conversation.catalog_counts import count_scope
 from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.commit import PlannedSearch
 from depositarai.api.conversation.context import TurnContext
@@ -43,7 +44,6 @@ from depositarai.api.conversation.planning import (
     PlanSearch,
     Question,
     catalog_kinds,
-    count_scope,
     reference_plan,
 )
 from depositarai.api.conversation.turn import roles

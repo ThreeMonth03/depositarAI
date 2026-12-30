@@ -127,7 +127,6 @@ class Found(NamedTuple):
 Item = TypeVar("Item", Operand, Found)
 
 
-# 從 2022 年開始 is an open period, not only a new start.
 def kept_or(cue: Cue, before: str, after: str) -> Cue:
     """In 不要拿掉台北, the refusal is about the removal."""
     refused = {"exclude", "undecided", "remove"}

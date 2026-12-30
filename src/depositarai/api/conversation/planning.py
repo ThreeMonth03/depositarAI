@@ -27,7 +27,6 @@ from .catalog_counts import (
     misread_count,
     searched_if_uncountable,
 )
-from .catalog_counts import count_scope as count_scope
 from .context import PLAIN_RESERVE_S, TurnContext
 from .execute.shown_record import (
     ANSWER_TIMEOUT_S,

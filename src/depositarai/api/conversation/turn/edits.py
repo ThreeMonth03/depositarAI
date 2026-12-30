@@ -103,9 +103,6 @@ def _still_holds(state: SearchState, mention: Mention, role: str):
     )
 
 
-# What the planner's "include" means beside such wording.
-
-
 def _edit_time(state: SearchState, edits: Sequence[Edit]):
     lifted = any(role == "remove" for _, role in edits)
     wanted = [edit for edit in edits if edit[1] != "remove"]

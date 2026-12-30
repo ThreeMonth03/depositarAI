@@ -225,7 +225,7 @@ def test_an_unhelpful_retry_cannot_discard_the_original_filter():
 def test_a_classifier_next_to_an_english_word_still_counts_the_catalog():
     request = TurnRequest(query="有幾筆data?")
     reading = MessageReading(request.state, (), False)
-    scope = planning.count_scope(request, reading, Reply(kind="count"))
+    scope = catalog_counts.count_scope(request, reading, Reply(kind="count"))
     assert scope == SearchState()
 
 
@@ -256,7 +256,9 @@ def test_new_count_scope_checks_every_word(
     state = SearchState(topic="rain", formats=formats(["PDF"]))
     request = TurnRequest(query=query, state=state)
     reading = MessageReading(state, (), False)
-    scope = planning.count_scope(request, reading, Reply("count", topic=topic))
+    scope = catalog_counts.count_scope(
+        request, reading, Reply("count", topic=topic)
+    )
     assert scope == (SearchState(topic=expected) if expected else None)
 
 
@@ -309,17 +311,21 @@ def test_a_count_cannot_silently_drop_one_of_the_numbered_conditions():
     pdf = Mention("formats", "PDF", ("PDF",))
     roles = {str(n): "include" for n in range(1, MAX_MENTIONS + 1)}
     reading = MessageReading(state, (pdf,) * MAX_MENTIONS, False)
-    scope = planning.count_scope(request, reading, Reply("count", roles=roles))
+    scope = catalog_counts.count_scope(
+        request, reading, Reply("count", roles=roles)
+    )
     assert scope == SearchState(topic="river", formats=formats(["PDF"]))
     del roles["1"]
     assert (
-        planning.count_scope(request, reading, Reply("count", roles=roles))
+        catalog_counts.count_scope(
+            request, reading, Reply("count", roles=roles)
+        )
         is None
     )
     for role in ("remove", "unsure"):
         single = reading._replace(condition_mentions=(pdf,))
         plan = Reply("count", roles={"1": role})
-        assert planning.count_scope(request, single, plan) is None
+        assert catalog_counts.count_scope(request, single, plan) is None
     missing = reading._replace(
         condition_mentions=(Mention("formats", "file", ()),)
     )
@@ -369,7 +375,7 @@ def test_a_count_needs_every_condition_and_the_whole_subject(
     request = TurnRequest(query=query, state=state)
     reading = MessageReading(state, read_mentions(query), False)
     reply = Reply("count", topic=topic, roles={"1": role})
-    assert planning.count_scope(request, reading, reply) == expected
+    assert catalog_counts.count_scope(request, reading, reply) == expected
 
 
 def test_file_editions_keep_a_family_but_cannot_invent_a_date():

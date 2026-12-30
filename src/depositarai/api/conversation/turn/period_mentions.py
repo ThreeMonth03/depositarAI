@@ -594,6 +594,7 @@ def _with_bound_words(text: str, span: tuple[int, int]):
     return (before.start() if before else start), end + len(bound)
 
 
+# 從 2022 年開始 is an open period, not only a new start.
 _OPEN_ENDS: dict[tuple[Guard | None, Cue], Cue] = {
     ("from", "start"): "from",
     ("until", "end"): "until",
