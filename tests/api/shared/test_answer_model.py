@@ -4,9 +4,18 @@ import pytest
 
 from depositarai.api.shared.answer_model import ReplyError, ask
 from depositarai.api.shared.json_schema import OUTSIDE_SCHEMA, OVER_LIMITS
+from depositarai.api.shared.model_replies import _reply_outcome
 from tests.support.answer_model import answering
 
 TASK = "conversation_translate"
+
+
+def test_only_an_empty_stop_means_the_model_has_no_text():
+    reply = {"status": "incomplete", "done_reason": "stop"}
+    assert _reply_outcome({**reply, "visible_output": "  "}, {}) == "empty"
+    assert _reply_outcome({**reply, "visible_output": "rain"}, {}) is None
+    reply.update(done_reason="content_filter", visible_output="")
+    assert _reply_outcome(reply, {}) is None
 
 
 def test_the_task_checks_the_fields_of_the_reply():

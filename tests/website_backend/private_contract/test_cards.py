@@ -77,6 +77,8 @@ def test_the_names_of_files_require_contract_40_or_later(version):
     _validate(version, "TurnResponse", sent)
     card = _page(sent, current=True)["search"]["cards"][0]
     shown = card["presentation"]
+    if version < 36:
+        assert shown["summary"]["text"] == "Water levels"
     assert shown.get("file_names") == (
         ["water.csv"] if version >= 40 else None
     )

@@ -379,6 +379,10 @@ def test_the_check_uses_its_empty_catalog_for_suggestions(monkeypatch):
         "depositarai.api.shared.config.Settings.from_environment", unexpected
     )
     models = check_models.Models()
+    extensions = check_models.extensions_from_environment()
+    engine = check_models.engine_without_catalog(models, extensions)
+    assert engine.backend is models
+    assert engine.settings is check_models._SITE
     reply = models.dispatch(
         "filter_suggestions",
         {

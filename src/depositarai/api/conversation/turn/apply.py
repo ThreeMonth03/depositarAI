@@ -49,6 +49,7 @@ from .subjects import (
     without_area,
 )
 from .topic_text import (
+    NAMED_ROLES,
     copied_in,
     copy_key,
     named_in,
@@ -192,7 +193,7 @@ def _settled_roles(
     for key, mention in slots.items():
         if role := _settled_role(mention, roles.get(key), state):
             usable_roles[key] = role
-            if role == "topic":
+            if role in NAMED_ROLES:
                 texts.append(mention.text)
     files = [
         (key, mention)
@@ -334,7 +335,8 @@ def _is_held(state: SearchState, mention: Mention, role: str | None):
     name is not the filter that lets it in.
     """
     group = getattr(state, mention.field, None)
-    if not (mention.bare and group and role in {None, "unsure"}):
+    named = mention.bare and mention.values and role in {None, "unsure"}
+    if not (named and group):
         return False
     if may_refuse(mention.source):
         refused = mention.cue == "undecided"
@@ -443,6 +445,9 @@ def _settled_role(mention: Mention, role: str | None, state: SearchState):
     """Return a role that can be applied, completed by a written bound."""
     if keeps(state, mention):
         return "keep"
+    if mention.bare and role == "unsure" and mention.cue != "undecided":
+        # In budgets of Moon Lab by Moon Lab, the topic keeps one of the two.
+        return role
     role = _accepted_role(mention, role, state)
     if role in {None, "topic"} or mention.cue == "any":
         return role

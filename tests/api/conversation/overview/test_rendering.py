@@ -46,10 +46,10 @@ def test_file_years_at_both_ends_are_already_covered(query):
         "records tides" if query.isascii() else "收錄潮位",
         query.isascii(),
         query,
-        coverage={"start": "2021", "end": "2022"},
+        coverage={"start": "2021-01", "end": "2022-12"},
         file_years=[2021, 2022],
     )
-    assert "2021–2022" in result
+    assert "2021" in result and "2022" in result
     assert "file names" not in result and "檔名" not in result
 
 
@@ -294,6 +294,7 @@ class RenderingTests(unittest.TestCase):
             ),
         )
         for explanation, expected in (
+            ("收錄溪流水質，說明採樣方法", "說明採樣方法"),
             ("收錄綠島溪流水質, 說明採樣方法", "說明採樣方法"),
             ("有綠島溪流水質，說明採樣方法", "說明採樣方法"),
             ("綠島溪流水質，說明採樣方法", "說明採樣方法"),

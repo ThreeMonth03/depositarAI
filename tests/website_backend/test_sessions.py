@@ -3,6 +3,8 @@
 import unittest
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
@@ -15,7 +17,9 @@ from depositarai.api.conversation.wire.turn_replies import (
     TurnResponse,
 )
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.website_backend.interactions import AnswerFeedback
 from depositarai.website_backend.public_reply import browser_turn
+from depositarai.website_backend.session_limits import MAX_QUESTIONS
 from depositarai.website_backend.sessions import (
     Session,
     SessionError,
@@ -27,6 +31,12 @@ from tests.support.web_support import plain_search
 
 
 class SessionTests(unittest.TestCase):
+    def test_the_last_turn_can_still_receive_feedback(self):
+        fields = {"action": "helpful", "proof": "a" * 32}
+        AnswerFeedback(version=MAX_QUESTIONS, **fields)
+        with self.assertRaises(ValidationError):
+            AnswerFeedback(version=MAX_QUESTIONS + 1, **fields)
+
     def test_a_step_notice_reaches_the_transcript(self):
         reply = TurnResponse(
             status="ok",
@@ -44,6 +54,7 @@ class SessionTests(unittest.TestCase):
             ),
             search=plain_search(),
         )
+        self.assertNotIn("place", reply.plan.model_dump())
         shown = browser_turn(
             {
                 "version": 1,

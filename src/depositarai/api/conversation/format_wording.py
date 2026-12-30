@@ -411,7 +411,7 @@ def file_evidence_text(text: str, field: str):
     return _QUOTED.sub(" ", unicodedata.normalize("NFKC", text).casefold())
 
 
-def _mask_spans(text: str, spans: Iterable[tuple[int, int]]):
+def mask_spans(text: str, spans: Iterable[tuple[int, int]]):
     masked = list(text)
     for start, end in spans:
         masked[start:end] = " " * (end - start)
@@ -424,7 +424,7 @@ def _exclusion_clauses(text: str):
         return
     text = _QUOTED.sub(lambda title: " " * len(title[0]), text)
     labelled = EXTENSION_LIST.finditer(text)
-    text = _mask_spans(text, [match.span() for match in labelled])
+    text = mask_spans(text, [match.span() for match in labelled])
     yield from _EXCLUSION_EDIT.finditer(text)
 
 

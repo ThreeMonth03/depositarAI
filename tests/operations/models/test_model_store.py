@@ -64,7 +64,7 @@ class ModelStoreTests(unittest.TestCase):
 
     def test_existing_destination_is_not_overwritten(self):
         self.dest.mkdir()
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "must not exist yet"):
             models.prepare(self.source, self.dest)
         self.assertEqual(list(self.dest.iterdir()), [])
 
@@ -118,7 +118,7 @@ class ModelStoreTests(unittest.TestCase):
 
     def test_nonprivate_parent_and_symlink_ancestors_rejected(self):
         self.root.chmod(0o755)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "mode 0700"):
             models.prepare(self.source, self.dest)
         self.root.chmod(0o700)
         alias = self.root / "alias"

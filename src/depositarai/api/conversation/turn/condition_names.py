@@ -1,6 +1,7 @@
 """Read named conditions, their values and requests to keep or lift them."""
 
 import re
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from typing import Literal
 
@@ -13,7 +14,7 @@ from depositarai.api.conversation.format_wording import (
     _PREVIOUS_GROUP,
     _TIME_SCOPE,
     FORMAT_WORD,
-    _mask_spans,
+    mask_spans,
 )
 from depositarai.catalog.choices import CHOICES, CatalogField
 from depositarai.catalog.names import language_names, one_of
@@ -21,7 +22,15 @@ from depositarai.catalog.policy import INFERRED_LANGUAGES
 from depositarai.catalog.search_terms import word_edges
 
 from .file_polarity import _LIST
-from .wording import _CANCEL, _KEEP, _LINK, _NEGATED, _REST, is_connecting
+from .wording import (
+    _CANCEL,
+    _KEEP,
+    _LINK,
+    _NEGATED,
+    _REST,
+    is_connecting,
+    refusal,
+)
 
 _LIMIT = (
     r"(?:限制|[條条]件|[範范][圍围]|[篩筛][選选]|要求|"
@@ -254,9 +263,8 @@ _LANGUAGE_CODES = {
     )
     for code in INFERRED_LANGUAGES
 }
-_LANGUAGE_WORDS = [item for item in _LANGUAGE_NAMES.items() if item[1]]
-_LANGUAGE_WORD = re.compile(
-    "|".join(f"({word_edges(word, word)})" for word, _ in _LANGUAGE_WORDS)
+_LANGUAGE_NAME = re.compile(
+    "|".join(word_edges(word, re.escape(word)) for word in _LANGUAGE_NAMES)
     or "(?!)",
     re.I,
 )
@@ -344,12 +352,48 @@ def _standalone_language(query: str):
 
 
 def language_words(query: str):
-    """Find each language name, which can also belong to the subject."""
-    for match in _LANGUAGE_WORD.finditer(query):
-        # The pattern also finds Englısh, which is no key of the names.
-        for found, (_, codes) in zip(match.groups(), _LANGUAGE_WORDS):
-            if found:
-                yield match.span(), codes
+    """Find each language name, which can also belong to the subject.
+
+    English alone would hide the datasets of "English or Japanese". So a list
+    with a language that has no code is one condition that no filter can hold.
+    If the message names one of the languages again, or refuses each known one,
+    the names stand for themselves.
+    """
+    lists = [
+        [
+            (n.span(), _language_codes(query, *n.span()) or (n[0].lower(),))
+            for n in names
+        ]
+        for names in _language_lists(query)
+    ]
+    named = Counter(code for names in lists for _, c in names for code in c)
+    for names in lists:
+        known = [n for n in names if _LANGUAGE_CODES.keys() >= {*n[1]}]
+        once = all(named[code] == 1 for _, codes in names for code in codes)
+        refused = all(refusal(query[:a], query[b:]) for (a, b), _ in known)
+        if len(known) < len(names) and once and not refused:
+            yield (names[0][0][0], names[-1][0][1]), ()
+        else:
+            yield from known
+
+
+def _language_lists(query: str):
+    """Keep the names together that a list joins, as in A, B or C.
+
+    A comma alone can start something else, as in 不要中文，英文資料.
+    """
+    lists: list[list[re.Match[str]]] = []
+    for name in reversed([*_LANGUAGE_NAME.finditer(query)]):
+        behind = lists[-1] if lists else [name]
+        between = query[name.end() : behind[0].start()].removeprefix("版")
+        comma = between.strip() == ","
+        if _LIST.fullmatch(between) and (
+            not comma or (len(behind) > 1 and name[0].isascii())
+        ):
+            behind.insert(0, name)
+        else:
+            lists.append([name])
+    return reversed(lists)
 
 
 def is_language_name(text: str):
@@ -365,7 +409,7 @@ def language_values(query: str, conditions: Iterable[tuple[int, int]]):
     ):
         spans.insert(0, prefix.span("language"))
     if not spans:
-        yield from _standalone_language(_mask_spans(query, conditions))
+        yield from _standalone_language(mask_spans(query, conditions))
         return
     for start, end in spans:
         codes = _language_codes(query, start, end)

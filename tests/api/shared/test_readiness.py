@@ -48,6 +48,16 @@ class Backend:
 
 
 class ReadinessTests(unittest.IsolatedAsyncioTestCase):
+    def test_an_empty_catalog_replaces_the_previous_copy(self):
+        settings = Settings("a" * 40, "b" * 64, Path("catalog"), Path("key"))
+        self.addCleanup(catalog.clear)
+        catalog.use_empty_catalog(settings)
+        other = replace(settings, manifest_sha256="c" * 64)
+        catalog.use_empty_catalog(other)
+        self.assertEqual(
+            [(other.bundle_path, other.manifest_sha256)], list(catalog._cached)
+        )
+
     def setUp(self):
         self.tick = 0
         self.backend = Backend()

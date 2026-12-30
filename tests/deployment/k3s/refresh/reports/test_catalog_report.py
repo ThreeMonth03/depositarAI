@@ -108,6 +108,19 @@ class CatalogReport(CatalogFixture):
         self.assertRegex(gaps, r"or author +Given +Author: 陳範例\n")
         self.assertNotIn("範例", output)
 
+    def test_hidden_characters_are_removed_from_an_author(self):
+        author = "陳&#8238;範\x1b\u200b例&amp;#8238;"
+        self.catalog(
+            *(
+                {**row, "author": author} if row["id"] == GAPS else row
+                for row in RECORDS
+            ),
+            files=FILES,
+        )
+        report = self.report("--dataset", GAPS)
+        self.assertRegex(report, r"or author +Given +Author: 陳範例\n")
+        self.assertTrue(report.replace("\n", "").isprintable())
+
     def test_leave_out_withdrawn_datasets(self):
         self.catalog(*RECORDS, files=FILES)
         self.withdrawals.return_value = {"datasets": {COMPLETE: {}}}

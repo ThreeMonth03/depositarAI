@@ -4,8 +4,10 @@ from unittest.mock import patch
 
 from depositarai.api.conversation import planning
 from depositarai.api.shared.backend import BackendFailure
+from depositarai.catalog.bundle import CatalogBundle
 
-from .fixtures import PlannerHTTPCase
+from . import fixtures
+from .fixtures import WATERBIRDS, PlannerHTTPCase, PlanningCase
 
 TAINAN = {"topic": "水鳥", "place": "county:67000"}
 
@@ -186,3 +188,89 @@ class BareNameTests(PlannerHTTPCase):
         )
         self.assertEqual("中文教學", value["state"]["topic"])
         self.assertEqual([], value["notices"])
+
+
+class TitleAsSubjectTests(PlanningCase):
+    """An organization can be called like a subject of other ones."""
+
+    def planned(
+        self, query, *, keywords=("water quality",), first=True, **plan
+    ):
+        rows = {
+            title: {"publisher": (title,), "title": "", "keywords": keywords}
+            for title in ("Water Quality", "Bay Lab")
+        }
+        documents = [
+            {"dataset_id": key, "organization_id": key} for key in rows
+        ]
+        self.engine.search.facets.bundle = CatalogBundle(
+            "a", "b", tuple(documents), {}, rows
+        )
+        plan = {"kind": "new_search", **plan}
+        result = self.scripted_turn(query, plan, first_search=first)
+        publisher = result.state.publisher
+        return result.state.topic, publisher and publisher.include
+
+    def test_the_last_subject_of_a_message_is_no_filter(self):
+        name = {"Water Quality": "include"}
+        expected = "Water Quality", None
+        for query, roles in (
+            ("Water Quality", name),
+            ("Water Quality 2020", {**name, "2020": "include"}),
+        ):
+            for topic in (None, query):
+                with self.subTest(query, topic=topic):
+                    given = self.planned(query, topic=topic, roles=roles)
+                    self.assertEqual(expected, given)
+        # The planner takes it for a new subject, too.
+        query = "Water Quality"
+        given = self.planned(query, topic=query, roles=name, first=False)
+        self.assertEqual(expected, given)
+
+    def test_beside_another_subject_it_can_be_a_filter(self):
+        name = {"Water Quality": "include"}
+        given = self.planned(
+            "tides by Water Quality", topic="tides", roles=name
+        )
+        self.assertEqual(("tides", ["Water Quality"]), given)
+        given = self.planned(
+            "Water Quality", kind="refine", roles=name, first=False
+        )
+        self.assertEqual((WATERBIRDS["topic"], ["Water Quality"]), given)
+
+        name["1984"] = "topic"
+        for query in ("1984 by Water Quality", "1984 Water Quality"):
+            given = self.planned(query, topic="1984", roles=name)
+            self.assertEqual(("1984", ["Water Quality"]), given)
+
+    def test_a_clear_wish_for_the_publisher_stays_a_filter(self):
+        expected = "", ["Water Quality"]
+        query = "published by Water Quality"
+        given = self.planned(query, roles={query: "include"})
+        self.assertEqual(expected, given)
+        name = {"Water Quality": "include"}
+        for query in ("By Water Quality", "Only datasets from Water Quality"):
+            with self.subTest(query):
+                self.assertEqual(expected, self.planned(query, roles=name))
+        # A list without a subject is in force.
+        shown = {"browse": True, "publisher": {"include": ["Bay Lab"]}}
+        with patch.object(fixtures, "WATERBIRDS", shown):
+            for query in (
+                "Water Quality",
+                "Change publisher to Water Quality",
+            ):
+                name = {"Water Quality": "only"}
+                given = self.planned(query, roles=name, first=False)
+                self.assertEqual(expected, given)
+        # Nobody else writes about it.
+        query = "Water Quality"
+        given = self.planned(query, keywords=(), roles={query: "include"})
+        self.assertEqual(expected, given)
+
+    def test_a_refused_title_is_no_subject(self):
+        for query in (
+            "Water Quality, no, not Water Quality",
+            "Water Quality, except Water Quality",
+        ):
+            with self.subTest(query):
+                self.assertEqual(("", None), self.planned(query, roles={}))

@@ -170,6 +170,8 @@ def test_a_search_near_a_place_and_on_the_map_finds_it(build, text):
         document, bundle.condition_metadata[document["dataset_id"]], 1
     )
     assert card["coverage_counties"] == ["64000"]
+    label, _ = spatial.area_definition("near:64000090")
+    assert label.startswith("高雄市前鎮區附近")
     assert card["coverage_source"] == "files"
 
 
@@ -315,6 +317,8 @@ def test_recipe_five_survives_repeated_descriptions(build, monkeypatch):
     )
     _, current = build(*records)
     assert current.recipe_version == identity.RECIPE_VERSION
+    assert not policy.needs_newer_program(current.recipe_version)
+    assert policy.needs_newer_program(current.recipe_version + 1)
     assert all(
         row["repeated_descriptions"] == (0,)
         for row in current.display.values()

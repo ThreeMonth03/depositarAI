@@ -2,7 +2,11 @@
 
 import unittest
 
-from depositarai.website_backend.identity import EdgeIdentity, Principal
+from depositarai.website_backend.identity import (
+    EdgeIdentity,
+    Principal,
+    private_edge_peer,
+)
 from depositarai.website_backend.sessions import SessionError
 from tests.support.web_support import ALICE, EDGE_KEY, public_headers
 
@@ -10,6 +14,12 @@ from .fixtures import NONCE, PROOF
 
 
 class PrincipalTests(unittest.TestCase):
+    def test_only_private_ipv4_peers_may_speak_for_the_entrance(self):
+        for host in ("10.0.0.0", "172.16.0.0", "192.168.0.0"):
+            self.assertTrue(private_edge_peer((host, 443)))
+        for host in ("127.0.0.1", "169.254.0.0", "172.32.0.1", "fd00::1"):
+            self.assertFalse(private_edge_peer((host, 443)))
+
     def test_only_unspent_busy_turns_can_refund_a_quota(self):
         from unittest.mock import Mock, patch
 
@@ -18,6 +28,8 @@ class PrincipalTests(unittest.TestCase):
 
         for charged in (True, False):
             response = WebsiteResponse({"error": {"code": "busy"}}, status=429)
+            self.assertFalse(response.charged)
+            self.assertEqual(200, WebsiteResponse({}).status_code)
             response.charged = charged
             with patch(
                 "depositarai.website_backend.app._refund_proof",

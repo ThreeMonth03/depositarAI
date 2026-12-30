@@ -116,6 +116,12 @@ class AccessClient:
 
 
 class CatalogAccessTests(unittest.TestCase):
+    def test_only_a_private_ipv4_address_can_name_the_index(self):
+        self.assertEqual("172.16.0.0", transport._peer("172.16.0.0"))
+        for value in ("192.0.2.1", "127.0.0.1", "169.254.0.0"):
+            with self.assertRaises(transport.TransportError):
+                transport._peer(value)
+
     @classmethod
     def setUpClass(cls):
         cls.bundle_temporary = tempfile.TemporaryDirectory(

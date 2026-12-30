@@ -4,11 +4,10 @@ The website's image has no SQLite, so this stays apart from `export`.
 """
 
 import re
-import unicodedata
 from html import unescape
 from typing import Any
 
-from .metadata import STRING_LIMITS
+from .metadata import STRING_LIMITS, _clean_unicode
 
 # Contact persons stay out, whatever a site calls the field.
 _PERSONAL = re.compile(
@@ -74,6 +73,11 @@ _ENTRY = re.compile(
     r"((?:\([^()]{0,200}\)|(?<=\d)[,;、\n](?=\s?\d)|[^,;、\n])+)"
 )
 
+# The letters and marks of Arabic and of the scripts of India.
+_JOINED = "[\u0620-\u06dc\u06ee-\u06ff\u0750-\u077f\u08a0-\u08e1\u0900-\u0dff]"
+# Cleaning keeps a line, which can end an entry, and a joiner inside a word.
+_KEPT = re.compile(rf"(\n|(?<={_JOINED})[\u200c\u200d](?={_JOINED}))")
+
 
 def _before_contact(entry: str):
     has_label = _LABEL.search(entry)
@@ -90,7 +94,9 @@ def author_name(value: str):
     A text without a letter before the first contact is no name.
     """
     text = value.encode("utf-8", "replace").decode("utf-8")
-    text = unicodedata.normalize("NFKC", unescape(unescape(text)))
+    parts = _KEPT.split(unescape(unescape(text)))
+    parts[::2] = [_clean_unicode(part, {}) for part in parts[::2]]
+    text = "".join(parts)
     text = re.sub(r"\s?[(\[]at[)\]]\s?", "@", text, flags=re.IGNORECASE)
     credit = ""
     for sign, entry in _ENTRY.findall(re.sub(r"<[^<>]*>", " ", text)):

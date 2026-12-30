@@ -26,7 +26,7 @@ from depositarai.api.conversation.format_wording import (
     MAX_FORMAT_CANDIDATES,
     STANDALONE_SUFFIX,
     SUFFIX_MEMBER,
-    _mask_spans,
+    mask_spans,
     split_clauses,
     stated_formats,
 )
@@ -133,7 +133,7 @@ def _format_mentions(query: str, suffix_spans: Sequence[tuple[int, int]]):
             yield words[0].span(), ()
         return
     labelled = (match.span() for match in EXTENSION_LIST.finditer(query))
-    masked = _mask_spans(query, chain(labelled, suffix_spans))
+    masked = mask_spans(query, chain(labelled, suffix_spans))
     offset = 0
     for clause in split_clauses(masked):
         quoted = tuple(QUOTED_TITLE.finditer(clause))

@@ -77,6 +77,9 @@ class PlanTests(unittest.TestCase):
 
     def test_invalid_expectations_are_refused_before_capture(self):
         for change in (
+            {"time": {"start": "2025"}},
+            {"time": ["start", "end"]},
+            {"topic_concepts": [["river"], ["RIVER"]]},
             {"time": {"start": "2025", "end": "2024"}},
             {"time": {"start": "2025", "end": None, "endpoints": "exclusive"}},
             {"time": {"start": "2025", "end": None, "field": "created"}},

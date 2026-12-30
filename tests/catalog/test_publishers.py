@@ -115,6 +115,41 @@ def test_full_title_survives_its_own_topics(label):
     assert bundle.publishers.by_name[publisher_key(label)] == (label,)
 
 
+def test_a_title_can_be_what_another_publisher_writes_about():
+    organizations = {"one": "Water Quality", "two": "水質", "three": "Bay Lab"}
+    subjects = {
+        "one": ("Water Quality of 2020", ["water quality"]),
+        "two": ("水質", []),
+        "three": ("Tides by Bay Lab", ["tides"]),
+    }
+
+    def titles(*writers):
+        records = {
+            str(index): {
+                "publisher": (organizations[owner],),
+                "title": title,
+                "keywords": keywords,
+            }
+            for index, (owner, (title, keywords)) in enumerate(writers)
+        }
+        documents = tuple(
+            {"dataset_id": key, "organization_id": row["publisher"][0]}
+            for key, row in records.items()
+        )
+        return CatalogBundle("a", "b", documents, {}, records).publishers
+
+    # A dataset of its own says nothing about the other ones.
+    own = titles(*subjects.items())
+    assert not own.subjects
+    others = titles(
+        *subjects.items(),
+        ("three", subjects["one"]),
+        ("one", ("水質監測", [])),
+    )
+    assert others.subjects == {"Water Quality", "水質"}
+    assert others.by_name == own.by_name
+
+
 @pytest.mark.parametrize(
     "alias",
     ["Water", "水質", "English", "中文", "CSV", "試算表", "Rain", "雨量"],

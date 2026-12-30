@@ -5,7 +5,7 @@ import json
 import pytest
 
 from depositarai.api.conversation.agents import use_tool
-from depositarai.api.conversation.agents.ask import json_size
+from depositarai.api.conversation.agents.ask import fit_text, json_size
 from depositarai.api.conversation.agents.use_tool import as_data
 from depositarai.extension import Item, List, Table
 
@@ -25,6 +25,7 @@ def test_long_catalog_lists_give_every_title_before_descriptions():
 
 
 def test_escaped_titles_share_the_room_and_notes_stay_whole():
+    assert fit_text('水"位', json_size('水"位')) == '水"位'
     items = [
         Item(text=f'{n}"' + "\\" * 200, note="雨" * 400) for n in range(20)
     ]

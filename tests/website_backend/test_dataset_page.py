@@ -313,6 +313,8 @@ def test_no_text_of_a_reply_can_write_html():
             ],
         }
     )
+    for key, value in check.model_dump()["items"].items():
+        assert ("found" in value) == (check.items[key].found is not None)
     for language in ("zh-TW", "en"):
         page = dataset_page._Page(language, f"/dataset/{bad}")
         html = page.check(check).decode()
@@ -321,6 +323,8 @@ def test_no_text_of_a_reply_can_write_html():
         assert "%3Cscript%3E%22%26?lang=" in html
         assert f"<title>{escape(bad)} · " in html
         assert f'<a href="{escape(bad)}" target="_blank" ' in html
+        if language == "en":
+            assert "1 column name shown" in html
 
 
 def test_the_page_needs_no_script_and_has_its_styles(site):
@@ -819,7 +823,9 @@ def test_each_of_the_five_entries_can_have_a_sentence(tmp_path):
         ).check
     for language, words in (("en", "“{}”"), ("zh-TW", "「{}」")):
         page = dataset_page._Page(language, "/dataset/x")
-        rows = entries(page.check(check).decode())
+        html = page.check(check).decode()
+        assert ("AI can be wrong" if language == "en" else "可能有誤") in html
+        rows = entries(html)
         for key, sentence in sentences.items():
             row = rows[page.of(dataset_page._NAMES[key])][1]
             assert "AI " in row, key

@@ -56,7 +56,7 @@ from depositarai.website_backend.sessions import (
     Session,
     SessionError,
 )
-from depositarai.website_backend.trace import SearchTrace
+from depositarai.website_backend.trace import SearchTrace, source_revision
 from depositarai.website_backend.turn import _project_result, _settle
 from depositarai.website_backend.upstream import (
     Upstream,
@@ -83,6 +83,10 @@ def _count():
 
 
 class PublicModelTests(unittest.TestCase):
+    def test_only_a_commit_can_identify_a_shared_search(self):
+        self.assertEqual("a" * 40, source_revision("a" * 40))
+        self.assertIsNone(source_revision("development"))
+
     def test_editor_accepts_what_the_website_sends(self):
         sessions = Mock()
         sessions.condition_ids.return_value = {}

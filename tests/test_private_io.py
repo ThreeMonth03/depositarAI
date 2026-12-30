@@ -144,6 +144,8 @@ class PrivateIOTests(unittest.TestCase):
             self.read("empty", limit=0)
 
     def test_a_full_file_is_read_but_growth_is_refused(self):
+        self.private_file("one", b"1")
+        self.assertEqual(self.read("one", limit=1), b"1")
         self.private_file("full", b"abc")
         self.assertEqual(self.read("full", limit=3), b"abc")
         # A read can see more than the original stat even before metadata
