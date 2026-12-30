@@ -178,14 +178,20 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
         )
 
     async def _check_catalog_values(
-        self, turn: TurnContext, edit: ConditionEdit
+        self, turn: TurnContext[ConditionEditRequest], edit: ConditionEdit
     ):
         if isinstance(edit, SetCondition) and isinstance(
             edit.value, SetCatalogCondition
         ):
-            field, _ = edit.value.group.rsplit("_", 1)
+            field, side = edit.value.group.rsplit("_", 1)
             known = (await self.catalog_values(turn))[field]
-            if not known.issuperset(edit.value.values):
+            # The panel sends the whole list again. A refresh of the catalog
+            # can have removed a label that is in force.
+            in_force = getattr(turn.request.state, field)
+            added = {*edit.value.values}.difference(
+                getattr(in_force, side, ())
+            )
+            if not known.issuperset(added):
                 raise InvalidCatalogConditionError(
                     "unknown catalog condition value"
                 )

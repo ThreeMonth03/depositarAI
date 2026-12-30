@@ -126,7 +126,7 @@ class ScopeTests(ConversationHTTPCase):
 
 @EACH_CHOICE
 @pytest.mark.parametrize("side", ["include", "exclude"])
-def test_a_vanished_label_can_be_removed_but_not_added_again(
+def test_a_vanished_label_can_stay_or_go_but_not_be_added_again(
     choice: Choice, side: str, tmp_path: Path
 ):
     backend = ConversationFixture()
@@ -142,6 +142,14 @@ def test_a_vanished_label_can_be_removed_but_not_added_again(
     # The replacement catalog has a different label for this field.
     values = AsyncMock(return_value={name: {"other"}})
     with patch.object(EditConditions, "catalog_values", values):
+        value = {"group": group_name, "values": ["old", "other"]}
+        update = ConditionEditRequest(
+            state=state, edit={"op": "update", "value": value}
+        )
+        result = asyncio.run(engine.turn(update, "update"))
+        assert result.status == "ok"
+        assert getattr(getattr(result.state, name), side) == ["old", "other"]
+        backend.calls.clear()
         result = asyncio.run(engine.turn(remove, "remove"))
         assert result.status == "ok"
         assert getattr(result.state, name) is None
