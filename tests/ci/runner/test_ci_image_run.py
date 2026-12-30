@@ -1,5 +1,6 @@
 """Check how make test and make format run commands in the CI image."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -116,6 +117,28 @@ def test_make_test_refuses_specs_that_it_cannot_run(
     monkeypatch.setenv("TESTS", tests)
     with pytest.raises(ValueError, match=message):
         ci_image_run.selected_command("test")
+
+
+@pytest.mark.parametrize(
+    ("skipped", "status"), [([], 0), (["needs nginx"], 1)]
+)
+def test_a_skipped_browser_test_fails_the_run(
+    monkeypatch, tmp_path, skipped, status
+):
+    def browser(argv):
+        report = {"failed": [], "skipped": skipped}
+        Path(argv[-1]).write_text(json.dumps(report))
+        return 0  # Playwright counts a skipped test as passed.
+
+    monkeypatch.setattr(ci_image_dev, "TEMP_ROOT", tmp_path)
+    monkeypatch.setattr(
+        ci_image_dev,
+        "container_command",
+        lambda *_, extra_env, **__: [extra_env["MAKE_TEST_REPORT"]],
+    )
+    monkeypatch.setattr(ci_image_run.subprocess, "call", browser)
+    command = ["bash", ci_image_run.WEB_SPEC]
+    assert ci_image_run.run(command, tmp_path, IMAGE) == status
 
 
 def test_browser_rerun_selects_only_the_failed_variant(

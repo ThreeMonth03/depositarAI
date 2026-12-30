@@ -115,7 +115,11 @@ def run(command: list[str], packages: Path, image: str) -> int:
         if WEB_SPEC in command and (folder := os.environ.get("SHOTS")):
             copy_pictures(Path(folder).resolve())
         if report.is_file():
-            print_summary(json.loads(report.read_text()))
+            summary = json.loads(report.read_text())
+            print_summary(summary)
+            if summary["skipped"]:
+                # The image has everything that a test needs.
+                return status or 1
         elif not status and (WEB_SPEC in command or "--make-test" in command):
             raise ValueError("missing test report")
         return status
