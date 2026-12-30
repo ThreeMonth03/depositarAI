@@ -415,6 +415,28 @@ class RetrievalResultTests(unittest.TestCase):
                 with self.assertRaises(ResultError):
                     validated_report("水質", source)
 
+    def test_the_preview_of_a_pdf_has_a_gap_where_a_contact_was(self):
+        source = report("rain", count=1)
+        row = source["results"][0]
+        text = "Rainfall. 電話 02-1234-5678 " + "雨" * 300
+        row["resource_context"] = [
+            {
+                "resource_id": IDS[1],
+                "name": "rain.pdf",
+                "format": "PDF",
+                "url": row["url"] + "/resource/" + IDS[1],
+                "columns": [],
+                "excerpt": text[:320],
+            }
+        ]
+        [card] = validated_report("rain", source).cards()
+        [preview] = card["resource_context"]
+        self.assertEqual(
+            "Rainfall. 電話... " + "雨" * 291 + "...", preview["excerpt"]
+        )
+        Card.model_validate({**card, "condition_status": "not_checked"})
+        self.assertEqual(row["resource_context"][0]["excerpt"], text[:320])
+
     def test_resource_context_is_required_grounded_bounded_and_copied(self):
         source = report("水質", count=1)
         context = {

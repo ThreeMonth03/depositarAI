@@ -434,6 +434,28 @@ class CardTextTests(CardPresentationFixture):
         self.document["notes"] = "發布者描述的測站資料"
         self.assertNotIn("summary", self.presentation())
 
+    def test_a_quoted_pdf_has_a_gap_for_a_contact_and_ends_with_a_word(self):
+        for excerpt, shown in (
+            ("Rain. 電話 02-1234-5678 Gauge.", "Rain. 電話... Gauge."),
+            (
+                "雨" * 300 + " Rainfall by station",
+                "雨" * 300 + " Rainfall by...",
+            ),
+            ("雨" * 300 + " Pluie de prévisions", "雨" * 300 + " Pluie de..."),
+            ("雨" * 304 + "。電話 02-2345-6789", "雨" * 304 + "。電話..."),
+            ("雨" * 306 + "。電話 02 2345 67", "雨" * 306 + "。電話..."),
+            ("雨" * 307 + " Tel. 02 2345", "雨" * 307 + " Tel...."),
+            ("雨" * 305 + " someone@exampl", "雨" * 305 + "..."),
+            ("雨" * 320, "雨" * 317 + "..."),
+            ("雨" * 319, "雨" * 319),
+        ):
+            self.document["resource_context"] = [
+                {"columns": [], "excerpt": excerpt}
+            ]
+            with self.subTest(shown=shown):
+                summary = self.presentation()["summary"]
+                self.assertEqual(shown, summary["text"])
+
     def test_columns_at_the_limit_still_supply_a_summary(self):
         columns = [str(i).zfill(64) for i in range(32)]
         self.document["resource_context"][0]["columns"] = columns

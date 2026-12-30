@@ -74,7 +74,7 @@ def test_a_pdf_hit_links_its_passage_only_in_the_catalog_that_read_it(
     (card,) = hit.search.cards
     assert card.dataset_id == PONDS
     assert term not in card.model_dump_json()
-    assert len(card.resource_context[1].excerpt) == 320
+    assert card.resource_context[1].excerpt.endswith("The field team...")
     reply = public_file_reply(engine, backend, hit, term)
     assert reply["status"] == "ok"
     (offered,) = [

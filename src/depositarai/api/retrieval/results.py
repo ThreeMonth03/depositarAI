@@ -35,7 +35,12 @@ from .card_fields import (
     validate_temporal_coverage,
 )
 from .card_presentation import card_presentation
-from .card_text import add_row_descriptions, first_format_match, link_labels
+from .card_text import (
+    add_row_descriptions,
+    first_format_match,
+    link_labels,
+    shown_excerpt,
+)
 from .file_years import card_time, period_links
 
 if TYPE_CHECKING:
@@ -326,6 +331,8 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         **_inferred_language(row),
         "resource_context": card_resources(row["resource_context"]),
     }
+    for file in card["resource_context"]:
+        file["excerpt"] = shown_excerpt(file["excerpt"])
     if languages := row.get("language"):
         card["language"] = list(languages)
     if citation := row.get("citation"):

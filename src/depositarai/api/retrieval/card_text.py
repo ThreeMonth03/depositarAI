@@ -6,10 +6,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from depositarai.catalog.formats import format_reason
-from depositarai.catalog.public_values import citation_text
+from depositarai.catalog.public_values import between_contacts, citation_text
 from depositarai.catalog.resources import (
     MAX_COLUMN_TOTAL_CHARS,
     MAX_COLUMNS,
+    MAX_EXCERPT_CHARS,
     MAX_INDEX_TEXT_CHARS,
     MAX_RESOURCE_NAME_CHARS,
     MAX_ROW_CHARS,
@@ -183,6 +184,18 @@ def add_row_descriptions(
             context["one_row"] = sentence
 
 
+def shown_excerpt(text: str):
+    """Return the stored start of a PDF, with a gap for each contact."""
+    cut = len(text) == MAX_EXCERPT_CHARS
+    text = "...".join(between_contacts(text))
+    if not cut:
+        return text
+    # The catalog can have cut a phone number, which nothing recognizes then.
+    # With this mark, each number at the end goes.
+    text = cut_text(text, min(len(text), MAX_EXCERPT_CHARS) - 3)
+    return "...".join(between_contacts(text + " ...[truncated]"))
+
+
 def _archived_extract(
     contexts: Sequence[Mapping[str, Any]],
     modified: str | None,
@@ -201,7 +214,8 @@ def _archived_extract(
         if text:
             return text
     for entry in contexts:
-        if text := _display_text(entry["excerpt"], MAX_INDEX_TEXT_CHARS):
+        excerpt = shown_excerpt(entry["excerpt"])
+        if text := _display_text(excerpt, MAX_INDEX_TEXT_CHARS):
             return text
     return ""
 

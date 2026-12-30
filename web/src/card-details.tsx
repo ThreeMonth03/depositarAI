@@ -73,13 +73,6 @@ function AreaFact({
   );
 }
 
-// The catalog stores at most 320 Unicode code points of PDF text.
-function fileExcerpt(text: string) {
-  if (Array.from(text).length !== 320 || /(?:…|\.\.\.)\s*$/.test(text))
-    return text;
-  return text.replace(/(?<=\s)[a-zA-Z0-9]{1,32}$/, "").trimEnd() + "…";
-}
-
 function FilePreview({
   file,
   descriptions,
@@ -94,7 +87,7 @@ function FilePreview({
     <CsvPreview file={file} descriptions={descriptions} source={column} />
   ) : (
     <ShortText lines={3} button={m.wholeExcerpt} source={excerpt}>
-      {m.labelled(m.fileExcerpt, fileExcerpt(file.excerpt))}
+      {m.labelled(m.fileExcerpt, file.excerpt)}
     </ShortText>
   );
 }

@@ -564,7 +564,7 @@ test("CSV columns and PDF excerpts keep one dataset card and escape source text"
   await expect(card).not.toContainText("命中理由");
 });
 
-test("displays a plain snippet and marks a capped excerpt from the API", async ({
+test("displays a plain snippet and the capped excerpt of the API", async ({
   page,
 }) => {
   const reply = page.waitForResponse(
@@ -576,12 +576,13 @@ test("displays a plain snippet and marks a capped excerpt from the API", async (
   const fromAPI = result.search.cards[0];
   expect(fromAPI.snippet).toMatch(/^研究摘要: 合成觀測資料 .*…$/u);
   expect(fromAPI.snippet_truncated).toBe(true);
-  expect(fromAPI.resource_context[0].excerpt).toHaveLength(320);
+  // The search API leaves out the word that is not complete.
+  expect(fromAPI.resource_context[0].excerpt).toMatch(/字 report\.\.\.$/u);
   const card = page.locator(".result-card").first();
   await expect(card.locator(".excerpt")).toHaveText(fromAPI.snippet);
   await openDetails(card);
   await expect(card.locator(".excerpt")).toHaveText(fromAPI.snippet);
-  const excerpt = card.getByText(/ report…$/u);
+  const excerpt = card.getByText(/字 report\.\.\.$/u);
   await expect(excerpt).toBeVisible();
 });
 
