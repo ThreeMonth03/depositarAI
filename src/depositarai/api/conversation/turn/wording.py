@@ -16,7 +16,8 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     _RANGE_EXCLUSION_SUFFIX,
 )
 from depositarai.api.conversation.format_wording import _KEEP_FILE_GROUP
-from depositarai.api.conversation.wire.file_edits import REPLACEMENT
+
+from .file_words import REPLACEMENT
 
 _CANCEL = r"取消|清除|移除|解除|去掉|拿掉"
 

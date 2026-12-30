@@ -16,10 +16,6 @@ from depositarai.api.conversation.format_wording import (
     required_together,
     split_clauses,
 )
-from depositarai.api.conversation.wire.file_edits import (
-    FORMAT_WORDS,
-    format_word_values,
-)
 from depositarai.catalog.names import WORDS, one_of
 
 from .file_polarity import (
@@ -31,6 +27,10 @@ from .file_polarity import (
     refuses_run,
     separates_values,
     suffix_operation,
+)
+from .file_words import (
+    FORMAT_WORDS,
+    format_word_values,
 )
 from .mention_parts import Cue, Found, _direction, _signed
 from .operands import Operand
@@ -129,12 +129,12 @@ def _files(text: str, operands: Sequence[Operand], others: Sequence[Found]):
     for index, (items, polarity, refused) in enumerate(
         zip(lists, polarities, refusals, strict=True), 1
     ):
+        sides = _past_commas(gaps, index)
         for item in items:
             cue = polarity or _group_cue(item, groups) or refused
             if item.values and cue in {None, "", "keep"}:
                 # In "add CSV without dropping PDF", only PDF is to stay.
                 cue = _direction(text, item, end, ends=cue != "keep") or cue
-            sides = _past_commas(gaps, index)
             cue = _unread_format(cue, item, items, sides, original)
             end = item.span[1]
             yield Found(item.span, item.field, item.values, cue)
@@ -142,6 +142,8 @@ def _files(text: str, operands: Sequence[Operand], others: Sequence[Found]):
 
 def _past_commas(gaps: Sequence[str], index: int):
     """In "ohne PDF, CSV" the unread word stands beside both formats."""
+    if not _THIRD_LANGUAGE:
+        return None
     words = [gap if gap.strip(" ,") else "" for gap in gaps]
     before = next(filter(None, reversed(words[:index])), "")
     return before, next(filter(None, words[index:]), "")
@@ -151,11 +153,11 @@ def _unread_format(
     cue: Cue,
     item: Operand,
     items: Sequence[Operand],
-    sides: tuple[str, str],
+    sides: tuple[str, str] | None,
     text: str,
 ) -> Cue:
     """In PDFまたはCSV、XLSX以外 the planner must decide about CSV."""
-    if not _THIRD_LANGUAGE or item.field != "formats" or not item.values:
+    if sides is None or item.field != "formats" or not item.values:
         return cue
     if _signed(text, Found(item.span, item.field, item.values), None).signed:
         return cue

@@ -6,6 +6,7 @@ from calendar import monthrange
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from itertools import chain
 from typing import Literal
 
 from depositarai.api.conversation import cues
@@ -25,11 +26,13 @@ from depositarai.api.conversation.format_wording import (
     MAX_FORMAT_CANDIDATES,
     STANDALONE_SUFFIX,
     SUFFIX_MEMBER,
+    _mask_spans,
     split_clauses,
     stated_formats,
 )
-from depositarai.api.conversation.wire.file_edits import format_word_values
 from depositarai.conditions.predicates import date_bounds
+
+from .file_words import format_word_values
 
 
 @dataclass(frozen=True)
@@ -129,14 +132,8 @@ def _format_mentions(query: str, suffix_spans: Sequence[tuple[int, int]]):
         if len(words) > MAX_FORMAT_CANDIDATES:
             yield words[0].span(), ()
         return
-    masked = re.sub(
-        EXTENSION_LIST.pattern,
-        lambda match: " " * len(match[0]),
-        query,
-        flags=re.I,
-    )
-    for start, end in reversed(suffix_spans):
-        masked = masked[:start] + " " * (end - start) + masked[end:]
+    labelled = (match.span() for match in EXTENSION_LIST.finditer(query))
+    masked = _mask_spans(query, chain(labelled, suffix_spans))
     offset = 0
     for clause in split_clauses(masked):
         quoted = tuple(QUOTED_TITLE.finditer(clause))
@@ -170,7 +167,7 @@ def _extension_mentions(query: str, dates: Sequence[Operand]):
         # .5 is a number.
         if not match[0].strip(". ").isdigit()
     }
-    for listed in re.finditer(EXTENSION_LIST.pattern, query, re.I):
+    for listed in EXTENSION_LIST.finditer(query):
         values = listed["values"]
         offset = listed.start("values")
         for start, end in _extension_members(values):

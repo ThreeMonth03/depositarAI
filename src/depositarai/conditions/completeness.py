@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from difflib import SequenceMatcher
 from typing import Any, Literal, NamedTuple
 
-from depositarai.catalog.choices import CHOICES, Text
+from depositarai.catalog.choices import CHOICES_BY_NAME, Text
 from depositarai.catalog.coordinates import points
 from depositarai.catalog.formats import declared_format, format_labels
 from depositarai.catalog.licences import LICENCE, card_licence, licence_name
@@ -36,7 +36,6 @@ POINTS: Mapping[State, float] = {
 }
 _SHOWN_COLUMNS = 12
 _SHOWN_WIDTH = 120
-_CHOICES = {choice.name: choice for choice in CHOICES}
 _GIVEN = Text("已填寫", "Given")
 _MAPPED = Text("有地理範圍", "Mapped area")
 _ONLY_TITLE = Text("僅重複標題", "Only repeats the title")
@@ -261,7 +260,7 @@ def _coordinates(contexts: Sequence[Mapping[str, Any]]):
 
 
 def _language(metadata: Mapping[str, Any]):
-    choice = _CHOICES["language"]
+    choice = CHOICES_BY_NAME["language"]
     codes = choice.values(metadata)
     item = _labels(codes, choice.value_labels)
     if metadata["language"] or not codes:

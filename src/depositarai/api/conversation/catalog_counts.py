@@ -16,7 +16,11 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.retrieval.search_run import RetrievalFailure
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.stages import Action, record_planning
-from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, Choice
+from depositarai.catalog.choices import (
+    CATALOG_FIELDS,
+    CHOICES_BY_NAME,
+    Choice,
+)
 from depositarai.catalog.policy import catalog_label
 from depositarai.catalog.query import HAN
 from depositarai.catalog.search_terms import (
@@ -50,15 +54,10 @@ from .message import Judged, MessageReading
 from .notices import area_label, omitted_notice
 from .places.matching import stated_places
 from .translation import needs_translation
-from .turn.apply import (
-    apply_roles,
-)
+from .turn.apply import apply_roles
 from .turn.ask import Reply, planner_slots
 from .turn.mention_parts import MAX_MENTIONS
-from .turn.roles import (
-    COUNT_KINDS,
-    KINDS,
-)
+from .turn.roles import COUNT_KINDS, KINDS
 from .turn.subjects import as_browse, topic_anchors, with_anchor_names
 from .turn.topic_text import own_words, says_more, words_beside
 from .turn.wording import refusal
@@ -126,9 +125,7 @@ def _count_topic(
 ):
     """Count by the subject, leaving the grouping field out of the text."""
     if kind == "top_publisher":
-        label = next(
-            choice.label for choice in CHOICES if choice.name == "publisher"
-        )
+        label = CHOICES_BY_NAME["publisher"].label
         if cues.literal_text(topic) in map(cues.literal_text, label):
             return "", ()
     text = _unquoted(topic)
@@ -628,7 +625,7 @@ def _filters_basis(state: SearchState, lang: int):
         yield from _group_basis(
             state.extensions, ("副檔名", "file suffix")[lang], lang
         )
-    for choice in CHOICES:
+    for choice in CHOICES_BY_NAME.values():
         if group := getattr(state, choice.name):
             yield from _group_basis(group, choice.label[lang], lang, choice)
 
@@ -652,16 +649,21 @@ def _basis(
     return ("，", ", ")[lang].join(dict.fromkeys(parts))
 
 
+_COUNT_FIELDS = ("time", "formats", "extensions", "place", *CATALOG_FIELDS)
+
+
 def _visible_scope(scope: SearchState, within: SearchState | None):
     """An intersection can open only if every filter fits on the page."""
     if within is None:
         return scope
-    fields = ("time", "formats", "extensions", "place", *CATALOG_FIELDS)
     if any(
-        getattr(scope, field) and getattr(within, field) for field in fields
+        getattr(scope, field) and getattr(within, field)
+        for field in _COUNT_FIELDS
     ):
         return None
-    inherited = within.model_dump(exclude_none=True, include=set(fields))
+    inherited = within.model_dump(
+        exclude_none=True, include=set(_COUNT_FIELDS)
+    )
     if within.place:
         inherited.update(within.model_dump(include=set(PLACE_FIELDS)))
     try:
@@ -787,12 +789,28 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         states = (within, scope) if within else (scope,)
         basis = _basis(states, subject, lang)
         visible = _visible_scope(scope, within)
-        summary = CountSummary(reply.kind, lang, basis)
-        answer, confirmed, scan = await self._scan(
-            turn, scope, within, subject, summary, visible
-        )
+        args = (turn.settings, scope, subject)
+        if (
+            visible is not None
+            and turn.count_pages
+            and "list_matches" in self.connected
+        ):
+            scan = await asyncio.to_thread(
+                scan_count,
+                *args,
+                CountSummary(reply.kind, lang, basis),
+                within=within,
+                limit=turn.request.top_k,
+            )
+            text, confirmed = scan.answer, scan.confirmed
+        else:
+            scan = None
+            text, confirmed = await asyncio.to_thread(
+                count_catalog, *args, reply.kind, lang, basis, within=within
+            )
+        answer = text + translation_note(failed, lang)
         if not confirmed or visible is None:
-            return answer + translation_note(failed, lang), None, None
+            return answer, None, None
         selection = CountSelection(
             scope=visible if visible.topic else as_browse(visible),
             forms=list(subject.forms),
@@ -804,46 +822,12 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             translation_failed=failed,
             added_fields=_added_fields(scope, count.saved),
         )
-        return answer + translation_note(failed, lang), selection, scan
-
-    async def _scan(
-        self,
-        turn: TurnContext[TurnRequest],
-        scope: SearchState,
-        within: SearchState | None,
-        subject: CountTopic,
-        summary: CountSummary,
-        visible: SearchState | None,
-    ):
-        if (
-            visible is not None
-            and turn.count_pages
-            and "list_matches" in self.connected
-        ):
-            scan = await asyncio.to_thread(
-                scan_count,
-                turn.settings,
-                scope,
-                subject,
-                summary,
-                within=within,
-                limit=turn.request.top_k,
-            )
-            return scan.answer, scan.confirmed, scan
-        answer, confirmed = await asyncio.to_thread(
-            count_catalog,
-            turn.settings,
-            scope,
-            subject,
-            *summary,
-            within=within,
-        )
-        return answer, confirmed, None
+        return answer, selection, scan
 
 
 def _added_fields(scope: SearchState, saved: CountSelection | None):
     fields: list[CountField] = list(saved.added_fields) if saved else []
-    for name in ("time", "formats", "extensions", "place", *CATALOG_FIELDS):
+    for name in _COUNT_FIELDS:
         field = cast(CountField, name)
         if getattr(scope, field) and field not in fields:
             fields.append(field)

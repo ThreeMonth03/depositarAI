@@ -6,7 +6,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from itertools import product
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import get_args
 from unittest import mock
 
@@ -16,6 +16,7 @@ from depositarai.api.retrieval.facets import result_facets
 from depositarai.catalog.choices import (
     CATALOG_FIELDS,
     CHOICES,
+    CHOICES_BY_NAME,
     CKAN_CHOICES,
     CatalogField,
     CatalogGroup,
@@ -75,6 +76,7 @@ def invented():
             CHOICES=(*CHOICES, sensor),
             CATALOG_FIELDS=(*CATALOG_FIELDS, "sensor"),
             CKAN_CHOICES=(*CKAN_CHOICES, sensor),
+            CHOICES_BY_NAME=CHOICES_BY_NAME | {"sensor": sensor},
         ):
             yield importlib.import_module
 
@@ -128,6 +130,16 @@ def test_one_more_choice_filters_without_a_new_index(
         "derived": "match",
         "without": "unknown",
     }
+
+
+def test_a_count_says_one_more_choice(
+    invented: Callable[[str], ModuleType],
+):
+    counts = invented("depositarai.api.conversation.catalog_counts")
+    fields = ("time", "place", "formats", "extensions", *CATALOG_FIELDS)
+    group = SimpleNamespace(include=["radar"], exclude=[], mode="any")
+    state = SimpleNamespace(**dict.fromkeys(fields), sensor=group)
+    assert list(counts._filters_basis(state, 1)) == ["Sensor (remote) radar"]
 
 
 def test_a_publisher_link_must_name_one_organization():
