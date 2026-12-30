@@ -6,6 +6,7 @@ import subprocess
 import sys
 from collections import namedtuple
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import distributions
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -251,8 +252,9 @@ def test_inventory_only_counts_metadata_on_the_interpreters_path(tmp_path):
     assert (system_site / "image_demo-1.0.dist-info/METADATA").is_file()
 
     # A licence counts only if the file is there and has text.
+    (service_site / "image_demo.py").touch()
     licence = service_site / "image_demo-2.0.dist-info/LICENSE"
-    record = f"{licence.relative_to(service_site)},,\n"
+    record = f"image_demo.py,,\n{licence.relative_to(service_site)},,\n"
     licence.with_name("RECORD").write_text(record)
     for text, without in (
         (None, ["image-demo"]),
@@ -268,6 +270,31 @@ def test_inventory_only_counts_metadata_on_the_interpreters_path(tmp_path):
     shared = json.loads(subprocess.check_output(command, text=True))
     with pytest.raises(ValueError, match="duplicate .*: image-demo"):
         package_index(shared["packages"])
+
+
+def test_a_licence_can_stand_outside_the_package(tmp_path, monkeypatch):
+    monkeypatch.setattr(python_inventory, "ADDED", tmp_path / "licenses")
+    info = tmp_path / "demo_package-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Name: Demo_Package\n")
+    (demo,) = distributions(path=[str(tmp_path)])
+    record = info / "RECORD"
+    # A package that only names others needs no text, one with a module does.
+    record.write_text(f"{info.name}/METADATA,,\n")
+    assert python_inventory.has_licence(demo)
+    (tmp_path / "demo.py").touch()
+    record.write_text(f"{info.name}/METADATA,,\ndemo.py,,\n")
+    assert not python_inventory.has_licence(demo)
+    text = tmp_path / "licenses/demo-package/LICENSE"
+    text.mkdir(parents=True)
+    assert not python_inventory.has_licence(demo)
+    text.rmdir()
+    text.symlink_to(info / "METADATA")
+    assert not python_inventory.has_licence(demo)
+    text.unlink()
+    for content, found in ((b" \n", False), (b"\0MIT", False), (b"MIT", True)):
+        text.write_bytes(content)
+        assert python_inventory.has_licence(demo) == found
 
 
 def test_inventory_reports_the_marker_environment_and_distributions():
@@ -316,7 +343,7 @@ def test_verify_prints_the_image_comparison(capsys, packages, matches, errors):
     image = {
         "environment": environment,
         "packages": packages,
-        "without_licence": ["transport"],
+        "without_licence": [],
     }
     locked = {"app-core": "2.1", "transport": "5.0"}
     fakes = {
@@ -337,12 +364,12 @@ def test_verify_prints_the_image_comparison(capsys, packages, matches, errors):
         "packages": sorted(packages),
         "matches": matches,
         "accepted": exceptions,
-        "without_licence": ["transport"],
+        "without_licence": [],
         "errors": errors,
     }
 
 
-@pytest.mark.parametrize("image", ["conversation-api", "web"])
+@pytest.mark.parametrize("image", ["conversation-api", "web", "reranker"])
 def test_a_package_without_its_licence_fails(capsys, image):
     observed = {
         "environment": {},
@@ -353,6 +380,7 @@ def test_a_package_without_its_licence_fails(capsys, image):
         image_python_lock,
         read_image=mock.Mock(return_value=observed),
         lock_packages=mock.Mock(return_value={"transport": "5.0"}),
+        accepted_packages=mock.Mock(return_value={}),
     ):
         assert not image_python_lock.verify(image, IMAGE)
     assert json.loads(capsys.readouterr().out)["errors"] == [

@@ -11,14 +11,33 @@ import sys
 from importlib.metadata import distributions
 from pathlib import Path
 
+# Our images keep the texts here that packages lack.
+ADDED = Path("/usr/share/licenses")
 
-def has_licence(files) -> bool:
+
+def canonical_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def has_text(path) -> bool:
+    if path.is_symlink() or not path.is_file():
+        return False
+    raw = path.read_bytes()
+    return bool(raw.strip()) and b"\0" not in raw
+
+
+def has_licence(dist) -> bool:
+    files = dist.files or []
+    # A package that only names other packages has no files to license.
+    if files and all(file.parts[0].endswith(".dist-info") for file in files):
+        return True
     paths = [
         Path(file.locate())
-        for file in files or ()
+        for file in files
         if re.match("licen[cs]e|copying", file.name, re.IGNORECASE)
     ]
-    return any(path.is_file() and path.read_bytes().strip() for path in paths)
+    paths.append(ADDED / canonical_name(dist.metadata["Name"]) / "LICENSE")
+    return any(map(has_text, paths))
 
 
 def python_inventory() -> dict:
@@ -48,7 +67,7 @@ def python_inventory() -> dict:
         "without_licence": sorted(
             dist.metadata["Name"]
             for dist in distributions()
-            if not has_licence(dist.files)
+            if not has_licence(dist)
         ),
     }
 
