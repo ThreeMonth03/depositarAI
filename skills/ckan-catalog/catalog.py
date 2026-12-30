@@ -984,6 +984,9 @@ def run_command(args):
 
 
 if __name__ == "__main__":
+    # A pipe on Windows gets an older code page. IDLE has its own window.
+    with suppress(AttributeError):
+        sys.stdout.reconfigure(encoding="utf-8")
     try:
         main()
     except (OSError, sqlite3.Error, ValueError) as error:
