@@ -38,6 +38,7 @@ type ConditionEditor = {
   state: SearchState;
   tools: EditorOptions;
   disabled: boolean;
+  filterWait: number;
   notice?: ReactNode;
   onEdit: SubmitEdit;
 };
@@ -318,6 +319,7 @@ export function Results({
   undo,
   conditionEditor,
   onRelax,
+  editLocked,
   disabled,
 }: {
   operatorEmail?: string;
@@ -333,6 +335,7 @@ export function Results({
   canRestore?: boolean;
   undo?: RestoreAction;
   onRelax?: (edited?: string) => void;
+  editLocked?: boolean;
   disabled?: boolean;
   conditionEditor?: ConditionEditor;
 }) {
@@ -409,6 +412,7 @@ export function Results({
       disabled={disabled}
       onEdit={conditionEditor && guarded}
       onRelax={onRelax}
+      editLocked={editLocked}
       editOmissions={view.editOmissions}
       unquotedQuestion={view.unquotedQuestion}
     />

@@ -718,8 +718,8 @@ for (const outcome of ["stop", "failure", "missing reply"]) {
     await box.fill(draft);
     if (outcome === "stop") {
       await page.getByRole("button", { name: "Stop waiting" }).click();
-      await expect(box).toBeDisabled();
-      await expect(page.locator(".switch-question")).toBeDisabled();
+      await expect(box).toBeEnabled();
+      await expect(page.locator(".switch-question")).toBeEnabled();
       await page
         .getByRole("button", { name: /Start a new search and/ })
         .click();
@@ -784,7 +784,7 @@ for (const sent of [false, true]) {
         sent ? ["/api/session", "/api/turn"] : ["/api/session"],
       );
       if (sent) {
-        await expect(box).toBeDisabled();
+        await expect(box).toBeEnabled();
         await expect(restart).toBeFocused();
         await restart.press("Enter");
       } else {

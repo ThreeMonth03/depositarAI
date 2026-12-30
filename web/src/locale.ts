@@ -236,6 +236,11 @@ export function localize(
   return typeof text === "string" ? text : text(currentMessages, currentLocale);
 }
 
+/** Only English has a space between two sentences. */
+export function joinSentences(...sentences: (string | undefined)[]) {
+  return sentences.filter(Boolean).join(getLocale() === "en" ? " " : "");
+}
+
 export function traceRetentionPeriod(
   numberLocale: string,
   days: number,

@@ -87,12 +87,12 @@ function RemovalChoice({
 
 function Rephrase({
   onRelax,
-  disabled,
+  editLocked,
   editOmissions,
   children,
 }: {
   onRelax?: (edited?: string) => void;
-  disabled?: boolean;
+  editLocked?: boolean;
   editOmissions?: string[];
   children: ReactNode;
 }) {
@@ -107,7 +107,7 @@ function Rephrase({
       <button
         className="pill"
         type="button"
-        disabled={disabled}
+        disabled={editLocked}
         onClick={() => {
           onRelax();
         }}
@@ -120,11 +120,11 @@ function Rephrase({
 
 function RemoveQuotes({
   question,
-  disabled,
+  editLocked,
   onRelax,
 }: {
   question?: string;
-  disabled?: boolean;
+  editLocked?: boolean;
   onRelax?: (edited?: string) => void;
 }) {
   const m = useMessages();
@@ -133,7 +133,7 @@ function RemoveQuotes({
     <button
       className="pill"
       type="button"
-      disabled={disabled}
+      disabled={editLocked}
       onClick={() => {
         onRelax(question);
       }}
@@ -151,6 +151,7 @@ export function RelaxConditions({
   disabled,
   onEdit,
   onRelax,
+  editLocked,
   editOmissions,
   unquotedQuestion,
 }: {
@@ -161,6 +162,7 @@ export function RelaxConditions({
   disabled?: boolean;
   onEdit?: SubmitEdit;
   onRelax?: (edited?: string) => void;
+  editLocked?: boolean;
   editOmissions?: string[];
   unquotedQuestion?: string;
 }) {
@@ -170,11 +172,11 @@ export function RelaxConditions({
   const showHint = !empty || sections.uncertainEmpty;
   const topicOnly = topic && topicOnlyOffer && onEdit;
   const unquote = (
-    <RemoveQuotes question={unquotedQuestion} {...{ disabled, onRelax }} />
+    <RemoveQuotes question={unquotedQuestion} {...{ editLocked, onRelax }} />
   );
   if (!choices.length && !topicOnly)
     return (
-      <Rephrase {...{ onRelax, disabled, editOmissions }}>{unquote}</Rephrase>
+      <Rephrase {...{ onRelax, editLocked, editOmissions }}>{unquote}</Rephrase>
     );
   return (
     <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>

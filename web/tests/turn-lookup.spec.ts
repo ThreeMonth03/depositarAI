@@ -445,7 +445,7 @@ test("a visitor can go back to the search whose answer got lost", async ({
   await submit(page, "只要 CSV");
   await reconnect(page, 625);
   await expect(activeAlert(page)).toContainText("無法確認網站是否已回覆");
-  await expect(page.getByRole("textbox")).toBeDisabled();
+  await expect(page.getByRole("textbox")).toBeEnabled();
   await page.getByRole("button", { name: "查看搜尋結果" }).click();
   const answers = page.locator(".message.assistant");
   await expect(answers).toHaveCount(3);

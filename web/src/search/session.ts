@@ -9,6 +9,7 @@ import {
   isPublicEntryMaintenance,
   isSessionChanged,
   isVerificationRequired,
+  openingFailed,
   UnconfirmedTurn,
   withReference,
 } from "../api/errors";
@@ -16,22 +17,23 @@ import type { TurnReconciliation } from "../api/turn";
 import { openSession, sendTurn } from "../api/turn";
 import type { Reject, SubmitEdit } from "../condition-editor";
 import type { LocalizedText } from "../locale";
-import { localize } from "../locale";
+import { joinSentences, localize } from "../locale";
 import { useRetryCountdown } from "../search-progress";
 import { useAccess } from "./access";
 import type { Attempt, AttemptOptions, NewAttempt } from "./attempt";
 import {
   isRecordingDeclined,
-  isRefusedAsWritten,
   newAttempt,
   newSubmission,
   retryFor,
+  returnsToBox,
   traceOf,
 } from "./attempt";
 import { useConversation } from "./conversation";
 import { useDeadlineCheck, useSearchExpiry } from "./expiry";
 import { useQuestionBox } from "./question-box";
 import {
+  isSameQuestion,
   MAX_QUERY_LENGTH,
   previousQuestion,
   queryTooLong,
@@ -49,6 +51,13 @@ import {
 } from "./resume-after-reload";
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
+import type { Pressed, Sending } from "./sending";
+import {
+  goesOutLater,
+  isOnItsWay,
+  queuedQuestion,
+  sendingState,
+} from "./sending";
 import type { Notice } from "./session-notices";
 import {
   lookupMessage,
@@ -64,14 +73,15 @@ export function useSearchSession(
   showHelp: boolean,
   readBox: () => string | undefined,
 ) {
-  const [sendWhenReady, setSendWhenReady] = useState<string>();
+  const [pressed, setPressed] = useState<Pressed>();
+  const sendWhenReady = queuedQuestion(pressed);
   const boxText = () => readBox() ?? "";
   const history = useConversation();
   const { messages, versions, clock, opened, epoch } = history.conversation;
   const { trace, recording, changeMessages } = history;
   const [feedback, setNotice] = useState<Notice | null>(null);
   const [filterUntil, setFilterUntil] = useState<number | null>(null);
-  const filterWaiting = useRetryCountdown(filterUntil) > 0;
+  const filterWait = useRetryCountdown(filterUntil);
   const [reload, setReload] = useState(() => readReload());
   const box = useQuestionBox(readBox);
   const { alternate, agent } = box;
@@ -109,9 +119,7 @@ export function useSearchSession(
     },
   });
   const notice =
-    reload && access.status === "unavailable"
-      ? reloadFailed(!!sendWhenReady)
-      : feedback;
+    reload && access.status === "unavailable" ? reloadFailed() : feedback;
   const requiredReset = notice?.reset;
   const mustReset = !!requiredReset;
   const stopped = useStoppedReply(
@@ -143,7 +151,7 @@ export function useSearchSession(
     setFilterUntil(null);
     history.clear();
     check.end();
-    setSendWhenReady(undefined);
+    setPressed(undefined);
     keepReload(saved);
     setNotice(null);
     if (keepTexts) box.putBack();
@@ -282,28 +290,87 @@ export function useSearchSession(
     );
   }
 
-  const disabled = !canSearch();
+  const deadline = useDeadlineCheck(history, !!reload, {
+    ended: expireSession,
+    changed(saved) {
+      work.cancel();
+      restore(saved);
+      storage.clear();
+      setNotice(
+        turnLimit(saved.session, {
+          message: (m) => m.searchUpdated,
+          tone: "info",
+        }),
+      );
+    },
+    failed(handle, err) {
+      work.cancel();
+      box.putBack();
+      keepReload(handle);
+      resumeFailed(err);
+    },
+  });
 
-  function draftMode() {
-    if (work.drafting) return "turn";
-    if (
-      runningRequest?.operation.kind === "resume" ||
-      access.status === "checking" ||
-      access.status === "unavailable"
-    )
-      return "access";
-    return undefined;
+  const sending = sendingState({
+    isTurn: work.isTurn,
+    isLoading: isRunning,
+    isLookingUp: stopped.checking,
+    isConfirming: deadline.isHolding,
+    access,
+    reload,
+    reset: requiredReset,
+    messages,
+    trace,
+  });
+
+  const firstSteps: Partial<Record<Sending, () => void>> = {
+    recheck: access.recheck,
+    restart: () => {
+      reset(true);
+    },
+    load: loadAgain,
+    "look up": lookUp,
+    withdraw: withdrawTrace,
+  };
+
+  /** The visitor sent a question that can't go out yet. The object is new each
+   * time, so that the page shows the notice again. */
+  function press(question: string) {
+    firstSteps[sending]?.();
+    // A question that waits for the check is sent after it.
+    const { query, agent: asked } = access.verification ?? {};
+    const waits =
+      !!query &&
+      isSameQuestion({ text: query, agent: asked }, { text: question, agent });
+    setPressed({ question, goesOut: goesOutLater(sending) || waits });
   }
 
-  function canSearch() {
-    return (
-      !runningRequest &&
-      !reload &&
-      !trace.isBlocked &&
-      !mustReset &&
-      access.verification?.phase !== "leaving" &&
-      access.status === "ready"
-    );
+  function loadAgain() {
+    if (!reload || isBusy() || access.status === "checking") return;
+    setNotice(null);
+    access.recheck();
+  }
+
+  function lookUp() {
+    if (!isBusy()) void stopped.check();
+  }
+
+  function withdrawTrace() {
+    if (recording.closing) {
+      if (trace.error) void recording.withdraw(recording.closing);
+      return;
+    }
+    const current = history.current();
+    if (!current) return;
+    storage.clear();
+    void history.withdraw(current.session).then((isOver) => {
+      if (isOver)
+        setNotice({
+          message: (m) => m.sessionExpired,
+          tone: "error",
+          reset: {},
+        });
+    });
   }
 
   function canSend(message: NewAttempt) {
@@ -316,12 +383,13 @@ export function useSearchSession(
     return !!history.current() || !(message.edit || message.searchAnyway);
   }
 
+  /** Another request can have begun since the last render. */
   function canSubmit() {
-    return !isBusy() && !disabled;
+    return !isBusy() && sending === "now";
   }
 
   function submission(text: string, options: AttemptOptions) {
-    if (!text || !canSubmit() || (options.edit && filterWaiting)) return null;
+    if (!text || !canSubmit() || (options.edit && filterWait > 0)) return null;
     const message = newAttempt(text, messages, options, trace.isChosen);
     if (deadline.isHoldingQuestion()) {
       if (!message.edit) box.put(message);
@@ -454,30 +522,10 @@ export function useSearchSession(
     });
   }
 
-  const deadline = useDeadlineCheck(history, !!reload, {
-    ended: expireSession,
-    changed(saved) {
-      work.cancel();
-      restore(saved);
-      storage.clear();
-      setNotice(
-        turnLimit(saved.session, {
-          message: (m) => m.searchUpdated,
-          tone: "info",
-        }),
-      );
-    },
-    failed(handle, err) {
-      work.cancel();
-      box.putBack();
-      keepReload(handle);
-      resumeFailed(err);
-    },
-  });
   const expiring = useSearchExpiry(
     history,
     !!reload,
-    !disabled,
+    sending === "now",
     expireSession,
     () => {
       void deadline.check();
@@ -586,17 +634,21 @@ export function useSearchSession(
     }
     forgetUnavailable(attempt, err);
     if (offerRefresh(attempt, err)) return;
-    const { recovery, message } = classifySearchError(
-      err,
-      access.info,
-      messages.some((item) => item.result?.search?.cards.length),
-    );
+    const { recovery, message } = explain(attempt, err);
     const action = offerRecovery(attempt, err, recovery);
     if (err instanceof ApiError && onReject?.(message, action.retry?.until)) {
       removeRefusedEdit(attempt, action, message);
       return;
     }
     showFailure(attempt, err, message, action);
+  }
+
+  function explain({ session }: Attempt, err: unknown) {
+    if (!session) return openingFailed(err, access.info);
+    const hasResults = messages.some(
+      (item) => item.result?.search?.cards.length,
+    );
+    return classifySearchError(err, access.info, hasResults);
   }
 
   function removeRefusedEdit(
@@ -621,7 +673,7 @@ export function useSearchSession(
     setNotice({
       ...action,
       message: declined
-        ? (m) => `${localize(message, m)} ${m.traceDidNotStart}`
+        ? (m) => joinSentences(localize(message, m), m.traceDidNotStart)
         : message,
       tone: isPublicEntryMaintenance(err) ? "info" : "error",
     });
@@ -660,10 +712,7 @@ export function useSearchSession(
   ) {
     if (
       !attempt.edit &&
-      (boxText() ||
-        recovery === "reset" ||
-        isPublicEntryMaintenance(err) ||
-        isRefusedAsWritten(err))
+      (boxText() || recovery === "reset" || returnsToBox(err))
     )
       box.putBack();
     if (err instanceof ApiError && err.status === 410) access.recheck();
@@ -695,18 +744,33 @@ export function useSearchSession(
     });
   }
 
+  /** A button that says something else never sends a question. */
+  function byButton(step: () => void) {
+    return () => {
+      setPressed(undefined);
+      step();
+    };
+  }
+
   return {
-    sendWhenReady,
-    setSendWhenReady,
+    sending,
+    canSubmit,
+    pressed,
+    setPressed,
+    press,
     messages,
     expiring,
     versions,
     retryOverview: history.retryOverview,
     canExportSnapshot: history.canExportSnapshot,
-    disabled,
-    filterWaiting,
+    filterWait,
+    editLocked: isOnItsWay(
+      sending,
+      deadline.isHolding,
+      sendWhenReady,
+      access.verification,
+    ),
     isRunning,
-    drafting: draftMode(),
     alternate,
     swap: box.swap,
     canKeepText: box.hasText,
@@ -727,31 +791,18 @@ export function useSearchSession(
     hasSession: opened !== null || !!recording.closing,
     isOwnRecord: isOwnRecord(recording.closing, opened, trace.status),
     countVersion: openCountVersion(opened, trace.isWithdrawing),
-    withdrawTrace: () => {
-      if (recording.closing) {
-        if (trace.error) void recording.withdraw(recording.closing);
-        return;
-      }
-      const current = history.current();
-      if (current) {
-        storage.clear();
-        history.withdraw(current.session);
-      }
-    },
+    withdrawTrace: byButton(withdrawTrace),
     notice,
     checkingReply: stopped.checking,
-    checkReply: async () => {
-      if (!isBusy()) await stopped.check();
-    },
+    checkReply: byButton(lookUp),
     mustReset,
     clock,
     epoch,
-    access,
+    access: { ...access, recheck: byButton(access.recheck) },
     draft: box.draft,
     retry: () => {
-      if (reload && !isBusy() && access.status !== "checking") {
-        setNotice(null);
-        access.recheck();
+      if (reload) {
+        byButton(loadAgain)();
         return;
       }
       const query = notice?.retry?.query;

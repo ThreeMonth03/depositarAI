@@ -10,6 +10,8 @@ import {
 import type { Control } from "./composer";
 import { takeLinkedQuestion } from "./search/question-link";
 import { MAX_QUERY_LENGTH, previousQuestion } from "./search/question-texts";
+import type { Pressed } from "./search/sending";
+import { canPress, saysInAccess } from "./search/sending";
 import type { SearchSession } from "./search/session";
 
 type KeepFocusProps = { epoch: number; composer: Control; children: ReactNode };
@@ -36,6 +38,23 @@ export class KeepFocus extends Component<KeepFocusProps> {
   }
 }
 
+/** Show the notice about an unsent question with its buttons. The box can cover
+ * them, and is as high as its text.
+ */
+function showAboveBox(isInAccess: boolean, line: HTMLElement | null) {
+  const notice = isInAccess
+    ? document.querySelector(".access-unavailable")
+    : line?.parentElement;
+  const box = document.querySelector(".composer-area");
+  if (!notice || !box) return;
+  const gap = 12;
+  const { top, bottom } = notice.getBoundingClientRect();
+  const end = Math.min(box.getBoundingClientRect().top, window.innerHeight);
+  const hidden = bottom + gap - end;
+  if (hidden > 0) window.scrollBy(0, hidden);
+  else if (top < gap) window.scrollBy(0, top - gap);
+}
+
 export function useSearchFocus(
   search: SearchSession,
   composer: Control,
@@ -43,9 +62,11 @@ export function useSearchFocus(
   replied: boolean,
 ) {
   const { draft, epoch, isRunning: running, alternate, swap } = search;
+  const { pressed, sending, notice } = search;
   const pending = useRef(false);
   const retry = useRef<HTMLButtonElement>(null);
   const restart = useRef<HTMLButtonElement>(null);
+  const line = useRef<HTMLParagraphElement>(null);
   const afterReset = useRef(false);
   const stopped = useRef(false);
   const editing = useRef(false);
@@ -62,6 +83,24 @@ export function useSearchFocus(
     afterReset.current = false;
     composer.current?.focus();
   }, [composer, epoch]);
+
+  // Enter shows the notice. The progress above it, its text and its buttons can
+  // change until the step of Enter is over. Each time, it stays above the box,
+  // unless the visitor has scrolled. A later change moves nothing.
+  const shown = useRef<{ unsent?: Pressed; at?: number }>({});
+  const isInAccess = saysInAccess(search);
+  // A question that goes out later has a notice only if the site stays away.
+  const unsent = pressed?.goesOut && !isInAccess ? undefined : pressed;
+  useLayoutEffect(() => {
+    if (!unsent) return;
+    const isNew = shown.current.unsent !== unsent;
+    if (!isNew && shown.current.at !== window.scrollY) return;
+    if (isNew && sending === "choose")
+      line.current?.focus({ preventScroll: true });
+    if (sending !== "now") showAboveBox(isInAccess, line.current);
+    const at = canPress(sending) ? undefined : window.scrollY;
+    shown.current = { unsent, at };
+  }, [unsent, sending, isInAccess, running, notice]);
 
   function focusAfterFailure(wasEditing: boolean) {
     const fallback = wasEditing
@@ -119,6 +158,7 @@ export function useSearchFocus(
   return {
     retry,
     restart,
+    line,
     expectReset() {
       afterReset.current = true;
     },

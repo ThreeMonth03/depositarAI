@@ -18,6 +18,7 @@ import {
   ask,
   askForError,
   composerReady,
+  expectDecision,
   newSearch,
   submit,
   submitWithEnter,
@@ -76,7 +77,7 @@ for (const code of ["session_required", "unavailable"])
         : sendAccess(route, privateAccess);
     });
     await page.goto("/");
-    await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
+    await expect(activeAlert(page)).toContainText("目前無法連線到搜尋服務");
     await expect(
       page.getByRole("link", { name: "免費登入", exact: true }),
     ).toHaveCount(0);
@@ -119,10 +120,10 @@ test("invalid successful session replies never allocate a turn or arm an invalid
     changed = invalid;
     calls.length = 0;
     await submit(page, "河川水質");
-    await expect(activeAlert(page)).toContainText("請開始新搜尋");
+    await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeDisabled();
+    ).toBeEnabled();
     expect(calls).toEqual(["POST /api/session"]);
     await newSearch(page).click();
   }
@@ -281,9 +282,7 @@ test("malformed successful turns keep prior results and require an explicit new 
     await submit(page, "河川水質");
     await expect(activeAlert(page)).toContainText("請開始新搜尋");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    await expect(
-      page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeDisabled();
+    await expectDecision(page);
     expect(turns).toHaveLength(2);
     expect(sessions).toBe(1);
     await newSearch(page).click();
@@ -341,7 +340,7 @@ for (const end of ["the website", "the timer"] as const)
       await expect(retry).toBeVisible();
       await input.fill("宜蘭的空氣品質");
       await retry.click();
-      await expect(input).toBeDisabled();
+      await expect(activeAlert(page)).toContainText("請開始新搜尋");
       await page
         .getByRole("button", { name: "開始新搜尋並保留問題", exact: true })
         .click();
@@ -835,7 +834,7 @@ test("a 204 without proof offers another read, never another POST", async ({
   await submitWithEnter(page, "氣候資料");
   await reconnect(page, 625);
   await expect(activeAlert(page)).toContainText(
-    "無法確認網站是否已回覆這個問題",
+    "無法確認網站是否已回覆上一個問題",
   );
   const check = page.getByRole("button", { name: "查看搜尋結果" });
   await check.click();
@@ -845,7 +844,7 @@ test("a 204 without proof offers another read, never another POST", async ({
   release.resolve();
   await expect(check).toBeEnabled();
   await expect(activeAlert(page)).toContainText(
-    "無法確認網站是否已回覆這個問題",
+    "無法確認網站是否已回覆上一個問題",
   );
   await expect(box).toHaveValue("氣候資料");
   expect(calls).toEqual(["POST", "GET", "GET"]);

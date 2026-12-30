@@ -110,7 +110,7 @@ export function traceOf(error: unknown): TraceStatus | undefined {
 }
 
 /** Sending the same words again can't help. */
-export function isRefusedAsWritten(error: unknown): boolean {
+function isRefusedAsWritten(error: unknown): boolean {
   return (
     error instanceof ApiError &&
     ([
@@ -121,6 +121,15 @@ export function isRefusedAsWritten(error: unknown): boolean {
       "earlier_search_unavailable",
     ].includes(error.code) ||
       (error.status === 422 && error.code === "invalid_request"))
+  );
+}
+
+/** Whether the visitor needs the question in the box, not only a retry. */
+export function returnsToBox(error: unknown): boolean {
+  return (
+    !(error instanceof ApiError) ||
+    isPublicEntryMaintenance(error) ||
+    isRefusedAsWritten(error)
   );
 }
 

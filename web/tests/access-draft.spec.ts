@@ -233,8 +233,8 @@ test("the last answer keeps the next draft for a new search", async ({
   const box = advance(page);
   await box.fill("What about lake levels?");
   gate.resolve();
-  await expect(box).toBeDisabled();
   await expect(page.locator(".results")).toBeVisible();
+  await expect(box).toHaveValue("What about lake levels?");
   const name = "Start a new search and keep your question";
   await page.getByRole("button", { name }).click();
   await expect(box).toBeEnabled();

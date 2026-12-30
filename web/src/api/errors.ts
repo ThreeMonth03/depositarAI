@@ -131,6 +131,13 @@ export function classifySearchError(
   };
 }
 
+/** Without a search, the question is still on the page. */
+export function openingFailed(error: unknown, access: Access | null) {
+  return error instanceof ApiError
+    ? classifySearchError(error, access)
+    : retry((m) => m.turnNotAdmitted);
+}
+
 export function shortReference(requestId: string) {
   return requestId.slice(0, 12);
 }

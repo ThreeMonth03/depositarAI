@@ -347,7 +347,7 @@ export function useConversation() {
 
   function withdraw(current: Session) {
     setConversation((prev) => ({ ...prev, versions: [] }));
-    void recording.withdraw(current);
+    return recording.withdraw(current);
   }
 
   return {

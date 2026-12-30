@@ -1,8 +1,15 @@
 import type { ReactNode } from "react";
 
 import { CopyText } from "./copy-text";
-import { getSiteAddress, localize, useMessages } from "./locale";
+import {
+  getMessages,
+  getSiteAddress,
+  joinSentences,
+  localize,
+  useMessages,
+} from "./locale";
 import { besideSearch, OutsideLink } from "./new-tab";
+import { saysInAccess } from "./search/sending";
 import type { SearchSession } from "./search/session";
 import type { useSearchFocus } from "./search-focus";
 import { RetryCountdown, useRetryCountdown } from "./search-progress";
@@ -28,20 +35,41 @@ function BusyCatalogLink({ search }: { search: SearchSession }) {
   );
 }
 
+function noticeText({ notice, checkingReply }: SearchSession) {
+  const m = getMessages();
+  if (checkingReply) return m.reconnectHint;
+  return notice ? localize(notice.message, m) : "";
+}
+
+/** What the page says about a question that the visitor sent too early. The
+ * notice about the access has its own words for it.
+ */
+function unsentText(search: SearchSession) {
+  const m = getMessages();
+  const { pressed, sending, trace } = search;
+  if (!pressed || pressed.goesOut || saysInAccess(search)) return "";
+  if (trace.isWithdrawing)
+    return joinSentences(m.traceDeleting, m.accessNotSent);
+  if (sending === "withdraw")
+    return joinSentences(m.traceWithdrawalUnconfirmed, m.accessNotSent);
+  return sending === "running" ? "" : m.accessNotSent;
+}
+
 export function SearchNotice(props: NoticeProps) {
   const m = useMessages();
-  const { notice, deletionWarning, checkingReply } = props.search;
-  const message = checkingReply
-    ? m.reconnectHint
-    : notice && localize(notice.message, m);
-  const text = [deletionWarning && m.resetUnconfirmed, message]
-    .filter(Boolean)
-    .join(" ");
-  const tone = notice?.tone ?? "error";
+  const { search } = props;
+  const { line } = props.focus;
+  const { notice, deletionWarning, sending } = search;
+  const warning = deletionWarning ? m.resetUnconfirmed : "";
+  const text = joinSentences(warning, noticeText(search), unsentText(search));
+  const isError = !!warning || sending === "withdraw";
+  const tone = notice?.tone ?? (isError ? "error" : "info");
   return (
     <div className={text ? `state-notice ${tone}` : "sr-only"}>
-      <p role="alert">{text}</p>
-      <BusyCatalogLink search={props.search} />
+      <p role="alert" ref={line} tabIndex={-1}>
+        {text}
+      </p>
+      <BusyCatalogLink search={search} />
       {notice && (
         <NoticeActions {...props} notice={notice} key={notice.retry?.until} />
       )}
@@ -54,8 +82,16 @@ function ResetActions({ search, focus, resetButton }: NoticeProps) {
   const m = useMessages();
   return (
     <>
-      {resetButton}
-      {search.canKeepText && (
+      {search.notice?.reset?.lookup && (
+        <button
+          className="pill"
+          onClick={search.checkReply}
+          disabled={search.checkingReply}
+        >
+          {m.checkReply}
+        </button>
+      )}
+      {search.canKeepText ? (
         <button
           className="pill"
           ref={restart}
@@ -66,15 +102,8 @@ function ResetActions({ search, focus, resetButton }: NoticeProps) {
         >
           {m.restartKeepQuestion}
         </button>
-      )}
-      {search.notice?.reset?.lookup && (
-        <button
-          className="pill"
-          onClick={() => void search.checkReply()}
-          disabled={search.checkingReply}
-        >
-          {m.checkReply}
-        </button>
+      ) : (
+        resetButton
       )}
     </>
   );
@@ -94,7 +123,6 @@ function NoticeActions(
     <>
       {until != null && <RetryCountdown left={left} />}
       <div className="notice-actions">
-        {notice.reset && <ResetActions {...props} />}
         {notice.resume && (
           <button className="pill" ref={retry} onClick={search.retry}>
             {m.retryReload}
@@ -105,11 +133,12 @@ function NoticeActions(
             className="pill"
             ref={retry}
             onClick={search.retry}
-            disabled={search.disabled || waiting}
+            disabled={search.sending !== "now" || waiting}
           >
             {m.retrySearch}
           </button>
         )}
+        {notice.reset && <ResetActions {...props} />}
         {alternatives && (
           <>
             {alternatives.question && (

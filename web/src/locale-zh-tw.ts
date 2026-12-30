@@ -30,15 +30,13 @@ function civilRange(start: string, end: string) {
     : civilDate(start) + "～" + civilDate(end);
 }
 
-function retryHint(value: number) {
-  const duration =
-    value < 60
-      ? `${Math.ceil(value)} 秒`
-      : value < 3600
-        ? `${Math.ceil(value / 60)} 分鐘`
-        : `${Math.ceil(value / 3600)} 小時`;
-  return `請約 ${duration}後再試。`;
+function duration(value: number) {
+  if (value < 60) return `${Math.ceil(value)} 秒`;
+  if (value < 3600) return `${Math.ceil(value / 60)} 分鐘`;
+  return `${Math.ceil(value / 3600)} 小時`;
 }
+
+const retryHint = (value: number) => `請約 ${duration(value)}後再試。`;
 
 function noticePeriod(value: string) {
   const [start, end = start] = value.split(" ");
@@ -245,7 +243,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   sessionExpired: "本次搜尋已到期，請開始新搜尋。",
   turnUnavailable: "搜尋已經開始，但沒有完成。",
   turnNotAdmitted: "網站沒有收到你的問題，請再送出一次。",
-  replyUnknown: "無法確認網站是否已回覆這個問題。",
+  replyUnknown: "無法確認網站是否已回覆上一個問題。",
   turnResultMissing: "這個問題已經有回覆，但網站沒有保留。",
   overviewBusy: "AI 摘要目前忙碌。",
   overviewUnavailable: "這次沒有 AI 摘要。",
@@ -434,11 +432,12 @@ const zhTW = (site: string, siteTitle: string) => ({
   close: "關閉",
   accessChecking: "正在確認使用狀態…",
   accessWillSend: "確認完成後，會自動送出你的問題。",
-  accessNotSent: "你的問題還沒送出。",
-  accessUnavailable: "暫時無法確認使用狀態，請稍後再試。",
+  verificationWillSend: "重新驗證後，會自動送出你的問題。",
+  accessNotSent: "輸入框裡的問題還沒送出。",
+  accessUnavailable: "目前無法連線到搜尋服務，請稍後再試。",
   accessRecheck: "重新確認",
   verifying: "正在驗證瀏覽器…",
-  verificationDraftUnavailable: "無法暫存這次的查詢，驗證後請重新輸入",
+  verificationDraftUnavailable: "無法暫存這次的查詢，驗證後請重新輸入。",
   verificationContinue: "繼續驗證",
   verificationConditionsUnchanged: "條件維持原樣，剛才的變更沒有套用。",
   verificationInterrupted: "請重新完成瀏覽器驗證，才能開始新搜尋。",
@@ -461,6 +460,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   progressStop: "停止等待",
   progressKeepQuestion: "你可以停止等待，問題會保留下來。",
   retryLater: (seconds: number) => `約 ${seconds} 秒後再按「${retrySearch}」。`,
+  filterWait: (seconds: number) => `約 ${duration(seconds)}後可以再套用條件。`,
   retryNow: `現在可以按「${retrySearch}」。`,
   feedbackRetry: "回饋未送出，請再試一次。",
   feedbackHelpful: "有幫助",

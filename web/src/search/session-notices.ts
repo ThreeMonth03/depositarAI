@@ -2,7 +2,7 @@
 import type { Session } from "../api/endpoints";
 import type { TurnReconciliation } from "../api/turn";
 import type { LocalizedText } from "../locale";
-import { localize } from "../locale";
+import { joinSentences, localize } from "../locale";
 import type { Attempt, Retry } from "./attempt";
 import type { ResumedSearch } from "./resume-after-reload";
 
@@ -19,12 +19,9 @@ export type Notice = {
     }
 );
 
-export function reloadFailed(sendWhenReady = false): Notice {
+export function reloadFailed(): Notice {
   return {
-    message: (m) =>
-      sendWhenReady
-        ? m.reloadUnavailable + " " + m.accessNotSent
-        : m.reloadUnavailable,
+    message: (m) => m.reloadUnavailable,
     tone: "error",
     reset: {},
     resume: true,
@@ -58,7 +55,7 @@ export function turnLimit(current: Session, outcome: Notice | null = null) {
   if (current.version < current.max_turns) return outcome;
   return {
     message: (m) =>
-      outcome ? `${localize(outcome.message, m)} ${m.turnLimit}` : m.turnLimit,
+      joinSentences(outcome ? localize(outcome.message, m) : "", m.turnLimit),
     tone: "error",
     reset: {},
   } satisfies Notice;

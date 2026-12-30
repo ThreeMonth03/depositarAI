@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 import { expect } from "@playwright/test";
 
 export function newSearch(page: Page, locale: "en" | "zh-TW" = "zh-TW") {
@@ -86,6 +86,24 @@ export async function composerReady(page: Page, timeout?: number) {
   const box = page.getByRole("search").getByRole("textbox");
   await expect(box).toBeEnabled({ timeout });
   await expect(page.locator(".access-status")).toHaveCount(0, { timeout });
+}
+
+/** Only a new search can take the next question, and that takes the list away.
+ * So Enter leads to the notice with this choice, and sends nothing.
+ */
+export async function expectDecision(page: Page) {
+  const posts: string[] = [];
+  const note = (request: Request) => {
+    if (request.method() === "POST") posts.push(request.url());
+  };
+  page.on("request", note);
+  const box = page.getByRole("search").getByRole("textbox");
+  await box.fill("Another question");
+  await box.press("Enter");
+  await expect(page.locator(".state-notice > [role=alert]")).toBeFocused();
+  await expect(box).toHaveValue("Another question");
+  page.off("request", note);
+  expect(posts).toEqual([]);
 }
 
 /** Send a question with the button, and return its number on the page. */

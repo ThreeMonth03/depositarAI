@@ -249,14 +249,17 @@ export function useAccess({
     draft = textsOfBox(),
   ) {
     const { query, capture, agent } = attempt;
-    const text = query
-      ? {
-          query,
-          capture,
-          agent,
-          followUp: box.besides({ text: query, agent }),
-        }
-      : draft;
+    // Somebody who edited the question before the page leaves doesn't want the
+    // old words sent.
+    const text =
+      query && box.shows({ text: query, agent })
+        ? {
+            query,
+            capture,
+            agent,
+            followUp: box.besides({ text: query, agent }),
+          }
+        : draft;
     const outcome = startVerification(automatic, text);
     setVerification({
       ...attempt,

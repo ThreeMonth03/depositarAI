@@ -191,7 +191,10 @@ function headingLabel(source: SearchMessage, m: Messages) {
 }
 
 type Actions = {
+  /** No change of the filters can be sent now. */
   disabled: boolean;
+  /** A question is on its way, so no other one can take its place. */
+  editLocked: boolean;
   fillQuery: (text: string, exact?: boolean, phrase?: string) => void;
   searchInstead: (text: string) => Promise<boolean>;
   searchAnyway: (text: string, token: string) => Promise<boolean>;
@@ -199,16 +202,16 @@ type Actions = {
 
 function EditQuestion({
   question,
-  disabled,
+  editLocked,
   fillQuery,
-}: Pick<Actions, "disabled" | "fillQuery"> & { question: string }) {
+}: Pick<Actions, "editLocked" | "fillQuery"> & { question: string }) {
   const m = useMessages();
   return (
     <button
       type="button"
       className="pill"
       aria-label={m.editThisQuestion}
-      disabled={disabled}
+      disabled={editLocked}
       onClick={() => {
         fillQuery(question);
       }}
@@ -222,6 +225,7 @@ function ReplyActions({
   source,
   previous,
   disabled,
+  editLocked,
   fillQuery,
   searchInstead,
   searchAnyway,
@@ -252,7 +256,7 @@ function ReplyActions({
             <button
               type="button"
               className="primary-action"
-              disabled={disabled}
+              disabled={editLocked}
               onClick={() => {
                 fillQuery(previous.text);
               }}
@@ -372,6 +376,8 @@ function TurnBody({
 }
 
 type TranscriptProps = Actions & {
+  /** The seconds until the site takes a changed filter again. */
+  filterWait: number;
   literal?: boolean;
   operatorEmail?: string;
   turns: ReturnType<typeof selectTurns>;
@@ -408,6 +414,8 @@ export function Transcript({
   canExportSnapshot,
   expiring,
   disabled,
+  filterWait,
+  editLocked,
   fillQuery,
   searchInstead,
   searchAnyway,
@@ -450,6 +458,7 @@ export function Transcript({
         disabled={disabled}
         canRestore={messages.some(goesBack)}
         undo={undo && { source: undo, disabled, onEdit: editConditions }}
+        editLocked={editLocked}
         onRelax={
           question
             ? (edited) => {
@@ -471,6 +480,7 @@ export function Transcript({
                 tools,
                 removedBox: latestReply.removedBox,
                 disabled,
+                filterWait,
                 notice: conditionNotice,
                 onEdit: editCurrent,
               }
@@ -568,8 +578,7 @@ export function Transcript({
               source === turns.latestQuestion && (
                 <EditQuestion
                   question={source.text}
-                  disabled={disabled}
-                  fillQuery={fillQuery}
+                  {...{ editLocked, fillQuery }}
                 />
               )
             }
@@ -585,6 +594,7 @@ export function Transcript({
               source={source}
               previous={previous}
               disabled={disabled}
+              editLocked={editLocked}
               fillQuery={fillQuery}
               searchInstead={searchInstead}
               searchAnyway={searchAnyway}

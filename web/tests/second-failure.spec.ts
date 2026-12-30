@@ -275,7 +275,7 @@ for (const confirmed of [false, true]) {
     const links = notice(page).getByRole("link");
     if (!confirmed) {
       await expect(notice(page)).toContainText(
-        "We don’t know whether your question was answered.",
+        "We don’t know whether your previous question was answered.",
       );
       await expect(retry(page)).toHaveCount(0);
       await expect(links).toHaveCount(0);

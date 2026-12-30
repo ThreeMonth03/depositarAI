@@ -487,7 +487,7 @@ test("a stalled first lookup times out without authorizing another POST", async 
       "正在重新連線",
     );
     await expect(activeAlert(page)).toContainText(
-      "無法確認網站是否已回覆這個問題",
+      "無法確認網站是否已回覆上一個問題",
       { timeout: 12_000 },
     );
   } finally {
@@ -496,7 +496,7 @@ test("a stalled first lookup times out without authorizing another POST", async 
   expect(performance.now() - started).toBeGreaterThanOrEqual(9_800);
   expect(lookups).toBe(1);
   expect(posts).toBe(1);
-  await expect(input(page)).toBeDisabled();
+  await expect(input(page)).toBeEnabled();
 });
 
 for (const code of [
@@ -783,10 +783,10 @@ test("a guest who stays away gets the question back in a new search", async ({
   const { exchanges, lookups } = await stayAway(page, () => true);
   await page.clock.fastForward(120_000);
   await expect(activeAlert(page)).toContainText(
-    "無法確認網站是否已回覆這個問題",
+    "無法確認網站是否已回覆上一個問題",
   );
   await lookups.expectStarted(7);
-  await expect(input(page)).toBeDisabled();
+  await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue("氣候資料");
   await restart(page).click();
   await expect(input(page)).toBeEnabled();
@@ -845,7 +845,7 @@ test("a guest whose search has ended keeps the question", async ({ page }) => {
     lookup: (route) => route.continue(),
   });
   await expect(activeAlert(page)).toContainText("請開始新搜尋");
-  await expect(input(page)).toBeDisabled();
+  await expect(input(page)).toBeEnabled();
   await restart(page).click();
   await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue("氣候資料");
@@ -901,7 +901,7 @@ test("a stopped conflict without history offers the latest search", async ({
   await expect(check).toHaveCount(0);
   await expect(page.getByRole("button", { name: "再試一次" })).toBeVisible();
   await expect(restart(page)).toBeVisible();
-  await expect(input(page)).toBeDisabled();
+  await expect(input(page)).toBeEnabled();
 });
 
 const outcomes = ["ready", "failed", "reset", "reset refused"] as const;

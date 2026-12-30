@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { TurnWait } from "./api/turn";
 import { useMessages } from "./locale";
@@ -28,12 +34,15 @@ export function BusyNotice({ stop }: { stop: () => void }) {
 
 export function SearchProgress({
   visible,
+  hasNotice,
   canDraft,
   phase,
   waiting,
   onStop,
 }: {
   visible: boolean;
+  /** The page keeps a notice below this in view, and so this too. */
+  hasNotice: boolean;
   canDraft: boolean;
   phase: string;
   waiting: TurnWait | null;
@@ -48,10 +57,13 @@ export function SearchProgress({
     if (visible && document.activeElement?.matches(".restore-search"))
       stop.current?.focus();
   }, [visible]);
+  const scroll = useEffectEvent(() => {
+    if (!hasNotice) panel.current?.scrollIntoView({ block: "end" });
+  });
   useEffect(() => {
     if (!visible) return undefined;
     const frame = requestAnimationFrame(() => {
-      panel.current?.scrollIntoView({ block: "end" });
+      scroll();
     });
     return () => cancelAnimationFrame(frame);
   }, [visible]);

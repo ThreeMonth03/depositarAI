@@ -16,12 +16,13 @@ const restoreSearch = "Go back to this search";
 const undoChange = "Undo";
 const retrySearch = "Try this search again";
 
-function retryHint(value: number) {
+function duration(value: number) {
   const divisor = value < 60 ? 1 : value < 3600 ? 60 : 3600;
   const unit = divisor === 3600 ? "hour" : divisor === 60 ? "minute" : "second";
-  const duration = inUnit("en", Math.ceil(value / divisor), unit);
-  return ` Try again in about ${duration}.`;
+  return inUnit("en", Math.ceil(value / divisor), unit);
 }
+
+const retryHint = (value: number) => ` Try again in about ${duration(value)}.`;
 
 function noticePeriod(value: string) {
   const [start, end = start] = value.split(" ");
@@ -275,7 +276,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   sessionExpired: "This search expired. Start a new search.",
   turnUnavailable: "Your search started but didn’t finish.",
   turnNotAdmitted: "The site didn’t get your question. You can send it again.",
-  replyUnknown: "We don’t know whether your question was answered.",
+  replyUnknown: "We don’t know whether your previous question was answered.",
   turnResultMissing:
     "Your question was answered, but the site no longer has the answer.",
   overviewBusy: "AI summaries are busy.",
@@ -494,8 +495,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   close: "Close",
   accessChecking: "Checking access…",
   accessWillSend: "We’ll send your question when the access check finishes.",
-  accessNotSent: "Your question wasn’t sent.",
-  accessUnavailable: "We couldn’t check access. Please try again shortly.",
+  verificationWillSend: "We’ll send your question after you verify again.",
+  accessNotSent: "The question in the box wasn’t sent.",
+  accessUnavailable:
+    "The search service can’t be reached right now. Please try again later.",
   accessRecheck: "Check again",
   verifying: "Verifying your browser…",
   verificationDraftUnavailable:
@@ -523,6 +526,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   progressKeepQuestion: "You can stop waiting and keep your question.",
   retryLater: (delay) =>
     `Choose “${retrySearch}” in about ${inUnit("en", delay, "second")}.`,
+  filterWait: (seconds) =>
+    `You can apply filters again in about ${duration(seconds)}.`,
   retryNow: `You can now choose “${retrySearch}”.`,
   feedbackRetry: "We couldn’t send your feedback. Please try again.",
   feedbackHelpful: "Helpful",
