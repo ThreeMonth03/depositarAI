@@ -67,9 +67,11 @@ def test_issue_and_inspect(ca, tmp_path, capsys):
     ]
     for (item, text), days in zip(dates, (365, 3650), strict=True):
         start = ssl.cert_time_to_seconds(text.decode().strip()[10:])
-        assert openssl.expiry(item.read_bytes()) - datetime.fromtimestamp(
+        lifetime = openssl.expiry(item.read_bytes()) - datetime.fromtimestamp(
             start, timezone.utc
-        ) == timedelta(days=days)
+        )
+        # OpenSSL reads the clock once for each of the two dates.
+        assert round(lifetime / timedelta(days=1)) == days
 
 
 def test_a_node_certificate_never_ends_after_its_ca(tmp_path, monkeypatch):
