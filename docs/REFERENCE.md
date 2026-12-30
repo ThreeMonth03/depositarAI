@@ -97,10 +97,15 @@ binding, because these belong to no namespace. Here is what each generated value
 | `WEB_ANSWER_PROVIDER`, `WEB_SCOPE_PROVIDER` | none | Who runs the answer model and the subject check, for the privacy page (`models`). `own` stands for a model of your own. The page needs both, or it can't say who gets the questions. |
 | `WEB_SUMMARY_PROVIDER` | the one of the answer model | The same for a model that only writes the summary. Leave it out if there is none, because an empty value counts as unknown. |
 | `WEB_CATALOG_DOWNLOAD` | 1 | Whether Help offers the catalog download |
+| `WEB_OPERATOR_NAME`, `WEB_OPERATOR_EMAIL` | none | Who runs the site, for the privacy page (`operator`). Set both or neither. |
+| `WEB_AI_SUMMARY`, `WEB_SHARING`, `WEB_PUBLIC_ENTRY` | 1 | Whether the pages mention AI summaries, shared searches and the browser check. `0` only takes the words away. |
+| `WEB_LITERAL_SEARCH` | 0 | `1` on a site [without a language model](guide/operations/models.md#search-without-a-language-model). The pages then mention neither AI summaries nor shared searches. |
+| `WEB_ENTRY_KEEPS_ADDRESSES` | 0 | Whether the privacy page says that the public entry logs addresses |
 | `WEB_PUBLIC_ORIGIN` | none | HTTPS address that visitors open if the public entry is in front of the website (`entry.origin`). It needs `WEB_EDGE_SECRET_FILE`. |
 | `WEB_EDGE_SECRET_FILE` | none | Key that proves that a request came through the public entry. It ties a session to its visitor. |
 | `WEB_SESSION_REDIS_HOST`, `WEB_SESSION_REDIS_PASSWORD_FILE` | none | Redis for the sessions. Without it they are in memory and end with the process. |
 | `WEB_EXTENSIONS_FILE` | none | The same file as `SEARCH_API_EXTENSIONS_FILE`. The website reads only the names of the agents. |
+| `WEB_SUMMARY_MODE_FILE` | none | File with which `depositarai entry` switches between automatic summaries and summaries on request |
 | `WEB_PROJECTED_NOTICE_ROOT` | none | Folder with the [notice of the site](guide/operations/release.md#tell-visitors-about-the-work) |
 | `WEB_SHARED_SEARCHES_ROOT` | none | Folder for [shared searches](guide/operations/visitor-data.md#let-visitors-share-a-search). Without it, visitors can't share one. |
 | `WEB_TRACE_*` | in the code | The [limits of a shared search](guide/reference/logs.md#limits-of-a-record), such as `WEB_TRACE_TTL_SECONDS` |
