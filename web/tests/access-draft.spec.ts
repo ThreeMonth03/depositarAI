@@ -266,7 +266,7 @@ test("typing on return keeps the saved draft behind the switch", async ({
     ["Lakes", "Rivers"],
   ]) {
     await expect(box).toHaveValue(typed);
-    await expect(previous).toHaveText(`Edit draft${behind}`);
+    await expect(previous).toHaveText(`Edit draft: ${behind}`);
     await previous.click();
   }
 });

@@ -25,14 +25,19 @@ import {
   searchOfVersion,
   searchState,
 } from "./search/messages";
-import { countAnswer, hasNoticeCode, renderNotice } from "./search/notices";
+import {
+  countAnswer,
+  countParts,
+  hasNoticeCode,
+  renderNotice,
+} from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
 import { searchLink } from "./search/search-link";
 import type { ResultView, selectTurns } from "./search/turn-views";
 import { undoTarget } from "./search/turn-views";
 import { SearchButton } from "./search-button";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
-import { Results } from "./search-results";
+import { CountAnswer, Results } from "./search-results";
 
 /** The link to a search. A search about somebody in distress has none. */
 function linkOf(
@@ -281,16 +286,23 @@ function ReplyActions({
 
 function MessageText({
   text,
-  byVisitor,
+  source: { role, result },
   children,
 }: {
   text: string;
-  byVisitor: boolean;
+  source: SearchMessage;
   children: ReactNode;
 }) {
   const m = useMessages();
   if (!text) return null;
-  if (!byVisitor) return <p className="message-text">{text}</p>;
+  const count = result?.catalog_count && countParts(text);
+  if (count)
+    return (
+      <div className="result-note">
+        <CountAnswer {...count} />
+      </div>
+    );
+  if (role !== "user") return <p className="message-text">{text}</p>;
   return (
     <div className="question-line">
       <span className="sr-only">{m.yourSearch}</span>
@@ -344,7 +356,7 @@ function TurnBody({
         <TurnHeading {...{ source, current, view }} />
       )}
       {showHelpNote && <HelpNote />}
-      <MessageText text={text} byVisitor={source.role === "user"}>
+      <MessageText text={text} source={source}>
         {editButton}
       </MessageText>
       {restore && earlier && (
@@ -354,7 +366,8 @@ function TurnBody({
           onEdit={editConditions}
         />
       )}
-      {source.stopped && (
+      {/* The notice says it for the newest question. */}
+      {source.stopped && !current && (
         <p className="transcript-action">{m.stoppedWaiting}</p>
       )}
       {inDistress(source.result) ? (

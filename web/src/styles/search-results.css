@@ -11,20 +11,37 @@
   margin-block-start: 0;
 }
 
+.count-rule,
 .result-expiry,
 .result-extended {
   flex-basis: 100%;
 }
 
+/* Below the line of the count and the menu. */
+.count-rule {
+  order: 1;
+  margin: 0;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.result-expiry,
+.result-extended {
+  order: 2;
+}
+
 /* The count of an earlier list, which has no menu, is as high as this line. */
 .result-total {
-  flex: 1 1 9rem;
+  /* A menu that doesn't fit beside all of it goes to the next line. */
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   font-size: var(--text-xl);
   font-weight: 650;
   line-height: 1.4;
   text-wrap: balance;
+  /* A Chinese heading breaks at its comma. */
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 

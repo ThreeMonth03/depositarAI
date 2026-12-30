@@ -738,7 +738,7 @@ test("on a phone, a long question doesn’t cover the notice, and nothing moves 
     "Lake levels of the last ten years for each county. ".repeat(4),
   );
   await click(page, "Stop waiting");
-  await expect(page.locator(".switch-question")).toBeVisible();
+  await expect(page.locator(".search-progress")).toHaveCount(0);
   const line = activeAlert(page);
   for (const end of [0, 1e6]) {
     await scrollTo(page, end);

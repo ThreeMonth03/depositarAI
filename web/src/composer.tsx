@@ -212,22 +212,34 @@ export function searchWords(
   };
 }
 
+/** The text behind the switch, unless "Edit" on the page brings it back. */
+function textBehind({ alternate, sending }: SearchSession, editable = "") {
+  if (!alternate || sending === "running") return undefined;
+  const isOnPage =
+    !alternate.isDraft && alternate.text.trim() === editable.trim();
+  return isOnPage ? undefined : alternate;
+}
+
 export function SearchBox({
   search,
   composer,
   words,
+  editable,
   hasConversation,
   fillQuery,
 }: {
   search: SearchSession;
   composer: Control;
   words: ReturnType<typeof searchWords>;
+  /** The question that has its own button to edit it. */
+  editable?: string;
   hasConversation: boolean;
   fillQuery: (query: string) => void;
 }) {
   const m = useMessages();
   const titleOf = useAgentTitle();
-  const { access, agent, setAgent, alternate } = search;
+  const { access, agent, setAgent } = search;
+  const alternate = textBehind(search, editable);
   const agents = access.info?.agents;
   const asked = agents?.find(({ name }) => name === agent);
   const { examples, label } = words;
@@ -247,7 +259,7 @@ export function SearchBox({
   return (
     <>
       <div ref={area} className="composer-area">
-        {alternate && !isRunning && (
+        {alternate && (
           <button
             type="button"
             className="pill switch-question"
@@ -255,8 +267,11 @@ export function SearchBox({
               fillQuery(search.swap());
             }}
           >
-            {alternate.isDraft ? m.editDraft : m.editPreviousQuestion}
-            <span>{alternate.text}</span>
+            <span>
+              {(alternate.isDraft ? m.editDraft : m.editPreviousQuestion)(
+                alternate.text,
+              )}
+            </span>
           </button>
         )}
         <SearchComposer

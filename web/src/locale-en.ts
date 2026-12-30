@@ -236,15 +236,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   resultCountConfirmed: (count: number) =>
     count === 1 ? "dataset matches" : "datasets match",
   noCloseMatch: (count) =>
-    count === 1
-      ? "No exact match. This one comes close:"
-      : `No exact match. These ${String(count)} come close:`,
+    `No exact match. ${String(count)} ${count === 1 ? "close match" : "close matches"}`,
   fartherMatch: (count) =>
     count === 1
       ? "This one matches your filters, but is further from your topic."
       : `These ${String(count)} match your filters, but are further from your topic.`,
   closestCount: (count) =>
-    `${String(count)} ${count === 1 ? "comes" : "come"} close`,
+    `${String(count)} ${count === 1 ? "close match" : "close matches"}`,
   uncertainEmpty: (count?: number) => {
     const candidates = count
       ? `${String(count)} ${count === 1 ? "dataset" : "datasets"}`
@@ -476,8 +474,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   turnReply: "Reply",
   followUpPlaceholder: "Ask a follow-up…",
   firstColumnsQuestion: "e.g. Which columns does dataset 1 have?",
-  editPreviousQuestion: "Edit previous question",
-  editDraft: "Edit draft",
+  editPreviousQuestion: (text: string) => `Edit previous question: ${text}`,
+  editDraft: (text: string) => `Edit draft: ${text}`,
   searchPlaceholder: "What data are you looking for?",
   composerRegion: "Dataset search",
   composerInput: "Search or ask a follow-up",

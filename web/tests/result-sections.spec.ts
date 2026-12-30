@@ -3,12 +3,13 @@ import { expect, test } from "@playwright/test";
 import { overviewSources } from "../src/api/decode-replies";
 import type { TurnResult } from "../src/api/endpoints";
 import { getLocale, getMessages, setLocale } from "../src/locale";
-import { countAnswer } from "../src/search/notices";
+import { countAnswer, countParts } from "../src/search/notices";
 import {
   isWeakMatch,
   mapCounts,
   resultSections,
 } from "../src/search/result-sections";
+import sentences from "./count-sentences.json" with { type: "json" };
 import { results, sampleCards } from "./english-fixture";
 
 test("the count names only what surely fits", async () => {
@@ -45,8 +46,14 @@ test("a number of a ranked list is no answer to a count", () => {
       },
       getMessages().notices,
     );
-  expect(answer(null)).toBe("12 datasets match: format CSV");
-  expect(answer(2)).toBe("");
+  expect(answer(null)).toEqual({ total: "12 datasets", rule: "Format CSV." });
+  expect(answer(2)).toBeUndefined();
+});
+
+test("the page takes apart every sentence that the server writes for a count", () => {
+  for (const { text, heading, rule } of sentences)
+    expect(countParts(text)).toEqual({ total: heading, rule });
+  expect(countParts("I searched 2 catalogs.")).toBeUndefined();
 });
 
 test("a district selection counts only confirmed intersections", async () => {
@@ -365,8 +372,8 @@ test("one uncertain card is not a confirmed match", async () => {
   try {
     await setLocale("en");
     expect(resultSections(search)).toMatchObject({
-      countLabel: "1 comes close",
-      farLabel: "No exact match. This one comes close:",
+      countLabel: "1 close match",
+      farLabel: "No exact match. 1 close match",
       folds: false,
       nothingClose: true,
       pending: [0],
@@ -400,11 +407,11 @@ test("datasets that match every filter are only far from the topic", async () =>
       const free = { ...search, applied_conditions: null };
       expect(resultSections(free).farLabel).toBe(getMessages().noCloseMatch(2));
       expect(resultSections(free).countLabel).toBe(
-        locale === "en" ? "2 come close" : "2 筆較為接近",
+        locale === "en" ? "2 close matches" : "2 筆較為接近",
       );
       const one = { ...free, cards: free.cards.slice(0, 1) };
       expect(resultSections(one).countLabel).toBe(
-        locale === "en" ? "1 comes close" : "1 筆較為接近",
+        locale === "en" ? "1 close match" : "1 筆較為接近",
       );
     }
   } finally {

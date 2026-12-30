@@ -49,13 +49,16 @@ test("load more repeats a count with its saved scope", async ({ page }) => {
   await expect(page.locator(".turn-announcement")).toHaveText(notice.text);
   const reply = page.locator(".assistant").last();
   const answer = reply.getByRole("heading", {
-    name: "有 12 筆資料集符合：格式 CSV",
+    name: "12 筆資料集",
     exact: true,
   });
+  const rule = reply.getByText("格式 CSV。", { exact: true });
   await expect(answer).toBeVisible();
+  await expect(rule).toBeVisible();
   await page.getByRole("button", { name: "看更多結果" }).click();
   await expect(page.locator(".result-card")).toHaveCount(12);
   await expect(answer).toBeVisible();
+  await expect(rule).toBeVisible();
   await expect(reply.getByText(/12 筆/)).toHaveCount(1);
   await expect(await openDownloads(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -119,7 +122,10 @@ test("a partial count keeps its answer and warning when it becomes earlier", asy
   await page.goto("/?lang=en");
   await submitWithEnter(page, "How many water datasets have spreadsheets?");
   const earlier = page.locator(".assistant").first();
-  await expect(earlier.locator(".result-total")).toHaveText(text.slice(0, -1));
+  await expect(earlier.locator(".result-total")).toHaveText("12 datasets");
+  await expect(earlier.locator(".count-rule")).toHaveText(
+    "Title or description contains “water”.",
+  );
   await expect(page.locator(".turn-announcement")).toHaveText(
     text + " Not applied: spreadsheets.",
   );
@@ -166,7 +172,7 @@ test("a longer count links back to the earlier weak list by keyboard", async ({
   await page.goto("/?lang=en");
   await submitWithEnter(page, "Find rivers");
   await expect(page.locator(".result-total")).toHaveText(
-    "No exact match. This one comes close:",
+    "No exact match. 1 close match",
   );
   await submitWithEnter(page, "How many CSV datasets?");
   await page.getByRole("button", { name: "Show more results" }).click();
@@ -175,7 +181,7 @@ test("a longer count links back to the earlier weak list by keyboard", async ({
   const earlier = page.locator(".assistant").first();
   await expect(
     earlier.locator(".previous-results > summary"),
-  ).toHaveAccessibleName("Earlier results (1 comes close)");
+  ).toHaveAccessibleName("Earlier results (1 close match)");
   await current.locator(".turn-heading").focus();
   for (const name of ["View previous results", "View next results"]) {
     const button = page.getByRole("button", { name });
@@ -201,7 +207,7 @@ test("a reader hears why nothing was counted, and that nothing fits", async ({
   await page.goto("/?lang=en");
   await submitWithEnter(page, "How many datasets are easy to read?");
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "I searched without counting. No exact match. These 5 come close:",
+    "I searched without counting. No exact match. 5 close matches",
   );
 });
 
@@ -215,7 +221,7 @@ test("a count shows the number and cards in one question", async ({ page }) => {
   await ask(page, "有幾筆 CSV 資料集？");
   await expect(page.locator(".result-card")).toHaveCount(1);
   await expect(page.locator(".assistant .result-total")).toHaveText(
-    "有 1 筆資料集符合：格式 CSV",
+    "1 筆資料集",
   );
   await expect(page.locator(".assistant").getByText(/1 筆/)).toHaveCount(1);
   await expect(page.getByRole("button", { name: "看這些資料集" })).toHaveCount(
@@ -239,7 +245,7 @@ test("a failed follow-up keeps the count and its list", async ({ page }) => {
   await expect(page.locator(".result-card")).toHaveCount(1);
   await submitWithEnter(page, "有幾筆在宜蘭？");
   await expect(activeAlert(page)).toContainText("仍是先前的結果");
-  await expect(page.locator(".assistant")).toContainText("有 1 筆資料集");
+  await expect(page.locator(".result-total")).toHaveText("1 筆資料集");
   await expect(page.locator(".result-card")).toHaveCount(1);
   await page.screenshot({
     path: "test-results/ui-preview/count-after-refusal.png",
@@ -310,7 +316,7 @@ test("withdrawing a shared count keeps the visible list", async ({ page }) => {
   await panel.click();
   await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
   await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
-  await expect(page.locator(".assistant")).toContainText("有 1 筆資料集");
+  await expect(page.locator(".result-total")).toHaveText("1 筆資料集");
   await expect(page.locator(".result-card")).toHaveCount(1);
 });
 

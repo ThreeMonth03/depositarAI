@@ -1,7 +1,24 @@
 """Check which words and phrases match titles and descriptions."""
 
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from depositarai.api.conversation.execute.browse import _total
 from depositarai.api.conversation.wire.types import SearchState
 from tests.api.conversation.fixtures.catalog_counts import CatalogCase, answer
+
+SENTENCES = Path(__file__).parents[4] / "web/tests/count-sentences.json"
+
+
+@pytest.mark.parametrize("example", json.loads(SENTENCES.read_text("utf-8")))
+def test_the_page_gets_the_sentence_that_it_takes_apart(
+    example: dict[str, Any],
+):
+    parts = (example[key] for key in ("count", "unknown", "basis", "lang"))
+    assert _total(*parts) == example["text"]
 
 
 class CatalogQuestions(CatalogCase):

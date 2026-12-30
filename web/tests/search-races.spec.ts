@@ -66,9 +66,8 @@ test("editing an empty linked search keeps the draft typed while waiting", async
   await expect(switcher).toContainText(draft);
   await switcher.click();
   await expect(box).toHaveValue(draft);
-  await expect(
-    page.getByRole("button", { name: /Edit previous question/ }),
-  ).toContainText(question);
+  // The question on the page has its own button.
+  await expect(page.locator(".switch-question")).toHaveCount(0);
 });
 
 test("Edit search after removing CSV sends the current wording", async ({
@@ -605,7 +604,9 @@ test("new search clears both texts and the previous result actions", async ({
   await expect(page.locator(".search-progress")).toBeVisible();
   await advance(page).fill("Only in 2024");
   gate.release();
-  await expect(page.locator(".switch-question")).toContainText("Find stations");
+  await composerReady(page);
+  await page.getByRole("button", { name: "Edit this question" }).click();
+  await expect(page.locator(".switch-question")).toContainText("Only in 2024");
   await newSearch(page, "en").click();
   await expect(advance(page)).toBeFocused();
   await expect(advance(page)).toHaveValue("");
@@ -657,7 +658,9 @@ for (const flow of [
       gate.release();
       await composerReady(page);
       await expect(box).toHaveValue(draft);
-      await expect(previous).toContainText(question);
+      // A new search takes the question off the page.
+      if (stop) await expect(previous).toContainText(question);
+      else await expect(previous).toHaveCount(0);
       gate = hold();
     };
     await attempt("A", "B", restart);
@@ -674,11 +677,12 @@ for (const flow of [
       await expect(page.locator(".switch-question")).toHaveCount(0);
       return;
     }
-    await previous.click();
+    const onPage = page.getByRole("button", { name: "Edit this question" });
+    await onPage.click();
     await expect(box).toHaveValue("A");
     const edited = flow === "edit and stop";
     await attempt(edited ? "Q2" : "A", "C", edited);
-    await previous.click();
+    await (edited ? previous : onPage).click();
     await expect(box).toHaveValue(edited ? "Q2" : "A");
   });
 }
@@ -714,7 +718,7 @@ for (const outcome of ["stop", "failure", "missing reply"]) {
     if (outcome === "stop") {
       await page.getByRole("button", { name: "Stop waiting" }).click();
       await expect(box).toBeEnabled();
-      await expect(page.locator(".switch-question")).toBeEnabled();
+      await expect(page.locator(".switch-question")).toHaveCount(0);
       await page
         .getByRole("button", { name: /Start a new search and/ })
         .click();
@@ -722,10 +726,17 @@ for (const outcome of ["stop", "failure", "missing reply"]) {
     gate.release();
     await expect(page.locator(".search-progress")).toHaveCount(0);
     await expect(box).toHaveValue(draft);
-    const question = page.getByRole("button", {
+    const previous = page.getByRole("button", {
       name: /Edit previous question/,
     });
-    await expect(question).toContainText(original);
+    const isOnPage = outcome !== "stop";
+    const question = isOnPage
+      ? page.getByRole("button", { name: "Edit this question" })
+      : previous;
+    await expect(previous).toHaveCount(isOnPage ? 0 : 1);
+    await expect(
+      isOnPage ? page.locator(".message.user") : previous,
+    ).toContainText(original);
     // A key press doesn't wait until the new search has started.
     await expect(question).toBeEnabled();
     await question.press("Enter");
@@ -736,7 +747,8 @@ for (const outcome of ["stop", "failure", "missing reply"]) {
     await expect(next).toContainText(draft);
     await next.click();
     await expect(box).toHaveValue(draft);
-    await expect(question).toContainText("Find lake data");
+    // No other place shows the changed words.
+    await expect(previous).toContainText("Find lake data");
   });
 }
 
@@ -787,6 +799,9 @@ for (const sent of [false, true]) {
       }
       await expect(box).toBeFocused();
       await expect(box).toHaveValue(question);
+      // The notice says it already.
+      const stopped = page.locator(".message.user .transcript-action");
+      await expect(stopped).toHaveCount(0);
       const next = page.waitForRequest("**/api/turn");
       await box.press("Enter");
       expect((await next).postDataJSON()).toMatchObject({
@@ -794,6 +809,7 @@ for (const sent of [false, true]) {
         version: 0,
       });
       await expect(page.locator(".result-card")).toHaveCount(5);
+      await expect(stopped).toHaveText(sent ? [] : ["Stopped waiting"]);
       expect(posts.filter((path) => path === "/api/turn")).toHaveLength(
         sent ? 2 : 1,
       );

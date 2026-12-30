@@ -1,0 +1,83 @@
+[
+  {
+    "count": 58,
+    "unknown": 0,
+    "basis": "標題和描述合起來包含「水質」，或英文「water」和「quality」",
+    "lang": 0,
+    "text": "有 58 筆資料集符合：標題和描述合起來包含「水質」，或英文「water」和「quality」。",
+    "heading": "58 筆資料集",
+    "rule": "標題和描述合起來包含「水質」，或英文「water」和「quality」。"
+  },
+  {
+    "count": 1,
+    "unknown": 0,
+    "basis": "title or description contains “water”, format CSV",
+    "lang": 1,
+    "text": "1 dataset matches: title or description contains “water”, format CSV.",
+    "heading": "1 dataset",
+    "rule": "Title or description contains “water”, format CSV."
+  },
+  {
+    "count": 1234,
+    "unknown": 2,
+    "basis": "format CSV",
+    "lang": 1,
+    "text": "1,234 datasets match: format CSV. 2 more can’t be checked, because the catalog doesn’t say enough about them.",
+    "heading": "1,234 datasets",
+    "rule": "Format CSV. 2 more can’t be checked, because the catalog doesn’t say enough about them."
+  },
+  {
+    "count": 0,
+    "unknown": 0,
+    "basis": "標題或描述包含「水質」",
+    "lang": 0,
+    "text": "沒有資料集符合：標題或描述包含「水質」。",
+    "heading": "0 筆資料集",
+    "rule": "標題或描述包含「水質」。"
+  },
+  {
+    "count": 0,
+    "unknown": 0,
+    "basis": "title or description contains “water”",
+    "lang": 1,
+    "text": "No dataset matches: title or description contains “water”.",
+    "heading": "0 datasets",
+    "rule": "Title or description contains “water”."
+  },
+  {
+    "count": 0,
+    "unknown": 3,
+    "basis": "格式 CSV",
+    "lang": 0,
+    "text": "沒有確認符合的資料集：格式 CSV。另有 3 筆的資訊不足，無法確認是否符合。",
+    "heading": "0 筆資料集",
+    "rule": "格式 CSV。另有 3 筆的資訊不足，無法確認是否符合。"
+  },
+  {
+    "count": 0,
+    "unknown": 1,
+    "basis": "format CSV",
+    "lang": 1,
+    "text": "No confirmed match: format CSV. 1 dataset can’t be checked, because the catalog doesn’t say enough about it.",
+    "heading": "0 datasets",
+    "rule": "Format CSV. 1 dataset can’t be checked, because the catalog doesn’t say enough about it."
+  },
+  {
+    "count": 3000,
+    "unknown": 0,
+    "basis": "",
+    "lang": 0,
+    "text": "目錄共有 3,000 筆資料集。",
+    "heading": "目錄共有 3,000 筆資料集",
+    "rule": ""
+  },
+  {
+    "count": 3000,
+    "unknown": 0,
+    "basis": "",
+    "lang": 1,
+    "text": "The catalog has 3,000 datasets.",
+    "heading": "The catalog has 3,000 datasets",
+    "rule": ""
+  }
+]
