@@ -32,7 +32,7 @@ for (const failed of [true, false]) {
     await askForData(page, "NASA");
     await searchEnded(page, 1);
     await expect(page.locator(".message").last()).toContainText(
-      failed ? "Part of the search didn’t work" : "No results",
+      failed ? "Part of the search didn’t work" : "No datasets match",
     );
     await expect(page.getByText(/couldn’t be translated/)).toHaveCount(
       failed ? 1 : 0,

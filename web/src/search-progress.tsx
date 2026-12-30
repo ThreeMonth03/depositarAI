@@ -7,7 +7,7 @@ import {
 } from "react";
 
 import type { TurnWait } from "./api/turn";
-import { useMessages } from "./locale";
+import { sentenceAfter, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { reasons } from "./search/sending";
 
@@ -149,4 +149,19 @@ export function useRetryCountdown(until?: number | null) {
     return () => clearInterval(timer);
   }, [until]);
   return until == null ? 0 : Math.max(0, Math.ceil((until - now) / 1000));
+}
+
+/** The wait for a screen reader, which hears no countdown. It stays as it was
+ * when the message came, so that nothing reads each second, and goes at the end.
+ */
+export function SpokenWait({ said, until }: { said: string; until: number }) {
+  const m = useMessages();
+  const left = useRetryCountdown(until);
+  const [atFirst] = useState(left);
+  if (!left) return null;
+  return (
+    <span className="sr-only">
+      {sentenceAfter(said, m.retryLater(atFirst))}
+    </span>
+  );
 }

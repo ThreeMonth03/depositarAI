@@ -138,7 +138,7 @@ test("a title with no matches can be edited as written", async ({ page }) => {
   await page.goto("/?lang=en");
   await search(page, question);
   await expect(page.locator(".message.assistant .message-text")).toHaveText(
-    "No results found. Try a different search.",
+    "No datasets found. Try other search words.",
   );
   await expect(
     page.getByRole("button", { name: "Remove quotation marks" }),
@@ -286,7 +286,9 @@ test("a disappearing summary keeps the visible card in place", async ({
     return element.getBoundingClientRect().top;
   });
   release.release();
-  await expect(summaryNews(page)).toHaveText("No AI summary for this search.");
+  await expect(summaryNews(page)).toHaveText(
+    "No summary was written for this search.",
+  );
   await expect(card).toBeInViewport();
   expect((await card.boundingBox())!.y).toBeCloseTo(top, 0);
 });

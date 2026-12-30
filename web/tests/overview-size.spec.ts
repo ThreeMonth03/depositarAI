@@ -246,8 +246,8 @@ for (const [locale, { path, panel, expand, texts }] of Object.entries(
 }
 
 for (const [path, panel, text] of [
-  ["/", "AI 摘要", "這次沒有 AI 摘要。"],
-  ["/?lang=en", "AI summary", "No AI summary for this search."],
+  ["/", "AI 摘要", "這次沒有產生摘要。"],
+  ["/?lang=en", "AI summary", "No summary was written for this search."],
 ]) {
   for (const width of [390, 1440]) {
     test(`a search without a summary gives its place back on ${path} at ${width} px`, async ({

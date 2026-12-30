@@ -53,10 +53,7 @@ test("an uncounted empty search still offers the filters", async ({ page }) => {
   await pressEnter(byName(page, "時間"));
   await setYears(page, "2090");
   await expect(page.locator(".message.assistant").last()).toContainText(
-    "這組條件沒有找到資料。",
-  );
-  await expect(page.locator(".message.assistant").last()).not.toContainText(
-    "可以放寬條件再試。",
+    "沒有資料集符合這些條件。",
   );
   await expect(
     relax(page).getByRole("button", { name: "移除「2090 年」" }),
@@ -105,7 +102,7 @@ test("an empty suggestion list offers only rephrasing", async ({ page }) => {
   await setYears(page, "2090");
   await expect(relax(page)).toHaveCount(0);
   await expect(page.locator(".message.assistant").last()).toContainText(
-    "這組條件沒有找到資料。你可以換個搜尋詞再試。",
+    "沒有資料集符合這些條件，請換個搜尋詞再試。",
   );
   await expect(
     page.getByRole("button", { name: "換個說法再找" }),
@@ -694,6 +691,9 @@ test("a refused filter stays editable and waits before retrying", async ({
   await applyButton.click();
   const retry = form.getByRole("button", { name: "重試這次搜尋" });
   await expect(form.locator(".retry-countdown")).toContainText("80");
+  const alert = form.getByRole("alert");
+  await expect(alert).toHaveText("短時間內的搜尋太多。80 秒後可以重試。");
+  await expect(alert.locator(".sr-only")).toHaveText("80 秒後可以重試。");
   for (const button of [retry, applyButton]) {
     await expect(button).toBeDisabled();
     await expect(button).toHaveAccessibleDescription(/再按「重試這次搜尋」/);
@@ -705,6 +705,7 @@ test("a refused filter stays editable and waits before retrying", async ({
   await expect(retry).toBeDisabled();
   expect(edits).toHaveLength(1);
   await page.clock.runFor(1000);
+  await expect(alert).toHaveText("短時間內的搜尋太多。");
   for (const button of [retry, applyButton]) {
     await expect(button).toBeEnabled();
     await expect(button).toHaveAccessibleDescription("");
@@ -1125,7 +1126,7 @@ for (const [device, viewport] of Object.entries({
       await pressEnter(byName(page, "時間"));
       await setYears(page, "2090");
       await expect(page.locator(".message.assistant").last()).toContainText(
-        "這組條件沒有找到資料。",
+        "沒有資料集符合這些條件。",
       );
       await expect(relax(page)).toBeVisible();
       if (device === "mobile") {

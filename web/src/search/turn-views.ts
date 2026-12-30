@@ -129,14 +129,10 @@ function resultDetails(
     current ? latestReply : undefined,
     typed,
   );
-  const { choices, topicOnlyOffer } = filters.relaxChoices;
-  const hasRemoval =
-    choices.length > 0 || Boolean(result.state.topic && topicOnlyOffer);
   const sections = resultSections(
     result.search,
     result.comparison_visible_count,
     result,
-    hasRemoval,
   );
   // Without a condition no result can be "confirmed".
   filters.unconfirmed &&= sections.conditioned;

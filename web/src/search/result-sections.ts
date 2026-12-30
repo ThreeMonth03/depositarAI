@@ -122,7 +122,6 @@ export function resultSections(
   search: Search,
   comparisonVisibleCount = 0,
   result?: TurnResult,
-  hasRemoval = Boolean(search.filter_suggestions?.length),
 ) {
   const { cards, relevant_count: relevant } = search;
   const mapArea = isMapArea(search.applied_conditions?.place);
@@ -162,7 +161,7 @@ export function resultSections(
     partFailed,
     checkFailed: cards.length === 0 && incomplete,
     canReword: canReword(search, incomplete, result),
-    ...emptyState(search, conditioned, incomplete, hasRemoval, result),
+    ...emptyState(search, conditioned, incomplete, result),
     primary: shown,
     weaker,
     pending,
@@ -268,7 +267,6 @@ function emptyState(
   search: Search,
   conditioned: boolean,
   incomplete: boolean,
-  hasRemoval: boolean,
   result?: TurnResult,
 ) {
   const unknown = search.condition_counts?.unknown;
@@ -284,7 +282,7 @@ function emptyState(
     ),
     emptyMessage: uncertainEmpty
       ? getMessages().uncertainEmpty(unknown)
-      : emptyMessage(search, conditioned, incomplete, hasRemoval),
+      : emptyMessage(search, conditioned, incomplete),
   };
 }
 
@@ -292,7 +290,6 @@ function emptyMessage(
   search: Search,
   conditioned: boolean,
   incomplete: boolean,
-  hasRemoval: boolean,
 ): string {
   if (search.cards.length) return "";
   const m = getMessages();
@@ -303,17 +300,10 @@ function emptyMessage(
     return m.onlyFilterUnavailable;
   if (incomplete) return m.incompleteSearch;
   if (!conditioned) return m.noResults;
-  return filteredMessage(search.filter_suggestions, hasRemoval);
-}
-
-function filteredMessage(
-  offers: Search["filter_suggestions"],
-  hasRemoval: boolean,
-) {
-  const m = getMessages();
-  if (offers?.length === 0) return m.noHelpfulRemoval;
-  if (offers && hasRemoval) return m.tryRemovingFilter;
-  return m.noFilteredResults;
+  // The buttons below the text say what to remove.
+  return search.filter_suggestions?.length === 0
+    ? m.noHelpfulRemoval
+    : m.noFilteredResults;
 }
 
 /** Preserve the source indexes used by citations and result feedback. */

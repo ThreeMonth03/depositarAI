@@ -64,14 +64,14 @@ function Loading({ stop }: { stop?: () => void }) {
   const m = useMessages();
   return (
     <p className="overview-status">
-      {stop ? `${m.progressBusy} ` : m.overviewLoading}
+      {stop ? `${m.overviewWaiting} ` : m.overviewLoading}
       {stop && <StopWaiting stop={stop} />}
     </p>
   );
 }
 
 function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
-  if (overview.state === "loading" && overview.stop) return m.progressBusy;
+  if (overview.state === "loading" && overview.stop) return m.overviewBusy;
   if (overview.state === "loading" && overview.manual)
     return overview.manual === "retry" ? m.overviewRetrying : m.overviewLoading;
   if (overview.state === "ready") return m.overviewReady;
@@ -360,7 +360,7 @@ export function OverviewPanel({
           >
             {m.overview}
           </h3>
-          <span className="overview-note">{m.overviewWarning}</span>
+          {ready && <span className="overview-note">{m.overviewWarning}</span>}
         </div>
         <div
           id={bodyId}

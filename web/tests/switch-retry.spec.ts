@@ -844,7 +844,7 @@ test("a guest whose search has ended keeps the question", async ({ page }) => {
     reply: (route) => route.fulfill(expiredSession),
     lookup: (route) => route.continue(),
   });
-  await expect(activeAlert(page)).toContainText("請開始新搜尋");
+  await expect(activeAlert(page)).toContainText("這次搜尋已到期");
   await expect(input(page)).toBeEnabled();
   await restart(page).click();
   await expect(input(page)).toBeEnabled();

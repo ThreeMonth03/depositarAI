@@ -711,7 +711,7 @@ for (const outcome of ["expired", "empty", "abandon", "deadline", "identity"]) {
     if (outcome === "identity") {
       await serveAccess(page, anonymousAccess);
       await retry(page).click();
-      await expect(activeAlert(page)).toContainText("access was renewed");
+      await expect(activeAlert(page)).toContainText("no longer valid");
     }
     if (outcome === "deadline")
       await expect(activeAlert(page)).toContainText("no longer kept");
@@ -787,10 +787,10 @@ for (const recovered of [true, false]) {
     await page.reload();
     await expect(activeAlert(page)).toContainText(
       recovered
-        ? "This is the answer from before the reload"
+        ? "The page can’t show your question again."
         : "started but didn’t finish",
     );
-    await expect(activeAlert(page)).toContainText("20-question limit");
+    await expect(activeAlert(page)).toContainText("limit of 20 questions");
     await expectDecision(page);
   });
 }

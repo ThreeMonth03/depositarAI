@@ -101,7 +101,7 @@ test("real website server consent captures two turns, polls status, withdraws an
   await expect(page.locator(".trace-state")).toContainText(
     "先前提問的紀錄已保存",
   );
-  await expect(page.locator(".trace-state")).not.toContainText("沒能保存");
+  await expect(page.locator(".trace-state")).not.toContainText("未能保存");
   await trigger.press("Enter");
   const second = await ask(page, "只要 CSV");
   await openChoice();

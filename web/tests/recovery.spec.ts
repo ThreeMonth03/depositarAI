@@ -280,7 +280,7 @@ test("malformed successful turns keep prior results and require an explicit new 
     await ask(page, "河川水質");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     await submit(page, "河川水質");
-    await expect(activeAlert(page)).toContainText("請開始新搜尋");
+    await expect(activeAlert(page)).toContainText("無法讀取回覆");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     await expectDecision(page);
     expect(turns).toHaveLength(2);
@@ -340,7 +340,7 @@ for (const end of ["the website", "the timer"] as const)
       await expect(retry).toBeVisible();
       await input.fill("宜蘭的空氣品質");
       await retry.click();
-      await expect(activeAlert(page)).toContainText("請開始新搜尋");
+      await expect(activeAlert(page)).toContainText("這次搜尋已到期");
       await page
         .getByRole("button", { name: "開始新搜尋並保留問題", exact: true })
         .click();
@@ -667,7 +667,7 @@ test("a changed visitor loses both pending texts on return", async ({
         new PageTransitionEvent("pageshow", { persisted: true }),
       );
     });
-    await expect(activeAlert(page)).toContainText("access was renewed");
+    await expect(activeAlert(page)).toContainText("no longer valid");
     await expect(input).toHaveValue("");
     await expect(page.locator(".message, .switch-question")).toHaveCount(0);
   } finally {

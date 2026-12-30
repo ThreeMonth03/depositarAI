@@ -829,7 +829,7 @@ for (const cause of [
       page.getByText(
         storeUnavailable
           ? "無法確認網站是否已回覆上一個問題。"
-          : "本次搜尋已到期，請開始新搜尋。",
+          : "這次搜尋已到期。",
       ),
     ).toBeVisible({ timeout: 17_000 });
     await expect(input).toBeEnabled();
@@ -963,7 +963,7 @@ for (const failure of [
     const retry = page.getByRole("button", { name: "重試這次搜尋" });
     if (failure === "during lookup") {
       await expect(activeAlert(page)).toContainText(
-        "搜尋已到期或狀態不同步，請開始新搜尋。",
+        "這次搜尋已到期，或已在其他分頁變更。",
       );
       await expectDecision(page);
       await expect(page.locator(".result-card:visible")).toHaveCount(1);

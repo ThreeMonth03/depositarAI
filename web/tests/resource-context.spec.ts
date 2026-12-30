@@ -690,7 +690,7 @@ for (const { name, context } of invalidContexts)
   }) => {
     await mockSearch(page, { fault: name, context });
     await ask(page);
-    await expect(activeAlert(page)).toContainText("請開始新搜尋");
+    await expect(activeAlert(page)).toContainText("無法讀取回覆");
     await expect(page.locator(".result-card")).toHaveCount(0);
     // The next question opens a new search and doesn't continue this one.
     const opening = page.waitForRequest(

@@ -107,7 +107,7 @@ const texts = {
     topic: "雨量（100%）#1 + C++",
     draft: "雨量（100%）#1 + C++，只限宜蘭縣，2022 年，CSV，不含 PDF",
     copied: (text: string) => `已複製「${text}」的搜尋連結。`,
-    byHand: "瀏覽器不讓網站複製，請自己複製這個連結：",
+    byHand: "無法自動複製，請自行複製這個連結：",
   },
   en: {
     question: "Water quality in Yilan & “PM2.5”, 50% + more #1?",
@@ -117,7 +117,7 @@ const texts = {
     draft:
       "rain & “PM2.5”, 50% + #1, only in Yilan County, 2022, CSV, excluding PDF",
     copied: (text: string) => `Copied a link to “${text}”.`,
-    byHand: "Your browser doesn’t let the site copy. Copy this link yourself:",
+    byHand: "Copying didn’t work. Please copy this link yourself:",
   },
 };
 type Language = keyof typeof texts;
@@ -252,7 +252,7 @@ for (const [kind, name] of [
   });
 
 for (const [topic, why] of [
-  ["", "A link can’t hold this search."],
+  ["", "This search can’t be put into a link."],
   ["水".repeat(500), "This search is too long for a link."],
 ])
   test(`a search that can’t be copied says so: ${why}`, async ({ page }) => {
@@ -290,7 +290,7 @@ test("the page shows the link if the browser refuses to copy it", async ({
   await submitWithEnter(page, "河川水質");
   const menu = await openDownloads(page);
   await menu.getByRole("button", { name: texts["zh-TW"].copy }).press("Enter");
-  await expect(menu.getByText("這個問題未包含")).toContainText("Example");
+  await expect(menu.getByText("這個問題沒有寫出")).toContainText("Example");
   const link = page.getByRole("textbox", { name: texts["zh-TW"].byHand });
   await expect(link).toBeFocused();
   await expect(link).toHaveValue(

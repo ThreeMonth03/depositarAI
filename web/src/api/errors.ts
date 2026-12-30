@@ -131,6 +131,17 @@ export function classifySearchError(
   };
 }
 
+/** Where no countdown stands below the message, it has the wait itself. */
+export function messageWithWait(error: unknown): LocalizedText {
+  if (!(error instanceof ApiError) || error.code !== "rate_limited")
+    return classifySearchError(error).message;
+  const seconds = error.retryAfterSeconds ?? 2;
+  return withReference(
+    (m) => m.rateLimit + m.retryHint(seconds),
+    error.requestId,
+  );
+}
+
 /** Without a search, the question is still on the page. */
 export function openingFailed(error: unknown, access: Access | null) {
   return error instanceof ApiError
@@ -165,17 +176,11 @@ function quotaPolicy(error: ApiError, access: Access | null) {
     error.code,
     access?.limits.window_seconds ?? null,
   );
-  const seconds = error.retryAfterSeconds ?? 2;
-  if (anonymousMessage)
-    return retry(
-      (m, locale) =>
-        localize(anonymousMessage, m, locale) + m.retryHint(seconds),
-    );
-  if (error.code === "quota_exceeded")
-    return retry((m) => m.newSearchQuota(seconds));
+  if (anonymousMessage) return retry(anonymousMessage);
+  if (error.code === "quota_exceeded") return retry((m) => m.newSearchQuota);
   if (error.code === "session_capacity") return retry((m) => m.searchCapacity);
   if (error.code === "session_busy") return retry((m) => m.searchesRunning);
-  if (error.code === "rate_limited") return retry((m) => m.rateLimit(seconds));
+  if (error.code === "rate_limited") return retry((m) => m.rateLimit);
   return retry((m) => m.searchBusy);
 }
 

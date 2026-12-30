@@ -414,7 +414,7 @@ for (const code of ["challenge_required", "busy", "rate_limited"] as const) {
     await expect(page.getByRole("button", { name })).toBeVisible();
     if (code !== "challenge_required")
       await expect(activeAlert(page)).toContainText(
-        code === "busy" ? "服務正在處理其他搜尋" : "短時間內的搜尋太多",
+        code === "busy" ? "搜尋服務忙碌" : "短時間內的搜尋太多",
       );
     expect(visits).toEqual(["/verify"]);
     expect(turns).toBe(1);
@@ -728,7 +728,7 @@ for (const blocked of ["storage disabled", "query write quota"]) {
     const turns = await refuseFirstSession(page);
     await page.goto("/");
     await submit(page, "這次查詢不能遺失");
-    const warning = page.getByText("無法暫存這次的查詢，驗證後請重新輸入");
+    const warning = page.getByText("無法暫存你的問題，驗證後請重新輸入");
     const retry = retryButton(page);
     if (blocked === "storage disabled") await retry.click();
     await expect(warning).toBeVisible();

@@ -22,7 +22,11 @@ import {
 } from "./result-conditions";
 import { reasons } from "./search/sending";
 import { SearchButton } from "./search-button";
-import { RetryCountdown, useRetryCountdown } from "./search-progress";
+import {
+  RetryCountdown,
+  SpokenWait,
+  useRetryCountdown,
+} from "./search-progress";
 
 // A list shows this many values of one line without scrolling. Only a longer
 // one needs a box to find a value.
@@ -279,6 +283,13 @@ function EditorForm({
       {error && (
         <p className="condition-error" role="alert" ref={alert} tabIndex={-1}>
           {localize(error.message, m)}
+          {error.until != null && (
+            <SpokenWait
+              said={localize(error.message, m)}
+              until={error.until}
+              key={error.until}
+            />
+          )}
         </p>
       )}
 

@@ -5,9 +5,14 @@ import { expect, test } from "@playwright/test";
 
 import { decodeReply } from "../src/api/decode-replies";
 import { requestAccess, safePublisherUrl } from "../src/api/endpoints";
-import { ApiError, classifySearchError } from "../src/api/errors";
+import {
+  ApiError,
+  classifySearchError,
+  messageWithWait,
+} from "../src/api/errors";
 import { fetchApi } from "../src/api/http";
 import { sendTurn } from "../src/api/turn";
+import type { LocalizedText } from "../src/locale";
 import { getSiteAddress, localize } from "../src/locale";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
@@ -71,7 +76,7 @@ test("a guest clicks for each question after the protected ones run out", async 
   await page.goto("/");
   await submitRivers(page);
   await expect(activeAlert(page)).toContainText(
-    "自動重試已結束。你可以自己再試一次。",
+    "自動重試已結束，你可以再試一次。",
   );
   // The entry counts each one that the page sends.
   expect(attempts).toEqual([expect.stringMatching(/^v2:0:/)]);
@@ -83,23 +88,31 @@ test("a guest clicks for each question after the protected ones run out", async 
   ]);
 });
 
-for (const [code, retryAfter, message] of [
+for (const [code, retryAfter, message, wait] of [
   [
     "guest_quota_exceeded",
-    "120",
-    "本小時的搜尋次數已用完，請約 2 分鐘後再試。",
+    "300",
+    "本小時的搜尋次數已用完。",
+    "約 5 分鐘後可以重試。",
   ],
-  ["guest_quota_exceeded", null, "本小時的搜尋次數已用完，請約 2 秒後再試。"],
-  ["rate_limited", "60", "短時間內的搜尋太多，請約 1 分鐘後再試。"],
+  [
+    "guest_quota_exceeded",
+    null,
+    "本小時的搜尋次數已用完。",
+    /^(\d 秒後|現在)可以重試。$/,
+  ],
+  ["rate_limited", "60", "短時間內的搜尋太多。", /^\d+ 秒後可以重試。$/],
   [
     "network_quota_exceeded",
-    "120",
-    "你所在網路共用的搜尋次數已用完，同一網路（例如同一學校或公司）的訪客共用這個額度。請約 2 分鐘後再試。",
+    "600",
+    "你所在的網路（例如學校或公司）共用的搜尋次數已用完。",
+    "約 10 分鐘後可以重試。",
   ],
   [
     "global_quota_exceeded",
     "3000",
-    "目前全站的搜尋次數已用完，所有訪客共用這個上限。請約 50 分鐘後再試。",
+    "所有訪客共用的搜尋次數已用完。",
+    "約 50 分鐘後可以重試。",
   ],
 ] as const)
   test(`anonymous ${code} ${retryAfter ? "names the reset" : "asks to wait"} without suggesting login`, async ({
@@ -120,7 +133,11 @@ for (const [code, retryAfter, message] of [
     await page.goto("/");
     await submitRivers(page);
     const alert = page.locator(".state-notice");
-    await expect(alert).toHaveText(new RegExp(`^${message}`));
+    const reason = alert.locator("> p").first();
+    await expect(reason).toContainText(message);
+    // On the screen, the wait stands only in the line below.
+    await expect(reason.locator(".sr-only")).toHaveText(wait);
+    await expect(alert.locator(".retry-countdown")).toHaveText(wait);
     await expect(alert).not.toContainText("登入");
     await expectNoLogin(page);
     const button = alert.getByRole("button", { name: "重試這次搜尋" });
@@ -366,25 +383,36 @@ test("an answer of the site is never called a lost connection", () => {
   }
 });
 
-test("the search limit gives one retry instruction in each language", () => {
+test("a search limit names the wait only without a countdown below it", () => {
+  const inBoth = (message: LocalizedText) => [
+    localize(message, en("Example", "Example"), "en"),
+    localize(message, zhTW("Example", "Example"), "zh-TW"),
+  ];
   for (const code of ["rate_limited", "quota_exceeded"] as const) {
-    for (const seconds of [2, undefined]) {
-      const error = new ApiError(429, code, seconds);
-      const { message } = classifySearchError(error);
-      const english = localize(message, en("Example", "Example"), "en");
-      const chinese = localize(message, zhTW("Example", "Example"), "zh-TW");
-      expect(english.match(/Try again/g)).toHaveLength(1);
-      expect(chinese.match(/再試/g)).toHaveLength(1);
-      if (seconds) {
-        expect(english).toContain("about 2 seconds");
-        expect(chinese).toContain("約 2 秒");
-      }
-      if (code === "quota_exceeded") {
-        expect(english).toContain("Example");
-        expect(chinese).toContain("Example");
-      }
+    const { message } = classifySearchError(new ApiError(429, code, 300));
+    for (const text of inBoth(message)) {
+      expect(text).not.toMatch(/\d|try|再試/i);
+      if (code === "quota_exceeded") expect(text).toContain("Example");
     }
   }
+  const limited = new ApiError(429, "rate_limited", 300);
+  expect(inBoth(messageWithWait(limited))).toEqual([
+    "Too many searches in a short time. Try again in about 5 minutes.",
+    "短時間內的搜尋太多。約 5 分鐘後可以再試。",
+  ]);
+});
+
+test("a countdown changes from minutes to seconds in the last two", () => {
+  const texts = [294, 120, 119, 51, 1].map((seconds) =>
+    [en, zhTW].map((messages) => messages("", "").retryLater(seconds)),
+  );
+  expect(texts).toEqual([
+    ["You can try again in about 5 minutes.", "約 5 分鐘後可以重試。"],
+    ["You can try again in about 2 minutes.", "約 2 分鐘後可以重試。"],
+    ["You can try again in 119 seconds.", "119 秒後可以重試。"],
+    ["You can try again in 51 seconds.", "51 秒後可以重試。"],
+    ["You can try again in 1 second.", "1 秒後可以重試。"],
+  ]);
 });
 
 test("a session read stays fresh and stops with the visitor", async () => {
@@ -665,7 +693,7 @@ test("an anonymous identity refusal starts over instead of asking for login", as
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(activeAlert(page)).toContainText("請開始新搜尋");
+  await expect(activeAlert(page)).toContainText("已在其他分頁變更");
   await expect(
     page.getByRole("heading", { name: "免費登入後開始搜尋" }),
   ).toHaveCount(0);

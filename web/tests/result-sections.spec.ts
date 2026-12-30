@@ -150,7 +150,7 @@ test("an empty keyword fallback can be retried with or without filters", async (
     }
     await setLocale("zh-TW");
     expect(resultSections(search).emptyMessage).toBe(
-      "這次只能比對你輸入的字詞，沒有找到資料。請稍後再試一次。",
+      "這次只能比對你輸入的字詞，沒有找到資料集。請稍後再試一次。",
     );
   } finally {
     await setLocale(previous);
@@ -173,16 +173,16 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
   const previous = getLocale();
   try {
     await setLocale("en");
-    expect(resultSummary(search)).toBe("No results match these filters.");
+    expect(resultSummary(search)).toBe("No datasets match these filters.");
     expect(resultSummary({ ...search, filter_suggestions: [] })).toBe(
-      "No results match these filters. Try other search words.",
+      "No datasets match these filters. Try other search words.",
     );
     expect(
       resultSummary({
         ...search,
         filter_suggestions: [{ group: "formats_include", count: 3 }],
       }),
-    ).toBe("No results match these filters. Try removing a filter.");
+    ).toBe("No datasets match these filters.");
     expect(
       resultSummary({
         ...search,

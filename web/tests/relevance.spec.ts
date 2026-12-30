@@ -205,7 +205,7 @@ test("an empty search announces its own explanation", async ({ page }) => {
   await page.goto("/?lang=en");
   await search(page);
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "Search complete. No results found. Try a different search.",
+    "Search complete. No datasets found. Try other search words.",
   );
   await expect(page.locator(".more-results-toggle")).toHaveCount(0);
 });

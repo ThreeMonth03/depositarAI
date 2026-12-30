@@ -20,7 +20,6 @@ type ResultSuffix = (count: number) => string;
 
 const restoreSearch = "回到這個搜尋";
 const undoChange = "復原";
-const retrySearch = "重試這次搜尋";
 
 function civilDate(value: string) {
   return value
@@ -41,8 +40,6 @@ function duration(value: number) {
   if (value < 3600) return `${Math.ceil(value / 60)} 分鐘`;
   return `${Math.ceil(value / 3600)} 小時`;
 }
-
-const retryHint = (value: number) => `請約 ${duration(value)}後再試。`;
 
 function noticePeriod(value: string) {
   const [start, end = start] = value.split(" ");
@@ -150,9 +147,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   openSourceCatalog: "前往原始的資料集目錄",
   copySummary: "複製摘要與來源",
   copySummaryByHand: "無法自動複製，請自行選取摘要並複製。",
-  linkOmissions: (names: string) => `這個問題未包含${names}。`,
-  linkTooLong: "這次搜尋太長，放不進連結。",
-  linkEmpty: "這次搜尋的內容沒辦法放進連結。",
+  linkOmissions: (names: string) => `這個問題沒有寫出下列條件：${names}。`,
+  linkTooLong: "這次搜尋的內容太長，無法放進連結。",
+  linkEmpty: "這次搜尋的內容無法放進連結。",
   searchWording: {
     separator: "，",
     fileBreak: "；",
@@ -169,9 +166,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   },
   linkCopied: (question: string, leftOut: string[]) =>
     `已複製「${question}」的搜尋連結` +
-    (leftOut.length ? `，但沒有包含${leftOut.join("、")}。` : "。"),
+    (leftOut.length ? `，但不含下列條件：${leftOut.join("、")}。` : "。"),
   summaryCopied: "已複製摘要與來源。",
-  copyLinkByHand: "瀏覽器不讓網站複製，請自己複製這個連結：",
+  copyLinkByHand: "無法自動複製，請自行複製這個連結：",
   omittedNames: {
     archive_format: "壓縮檔",
     spreadsheet_format: "試算表",
@@ -228,51 +225,49 @@ const zhTW = (site: string, siteTitle: string) => ({
   closestCount: (count: number) => `${String(count)} 筆較為接近`,
   uncertainEmpty: (count?: number) =>
     `沒有確認符合條件的資料集，但${count ? `有 ${String(count)} 筆` : "有些資料集"}可能符合。`,
-  noFilteredResults: "這組條件沒有找到資料。",
-  tryRemovingFilter: "這組條件沒有找到資料。可以放寬條件再試。",
-  noHelpfulRemoval: "這組條件沒有找到資料。你可以換個搜尋詞再試。",
+  noFilteredResults: "沒有資料集符合這些條件。",
+  noHelpfulRemoval: "沒有資料集符合這些條件，請換個搜尋詞再試。",
   fileBrowseVerificationUnavailable: "暫時無法完成目錄查核，請稍後再試。",
-  noResults: "沒有找到資料。可以換個關鍵字再試。",
+  noResults: "沒有找到資料集，請換個搜尋詞再試。",
   incompleteSearch:
     "這次搜尋有一部分沒有完成，可能還有符合的資料。請再試一次。",
-  noKeywordResults: "這次只能比對你輸入的字詞，沒有找到資料。請稍後再試一次。",
-  identityChanged: "瀏覽器的使用資格已更新，請開始新搜尋。",
+  noKeywordResults:
+    "這次只能比對你輸入的字詞，沒有找到資料集。請稍後再試一次。",
+  identityChanged: "先前的搜尋已失效。",
   resetUnconfirmed: "無法確認網站是否已刪除上一次的搜尋。",
   traceResetUnconfirmed: "目前無法確認是否已停止記錄或刪除紀錄。請重試撤回。",
   traceWithdrawalUnconfirmed: "目前無法確認是否已撤回。請重試撤回後再搜尋。",
-  turnLimit: `這次搜尋已達 ${String(limits.searchQuestions)} 次提問的上限，請開始新搜尋。`,
+  turnLimit: `這次搜尋已達 ${String(limits.searchQuestions)} 次提問的上限。`,
   stoppedSent: "已停止等待。你的問題可能已送達伺服器。",
   checkReply: "查看是否已有回覆",
   stoppedUnsent: "已停止等待。",
   previousSearchExpired: "先前的搜尋已到期，可以重新送出保留的問題。",
   previousSearchExpiredEmpty: "先前的搜尋已到期，可以直接輸入新的問題。",
-  sessionExpired: "本次搜尋已到期，請開始新搜尋。",
+  sessionExpired: "這次搜尋已到期。",
   turnUnavailable: "搜尋已經開始，但沒有完成。",
   turnNotAdmitted: "網站沒有收到你的問題，請再送出一次。",
   replyUnknown: "無法確認網站是否已回覆上一個問題。",
   turnResultMissing: "這個問題已經有回覆，但網站沒有保留。",
-  overviewBusy: "AI 摘要目前忙碌。",
-  overviewUnavailable: "這次沒有 AI 摘要。",
+  overviewBusy: "AI 摘要服務忙碌。",
+  overviewWaiting: "服務忙碌，等待中。",
+  overviewUnavailable: "這次沒有產生摘要。",
   overviewLost: "重新整理頁面後，無法復原 AI 摘要。",
   overviewFailed: "無法產生 AI 摘要。",
-  retryTrackingExhausted: "自動重試已結束。你可以自己再試一次。",
+  retryTrackingExhausted: "自動重試已結束，你可以再試一次。",
   verificationRetryLater: "無法完成瀏覽器驗證，請稍後再試。",
   entryContractChanged: "網站正在更新，或設定有誤，請過幾分鐘再試。",
-  searchOutOfSync: "搜尋已到期或狀態不同步，請開始新搜尋。",
-  newSearchQuota: (seconds: number) =>
-    "新搜尋的次數已達上限，" +
-    retryHint(seconds) +
-    `你仍可探索 ${site} 的公開資料。`,
+  searchOutOfSync: "這次搜尋已到期，或已在其他分頁變更。",
+  newSearchQuota: `新搜尋的次數已達上限。你仍可探索 ${site} 的公開資料。`,
   searchCapacity: "目前開啟的搜尋太多，請稍後再試。",
   requestRefused: "網站無法接受這次搜尋，請重新整理頁面後再試一次。",
   requestTooLarge: "你的問題太長，請縮短後再試一次。",
   requestReference: (code: string) => `（參考編號 ${code}）`,
   searchesRunning: "先前的搜尋還在進行。等其中一個完成後再試一次。",
-  rateLimit: (seconds: number) => "短時間內的搜尋太多，" + retryHint(seconds),
-  searchBusy: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
+  rateLimit: "短時間內的搜尋太多。",
+  searchBusy: "搜尋服務忙碌，這次的要求沒有處理。",
   busyCatalog: "也可以下載資料集目錄，在自己的電腦上搜尋",
   searchAnywayExpired: "「仍要搜尋」已失效，請重新輸入問題。",
-  conditionExpired: "條件已變更或失效，請開始新搜尋。",
+  conditionExpired: "條件已變更或失效。",
   invalidCondition: "無法套用這項條件。請檢查剛才修改的內容，再試一次。",
   invalidTimezone: "網站無法辨識瀏覽器的時區。請檢查裝置的時區設定，再試一次。",
   invalidQuery: "無法讀取這個問題，請修改後再試。",
@@ -280,29 +275,27 @@ const zhTW = (site: string, siteTitle: string) => ({
     "你的問題含有看不見的字元，可能是貼上文字時帶進來的。請直接輸入問題，再試一次。",
   followUpUnavailable: "無法更新這次搜尋，畫面上仍是先前的結果。",
   searchUnavailable: "暫時無法完成搜尋，請稍後再試。",
-  unreadableReply: "無法讀取回覆，請開始新搜尋。",
-  searchDisconnected:
-    "連線中斷，無法確認這次搜尋是否完成。請開始新搜尋，以免沿用錯誤的條件。",
+  unreadableReply: "無法讀取回覆。",
+  searchDisconnected: "連線中斷，無法確認這次搜尋是否完成。",
   maintenance: "搜尋服務暫時無法使用，請稍後再試。",
   maintenanceUntil: (time: string) => `搜尋服務維護中，預計 ${time} 恢復。`,
   guestQuota: (hourly: boolean) =>
-    `${hourly ? "本小時" : "目前時段"}的搜尋次數已用完，`,
-  networkQuota:
-    "你所在網路共用的搜尋次數已用完，同一網路（例如同一學校或公司）的訪客共用這個額度。",
-  siteQuota: "目前全站的搜尋次數已用完，所有訪客共用這個上限。",
-  retryHint,
+    `${hourly ? "本小時" : "目前時段"}的搜尋次數已用完。`,
+  networkQuota: "你所在的網路（例如學校或公司）共用的搜尋次數已用完。",
+  siteQuota: "所有訪客共用的搜尋次數已用完。",
+  retryHint: (seconds: number) => `約 ${duration(seconds)}後可以再試。`,
   traceRetention: (period: string) =>
     `紀錄最多保存 ${period}，期間內可以要求刪除。`,
   traceId: (id: string) => `紀錄編號 ${id}`,
   traceConsent: "我已了解，並同意提供這次搜尋的紀錄",
-  traceReady: "你已同意提供這次搜尋的紀錄。",
+  traceReady: "目前還沒有保存提問。",
   traceQueued: "這次提問的紀錄正在等待保存。",
   traceCaptured: "先前提問的紀錄已保存。",
   traceDisabled: "這次搜尋沒有提供紀錄。",
   traceRevoked: "已停止提供紀錄。",
-  traceSaveFailed: "有些紀錄沒能保存。搜尋結果不受影響。",
-  traceVisitorLimit: `同一個網路每 ${String(limits.sharingHours)} 小時只能提供一次搜尋的紀錄，目前已達上限。搜尋會繼續，但這次無法提供紀錄。`,
-  traceNotStarted: "目前無法提供搜尋紀錄。搜尋會繼續，但這次無法提供紀錄。",
+  traceSaveFailed: "部分紀錄未能保存，搜尋結果不受影響。",
+  traceVisitorLimit: `同一個網路每 ${String(limits.sharingHours)} 小時只能提供一次紀錄，目前已達上限。這次搜尋不受影響。`,
+  traceNotStarted: "目前無法提供搜尋紀錄，這次搜尋不受影響。",
   traceDeletionComplete: "已停止提供紀錄。已保存的紀錄已刪除。",
   traceDeletionPending: "已停止提供紀錄。紀錄還在等候刪除，可稍後查看進度。",
   traceDeletionPendingContact:
@@ -310,7 +303,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   traceDeletionRetry: "已停止提供紀錄。目前無法完成刪除，請再試一次。",
   traceDeletionContact:
     "已停止提供紀錄。目前無法確認是否已刪除，請聯絡維護者。",
-  traceNeedsAttention: "紀錄需要處理",
+  traceNeedsAttention: "查看紀錄問題",
   traceSharingOn: "已同意提供紀錄",
   traceSharingSelected: "已勾選提供紀錄",
   traceStatus: "查看紀錄狀態",
@@ -356,7 +349,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   startNewSearch: "開始新搜尋",
   searchChanged: "這次搜尋的內容已經變更。請按「再試一次」載入最新的內容。",
   searchUpdated: "已載入這次搜尋的最新內容。",
-  replyRecovered: "這是重新整理前的回覆。提問的文字沒有保留。",
+  replyRecovered: "這是重新整理前的回覆，頁面無法再顯示你的提問。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory: `這則訊息沒有改變搜尋。如要使用先前的條件，請按先前問題下方的「${restoreSearch}」。`,
   previousResults: (label?: string) =>
@@ -405,7 +398,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   helpNote:
     "如果你或身邊的人需要聊聊，在臺灣可以打 1925 安心專線（24 小時，免付費）、1995 生命線或 1980 張老師。如果有立即危險，請撥 119。",
   restartKeepQuestion: "開始新搜尋並保留問題",
-  retrySearch,
+  retrySearch: "重試這次搜尋",
   turnNewReply: "已有新的回覆。",
   askAgent: "或是詢問：",
   agentPlaceholder: (name: string) => `詢問「${name}」…`,
@@ -443,7 +436,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   accessUnavailable: "目前無法連線到搜尋服務，請稍後再試。",
   accessRecheck: "再試一次",
   verifying: "正在驗證瀏覽器…",
-  verificationDraftUnavailable: "無法暫存這次的查詢，驗證後請重新輸入。",
+  verificationDraftUnavailable: "無法暫存你的問題，驗證後請重新輸入。",
   verificationContinue: "繼續驗證",
   verificationConditionsUnchanged: "條件維持原樣，剛才的變更沒有套用。",
   verificationInterrupted: "請重新完成瀏覽器驗證，才能開始新搜尋。",
@@ -465,9 +458,13 @@ const zhTW = (site: string, siteTitle: string) => ({
   progressElapsed: (seconds: number) => `已等候 ${seconds} 秒`,
   progressStop: "停止等待",
   progressKeepQuestion: "你可以停止等待，問題會保留下來。",
-  retryLater: (seconds: number) => `約 ${seconds} 秒後再按「${retrySearch}」。`,
-  filterWait: (seconds: number) => `約 ${duration(seconds)}後可以再套用條件。`,
-  retryNow: `現在可以按「${retrySearch}」。`,
+  retryLater: (seconds: number) =>
+    seconds < 120
+      ? `${seconds} 秒後可以重試。`
+      : `約 ${duration(seconds)}後可以重試。`,
+  filterWait: (seconds: number) =>
+    `目前無法變更條件，約 ${duration(seconds)}後可以再試。`,
+  retryNow: "現在可以重試。",
   feedbackRetry: "回饋未送出，請再試一次。",
   feedbackHelpful: "有幫助",
   feedbackNotHelpful: "沒有幫助",

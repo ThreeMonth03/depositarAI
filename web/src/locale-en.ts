@@ -20,15 +20,12 @@ import {
 
 const restoreSearch = "Go back to this search";
 const undoChange = "Undo";
-const retrySearch = "Try this search again";
 
 function duration(value: number) {
   const divisor = value < 60 ? 1 : value < 3600 ? 60 : 3600;
   const unit = divisor === 3600 ? "hour" : divisor === 60 ? "minute" : "second";
   return inUnit("en", Math.ceil(value / divisor), unit);
 }
-
-const retryHint = (value: number) => ` Try again in about ${duration(value)}.`;
 
 function noticePeriod(value: string) {
   const [start, end = start] = value.split(" ");
@@ -158,9 +155,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   copySummary: "Copy summary and sources",
   copySummaryByHand:
     "Copying didn’t work. Please select the summary and copy it yourself.",
-  linkOmissions: (names) => `This question leaves out ${names}.`,
+  linkOmissions: (names) =>
+    `This question doesn’t mention these filters: ${names}.`,
   linkTooLong: "This search is too long for a link.",
-  linkEmpty: "A link can’t hold this search.",
+  linkEmpty: "This search can’t be put into a link.",
   searchWording: {
     separator: ", ",
     fileBreak: "; ",
@@ -179,8 +177,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     `Copied a link to “${question}”` +
     (leftOut.length ? `, without ${leftOut.join(", ")}.` : "."),
   summaryCopied: "Copied the summary and its sources.",
-  copyLinkByHand:
-    "Your browser doesn’t let the site copy. Copy this link yourself:",
+  copyLinkByHand: "Copying didn’t work. Please copy this link yourself:",
   omittedNames: {
     archive_format: "archive files",
     spreadsheet_format: "spreadsheets",
@@ -253,24 +250,23 @@ const en = (site: string, siteTitle: string): Messages => ({
       : "Some datasets";
     return `No confirmed matches. ${candidates} may match your filters.`;
   },
-  noFilteredResults: "No results match these filters.",
-  tryRemovingFilter: "No results match these filters. Try removing a filter.",
-  noHelpfulRemoval: "No results match these filters. Try other search words.",
+  noFilteredResults: "No datasets match these filters.",
+  noHelpfulRemoval: "No datasets match these filters. Try other search words.",
   fileBrowseVerificationUnavailable:
     "The catalog check couldn’t finish. Try again in a moment.",
-  noResults: "No results found. Try a different search.",
+  noResults: "No datasets found. Try other search words.",
   incompleteSearch:
     "Part of the search didn’t work, so there may still be matching datasets. Please try again.",
   noKeywordResults:
     "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
-  identityChanged: "Your browser’s access was renewed. Start a new search.",
+  identityChanged: "Your earlier search is no longer valid.",
   resetUnconfirmed:
     "We couldn’t confirm that the site deleted your previous search.",
   traceResetUnconfirmed:
     "We couldn’t confirm that sharing stopped or that the record was deleted. Withdraw the record again.",
   traceWithdrawalUnconfirmed:
     "We couldn’t confirm that sharing stopped. Try again before searching.",
-  turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,
+  turnLimit: `This search has reached its limit of ${String(limits.searchQuestions)} questions.`,
   stoppedSent: "Stopped waiting. Your question may have reached the server.",
   checkReply: "Check for a reply",
   stoppedUnsent: "Stopped waiting.",
@@ -278,14 +274,15 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Your previous search expired. You can send your saved question again.",
   previousSearchExpiredEmpty:
     "Your previous search expired. You can type a new question.",
-  sessionExpired: "This search expired. Start a new search.",
+  sessionExpired: "This search has expired.",
   turnUnavailable: "Your search started but didn’t finish.",
   turnNotAdmitted: "The site didn’t get your question. You can send it again.",
   replyUnknown: "We don’t know whether your previous question was answered.",
   turnResultMissing:
     "Your question was answered, but the site no longer has the answer.",
-  overviewBusy: "AI summaries are busy.",
-  overviewUnavailable: "No AI summary for this search.",
+  overviewBusy: "The AI summary service is busy.",
+  overviewWaiting: "The service is busy. Waiting…",
+  overviewUnavailable: "No summary was written for this search.",
   overviewLost: "The AI summary was lost when you reloaded the page.",
   overviewFailed: "We couldn’t write the AI summary.",
   retryTrackingExhausted:
@@ -294,12 +291,8 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Browser verification couldn’t finish. Try again in a moment.",
   entryContractChanged:
     "The site is being updated, or it isn’t set up correctly. Try again in a few minutes.",
-  searchOutOfSync:
-    "This search expired or fell out of sync. Start a new search.",
-  newSearchQuota: (seconds: number) =>
-    "The limit for new searches has been reached." +
-    retryHint(seconds) +
-    ` You can still explore public data on ${site}.`,
+  searchOutOfSync: "This search expired, or it changed in another tab.",
+  newSearchQuota: `The limit for new searches has been reached. You can still explore public data on ${site}.`,
   searchCapacity:
     "Too many searches are open at the moment. Please try again later.",
   requestRefused:
@@ -308,14 +301,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   requestReference: (code: string) => ` (Reference ${code})`,
   searchesRunning:
     "Your earlier searches are still running. Try again when one of them has finished.",
-  rateLimit: (seconds: number) =>
-    "Too many searches in a short time." + retryHint(seconds),
-  searchBusy: "Search is busy, so nothing has changed. Try again in a moment.",
+  rateLimit: "Too many searches in a short time.",
+  searchBusy: "Search is busy, so this request wasn’t processed.",
   busyCatalog:
     "You can also download the catalog and search it on your computer",
   searchAnywayExpired:
     "“Search anyway” has expired. Enter your question again.",
-  conditionExpired: "Your filters changed or expired. Start a new search.",
+  conditionExpired: "Your filters changed or expired.",
   invalidCondition:
     "This filter couldn’t be applied. Check what you changed, and try again.",
   invalidTimezone:
@@ -326,9 +318,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   followUpUnavailable:
     "We couldn’t update your search. You still see your earlier results.",
   searchUnavailable: "We couldn’t complete your search. Try again later.",
-  unreadableReply: "We couldn’t read the reply. Please start a new search.",
+  unreadableReply: "We couldn’t read the reply.",
   searchDisconnected:
-    "The connection dropped before we could confirm this search. Start a new search to reset your filters.",
+    "The connection dropped before we could confirm this search.",
   maintenance: "Search is unavailable for now. Please try again later.",
   maintenanceUntil: (time: string) =>
     `Search is down for maintenance. It should be back at ${time}.`,
@@ -338,21 +330,21 @@ const en = (site: string, siteTitle: string): Messages => ({
       : "You’ve reached the search limit for now.",
   networkQuota: "Your network has reached its shared search limit.",
   siteQuota: "The site has reached its shared search limit.",
-  retryHint,
+  retryHint: (seconds) => ` Try again in about ${duration(seconds)}.`,
   traceRetention: (period: string) =>
     `The record is kept for up to ${period}. Until then, you can ask us to delete it.`,
   traceId: (id: string) => `Record ID: ${id}`,
   traceConsent: "I understand and agree to share a record of this search",
-  traceReady: "You’re sharing a record of this search.",
+  traceReady: "No question has been saved yet.",
   traceQueued: "This question is waiting to be saved.",
   traceCaptured: "Earlier questions were saved.",
   traceDisabled: "You haven’t shared a record of this search.",
   traceRevoked: "Sharing stopped.",
   traceSaveFailed:
     "Some records couldn’t be saved. Your search results are unaffected.",
-  traceVisitorLimit: `Each network can share one search every ${String(limits.sharingHours)} hours, and yours already has. Your search continues without sharing.`,
+  traceVisitorLimit: `Each network can share one search every ${String(limits.sharingHours)} hours, and yours already has. Your search isn’t affected.`,
   traceNotStarted:
-    "Sharing is unavailable at the moment. Your search continues without it.",
+    "Sharing is unavailable at the moment. Your search isn’t affected.",
   traceDeletionComplete: "Sharing stopped and the saved record was deleted.",
   traceDeletionPending:
     "Sharing stopped. Deletion is pending. Check again later.",
@@ -362,7 +354,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Sharing stopped. We couldn’t delete the record yet. Try again.",
   traceDeletionContact:
     "Sharing stopped. We couldn’t confirm deletion. Contact the maintainers.",
-  traceNeedsAttention: "Record needs attention",
+  traceNeedsAttention: "View record problem",
   traceSharingOn: "Sharing is on",
   traceSharingSelected: "Sharing is selected",
   traceStatus: "Record status",
@@ -414,7 +406,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "This search has changed since you opened it here. Try again to load the latest version.",
   searchUpdated: "This is the latest version of your search.",
   replyRecovered:
-    "This is the answer from before the reload. The text of your question isn’t kept.",
+    "This is the answer from before you reloaded. The page can’t show your question again.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory: `This message didn’t change the search. To use earlier filters, select “${restoreSearch}” below an earlier question.`,
@@ -467,7 +459,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   helpNote:
     "If you or someone close to you needs to talk, you can call these numbers in Taiwan: 1925 (day and night, free), 1995 Lifeline or 1980 Teacher Chang. In immediate danger, call 119.",
   restartKeepQuestion: "Start a new search and keep your question",
-  retrySearch,
+  retrySearch: "Try this search again",
   turnNewReply: "A new reply is available.",
   askAgent: "Or ask:",
   agentPlaceholder: (name: string) => `Ask “${name}”…`,
@@ -507,7 +499,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   accessRecheck: "Try again",
   verifying: "Verifying your browser…",
   verificationDraftUnavailable:
-    "We couldn’t save your search. Please enter it again after verification.",
+    "We couldn’t save your question. Please enter it again after verification.",
   verificationContinue: "Continue to verification",
   verificationConditionsUnchanged: "Your filters stayed the same.",
   verificationInterrupted: "Verify your browser again to start a new search.",
@@ -531,10 +523,12 @@ const en = (site: string, siteTitle: string): Messages => ({
   progressStop: "Stop waiting",
   progressKeepQuestion: "You can stop waiting and keep your question.",
   retryLater: (delay) =>
-    `Choose “${retrySearch}” in about ${inUnit("en", delay, "second")}.`,
+    `You can try again in ${
+      delay < 120 ? inUnit("en", delay, "second") : `about ${duration(delay)}`
+    }.`,
   filterWait: (seconds) =>
-    `You can apply filters again in about ${duration(seconds)}.`,
-  retryNow: `You can now choose “${retrySearch}”.`,
+    `Filters can’t be changed right now. Try again in about ${duration(seconds)}.`,
+  retryNow: "You can try again now.",
   feedbackRetry: "We couldn’t send your feedback. Please try again.",
   feedbackHelpful: "Helpful",
   feedbackNotHelpful: "Not helpful",
