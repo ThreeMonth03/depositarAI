@@ -195,7 +195,8 @@ CHOICES = (
         words=read_names("file_access", _FILE_ACCESS_LABELS)["names"],
     ),
 )
-CATALOG_FIELDS = tuple(choice.name for choice in CHOICES)
+CHOICES_BY_NAME = {choice.name: choice for choice in CHOICES}
+CATALOG_FIELDS = tuple(CHOICES_BY_NAME)
 # Those that a publisher can fill in. A step fills the others.
 CKAN_CHOICES = tuple(choice for choice in CHOICES if choice.source)
 

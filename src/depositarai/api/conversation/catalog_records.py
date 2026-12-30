@@ -27,7 +27,7 @@ from depositarai.api.shared.catalog import (
 from depositarai.api.shared.catalog_limits import MAX_MATCHED_RESOURCES
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
-from depositarai.catalog.choices import CHOICES, Text
+from depositarai.catalog.choices import CHOICES_BY_NAME, Text
 from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.formats import file_urls
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
@@ -255,7 +255,7 @@ def file_count_answer(
 ):
     """Use the card total and all format evidence, beyond the citations."""
     metadata = sealed_bundle(settings).condition_metadata[record.dataset_id]
-    access = next(choice for choice in CHOICES if choice.name == "file_access")
+    access = CHOICES_BY_NAME["file_access"]
     if note := access.on_card.get(metadata.get("inferred_file_access", "")):
         return note[int(english)]
     total = record.file_count

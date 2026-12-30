@@ -4,11 +4,11 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from .choices import CHOICES, Text
+from .choices import CHOICES_BY_NAME, Text
 from .names import one_of, territories
 from .policy import catalog_label
 
-LICENCE = next(choice for choice in CHOICES if choice.name == "licence")
+LICENCE = CHOICES_BY_NAME["licence"]
 
 _CC_NAMES = {
     "cc-by": "Attribution",

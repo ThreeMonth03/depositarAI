@@ -16,7 +16,12 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.retrieval.search_run import RetrievalFailure
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.stages import Action, record_planning
-from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, Choice
+from depositarai.catalog.choices import (
+    CATALOG_FIELDS,
+    CHOICES,
+    CHOICES_BY_NAME,
+    Choice,
+)
 from depositarai.catalog.policy import catalog_label
 from depositarai.catalog.query import HAN
 from depositarai.catalog.search_terms import (
@@ -125,9 +130,7 @@ def _count_topic(
 ):
     """Count by the subject, leaving the grouping field out of the text."""
     if kind == "top_publisher":
-        label = next(
-            choice.label for choice in CHOICES if choice.name == "publisher"
-        )
+        label = CHOICES_BY_NAME["publisher"].label
         if cues.literal_text(topic) in map(cues.literal_text, label):
             return "", ()
     text = _unquoted(topic)
