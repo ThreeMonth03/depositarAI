@@ -10,13 +10,28 @@ type SummarySpace = {
   children: ReactNode;
 };
 
+/** Any other state is one line, and nobody sees a heading above it. */
+export const hasBox = (overview?: OverviewView) =>
+  overview?.state === "ready" || overview?.state === "loading";
+
 const canHover = () => window.matchMedia("(hover: hover)").matches;
 
 // Read the place of the list before React removes the reserved space. A layout
 // effect would already see the shorter panel, even without browser scroll
-// anchoring.
+// anchoring. It would also not see who had the focus.
 export class KeepListInPlace extends Component<SummarySpace> {
   getSnapshotBeforeUpdate(previous: SummarySpace) {
+    const { activeElement } = document;
+    const place = this.props.panel.current?.querySelector(summaryPlace);
+    const isInside =
+      hasBox(previous.overview) && place?.contains(activeElement);
+    return {
+      focused: isInside ? activeElement : null,
+      top: this.topToKeep(previous),
+    };
+  }
+
+  topToKeep(previous: SummarySpace) {
     const { overview, reserved, panel } = this.props;
     const gone = previous.overview && !overview;
     if (!gone && !(previous.reserved && !reserved)) return null;
@@ -27,9 +42,14 @@ export class KeepListInPlace extends Component<SummarySpace> {
   componentDidUpdate(
     _previous: SummarySpace,
     _state: unknown,
-    before: number | null,
+    { focused, top }: { focused: Element | null; top: number | null },
   ) {
-    if (before !== null) window.scrollBy(0, this.top() - before);
+    if (top !== null) window.scrollBy(0, this.top() - top);
+    const { overview, panel } = this.props;
+    const stays = hasBox(overview);
+    if (!focused || (stays && focused.isConnected)) return;
+    const heading = stays ? `${summaryPlace} .overview-title` : ".result-total";
+    panel.current?.querySelector<HTMLElement>(heading)?.focus();
   }
 
   /** The line with the count is the first thing below the summary. */

@@ -23,6 +23,7 @@ import {
   removedLimits,
   renderNotice,
 } from "./search/notices";
+import { SearchButton } from "./search-button";
 
 export function omittedConditionNames(result: TurnResult): string[] {
   return [...new Set([...otherOmissions(result), ...placeExclusions(result)])];
@@ -95,9 +96,8 @@ function PlaceButtons({
         const label = areaLabel(`county:${code}`, m);
         if (!label) return null;
         return (
-          <button
+          <SearchButton
             key={code}
-            type="button"
             className="pill"
             aria-label={m.choosePlace(label)}
             disabled={editor.disabled}
@@ -115,7 +115,7 @@ function PlaceButtons({
             }}
           >
             {label}
-          </button>
+          </SearchButton>
         );
       })}
     </span>

@@ -7,6 +7,7 @@ import { useMessages } from "./locale";
 import { useSearchSession } from "./search/session";
 import { selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
+import { LockReason } from "./search-button";
 import { KeepFocus, useSearchFocus } from "./search-focus";
 import {
   followMovedChapter,
@@ -240,15 +241,17 @@ function SearchApp() {
                   <p className="home-subtitle">{words.subtitle}</p>
                 </div>
               )}
-              {transcript()}
-              {notices()}
-              <SearchBox
-                search={search}
-                composer={composer}
-                words={words}
-                hasConversation={hasConversation}
-                fillQuery={fillQuery}
-              />
+              <LockReason value={search.lockReason}>
+                {transcript()}
+                {notices()}
+                <SearchBox
+                  search={search}
+                  composer={composer}
+                  words={words}
+                  hasConversation={hasConversation}
+                  fillQuery={fillQuery}
+                />
+              </LockReason>
             </div>
           </div>
         </main>

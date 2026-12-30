@@ -218,6 +218,7 @@ for (const [lang, text] of Object.entries({
       await open(name);
       await expect(bar.getByText(missing, { exact: true })).toBeVisible();
       await expect(apply).toBeDisabled();
+      await expect(apply).toHaveAccessibleDescription(missing);
       await expect(bar.getByText(text.finish)).toHaveCount(0);
     }
     const [[format, missing], [period]] = text.pickers;
@@ -226,6 +227,7 @@ for (const [lang, text] of Object.entries({
     await pdf.check();
     await expect(bar.getByText(missing)).toHaveCount(0);
     await expect(apply).toBeEnabled();
+    await expect(apply).toHaveAccessibleDescription("");
     // The next step only shows for somebody who tries something else.
     const finish = bar.getByText(text.finish);
     await expect(finish).toHaveCSS("position", "absolute");

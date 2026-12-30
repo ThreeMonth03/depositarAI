@@ -694,8 +694,10 @@ test("a refused filter stays editable and waits before retrying", async ({
   await applyButton.click();
   const retry = form.getByRole("button", { name: "重試這次搜尋" });
   await expect(form.locator(".retry-countdown")).toContainText("80");
-  await expect(retry).toBeDisabled();
-  await expect(applyButton).toBeDisabled();
+  for (const button of [retry, applyButton]) {
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAccessibleDescription(/再按「重試這次搜尋」/);
+  }
   await expect(page.locator(".message.user")).toHaveCount(1);
   await page.clock.runFor(79_000);
   await expect(form.locator(".retry-countdown")).toContainText("1");
@@ -703,8 +705,10 @@ test("a refused filter stays editable and waits before retrying", async ({
   await expect(retry).toBeDisabled();
   expect(edits).toHaveLength(1);
   await page.clock.runFor(1000);
-  await expect(applyButton).toBeEnabled();
-  await expect(retry).toBeEnabled();
+  for (const button of [retry, applyButton]) {
+    await expect(button).toBeEnabled();
+    await expect(button).toHaveAccessibleDescription("");
+  }
   await retry.click();
   await expect(form).toHaveCount(0);
   expect(edits).toEqual([edits[0], edits[0]]);
@@ -1542,7 +1546,9 @@ for (const [device, viewport] of Object.entries({
           mountedStatus,
         ),
       ).toBe(true);
-      await expect(byName(page, "套用並搜尋")).toBeDisabled();
+      const applyButton = byName(page, "套用並搜尋");
+      await expect(applyButton).toBeDisabled();
+      await expect(applyButton).toHaveAccessibleDescription(message);
       await capture(page, `${device}-${colorScheme}-over-budget`, editor);
 
       await option(5, '"').press("Space");

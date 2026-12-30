@@ -15,10 +15,11 @@ import { isWeakMatch, type ResultSections } from "./search/result-sections";
 import { overviewAnchor } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
 import {
-  BusyNotice,
   RetryAnnouncement,
+  StopWaiting,
   useRetryCountdown,
 } from "./search-progress";
+import { hasBox } from "./summary-space";
 
 function matchingFiles(cards: Card[], { primary, relevant }: ResultSections) {
   const files = new Map<string, CsvResourceContext>();
@@ -63,7 +64,8 @@ function Loading({ stop }: { stop?: () => void }) {
   const m = useMessages();
   return (
     <p className="overview-status">
-      {stop ? <BusyNotice stop={stop} /> : m.overviewLoading}
+      {stop ? `${m.progressBusy} ` : m.overviewLoading}
+      {stop && <StopWaiting stop={stop} />}
     </p>
   );
 }
@@ -141,14 +143,16 @@ function SummaryOffer({
   const failed = overview.state === "failed";
   const until = failed ? overview.until : null;
   const left = useRetryCountdown(until);
+  const reason = useId();
   return (
     <p className="overview-status">
-      {failed && localize(overview.message, m)}{" "}
+      <span id={reason}>{failed && localize(overview.message, m)}</span>{" "}
       {onRetry && (
         <button
           className="pill overview-retry"
           type="button"
           disabled={left > 0}
+          aria-describedby={left > 0 ? reason : undefined}
           onClick={onRetry}
         >
           {failed ? m.overviewRetry : m.overviewRequest}
@@ -294,9 +298,6 @@ function SummaryFooter({
   );
 }
 
-const hasBox = (state: OverviewView["state"], reserved: boolean) =>
-  reserved || state === "ready" || state === "loading";
-
 /** Everything but a finished summary. */
 function SummaryLine({
   overview,
@@ -337,7 +338,7 @@ export function OverviewPanel({
   const ready = overview.state === "ready";
   const { summary, expanded, setExpanded, canExpand, closed } =
     useOverviewPreview(overview);
-  const boxed = hasBox(overview.state, reserved);
+  const boxed = reserved || hasBox(overview);
 
   return (
     <>

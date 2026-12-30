@@ -17,6 +17,7 @@ import {
   MAX_BOX_DEGREES,
 } from "./map-area";
 import { loadMap } from "./preload";
+import { SearchButton } from "./search-button";
 
 import "./map.css";
 
@@ -182,9 +183,9 @@ function CoordinateForm({
           />
         </label>
       ))}
-      <button
-        type="button"
+      <SearchButton
         className="pill"
+        disabled={disabled}
         onPointerDown={(event) => {
           // A late summary above the editor can move this button mid-click.
           if (event.pointerType === "mouse" && event.button === 0) {
@@ -206,7 +207,7 @@ function CoordinateForm({
         onClick={preview}
       >
         {m.applyCoordinates}
-      </button>
+      </SearchButton>
       {issue && (
         <p className="coordinate-error" id={errorId} role="alert">
           {localize(issue.text, m)}
@@ -282,8 +283,7 @@ export default function MapSearch({
     <div className="map-search">
       <div className="map-toolbar">
         <div className="condition-fields">
-          <button
-            type="button"
+          <SearchButton
             className="pill"
             aria-pressed={mode === "draw"}
             onClick={() => setMode(mode === "draw" ? "pan" : "draw")}
@@ -291,9 +291,8 @@ export default function MapSearch({
           >
             {mode === "draw" && <span aria-hidden="true">✓ </span>}
             {mode === "draw" ? m.mapCancelDraw : m.mapDraw}
-          </button>
-          <button
-            type="button"
+          </SearchButton>
+          <SearchButton
             className="pill"
             disabled={disabled || status !== "ready"}
             onClick={() => {
@@ -302,7 +301,7 @@ export default function MapSearch({
             }}
           >
             {m.useVisibleArea}
-          </button>
+          </SearchButton>
           <button
             type="button"
             className="pill"
@@ -343,8 +342,7 @@ export default function MapSearch({
             </select>
           </label>
           {!current && removedBox && (
-            <button
-              type="button"
+            <SearchButton
               className="pill"
               disabled={disabled || (pending && area === removedBox)}
               onClick={(event) => {
@@ -353,10 +351,9 @@ export default function MapSearch({
               }}
             >
               {m.restoreArea}
-            </button>
+            </SearchButton>
           )}
-          <button
-            type="button"
+          <SearchButton
             className="pill"
             onClick={(event) => {
               // Clearing the selection disables this button.
@@ -371,7 +368,7 @@ export default function MapSearch({
             {current?.startsWith("bbox:")
               ? m.withoutArea
               : m.selectMapAreaClear}
-          </button>
+          </SearchButton>
         </div>
         <CoordinateForm
           bounds={fittedBounds}

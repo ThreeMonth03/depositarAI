@@ -30,6 +30,7 @@ import { countAnswer, isValueSearch } from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
 import type { SearchLink } from "./search/search-link";
 import type { ResultView } from "./search/turn-views";
+import { SearchButton } from "./search-button";
 import { AnswerFeedback } from "./search-feedback";
 import { KeepListInPlace, useSummarySpace } from "./summary-space";
 
@@ -57,8 +58,7 @@ function ListEnd({
   const retryCheck = sections.checkFailed && view.isLatestReply;
   if (!editor || !(showMore || retryCheck)) return null;
   return (
-    <button
-      type="button"
+    <SearchButton
       className="pill list-end"
       disabled={editor.disabled}
       onClick={() =>
@@ -68,7 +68,7 @@ function ListEnd({
       }
     >
       {retryCheck ? m.retrySearch : m.loadMoreResults}
-    </button>
+    </SearchButton>
   );
 }
 
@@ -81,10 +81,12 @@ function ResultCount({
 }) {
   const { farLabel, primary, suffix, emptyWords } = sections;
   const label = answer || farLabel;
-  if (label) return <h3 className="result-total">{label}</h3>;
+  // It takes the focus if a summary doesn't come.
+  const heading = { className: "result-total", tabIndex: -1 };
+  if (label) return <h3 {...heading}>{label}</h3>;
   if (primary.length)
     return (
-      <h3 className="result-total">
+      <h3 {...heading}>
         <span className="result-count">{primary.length}</span> {suffix}
       </h3>
     );

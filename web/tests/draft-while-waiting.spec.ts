@@ -8,9 +8,16 @@ import {
   expiredSession,
   pauseClock,
 } from "./access-fixture";
-import { composerReady, keepQuestion, searchEnded, submit } from "./ask";
+import {
+  composerReady,
+  keepQuestion,
+  noticeLine,
+  searchEnded,
+  submit,
+} from "./ask";
 import { advance, fixture, results, search, turnBody } from "./english-fixture";
 import { sendAccess, sendTurn } from "./fixture-replies";
+import { listen } from "./heard";
 import {
   choice,
   completedReplies,
@@ -102,6 +109,9 @@ function sendSaved(route: Route, version: number) {
     },
   });
 }
+
+const sendArrow = (page: Page) =>
+  page.getByRole("search").locator("button.primary-action");
 
 const click = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true }).click();
@@ -220,7 +230,7 @@ const states: Record<string, State> = {
       await search(page, "Only CSV");
       site.saved = 2;
     },
-    says: notSent,
+    says: `We couldn’t load your search just now. ${notSent}`,
     asks: "search",
     button: "Try again",
     repair: (site) => (site.read = site.turn = undefined),
@@ -255,6 +265,25 @@ const states: Record<string, State> = {
   },
 };
 
+/** The text of the notice, without its buttons. */
+const visibleReason = (page: Page) =>
+  page.locator(".state-notice").locator("> p[tabindex], > span").innerText();
+
+/** One press of Enter is one announcement, and nothing in it comes twice. */
+async function expectHeardOnce(
+  heard: Awaited<ReturnType<typeof listen>>,
+  says: string,
+) {
+  const words: string[] = [];
+  await expect
+    .poll(async () => {
+      words.push(...(await heard(notSent)));
+      return words.filter((text) => text.includes(says)).length;
+    })
+    .toBe(1);
+  expect(new Set(words).size).toBe(words.length);
+}
+
 for (const [name, state] of Object.entries(states))
   test(`a question typed ${name} stays until the visitor sends it`, async ({
     page,
@@ -269,12 +298,30 @@ for (const [name, state] of Object.entries(states))
     const box = advance(page);
     await expect(box).toBeEnabled();
     await box.fill(draft);
+    await expect(sendArrow(page)).toHaveAccessibleDescription(/./);
+    const heard = await listen(page);
+    for (const times of [1, 2, 3]) {
+      await box.press("Enter");
+      await expect(activeAlert(page)).toContainText(says);
+      await expect(box).toHaveValue(draft);
+      await expect(goOn).toBeEnabled();
+      expect(site.asked.slice(asked)).toEqual(
+        asks ? Array(times).fill(asks) : [],
+      );
+      await expectAboveBox(page, goOn);
+      await expect(sendArrow(page)).toHaveAccessibleDescription(
+        await visibleReason(page),
+      );
+      await expectHeardOnce(heard, says);
+    }
+    await box.press("End");
+    await box.press("!");
+    await expect(page.getByText(notSent)).toHaveCount(0);
+    expect(await heard(says.replace(` ${notSent}`, ""))).toEqual([]);
+    await box.fill(draft);
     await box.press("Enter");
-    await expect(activeAlert(page)).toContainText(says);
-    await expect(box).toHaveValue(draft);
+    await expectHeardOnce(heard, says);
     await expect(goOn).toBeEnabled();
-    expect(site.asked.slice(asked)).toEqual(asks ? [asks] : []);
-    await expectAboveBox(page, goOn);
 
     repair?.(site);
     await goOn.click();
@@ -282,6 +329,7 @@ for (const [name, state] of Object.entries(states))
     await composerReady(page);
     await expect(box).toHaveValue(draft);
     await expect(page.getByText(notSent)).toHaveCount(0);
+    await expect(sendArrow(page)).toHaveAccessibleDescription("");
     expect(site.turns).toHaveLength(sent);
 
     await box.press("Enter");
@@ -353,10 +401,22 @@ for (const [name, end] of Object.entries(endings))
     const shown = await answers.count();
     const box = advance(page);
     await box.fill(draft);
+    const line = noticeLine(page);
+    const heard = await listen(page);
+    for (let times = 0; times < 3; times++) {
+      await box.press("Enter");
+      await expect(line).toBeFocused();
+      await expect(line).toContainText(`Start a new search. ${notSent}`);
+      await expectHeardOnce(heard, "Start a new search.");
+    }
+    await box.press("End");
+    await box.press("!");
+    await expect(line).not.toContainText(notSent);
+    expect(await heard("Start a new search.")).toEqual([]);
+    await box.fill(draft);
     await box.press("Enter");
-    const line = activeAlert(page);
     await expect(line).toBeFocused();
-    await expect(line).toContainText(`Start a new search. ${notSent}`);
+    await expectHeardOnce(heard, "Start a new search.");
     await expectAboveBox(page, keepQuestion(page));
     // A key that is held down presses nothing.
     await page.keyboard.press("Enter");
@@ -495,6 +555,11 @@ test("Enter checks a site that was away, and sends only its own question", async
   await box.press("Enter");
   const line = page.locator(".access-status");
   await expect(line).toContainText("We’ll send your question");
+  const heard = await listen(page);
+  for (let times = 0; times < 2; times++) {
+    await box.press("Enter");
+    await expect.poll(() => heard("We’ll send")).toHaveLength(1);
+  }
   await box.fill(draft);
   await expect(line).toHaveText("Checking access…");
   checked.resolve();
@@ -579,6 +644,8 @@ test("a question typed during a withdrawal waits until it is confirmed", async (
   await expect(page.locator(".trace-error")).toBeVisible();
   await page.locator(".trace-choice > summary").click();
   await box.fill("湖泊水位");
+  // The page says nothing about it below the answer yet.
+  await expect(sendArrow(page)).not.toHaveAttribute("aria-describedby");
   await box.press("Enter");
   // Enter also asks for the withdrawal again.
   await expect.poll(() => api.patches.length).toBe(2);
@@ -586,6 +653,7 @@ test("a question typed during a withdrawal waits until it is confirmed", async (
   await expect(line).toHaveText(
     "目前無法確認是否已撤回。請重試撤回後再搜尋。輸入框裡的問題還沒送出。",
   );
+  await expect(sendArrow(page)).toHaveAccessibleDescription(/請重試撤回/);
   api.failWithdraw = false;
   await box.press("Enter");
   await expect(line).toHaveCount(0);
@@ -616,7 +684,7 @@ for (const hasAnswer of [false, true])
     await click(page, "撤回並刪除紀錄");
     await expect(page.locator(".trace-error")).toContainText("無法確認");
     await expect(page.locator(".trace-id")).toContainText("a".repeat(32));
-    const line = page.locator(".state-notice > [role=alert]");
+    const line = noticeLine(page);
     await expect(line).toHaveText("本次搜尋已到期，請開始新搜尋。");
     await page.locator(".trace-choice > summary").click();
 
@@ -729,12 +797,14 @@ test("the arrow keeps the focus while the page checks the site", async ({
   await page.keyboard.press("Enter");
   await expect(page.locator(".access-status")).toBeVisible();
   await expect(arrow).toBeDisabled();
+  await expect(arrow).toHaveAccessibleDescription(/We’ll send your question/);
   await expect(arrow).toBeFocused();
   // A gray arrow does nothing, and the changed question isn’t sent later.
   await advance(page).fill("Rivers");
   await arrow.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".access-status")).toHaveText("Checking access…");
+  await expect(arrow).toHaveAccessibleDescription("Checking access…");
   gate.resolve();
   await expect(activeAlert(page)).toBeVisible();
   await expect(arrow).toBeEnabled();
@@ -812,8 +882,14 @@ test("a second question waits while the site confirms the search", async ({
   await expect(arrow).toBeDisabled();
   await box.fill(draft);
   await expect(arrow).toBeDisabled();
-  await box.press("Enter");
+  await expect(arrow).not.toHaveAttribute("aria-describedby");
+  const heard = await listen(page);
+  for (let times = 0; times < 2; times++) {
+    await box.press("Enter");
+    await expect.poll(() => heard(notSent)).toHaveLength(1);
+  }
   await expect(activeAlert(page)).toHaveText(notSent);
+  await expect(arrow).toHaveAccessibleDescription(notSent);
   gate.resolve();
   await searchEnded(page, 2);
   expect(site.turns.slice(1)).toEqual([{ query: "Rivers", version: 1 }]);
@@ -848,6 +924,8 @@ test("a refused filter leaves the buttons that send nothing", async ({
   );
   const remove = tools.getByRole("button", { name: /^Remove filter: .*CSV/ });
   await expect(remove).toBeDisabled();
+  await expect(remove).toHaveAccessibleDescription(await wait.innerText());
+  await expect(sendArrow(page)).toHaveAccessibleDescription("");
   await chip.click();
   await expect(form).toBeVisible();
   await expect(wait).toHaveCount(1);

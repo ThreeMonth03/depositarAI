@@ -1,6 +1,7 @@
 import type { Access, TurnResult } from "./api/endpoints";
 import { useLocale, useMessages } from "./locale";
 import { OutsideLink } from "./new-tab";
+import { SearchButton } from "./search-button";
 
 type Answer = NonNullable<TurnResult["answer"]>;
 
@@ -27,9 +28,8 @@ export function AgentChoice({
     <div className="examples agent-choice" role="group" aria-label={m.askAgent}>
       <span aria-hidden="true">{m.askAgent}</span>
       {agents.map(({ name, title }) => (
-        <button
+        <SearchButton
           key={name}
-          type="button"
           className="pill"
           aria-pressed={name === chosen}
           disabled={disabled}
@@ -39,7 +39,7 @@ export function AgentChoice({
         >
           {name === chosen && <span aria-hidden="true">✓ </span>}
           {titleOf(title)}
-        </button>
+        </SearchButton>
       ))}
     </div>
   );

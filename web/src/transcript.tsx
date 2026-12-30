@@ -30,6 +30,7 @@ import { mapCounts, type ResultSections } from "./search/result-sections";
 import { searchLink } from "./search/search-link";
 import type { ResultView, selectTurns } from "./search/turn-views";
 import { undoTarget } from "./search/turn-views";
+import { SearchButton } from "./search-button";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import { Results } from "./search-results";
 
@@ -207,8 +208,7 @@ function EditQuestion({
 }: Pick<Actions, "editLocked" | "fillQuery"> & { question: string }) {
   const m = useMessages();
   return (
-    <button
-      type="button"
+    <SearchButton
       className="pill"
       aria-label={m.editThisQuestion}
       disabled={editLocked}
@@ -217,7 +217,7 @@ function EditQuestion({
       }}
     >
       {m.edit}
-    </button>
+    </SearchButton>
   );
 }
 
@@ -240,21 +240,19 @@ function ReplyActions({
     <>
       {result.answer && (
         <div className="notice-actions">
-          <button
-            type="button"
+          <SearchButton
             className="pill"
             disabled={disabled}
             onClick={() => void searchInstead(previous.text)}
           >
             {m.searchInstead}
-          </button>
+          </SearchButton>
         </div>
       )}
       {(offTopic || override) && (
         <div className="notice-actions">
           {offTopic && (
-            <button
-              type="button"
+            <SearchButton
               className="primary-action"
               disabled={editLocked}
               onClick={() => {
@@ -262,11 +260,10 @@ function ReplyActions({
               }}
             >
               {m.editQuestion}
-            </button>
+            </SearchButton>
           )}
           {override && (
-            <button
-              type="button"
+            <SearchButton
               className="pill"
               disabled={disabled}
               onClick={() => void searchAnyway(previous.text, override)}
@@ -274,7 +271,7 @@ function ReplyActions({
               {inDistress(result)
                 ? m.lookingForDatasets
                 : m.searchAnyway(shortQuery(previous.text))}
-            </button>
+            </SearchButton>
           )}
         </div>
       )}
@@ -497,8 +494,7 @@ export function Transcript({
     // The server keeps a count until it has answered the next question.
     if (!version || version !== countVersion) return null;
     return (
-      <button
-        type="button"
+      <SearchButton
         className="pill"
         disabled={disabled}
         onClick={() =>
@@ -506,7 +502,7 @@ export function Transcript({
         }
       >
         {m.openCount}
-      </button>
+      </SearchButton>
     );
   }
 

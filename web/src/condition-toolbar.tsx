@@ -21,6 +21,7 @@ import {
 import { Caret } from "./foldout-label";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import { SearchButton } from "./search-button";
 
 const otherFields = catalogFields.filter(
   (field) => !commonFields.includes(field),
@@ -62,8 +63,7 @@ function PanelButton({
   onOpen: (button: HTMLButtonElement) => void;
 }) {
   return (
-    <button
-      type="button"
+    <SearchButton
       className={tucked ? "pill tucked" : "pill"}
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
@@ -74,7 +74,7 @@ function PanelButton({
     >
       {name}
       <Caret />
-    </button>
+    </SearchButton>
   );
 }
 
@@ -108,8 +108,7 @@ function FilterToken({
       title={descriptions.join(m.detailSeparator)}
     >
       {onOpen ? (
-        <button
-          type="button"
+        <SearchButton
           aria-label={m.modifyCondition(label())}
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
@@ -119,7 +118,7 @@ function FilterToken({
           }}
         >
           {label()} <Caret />
-        </button>
+        </SearchButton>
       ) : (
         <span aria-hidden="true">{label()}</span>
       )}
@@ -129,15 +128,14 @@ function FilterToken({
         </span>
       ))}
       {onRemove && (
-        <button
+        <SearchButton
           className="condition-remove"
-          type="button"
           aria-label={m.removeCondition(label())}
           disabled={disabled}
           onClick={onRemove}
         >
           ×
-        </button>
+        </SearchButton>
       )}
     </span>
   );
