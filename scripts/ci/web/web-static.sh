@@ -15,6 +15,7 @@ from tests.website_backend.shared_sessions.fixtures import previous_turn
 print(json.dumps(previous_turn()))
 ' | (cd web && node contract.test.js)
 npm --prefix web run test:typecheck
+(cd web && node third-party.test.js)
 scratch=$(mktemp -d)
 scratch=$(realpath "$scratch")
 trap 'rm -rf -- "$scratch"' EXIT

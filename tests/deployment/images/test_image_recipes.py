@@ -153,7 +153,7 @@ def test_the_web_nginx_context_has_every_website_source():
         path
         for path in image_recipes.tracked_files()
         if path.startswith("web/src/")
-        and path.endswith((".ts", ".tsx", ".css"))
+        and path.endswith((".ts", ".tsx", ".css", ".txt"))
         and not test_file.search(path)
     }
     assert sources
