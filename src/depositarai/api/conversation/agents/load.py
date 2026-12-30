@@ -295,16 +295,18 @@ def result_space(prompt: str, tools: Mapping[str, LoadedTool]):
     """Return the characters left for results in a step request."""
     # Ollama's context and answer limits, three queries (message, subject,
     # previous), and 512 tokens for the chat template, clock and step data.
-    fixed = _tokens(step_prompt(prompt, tools))
+    with_tools = step_prompt(prompt, tools)
+    without_tools = step_prompt(prompt, {})
+    fixed = _tokens(with_tools)
     room = CONTEXT - 3 * MAX_QUERY_CHARS - 512 - fixed
     if room < 2000:
-        instructions = _tokens(step_prompt(prompt, {}))
+        instructions = _tokens(without_tools)
         raise SettingsError(
             f"instructions and rules take about {instructions} tokens and "
             f"tools {fixed - instructions}, leaving fewer than 2000 "
             "characters for results. Use fewer tools or shorter texts"
         )
-    size = len(step_prompt(prompt, tools)) - len(step_prompt(prompt, {}))
+    size = len(with_tools) - len(without_tools)
     if size > MAX_OFFER_CHARS:
         raise SettingsError(
             f"tools: their purposes and fields have {size} characters, and "
