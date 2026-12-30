@@ -123,9 +123,10 @@ def standing(text: str, names: Iterable[Found], conditions: Sequence[Found]):
     """Choose the names that no other condition explains.
 
     臺中 cuts through 中文 in 臺中文化, and a place and a year cover each word
-    of a publisher called Taipei 2022. The same name gets one number.
+    of a publisher called Taipei 2022. The same name gets one number, and
+    another one if the message also refuses it.
     """
-    read = {(item.field, item.values) for item in conditions}
+    read = {(item.field, item.values, False) for item in conditions}
     for item in names:
         start, end = item.span
         beside = [
@@ -134,14 +135,16 @@ def standing(text: str, names: Iterable[Found], conditions: Sequence[Found]):
             if other.span[0] < end and start < other.span[1]
         ]
         own = set(range(start, end)).difference(*(range(*s) for s in beside))
+        refused = choice_refusal(text[:start], text[end:]) == "undecided"
+        reading = item.field, item.values, refused
         if (
-            (item.field, item.values) not in read
+            reading not in read
             and all(start <= a and b <= end for a, b in beside)
             and any(text[at].isalnum() for at in own)
         ):
             # A short name doesn't stand for the title that follows it.
             if item.bare:
-                read.add((item.field, item.values))
+                read.add(reading)
             yield item
 
 

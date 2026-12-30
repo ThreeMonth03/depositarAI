@@ -109,6 +109,16 @@ def test_a_kept_limit_wins_over_an_edit_of_the_same_limit(query, roles):
     assert len(applied.notices) == 1
 
 
+def test_a_removal_that_a_kept_limit_overrules_gets_a_notice():
+    """Without a role, the language in force would need none."""
+    state = {"topic": "朱鷺", "language": {"include": ["eng"]}}
+    query = "語言照舊，找英文的朱鷺"
+    for role, notices in (("remove", 1), ("unsure", 0)):
+        applied = run(query, [None, role], state=state)
+        assert conditions(applied.state) == {"language": "eng"}
+        assert len(applied.notices) == notices
+
+
 @pytest.mark.parametrize(
     ("query", "role", "expected"),
     [

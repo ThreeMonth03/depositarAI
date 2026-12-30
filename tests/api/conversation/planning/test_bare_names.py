@@ -46,6 +46,45 @@ class BareNameTests(PlannerHTTPCase):
             self.assertEqual("county:67000", value["state"]["place"])
             self.assertIn("中文", "".join(value["notices"]))
 
+    def test_a_name_in_the_subject_can_also_be_refused(self):
+        query = "中文的歷史，不要中文的"
+        for first in ("topic", "include"):
+            plan = {"kind": "new_search", "topic": "中文的歷史"}
+            value, _ = self.planned_turn(
+                query, {**plan, "roles": {"1": first, "2": "exclude"}}
+            )
+            self.assertEqual("中文的歷史", value["state"]["topic"])
+            self.assertEqual(["zho"], value["state"]["language"]["exclude"])
+            self.assertEqual([], value["notices"])
+            value, _ = self.planned_turn(
+                query, {**plan, "roles": {"1": first, "2": "unsure"}}
+            )
+            self.assertNotIn("language", value["state"])
+            self.assertIn("未套用的條件：中文。", value["notices"])
+
+    def test_a_notice_is_only_for_a_name_that_is_no_filter(self):
+        for query, languages, notice in (
+            ("回到冰川，中文的", {"include": ["zho"]}, False),
+            ("回到冰川，中文的", {"include": ["zho", "eng"]}, True),
+            ("回到冰川，中文的", {"exclude": ["zho"]}, True),
+            ("回到冰川，不要中文的", {"exclude": ["zho"]}, False),
+            ("回到冰川，不要中文的", {"include": ["zho"]}, True),
+        ):
+            earlier = {"topic": "冰川", "language": languages}
+            plan = {
+                "kind": "refine",
+                "back_to": 1,
+                "roles": {"中文": "unsure"},
+            }
+            value, _ = self.planned_turn(
+                query, plan, earlier_searches=[earlier]
+            )
+            for side, codes in languages.items():
+                self.assertEqual(codes, value["state"]["language"][side])
+            self.assertEqual(
+                ["未套用的條件：中文。"] if notice else [], value["notices"]
+            )
+
     def test_a_name_in_the_old_subject_can_become_a_filter(self):
         value, _ = self.planned_turn(
             "中文的教材",

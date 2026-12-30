@@ -284,6 +284,9 @@ PUBLISHERS = (
         ),
         # The same name again gets no second number.
         ("water, Water and more water", ["water"]),
+        # It gets one if the message also refuses it.
+        ("Moon Lab history, not from Moon Lab", ["Moon Lab"] * 2),
+        ("不要海星研究所的，找海星研究所的歷史", ["海星研究所"] * 2),
         ("Moon Lab tides, published by Moon Lab", ["published by Moon Lab"]),
         # Other conditions explain the words of these names.
         ("rainfall in Taipei 2022", []),

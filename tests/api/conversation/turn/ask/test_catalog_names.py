@@ -4,7 +4,11 @@ import json
 
 import pytest
 
-from depositarai.api.conversation.turn.ask import Reading, read_reply
+from depositarai.api.conversation.turn.ask import (
+    Reading,
+    planner_slots,
+    read_reply,
+)
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.wire.types import SearchState
 
@@ -16,8 +20,8 @@ def conditions(query, topic, role="include", own_topic=False, **filters):
     state = SearchState.model_validate(filters)
     found = read_mentions(query, publisher_labels=PUBLISHERS)
     roles = {
-        str(number): role if item.field != "time" else "include"
-        for number, item in enumerate(found, 1)
+        number: role if item.field != "time" else "include"
+        for number, item in planner_slots(found, state).items()
     }
     raw = json.dumps({"topic": topic, "kind": "new_search", "roles": roles})
     reading = Reading(own_topic=own_topic)
@@ -92,6 +96,30 @@ def test_an_unsure_name_is_a_word_only_in_the_topic(query, topic, expected):
     assert conditions(query, topic, "unsure") == expected
 
 
+@pytest.mark.parametrize(
+    ("query", "topic", "expected"),
+    [
+        ("English lessons in English", "English lessons", "unsure"),
+        ("中文教學的中文教材", "中文教學", "unsure"),
+        ("中文教學的中文教材", "中文教學的中文教材", None),
+    ],
+)
+def test_a_topic_explains_a_name_only_as_often_as_it_has_it(
+    query, topic, expected
+):
+    for role in ("include", "unsure"):
+        (*given,) = conditions(query, topic, role).values()
+        assert given == ([expected] if expected else [])
+
+
+def test_the_other_conditions_get_their_numbers_before_a_name():
+    formats = "CSV, PDF, KML, JSON, GPX, XLSX, ZIP, ODS, PNG, TIFF, TXT"
+    roles = conditions(f"tides in English, {formats}, CC BY", "tides")
+    assert roles.pop("English") == "unsure"
+    assert {*roles.values()} == {"include"}
+    assert "CC BY" in roles
+
+
 def test_an_unsure_name_stays_in_a_topic_that_is_the_message():
     query = "tides by Moon Lab"
     for topic in ("glaciers", None):
@@ -110,6 +138,7 @@ def test_an_unsure_name_stays_in_a_topic_that_is_the_message():
 )
 def test_an_exclusion_stays_one_with_the_name_in_the_topic(query, name):
     assert conditions(query, query, "exclude") == {name: "exclude"}
+    assert conditions(query, query, "topic") == {}
 
 
 @pytest.mark.parametrize("role", ["also", "only"])

@@ -59,10 +59,10 @@ from .roles import (
 from .topic_text import (
     corrected_words,
     linked_subject,
-    named_in,
     only_conditions,
     own_words,
     switched_words,
+    times_named,
     words_beside,
 )
 from .wording import (
@@ -199,12 +199,15 @@ def planner_slots(
     """Number the mentions; the rest stay unused and reach a notice.
 
     A limit that each of the searches keeps needs no role, because its
-    wording settles it.
+    wording settles it. Bare names get only the numbers that are left.
     """
+    slots = numbered(mentions)
+    first = sorted(slots, key=lambda key: slots[key].bare)[:MAX_MENTIONS]
     return {
         key: item
-        for key, item in numbered(mentions[:MAX_MENTIONS]).items()
-        if not all(keeps(search, item) for search in (state, *others))
+        for key, item in slots.items()
+        if key in first
+        and not all(keeps(search, item) for search in (state, *others))
     }
 
 
@@ -379,22 +382,39 @@ def _with_names_as_words(
 
     In history of Moon Lab, the name is part of the subject. A message that
     has only conditions has no subject, so its topic just repeats them. If the
-    message itself becomes the topic, an unsure name is one of its words.
+    message itself becomes the topic, an unsure name is one of its words. A
+    name that got no number is unsure, too.
     """
     topic, roles = raw["topic"] or "", raw["roles"]
     doubtful = {"unsure"}
     if not only_conditions(query, mentions):
         doubtful |= {"include", "also", "only"}
-    return roles | {
-        key: "topic"
-        for key, item in numbered(mentions).items()
-        if item.bare
-        and roles.get(key) in doubtful
-        and (
-            named_in(item.text, topic)
-            or (own_topic and roles[key] == "unsure")
-        )
-    }
+    settled = {**roles}
+    for key, item in numbered(mentions).items():
+        role = roles.get(key, "keep" if item.cue == "keep" else "unsure")
+        if not item.bare or role not in doubtful:
+            continue
+        if own_topic and role == "unsure":
+            settled[key] = "topic"
+        else:
+            settled[key] = _role_beside(topic, item, role, mentions)
+    return settled
+
+
+def _role_beside(
+    topic: str, name: Mention, role: str, mentions: Sequence[Mention]
+):
+    """Settle a doubtful role by the copies of the name in the topic.
+
+    In English lessons in English, the topic can explain only one of the two.
+    A refusal is no part of the subject.
+    """
+    found = times_named(name.text, topic)
+    if not found or name.cue == "undecided":
+        return role
+    others = ", ".join(item.text for item in mentions if item is not name)
+    left = times_named(name.text, name.source) - times_named(name.text, others)
+    return "topic" if found >= left else "unsure"
 
 
 def _decided(

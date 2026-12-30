@@ -342,6 +342,10 @@ def named_in(text: str, topic: str):
     return any(True for _ in _occurrences(text, topic))
 
 
+def times_named(text: str, topic: str):
+    return sum(1 for _ in _occurrences(text, topic))
+
+
 def _occurrences(text: str, topic: str):
     """Find the text as whole words; Han text has no word boundaries."""
     before = r"(?<![a-z0-9])" if text[:1].isascii() else ""

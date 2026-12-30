@@ -27,6 +27,7 @@ from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import is_area_preference
 
 from .edits import _NOT_EXCLUDED, _area_key, _with_conditions
+from .file_polarity import may_refuse
 from .mention_parts import Mention, numbered
 from .period_mentions import YEARLESS, names_year
 from .place_mentions import names_place
@@ -291,7 +292,9 @@ def _applied(
 ):
     """Name every mention that no condition or order holds."""
     placed: dict[str, Placement] = {
-        key: kept.get(key, "notice") for key in slots
+        key: kept.get(key)
+        or ("state" if _is_held(state, item, roles.get(key)) else "notice")
+        for key, item in slots.items()
     }
     left = {
         key: mention
@@ -322,6 +325,21 @@ def _applied(
     if not needs_topic and (choices or state.place_choices):
         state = state.updated({"place_choices": choices})
     return Applied(state, notices, placed, tuple(left.values()), needs_topic)
+
+
+def _is_held(state: SearchState, mention: Mention, role: str | None):
+    """Whether a name without a role is the filter already.
+
+    "Back to tides, in English" can return to a search in English. A refused
+    name is not the filter that lets it in.
+    """
+    group = getattr(state, mention.field, None)
+    if not (mention.bare and group and role in {None, "unsure"}):
+        return False
+    if may_refuse(mention.source):
+        refused = mention.cue == "undecided"
+        return refused and {*mention.values} <= {*group.exclude}
+    return {*mention.values} == {*group.include}
 
 
 def _other_notices(

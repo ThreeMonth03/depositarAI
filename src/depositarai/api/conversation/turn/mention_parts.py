@@ -168,13 +168,16 @@ def conditions_of(
 
     Without a role, a bare name is no condition yet, unless the message keeps
     it: that wording needs no role. An unsure name stays, so a notice tells
-    that it is no filter.
+    that it is no filter. If the message also refuses the name, it stays with
+    its role, so the topic keeps it: Moon Lab history, not from Moon Lab.
     """
+    refused = [item.values for item in mentions if item.cue == "undecided"]
     kept = [
         (item, roles.get(key))
         for key, item in numbered(mentions).items()
         if not item.bare
         or roles.get(key, "keep" if item.cue == "keep" else "topic") != "topic"
+        or (key in roles and not item.cue and item.values in refused)
     ]
     items = tuple(item for item, _ in kept)
     given = zip(numbered(items), (role for _, role in kept), strict=True)

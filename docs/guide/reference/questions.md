@@ -218,12 +218,15 @@ Every change of the code must keep these rules:
    our own, and the numbered titles on the page, as data.
 5. **A name alone is only an offer.** The full name of a publisher and the name of a language
    get a number wherever they stand, as in “tides by Bay Lab” or 「氣溫，英文版」 (temperatures,
-   in English). They can also be the subject, as in “history of Bay Lab”. Only the planner can
-   tell. If it calls the name part of the topic, the turn goes on as if the name had no number,
-   and no notice names it. The same happens if the planner writes the name in its topic but calls
-   it a condition, unless the message has nothing but conditions. If the planner is unsure and its
-   topic doesn't have the name, a notice says that the name is no filter. A place, a year or a
-   format wins if it explains the words as well.
+   in English). A place, a year or a format wins if it explains the words as well. The same name
+   gets one number, and another one if the message also refuses it. A message has at most 12
+   numbers, and names get only those that the other conditions leave.
+6. **A name can also be the subject,** as in “history of Bay Lab”. Only the planner can tell. If it
+   calls the name part of the topic, the turn goes on as if the name had no number, and no notice
+   names it. The same happens if the planner writes the name in its topic but calls it a
+   condition, unless the message has nothing but conditions. A notice says that a name is no
+   filter if the planner is unsure and its topic doesn't have the name, if the message has the
+   name more often than the topic, or if no number was left. An exclusion stays one.
 
 ## A question about a dataset
 
