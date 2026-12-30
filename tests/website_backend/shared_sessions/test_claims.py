@@ -160,6 +160,56 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             scope={"state": {"owner": None}},
         )
 
+    async def test_lost_snapshot_read_does_not_hide_a_committed_reply(self):
+        upstream = Upstream()
+        attempt = "a" * 32
+        sent = await self.turn(upstream, "first", attempt=attempt)
+        reads = 0
+
+        async def lose_second_read(*args):
+            nonlocal reads
+            if args[0] == "GET":
+                reads += 1
+                if reads == 2:
+                    raise RedisTimeoutError
+            return await self.command(*args)
+
+        self.other.redis.execute_command = lose_second_read
+        found = await session_status(
+            self.lookup(attempt), self.other, self.trace, upstream
+        )
+        self.assertEqual(sent.data["result"], found.data["result"])
+        self.assertEqual(1, len(upstream.calls))
+
+    async def test_a_reply_that_nobody_can_read_is_not_gone(self):
+        upstream = Upstream()
+        attempt = "a" * 32
+        sent = await self.turn(upstream, "first", attempt=attempt)
+        for error in (RedisTimeoutError(), ResponseError("LOADING")):
+
+            async def fail_read(*args, error=error):
+                if args[0] == "GET":
+                    raise error
+                return await self.command(*args)
+
+            self.other.redis.execute_command = fail_read
+            with (
+                self.subTest(error=error),
+                self.assertRaises(SessionError) as failed,
+            ):
+                await session_status(
+                    self.lookup(attempt), self.other, self.trace, upstream
+                )
+            self.assertEqual(
+                (503, "session_store_unavailable"),
+                (failed.exception.status, failed.exception.code),
+            )
+        self.other.redis.execute_command = self.command
+        found = await session_status(
+            self.lookup(attempt), self.other, self.trace, upstream
+        )
+        self.assertEqual(sent.data["result"], found.data["result"])
+
     async def test_crash_between_commit_and_reply_keeps_the_search(self):
         upstream = Upstream()
         attempt = "a" * 32

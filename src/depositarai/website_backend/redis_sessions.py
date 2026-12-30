@@ -348,10 +348,18 @@ class RedisSessions(Sessions):
         return f"{key}:reply:{snapshot_id}"
 
     async def _read_snapshot(self, key: str, snapshot_id: str):
+        """Return None only for a reply that is gone or damaged.
+
+        :raises SessionError: if nobody can tell, so that the page asks again
+        """
+        read = "GET", self._snapshot_key(key, snapshot_id)
         try:
-            raw = await self._call("GET", self._snapshot_key(key, snapshot_id))
-            if raw is None or len(raw) > MAX_SNAPSHOT_BYTES:
-                return None
+            raw = await self._call(*read)
+        except _UncertainCommandError:
+            raw = await self._call(*read)
+        if raw is None or len(raw) > MAX_SNAPSHOT_BYTES:
+            return None
+        try:
             stream = zlib.decompressobj()
             data = stream.decompress(raw, MAX_SNAPSHOT_JSON_BYTES + 1)
             if (
@@ -366,7 +374,7 @@ class RedisSessions(Sessions):
                 # JSON has only lists.
                 value["count_snapshot"] = tuple(pair)
             return SavedReply.model_validate(value)
-        except (SessionError, ValueError, RecursionError, zlib.error):
+        except (ValueError, RecursionError, zlib.error):
             return None
 
     async def _save_help(
