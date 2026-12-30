@@ -26,9 +26,9 @@ _ENTRIES = {
     "language": "Language",
     "data_type": "Data type",
     "process": "Method",
+    "publisher": "Organization or author",
     "licence": "Licence",
     "formats": "File format",
-    "publisher": "Publisher",
 }
 _STATES = {
     "stated": "Given",
@@ -73,28 +73,34 @@ def checked_catalog(config: Mapping[str, Any]):
 
 
 def _print_dataset(identifier: str, check: Mapping[str, Any]):
-    print(f"Dataset {identifier} · {check['score']:g} of 10 points")
+    print(
+        f"Dataset {identifier} · {check['score']:g} of 10 points"
+        f" · rules version {check['rules']}"
+    )
     for key, label in _ENTRIES.items():
         item: Item = check["items"][key]
         words = item.words.en + (f" ({item.source})" if item.source else "")
-        print(f"{label:<13}{_STATES[item.state]:<20}{words}".rstrip())
-    if check["missing"]:
-        print(f"Add first: {_ENTRIES[check['missing'][0]]}")
+        print(f"{label:<24}{_STATES[item.state]:<20}{words}".rstrip())
 
 
 def _print_catalog(checks: Mapping[str, Mapping[str, Any]], as_csv: bool):
+    rules = next(iter(checks.values()))["rules"]
     rows: list[tuple[str | int, ...]] = []
     for key, label in _ENTRIES.items():
         counts = Counter(c["items"][key].state for c in checks.values())
         rows.append((label, *(counts[state] for state in _STATES)))
     header = ("Entry", *_STATES.values())
     if as_csv:
-        csv.writer(sys.stdout).writerows([header, *rows])
+        table = [(*header, "Rules version"), *((*row, rules) for row in rows)]
+        csv.writer(sys.stdout).writerows(table)
         return
     mean = sum(check["score"] for check in checks.values()) / len(checks)
-    print(f"{len(checks)} datasets · {mean:.1f} of 10 points on average")
+    print(
+        f"{len(checks)} datasets · {mean:.1f} of 10 points on average"
+        f" · rules version {rules}"
+    )
     for name, *columns in (header, *rows):
-        print(f"{name:<13}" + "".join(f"{value:>20}" for value in columns))
+        print(f"{name:<24}" + "".join(f"{value:>20}" for value in columns))
 
 
 def main(set_site: Callable[[object], None]):

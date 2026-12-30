@@ -81,7 +81,6 @@ p,
 
 /* Our own Chinese sentences break only after a comma or a full stop. */
 .score p,
-.first p,
 :is(.read, .missing, .unreadable) > .value {
   word-break: keep-all;
 }
@@ -91,20 +90,16 @@ h2 + p {
   margin-block-start: var(--space-2);
 }
 
-.score,
-.first {
-  padding: var(--space-6);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
 .score {
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
   gap: var(--space-4) var(--space-8);
   margin-block-start: var(--space-8);
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
 }
 
 .number {
@@ -170,7 +165,10 @@ h2 + p {
   grid-template-columns: 1rem 7.5rem 1fr;
   gap: var(--space-3);
   padding-block: var(--space-3);
-  border-block-end: 1px solid var(--line);
+}
+
+.items li + li {
+  border-block-start: 1px solid var(--line);
 }
 
 .mark {
@@ -185,8 +183,7 @@ h2 + p {
   font-weight: 600;
 }
 
-.file,
-.rest {
+.file {
   margin-block-start: var(--space-4);
 }
 

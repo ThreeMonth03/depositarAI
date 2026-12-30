@@ -1,8 +1,8 @@
 """Three invented datasets for the page that checks a description.
 
-The first one has everything, the second one has many gaps, and the third one
-has a very long title and ten files. They have the IDs of the first results of
-the browser fixture, so a link on a card there leads to them.
+The first one has everything, the second one has many gaps and only an author,
+and the third one has a very long title and ten files. They have the IDs of the
+first results of the browser fixture, so a link on a card there leads to them.
 """
 
 import json
@@ -80,6 +80,7 @@ RECORDS = (
         "example-stream-fish",
         title="民國112年範例溪魚類調查",
         notes="",
+        author="陳範例/0912-345-678 fish@example.org",
         resources=[
             _file(2, 1, name="fish.csv"),
         ],

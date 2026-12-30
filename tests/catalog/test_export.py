@@ -203,7 +203,7 @@ def test_contact_persons_and_addresses_stay_out(tmp_path):
         tmp_path,
         package(
             1,
-            author="Water Office",
+            author=f"Water Office/0912 345 678 ({address})",
             contact_person="Some Body",
             maintainer="Some Body",
             author_email=address,
@@ -215,7 +215,7 @@ def test_contact_persons_and_addresses_stay_out(tmp_path):
 
     content = output.read_bytes()
     assert address.encode() not in content
-    assert b"Some Body" not in content
+    assert b"Some Body" not in content and b"345 678" not in content
     [(author, notes)] = rows(
         output, "SELECT author, description FROM datasets"
     )

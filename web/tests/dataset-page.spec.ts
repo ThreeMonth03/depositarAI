@@ -60,7 +60,7 @@ test("a result leads to the page of its dataset", async ({ page }) => {
   await expect(opened).toHaveURL(address(1, "en"));
   await opened.getByRole("link", { name: "中文" }).click();
   await expect(opened).toHaveURL(address(1, "zh-TW"));
-  await expect(opened.getByText("分數只看說明寫得多完整")).toBeVisible();
+  await expect(opened.getByText("分數只反映說明的完整程度")).toBeVisible();
   await opened.getByRole("link", { name: "搜尋資料集" }).click();
   await expect(opened).toHaveURL("/?lang=zh-TW");
 });

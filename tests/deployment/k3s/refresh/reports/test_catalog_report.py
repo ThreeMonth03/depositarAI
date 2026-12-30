@@ -70,40 +70,49 @@ class CatalogReport(CatalogFixture):
             self.assertTrue(lines[0].startswith(f"Dataset {row['id']} · "))
             self.assertIn(f"<strong>{check.score:g}</strong>", html)
             self.assertTrue(
-                lines[0].endswith(f"· {check.score:g} of 10 points")
+                lines[0].endswith(
+                    f"· {check.score:g} of 10 points · rules version 2"
+                )
             )
             shown = entries(html)
             self.assertEqual(10, len(shown))
             for line, (name, entry) in zip(lines[1:], shown.items()):
                 state, words, _ = entry
                 counts.setdefault(name, Counter())[states[state]] += 1
-                self.assertTrue(line.startswith(name.ljust(13)), line)
-                rest = line[13:]
+                self.assertTrue(line.startswith(name.ljust(24)), line)
+                rest = line[24:]
                 self.assertTrue(rest.startswith(states[state]), line)
                 value = rest[20:].rpartition(" (")[0] or rest[20:]
                 self.assertIn(value, words)
-                self.assertEqual(bool(value), state != "missing", line)
-            first = lines[11].removeprefix("Add first: ") if lines[11:] else ""
-            self.assertEqual(bool(first), "Add “" in html)
-            self.assertIn(f"Add “{first}” first" if first else "", html)
+                self.assertEqual(bool(value), words != "Not given", line)
+            self.assertEqual(11, len(lines))
         table = list(csv.DictReader(self.report("--csv").splitlines()))
         self.assertEqual(list(counts), [row["Entry"] for row in table])
         for row in table:
+            self.assertEqual("2", row["Rules version"])
             for state in states.values():
                 self.assertEqual(
                     counts[row["Entry"]][state], int(row[state]), row
                 )
         output = self.report()
-        self.assertIn(f"3 datasets · {total / 3:.1f} of 10 points", output)
+        first = output.splitlines()[0]
+        self.assertIn(f"3 datasets · {total / 3:.1f} of 10 points", first)
+        self.assertTrue(first.endswith(" · rules version 2"), first)
         self.assertIn("Given", output)
         self.assertIn("Period 2 1 0 0", " ".join(output.split()))
+        # One of them has only an author.
+        self.assertIn(
+            "Organization or author 3 0 0 0", " ".join(output.split())
+        )
+        gaps = self.report("--dataset", GAPS)
+        self.assertRegex(gaps, r"or author +Given +Author: 陳範例\n")
         self.assertNotIn("範例", output)
 
     def test_leave_out_withdrawn_datasets(self):
         self.catalog(*RECORDS, files=FILES)
         self.withdrawals.return_value = {"datasets": {COMPLETE: {}}}
         self.assertIn("2 datasets", self.report())
-        self.assertIn("Licence,1,0,1,0", self.report("--csv"))
+        self.assertIn("Licence,1,0,1,0,2", self.report("--csv"))
         self.report("--dataset", COMPLETE, code=1)
         self.assertIn("Dataset", self.report("--dataset", GAPS))
         config, action = self.withdrawals.call_args.args
@@ -137,7 +146,7 @@ class CatalogReport(CatalogFixture):
     def test_refuse_invalid_options_and_unknown_ids(self):
         identifier = "abcdef12-0000-4000-8000-000000000001"
         self.catalog(dataset(id=identifier, start_time="soon"))
-        self.assertIn("Period,0,0,0,1", self.report("--csv"))
+        self.assertIn("Period,0,0,0,1,2", self.report("--csv"))
         self.assertIn(
             "Unreadable", self.report("--dataset", identifier.upper())
         )
@@ -177,7 +186,7 @@ class CatalogReport(CatalogFixture):
             text=True,
             env={**os.environ, "PYTHONPATH": "src"},
         )
-        self.assertIn("Period,0,1,0,0", output)
+        self.assertIn("Period,0,1,0,0,2", output)
 
     def test_say_why_there_is_no_report(self):
         self.catalog(*RECORDS, files=FILES)

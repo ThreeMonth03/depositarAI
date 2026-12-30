@@ -4,7 +4,11 @@ The website's image has no SQLite, so this stays apart from `export`.
 """
 
 import re
+import unicodedata
+from html import unescape
 from typing import Any
+
+from .metadata import STRING_LIMITS
 
 # Contact persons stay out, whatever a site calls the field.
 _PERSONAL = re.compile(
@@ -36,6 +40,70 @@ _GAP = re.compile(
     r"\0|\[[a-z -]{1,20} removed\]|[!-~]{0,64} ?[@＠] ?[!-~]{0,64}"
     r"|[\d ()+-]{0,20}[!-~]{0,64}\.\.\.\[truncated\]"
 )
+
+# The field for the author loses the text after the first sign of a contact.
+_LABEL = re.compile(
+    r"""(?:聯絡|連絡|行動|服務|辦公|公務|個人|電子)?
+      (?:電話|手機|分機|傳真|電郵|郵件|信箱|郵箱|網址|微信)
+    | (?<![a-z]) (?: (?:tele|cell)?phone | mobile | tel | fax | ext
+        | (?:e-?)?mail(?:to)? | wechat | whatsapp | telegram | skype | orcid
+        | (?:line|cell) (?=\s?(?:id\b|:)) | (?-i:LINE)
+        | [tmfeohp] (?=\s?[:)]) ) (?![a-z])""",
+    re.IGNORECASE | re.VERBOSE,
+)
+_CHINESE_DIGIT = "[〇○零一二三四五六七八九]"
+# A Chinese name beside an address isn't a part of it.
+_WORD = r"[^\s()\[\]<>:/@\u3000-\u9fff\uac00-\ud7af]"
+_CONTACT = re.compile(
+    rf"""{_LABEL.pattern}
+    | (?<!{_WORD}) {_WORD}{{1,64}} (?: @
+        | (?<=[a-z0-9-]{{2}}) \. (?: com | org | net | edu | gov | mil | int
+          | info | io | ac | co | tw | jp | kr | hk | uk | eu | de | fr )
+          (?![a-z])
+        | \s at \s [a-z0-9-]{{1,64}} (?: \. | \sdot\s ) \w )
+    | (?<!\w) (?-i:[a-z0-9._+-]{{1,64}}) \s @ | @
+    | [a-z]{{2,9}}:// | www\.
+    | (?:(?<![a-z])[a-z]{{1,2}})? (?<!\d) \d (?:[\W_]{{0,3}}\d){{6,}}
+    | {_CHINESE_DIGIT} (?:[\W_]{{0,3}}{_CHINESE_DIGIT}){{6,}}""",
+    re.IGNORECASE | re.VERBOSE,
+)
+_TWO_YEARS = re.compile(r"(?:19|20)\d\d[\W_]+(?:19|20)\d\d")
+# A sign within brackets or a number doesn't end an entry.
+_ENTRY = re.compile(
+    r"([,;、\n]*)"
+    r"((?:\([^()]{0,200}\)|(?<=\d)[,;、\n](?=\s?\d)|[^,;、\n])+)"
+)
+
+
+def _before_contact(entry: str):
+    has_label = _LABEL.search(entry)
+    for sign in _CONTACT.finditer(entry):
+        if has_label or not _TWO_YEARS.fullmatch(sign[0]):
+            entry = re.sub(r"[(\[][^)\]]{0,200}$", "", entry[: sign.start()])
+            return entry.rstrip(" -–—:/|#+*&·_(「『《【")
+    return entry
+
+
+def author_name(value: str):
+    """Return the names in the field for the author, up to 512 characters.
+
+    A text without a letter before the first contact is no name.
+    """
+    text = value.encode("utf-8", "replace").decode("utf-8")
+    text = unicodedata.normalize("NFKC", unescape(unescape(text)))
+    text = re.sub(r"\s?[(\[]at[)\]]\s?", "@", text, flags=re.IGNORECASE)
+    credit = ""
+    for sign, entry in _ENTRY.findall(re.sub(r"<[^<>]*>", " ", text)):
+        name = " ".join(_before_contact(entry).split())
+        if not re.search(r"[^\W\d_]", name):
+            continue
+        if credit:
+            space = {"、": "、", ",": ", "}.get(sign[-1:], "; ")
+            name = credit + space + name
+        if len(name) > STRING_LIMITS["person"]:
+            break
+        credit = name
+    return credit
 
 
 def _without_contacts(value: str, email: str, phone: str):
@@ -73,7 +141,9 @@ def public_value(value: Any) -> Any:
         return [public_value(item) for item in value]
     if isinstance(value, dict):
         return {
-            public_value(key): public_value(item)
+            public_value(key): author_name(item) or None
+            if key == "author" and isinstance(item, str)
+            else public_value(item)
             for key, item in value.items()
             if item not in (None, "", [], {}) and not _PERSONAL.search(key)
         }

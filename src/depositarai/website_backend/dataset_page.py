@@ -1,5 +1,6 @@
 """Show how complete the description of a dataset is, without JavaScript."""
 
+import re
 from html import escape
 from typing import ClassVar
 from urllib.parse import quote
@@ -33,92 +34,33 @@ _RULES = (
     "#see-how-complete-a-description-is"
 )
 _GROUPS: tuple[tuple[Text, tuple[CheckedEntry, ...]], ...] = (
-    (Text("找得到", "To find it"), ("notes", "tags", "time", "place")),
     (
-        Text("看得懂", "To understand it"),
-        ("language", "data_type", "process"),
+        Text("主題與範圍", "Subject and coverage"),
+        ("notes", "tags", "time", "place"),
     ),
-    (Text("能使用", "To use it"), ("licence", "formats", "publisher")),
+    (
+        Text("內容與來源", "Content and source"),
+        ("language", "data_type", "process", "publisher"),
+    ),
+    (Text("授權與格式", "Licence and format"), ("licence", "formats")),
 )
-# The name of an entry, and what happens without it.
-_ITEMS = {
-    "notes": (
-        Text("描述", "Description"),
-        Text(
-            "讀的人只能從標題猜內容。",
-            "Readers can only guess from the title.",
-        ),
-    ),
-    "tags": (
-        Text("關鍵字", "Keywords"),
-        Text(
-            "用別的說法搜尋時，比較不容易找到。",
-            "A search in other words finds the dataset less easily.",
-        ),
-    ),
-    "time": (
-        Text("時間", "Period"),
-        Text(
-            "別人不知道資料記錄的是哪段時間，用年份篩選時也無法確認。",
-            "Readers can't tell which years the data is about, and neither "
-            "can a search for certain years.",
-        ),
-    ),
-    "place": (
-        Text("地區", "Place"),
-        Text(
-            "別人不知道資料記錄的是哪個地方，用地區篩選時也無法確認。",
-            "Readers can't tell which place the data is about, and neither "
-            "can a search for a certain place.",
-        ),
-    ),
-    "language": (
-        Text("語言", "Language"),
-        Text(
-            "用語言篩選時，無法確認這份資料是否符合。",
-            "A search for one language can't tell whether the data fits.",
-        ),
-    ),
-    "data_type": (
-        Text("資料類型", "Data type"),
-        Text(
-            "分不出是表格、文件還是影像。",
-            "It could be a table, a document or an image.",
-        ),
-    ),
-    "process": (
-        Text("製作過程", "Method"),
-        Text(
-            "別人無法判斷資料怎麼來、能不能信任。",
-            "Readers can't tell how the data was made or whether to trust it.",
-        ),
-    ),
-    "licence": (
-        Text("授權", "Licence"),
-        Text(
-            "別人不知道能不能使用這份資料。",
-            "Readers can't tell whether they may use the data.",
-        ),
-    ),
-    "formats": (
-        Text("檔案格式", "File format"),
-        Text(
-            "別人不知道要用什麼軟體打開。",
-            "Readers can't tell which program opens the files.",
-        ),
-    ),
-    "publisher": (
-        Text("發布單位", "Publisher"),
-        Text("有問題時不知道該問誰。", "No contact for questions."),
-    ),
+_NAMES = {
+    "notes": Text("描述", "Description"),
+    "tags": Text("關鍵字", "Keywords"),
+    "time": Text("資料期間", "Period"),
+    "place": Text("地區", "Place"),
+    "language": Text("語言", "Language"),
+    "data_type": Text("資料類型", "Data type"),
+    "process": Text("製作過程", "Method"),
+    "publisher": Text("發布單位或作者", "Organization or author"),
+    "licence": Text("授權", "Licence"),
+    "formats": Text("檔案格式", "File format"),
 }
 _FOUND = {
-    "title": Text("本站從標題讀到：", "Found in the title: "),
-    "text": Text(
-        "本站從這筆資料的文字讀到：", "Found in the text of the record: "
-    ),
-    "files": Text("本站從檔案讀到：", "Found in the files: "),
-    "coordinates": Text("檔案裡有座標：", "The files have coordinates: "),
+    "title": Text("由標題判讀", "read from the title"),
+    "text": Text("由資料集文字判讀", "read from the text of the record"),
+    "files": Text("由檔案判讀", "read from the files"),
+    "coordinates": Text("檔案中的座標", "coordinates in the files"),
 }
 # Where AI found a sentence about a missing entry.
 _PLACES = {
@@ -132,10 +74,10 @@ _PLACES = {
     "file_text": Text("{file}", "{file}"),
 }
 _STATES = {
-    "stated": Text("已填", "Given"),
-    "read": Text("本站讀到", "Found by this site"),
-    "missing": Text("沒有", "Missing"),
-    "unreadable": Text("沒有", "Missing"),
+    "stated": Text("已填寫", "Given"),
+    "read": Text("本站判讀", "Found by this site"),
+    "missing": Text("缺少", "Missing"),
+    "unreadable": Text("缺少", "Missing"),
 }
 
 
@@ -209,7 +151,7 @@ class _Page:
     def missing(self):
         title = self.say("找不到這個資料集", "Dataset not found")
         text = self.say(
-            "請確認網址是否完整。最近才公開的資料集，可能要隔天才會出現。",
+            "請確認網址是否完整。新公開的資料集可能於隔日才會列入。",
             "Check that the address is complete. A new dataset can take a day "
             "to appear here.",
         )
@@ -223,9 +165,6 @@ class _Page:
     def check(self, check: DatasetCheck):
         kind = self.say("完整度說明", "Description check")
         title = check.title or self.say("未命名資料集", "Untitled dataset")
-        publisher = check.publisher or self.say(
-            "未註明發布單位", "No publisher given"
-        )
         updated = self.say("最後更新", "Last updated")
         source = self.say(f"在 {self.site} 開啟", f"Open on {self.site}")
         size = ' class="long"' if len(title) > _LONG_TITLE else ""
@@ -233,14 +172,11 @@ class _Page:
             f"{title} · {kind}",
             f"""<p class="kind">{kind}</p>
 <h1{size}>{escape(title)}</h1>
-<p class="meta">{escape(publisher)}<br>
-{updated} {escape(check.modified)}{_NO_BREAK}·
+<p class="meta">{updated} {escape(check.modified)}{_NO_BREAK}·
 {_outside(check.url, source)}</p>
 {self._score(check)}
 {"".join(self._group(check, *group) for group in _GROUPS)}
-<section><h2>{self.say("檔案裡有什麼", "What the files contain")}</h2>
-{self._files(check)}</section>
-{self._first(check)}""",
+{self._files(check)}""",
         )
 
     def _score(self, check: DatasetCheck):
@@ -254,39 +190,38 @@ class _Page:
         counts = (
             (
                 states.count("stated"),
-                "已填 {} 項",
+                "已填寫 {} 項",
                 "{} given",
             ),
+            (len(check.missing), "缺少 {} 項", "{} missing"),
             (
                 states.count("read"),
-                "本站讀到 {} 項（各算半分）",
-                "{} found by this site (half a point each)",
+                "本站判讀 {} 項（發布者未確認，各計 0.5 分）",
+                "{} found by this site (unconfirmed, half a point each)",
             ),
-            (len(check.missing), "還缺 {} 項", "{} missing"),
         )
         legend = self.say("，", ", ").join(
-            # A line can end between two counts, but not within one.
-            self.say(zh, en).format(count).replace(" ", _NO_BREAK)
+            # A line can end between two words, but not beside a number.
+            re.sub(
+                r"(?<=\d) | (?=\d)", _NO_BREAK, self.say(zh, en).format(count)
+            )
             for count, zh, en in counts
             if count
         ) + self.say("。", ".")
-        note = self.say(
-            "分數只看說明寫得多完整，不代表資料的品質。"
-            "所有資料集都用同一套公開規則，發布者不參與評分。",
-            "The score is about the description, not the quality of the data. "
-            "All datasets are checked by the same public rules. Publishers "
-            "have no say in the score.",
-        )
         if any(item.found for item in items.values()):
-            note += self.say(
-                "AI 找到的句子不計分，AI 也可能看錯。",
-                " Sentences that AI found don't count towards the score, and "
+            legend += "<br>" + self.say(
+                "AI 找到的句子不計分，且可能有誤。",
+                "Sentences that AI found don't count towards the score, and "
                 "AI can be wrong.",
             )
+        note = self.say(
+            "分數只反映說明的完整程度，不代表資料的品質。",
+            "The score is about the description, not the quality of the data.",
+        )
         address = _RULES.format(self.say("zh-TW/", ""))
         rules = self.say(
-            f"評分規則（第{_NO_BREAK}{check.rules}{_NO_BREAK}版）",
-            f"Scoring rules (version{_NO_BREAK}{check.rules})",
+            f"評分規則第{_NO_BREAK}{check.rules}{_NO_BREAK}版",
+            f"Scoring rules, version{_NO_BREAK}{check.rules}",
         )
         return f"""<section class="score">
 <p class="number"><strong>{check.score:g}</strong> / 10</p>
@@ -295,31 +230,6 @@ class _Page:
 <p class="note">{note} {_outside(address, rules)}</p>
 </section>"""
 
-    def _first(self, check: DatasetCheck):
-        if not check.missing:
-            return ""
-        key = check.missing[0]
-        name = self.of(_ITEMS[key][0])
-        title = self.say(f"先補「{name}」", f"Add “{name}” first")
-        if key == "formats" and not check.file_count:
-            title = self.say("先加上檔案", "Add a file first")
-        why = self._value(key, check.items[key], first=True)
-        after = f"{check.score + 1:g}"
-        gain = self.say(
-            f"補上後至少{_NO_BREAK}{after}{_NO_BREAK}分。",
-            f" With it, the score is at least {after}.",
-        )
-        who = self.say(
-            f"資料集由發布者在 {self.site} 修改，本站不會更動。",
-            f" The publisher changes it on {self.site}. This site never "
-            "changes a dataset.",
-        )
-        heading = self.say("給發布者", "For the publisher")
-        return f"""<section class="first"><h2>{heading}{self.say("：", ": ")}{
-            title
-        }</h2>
-<p>{escape(why)}{gain}{escape(who)}</p></section>"""
-
     def _group(
         self, check: DatasetCheck, name: Text, keys: tuple[CheckedEntry, ...]
     ):
@@ -327,86 +237,57 @@ class _Page:
         for key in keys:
             item = check.items[key]
             state = self.of(_STATES[item.state])
-            value = self._value(key, item) + self._sentence(item.found)
+            value = escape(self._value(key, item))
+            if item.found:
+                value += "<br>\n" + escape(self._sentence(item.found))
             rows.append(
                 f"""<li class="{item.state}">
 <span class="mark" role="img" aria-label="{state}"></span>
-<b>{self.of(_ITEMS[key][0])}</b>
-<span class="value">{escape(value)}</span></li>"""
+<b>{self.of(_NAMES[key])}</b>
+<span class="value">{value}</span></li>"""
             )
         return f"""<section class="group"><h2>{self.of(name)}</h2>
 <ul class="items">{"".join(rows)}</ul></section>"""
 
-    def _value(self, key: str, item: CheckedItem, first: bool = False):
+    def _value(self, key: str, item: CheckedItem):
         words = self.say(item.words.zh, item.words.en)
         if item.state == "read":
-            end = self.say(
-                "。發布者還沒確認。", ". The publisher hasn't confirmed it."
-            )
+            source = self.of(_FOUND[item.source])
             if key == "time":
                 # Two readers could confirm only 2 and 11 of 45 such years.
-                end = self.say(
-                    "。這可能是計畫的年份，不一定是資料記錄的時間。",
-                    ". This may be the year of the project, and not the "
-                    "time that the data covers.",
+                source += self.say(
+                    "，可能為計畫年份", ", possibly the period of the project"
                 )
-            return self.of(_FOUND[item.source]) + words + end
+            return self.say(f"{words}（{source}）", f"{words} ({source})")
         if words or item.state == "stated":
-            # Beside the date of the last update, "time" alone is not clear.
-            covers = self.say("資料期間：", "Period of the data: ")
-            return covers + words if words and key == "time" else words
-        start = self.say("沒有填。", "Not given. ")
+            return words
         if item.state == "unreadable":
-            start = self.say(
-                "填寫的內容無法讀取。", "The entry can't be read. "
-            )
-        elif key == "notes":
-            start = self.say(
-                "沒有填，或只重複標題。", "None, or only the title. "
-            )
-        if item.found and not first:
-            return start.strip()
-        return ("" if first else start) + self.of(_ITEMS[key][1])
+            return self.say("內容無法讀取", "Can't be read")
+        return self.say("未填寫", "Not given")
 
-    def _sentence(self, found: FoundFact | None):
+    def _sentence(self, found: FoundFact):
         """Quote the passage that states a missing entry elsewhere."""
-        if not found:
-            return ""
         file = self.say("未命名檔案", "an unnamed file")
         if name := found.file:
             file = self.say(f"檔案「{name}」", f"the file “{name}”")
         place = self.of(_PLACES[found.place]).replace("{file}", file)
         return self.say(
-            f"AI 在{place}裡找到：「{found.quote}」",
-            f" AI found this in {place}: “{found.quote}”",
+            f"AI 於{place}中找到：「{found.quote}」",
+            f"AI found this in {place}: “{found.quote}”",
         )
 
     def _files(self, check: DatasetCheck):
-        if not check.file_count:
-            words = self._value("formats", check.items["formats"])
-            return f"<p>{escape(words)}</p>"
-        rest = check.file_count - sum(len(t.files) for t in check.tables)
-        lead = self.say(
-            "程式從 CSV 檔讀到的欄位名稱。",
-            "Column names that a program read from the CSV files.",
-        )
+        if not check.tables:
+            return ""
+        title = self.say("檔案欄位", "Columns of the files")
         tables = "".join(map(self._table, check.tables))
-        text = f'<p class="note">{lead}</p>{tables}' if tables else ""
-        if rest:
-            other = self.say("另外 ", "other ") if tables else ""
-            files = "file" if rest == 1 else "files"
-            line = self.say(
-                f"{other}{rest} 個檔案，目前沒有讀出欄位。",
-                f"No columns read from {rest} {other}{files} so far.",
-            )
-            text += f'<p class="rest">{line}</p>'
-        return text
+        return f"<section><h2>{title}</h2>{tables}</section>"
 
     def _table(self, table: FileColumns):
         unnamed = self.say("未命名檔案", "Unnamed file")
         names = self.say("、", ", ").join(n or unnamed for n in table.files)
         columns = [*table.columns]
-        if table.count != len(columns):
+        if table.count is not None and table.count != len(columns):
             columns.append("…")
         row = escape(self.say("、", ", ").join(columns))
         return f"""<div class="file"><h3>{escape(names)}</h3>
@@ -415,22 +296,17 @@ class _Page:
     def _header(self, table: FileColumns):
         if not table.named:
             text = self.say(
-                "看起來沒有欄位名稱，這一列像是資料：",
-                "This row looks like data, so the columns seem to have no "
-                "names:",
+                "此列疑似為資料，欄位可能沒有名稱：",
+                "This row looks like data, so the columns may have no names:",
             )
             return f'<p class="warning">{text}</p>'
-        if table.count is None:
-            text = self.say("前幾個欄位", "The first columns")
-        else:
-            columns = "column" if table.count == 1 else "columns"
-            text = self.say(
-                f"{table.count} 個欄位", f"{table.count} {columns}"
-            )
-        if len(table.files) > 1:
-            text += self.say(
-                "，這些檔案都一樣", ", the same in all these files"
-            )
+        if table.count is not None:
+            return ""
+        shown = len(table.columns)
+        names = "name" if shown == 1 else "names"
+        text = self.say(
+            f"顯示 {shown} 個欄名", f"{shown} column {names} shown"
+        )
         return f"<p>{text}</p>"
 
 

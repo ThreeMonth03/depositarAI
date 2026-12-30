@@ -15,7 +15,7 @@ from depositarai.site import SITE
 
 from .formats import alternate_urls, file_url, file_urls
 from .metadata import STRING_LIMITS, _clean_unicode, ordered_resources
-from .public_values import citation_text
+from .public_values import author_name, citation_text
 from .resources import edition_labels, is_active
 from .search_terms import catalog_comparison_key, subject_terms
 
@@ -169,17 +169,11 @@ def repeated_descriptions(
 
 
 def _citation(
-    row: Mapping[str, Any],
-    source: Mapping[str, Any],
-    identifiers: Sequence[tuple[str, str]],
+    source: Mapping[str, Any], identifiers: Sequence[tuple[str, str]]
 ):
     fields = {}
-    author = row["author"]
-    if (
-        isinstance(author, str)
-        and len(author) <= STRING_LIMITS["person"]
-        and (name := citation_text(author))
-    ):
+    author = source.get("author")
+    if isinstance(author, str) and (name := author_name(author)):
         fields["author"] = name
     version = source.get("version")
     if type(version) in (str, int):
@@ -212,7 +206,7 @@ def display_row(
                 row.get("repeated_descriptions", ())
             ),
             "edition": _display_editions(source),
-            "citation": _citation(row, source, identifiers),
+            "citation": _citation(source, identifiers),
             "resources": resources,
         }
     )

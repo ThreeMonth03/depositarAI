@@ -38,7 +38,7 @@ CASES = {
         {"license_id": "notspecified", "isopen": True},
         "licence",
         "missing",
-        "The publisher only marked it as open, without naming a licence.",
+        "Only marked as open, no licence named",
     ),
     # The title contradicts the ID, so a card names only the ID.
     "other version": (
@@ -70,21 +70,25 @@ CASES = {
         {"title": "水雨水", "notes": "水雨水"},
         "notes",
         "missing",
+        "Only repeats the title",
     ),
     "title again": (
         {"title": "River water", "notes": "River  Water."},
         "notes",
         "missing",
+        "Only repeats the title",
     ),
     "title and little more": (
         {"title": "2024 bird survey", "notes": "Bird survey, v2"},
         "notes",
         "missing",
+        "Adds little to the title",
     ),
     "two extra letters": (
-        {"title": "Water", "notes": "Water v2"},
+        {"title": "Water", "notes": "Water pH"},
         "notes",
         "missing",
+        "Adds little to the title",
     ),
     "isolated letters": (
         {"title": "aXbYc", "notes": "abc"},
@@ -99,6 +103,12 @@ CASES = {
         "Owls",
     ),
     "no words": ({"notes": "……"}, "notes", "missing"),
+    "one character": (
+        {"notes": "無"},
+        "notes",
+        "missing",
+        "Adds little to the title",
+    ),
     "only a contact": (
         {"notes": "me@example.org"},
         "notes",
@@ -196,7 +206,7 @@ CASES = {
         {"resources": []},
         "formats",
         "missing",
-        "This dataset has no files.",
+        "The dataset has no files",
     ),
     "start": ({"start_time": "2020"}, "time", "stated", "Since 2020"),
     "end": ({"end_time": "2020-05"}, "time", "stated", "Until 2020-05"),
@@ -414,6 +424,42 @@ CASES = {
         "stated",
         "Rain Lab",
     ),
+    "publisher and author": (
+        {"organization": {"title": "Rain Lab"}, "author": "Ann Example"},
+        "publisher",
+        "stated",
+        "Rain Lab",
+    ),
+    "author": (
+        {"author": "Ann Example, ann@example.org"},
+        "publisher",
+        "stated",
+        "Author: Ann Example",
+    ),
+    "author instead of a contact": (
+        {"organization": {"title": "02-1234-5678"}, "author": "Ann Example"},
+        "publisher",
+        "stated",
+        "Author: Ann Example",
+    ),
+    "many authors": (
+        {"author": "Ann Example, " * 20},
+        "publisher",
+        "stated",
+        "Author: " + ", ".join(["Ann Example"] * 20),
+    ),
+    "neither organization nor author": ({}, "publisher", "missing"),
+    "number as author": ({"author": "10-23"}, "publisher", "missing"),
+    "contact as author": (
+        {"author": "ann@example.org"},
+        "publisher",
+        "missing",
+    ),
+    "page as author": (
+        {"author": "https://example.org/ann"},
+        "publisher",
+        "missing",
+    ),
 }
 
 
@@ -467,15 +513,13 @@ def test_entry(checks, name):
     assert bool(item.words.zh) == bool(words)
 
 
-def test_points_and_the_order_of_what_is_missing(checks):
+def test_points_and_what_is_missing(checks):
     check = checks["year in the title"]
     # A title with only years has no language.
     assert check["score"] == 0.5
-    assert check["missing"] == [
-        *("licence", "notes", "formats", "place", "process", "tags"),
-        *("publisher", "language", "data_type"),
-    ]
+    assert set(check["missing"]) == {*check["items"]} - {"time"}
     assert checks["period"]["score"] == 1
+    assert checks["author"]["score"] == 1
     assert checks["wrong date"]["score"] == 0
     assert "time" in checks["wrong date"]["missing"]
     assert checks["period"]["items"]["time"].words.zh == "2021-02 到 2023-05"
@@ -526,7 +570,7 @@ def test_a_reading_settles_a_disputed_format(another_file):
         display = bundle.display[row["id"]]
         assert doc["resource_formats"] == ("XLSX",)
         check = completeness(doc, meta, display)
-        assert check["rules"] == 1
+        assert check["rules"] == 2
         item = check["items"]["formats"]
         labels = ["CSV", "XLSX"] if another_file else ["CSV"]
         assert (item.state, item.words.en) == ("stated", ", ".join(labels))

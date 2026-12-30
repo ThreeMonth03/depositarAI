@@ -4,6 +4,8 @@ The page of a dataset and the operator's report show the same ten entries.
 An entry gets a point if the publisher gave it, and half a point if this site
 found it in the title, the text or the files. Data of any quality can have a
 complete description, so the points say nothing about the data.
+
+Version 2 of the rules takes the author of a dataset without an organization.
 """
 
 import re
@@ -25,7 +27,7 @@ from depositarai.catalog.spatial import area_name
 from .predicates import project_time
 
 # Change it with the rules, so that nobody compares points of two versions.
-RULES_VERSION = 1
+RULES_VERSION = 2
 State = Literal["stated", "read", "missing", "unreadable"]
 POINTS: Mapping[State, float] = {
     "stated": 1,
@@ -38,11 +40,12 @@ _SHOWN_WIDTH = 120
 _CHOICES = {choice.name: choice for choice in CHOICES}
 _GIVEN = Text("已填寫", "Given")
 _MAPPED = Text("有地理範圍", "Mapped area")
+_ONLY_TITLE = Text("僅重複標題", "Only repeats the title")
+_ADDS_LITTLE = Text("比標題多出的內容很少", "Adds little to the title")
 _ONLY_OPEN = Text(
-    "發布者只標示為開放，沒有寫是哪一種授權。",
-    "The publisher only marked it as open, without naming a licence.",
+    "僅標示為開放，未註明授權", "Only marked as open, no licence named"
 )
-_NO_FILES = Text("這個資料集沒有檔案。", "This dataset has no files.")
+_NO_FILES = Text("資料集沒有檔案", "The dataset has no files")
 # The codes of depositar. Another site shows its own words.
 _DATA_TYPES = {
     "archive": Text("壓縮檔", "Archive"),
@@ -83,7 +86,6 @@ def description_items(
 ):
     """Judge the ten entries without listing the tables."""
     contexts = document["resource_context"]
-    # In this order, a publisher should add what is missing.
     return {
         "licence": _licence(document, metadata),
         "notes": _notes(document),
@@ -92,7 +94,7 @@ def description_items(
         "place": _place(metadata, contexts),
         "process": _stated(display["process_step"]),
         "tags": _tags(document, metadata),
-        "publisher": _stated(document["organization_title"]),
+        "publisher": _publisher(document, display),
         "language": _language(metadata),
         "data_type": _labels(metadata["data_type"], _DATA_TYPES),
     }
@@ -153,11 +155,25 @@ def _labels(values: Sequence[str], names: Mapping[str, Text]):
     return Item("stated", words if words.zh else _GIVEN)
 
 
+def _publisher(document: Mapping[str, Any], display: Mapping[str, Any]):
+    """Name the organization, or else the author of the record."""
+    if name := _short(document["organization_title"]):
+        return Item("stated", Text(name, name))
+    author = display["citation"].get("author")
+    if not author:
+        return Item("missing")
+    return Item("stated", Text(f"作者：{author}", f"Author: {author}"))
+
+
 def _notes(document: Mapping[str, Any]):
     notes = document["notes"]
-    if _repeats(notes, document["title"]):
+    if not _repeats(notes, document["title"]):
+        return _stated(notes)
+    given, title = map(catalog_comparison_key, (notes, document["title"]))
+    # Signs alone, such as "……", say nothing.
+    if not given:
         return Item("missing")
-    return _stated(notes)
+    return Item("missing", _ONLY_TITLE if given == title else _ADDS_LITTLE)
 
 
 def _repeats(notes: str, title: str):
