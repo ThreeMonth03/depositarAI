@@ -371,9 +371,10 @@ def _terminal(role: str, request: HTTPRequest, response: HTTPResponse):
         return False
     if response.status != 200:
         # The ranker emits its JSON errors after relinquishing the batch.
-        # Ollama's rejected requests have no inference to drain.
+        # Ollama sends its own only before or after it computes. A proxy in
+        # front of it can have others while Ollama still works.
         return "error" in value and (
-            role == "rerank" or response.status in {400, 404, 503}
+            role == "rerank" or response.status in {400, 404, 500, 503}
         )
     if role in CHAT_ROLES:
         return value.get("done") is True
@@ -415,6 +416,13 @@ def _unconfirmed(
     )
 
 
+def _time_left(expires: float):
+    left = expires - time.monotonic()
+    if left <= 0:
+        raise BackendTimeout("model exchange deadline exceeded")
+    return left
+
+
 def _exchange(
     role: str,
     lease: ModelLease,
@@ -429,8 +437,7 @@ def _exchange(
     def connected(socket: socket):
         nonlocal committed
         deadline.remaining()
-        if time.monotonic() >= expires:
-            raise BackendTimeout("model exchange deadline exceeded")
+        _time_left(expires)
         # The ranker detects a half-close and replies after it leaves its
         # current batch. Ollama needs the full connection for a final reply.
         if not drain_seconds:
@@ -439,22 +446,25 @@ def _exchange(
             deadline.bind_socket(socket, shutdown=SHUT_WR)
         committed = True
 
-    timeout = expires - time.monotonic()
-    if timeout <= 0:
-        raise BackendTimeout("model exchange deadline exceeded")
+    timeout = _time_left(expires)
     try:
         response = UrllibTransport(on_connect=connected).send(
             request, timeout=timeout + drain_seconds, max_bytes=max_bytes
         )
         confirmed = _elsewhere(request) or _terminal(role, request, response)
-        late = time.monotonic() >= expires
         if confirmed and deadline.cancelled_at >= expires:
+            late = time.monotonic() >= expires
             lease.failed = late or _server_failed(role, response)
-        if late:
-            raise BackendTimeout("model exchange deadline exceeded")
+        _time_left(expires)
         deadline.remaining()
     except TimeoutError:
         raise BackendTimeout("model exchange deadline exceeded") from None
+    except ConnectionError:
+        if role in CHAT_ROLES:
+            # Ollama hung up, so it no longer works on this request. After
+            # another error, such as a reply that is too long, it still can.
+            drain_seconds = 0
+        raise
     finally:
         early = deadline.cancelled_at < expires
         # Without a connection, nothing can still run and hold the slot.

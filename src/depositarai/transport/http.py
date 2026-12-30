@@ -223,7 +223,13 @@ class UrllibTransport:
                 raise TimeoutError(
                     "Ollama transport deadline expired"
                 ) from None
-            raise OSError("Ollama transport failed") from None
+            # A caller can need to know that the server hung up.
+            kind = (
+                ConnectionError
+                if isinstance(reason, ConnectionError)
+                else OSError
+            )
+            raise kind("Ollama transport failed") from None
 
     @staticmethod
     def _read_bounded_body(
