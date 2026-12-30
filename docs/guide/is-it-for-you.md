@@ -37,9 +37,11 @@ often it was among the first ten results, and how often it came first:
 | 70 about datasets without a description (December 26) | 62 | 51 |
 | 120 of three kinds, asked for the comparison below (December 30) | 104 | 95 |
 
-**Compared with the search that comes with CKAN.** We put the same catalog into CKAN's own search
-and asked it the 120 questions, too. With its delivered settings, it had 27 of the right datasets
-among the first ten. Then we took the best of 24 settings, chosen with 150 earlier questions:
+**Compared with the search that comes with CKAN.** We asked CKAN's own search the 120 questions,
+too. The two didn't search exactly the same data. CKAN had a copy of the catalog from December 28,
+without the names of the authors. Our site had a newer catalog and also searched excerpts of files.
+With its delivered settings, CKAN had 27 of the right datasets among the first ten. Then we took the
+best of 24 settings, chosen with 150 earlier questions:
 
 | Kind of question | Number | depositar AI | CKAN with the best settings |
 | --- | ---: | ---: | ---: |
