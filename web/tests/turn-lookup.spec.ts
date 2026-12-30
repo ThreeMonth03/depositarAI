@@ -133,6 +133,12 @@ for (const [name, lookups, methods, outcome] of [
     ["GET"],
     { code: "session_changed" },
   ],
+  [
+    "belongs to a search that has ended",
+    [refusal(410, "session_expired")],
+    ["GET"],
+    { code: "session_expired" },
+  ],
 ] as const)
   test(`a retry of a question that ${name}`, async () => {
     const original = globalThis.fetch;
@@ -193,6 +199,78 @@ for (const moment of ["during", "at the end of"])
       globalThis.fetch = original;
     }
   });
+
+for (const [name, failure, methods, outcome] of [
+  [
+    "the website says that the search failed",
+    refusal(503, "upstream_unavailable"),
+    ["POST"],
+    { code: "upstream_unavailable" },
+  ],
+  [
+    "the gateway doesn’t reach the website",
+    refusal(502, "bad_gateway"),
+    ["POST", "GET"],
+    { committedVersion: 1 },
+  ],
+] as const)
+  test(`the page looks for a reply only if it can still come: ${name}`, async () => {
+    const original = globalThis.fetch;
+    const sent: string[] = [];
+    globalThis.fetch = async (_, init) => {
+      sent.push(init!.method!);
+      return init?.method === "POST"
+        ? failure.clone()
+        : Response.json({ status: "committed", version: 1 });
+    };
+    try {
+      const result: unknown = await sendTurn(
+        { ...submission },
+        "session",
+        () => true,
+        () => {},
+      ).catch((error: unknown) => error);
+      expect(result).toMatchObject(outcome);
+      expect(sent).toEqual(methods);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+test("a lookup names the newest question first", async () => {
+  // The site looks for a help text only for the first one.
+  const original = globalThis.fetch;
+  const sent: string[] = [];
+  globalThis.fetch = async (_, init) => {
+    const turn = new Headers(init?.headers).get("X-Search-Turn")!;
+    const request = `${init!.method!} ${turn}`;
+    // The page can repeat a lookup, but not the question.
+    if (init?.method === "POST" || sent.at(-1) !== request) sent.push(request);
+    if (init?.method === "POST") throw new TypeError("lost reply");
+    return sent.length > 1
+      ? Response.json({ status: "failed" })
+      : wasMissing.clone();
+  };
+  const [first, second] = ["a", "b"].map((id) => id.repeat(32));
+  try {
+    await sendTurn(
+      { ...submission, attempt: second, earlier: [first] },
+      "session",
+      () => true,
+      () => {},
+      undefined,
+      undefined,
+      false,
+    );
+    expect(sent).toEqual([
+      `GET 0:${first}`,
+      `POST v2:0:${second}`,
+      `GET 0:${second},0:${first}`,
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test("a busy session is checked before repeating a turn", async () => {
   const original = globalThis.fetch;
