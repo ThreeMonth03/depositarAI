@@ -100,6 +100,26 @@ test("the page needs no line of its own for a condition of the table", async ({
   }
 });
 
+test("the list of data types shows names and no codes", async ({ page }) => {
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    reply.result.search!.facets = {
+      data_type: [
+        { value: "doc", count: 3 },
+        { value: "Survey", count: 1 },
+      ],
+    };
+    await route.fulfill({ response, json: reply });
+  });
+  await firstSearch(page, "樣本觀測");
+  await openList(page, "資料類型");
+  const list = toolbar(page).getByRole("form");
+  // Another site can have words of its own.
+  for (const name of ["文件 3 筆", "Survey 1 筆"])
+    await expect(list.getByRole("checkbox", { name })).toBeVisible();
+});
+
 test("typing announces matches separately from checked options", async ({
   page,
 }) => {

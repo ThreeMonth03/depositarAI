@@ -45,24 +45,6 @@ _ONLY_OPEN = Text(
     "僅標示為開放，未註明授權", "Only marked as open, no licence named"
 )
 _NO_FILES = Text("資料集沒有檔案", "The dataset has no files")
-# The codes of depositar. Another site shows its own words.
-_DATA_TYPES = {
-    "archive": Text("壓縮檔", "Archive"),
-    "code": Text("程式碼", "Code"),
-    "config": Text("設定檔", "Configuration"),
-    "database": Text("資料庫", "Database"),
-    "doc": Text("文件", "Document"),
-    "graphic": Text("圖形", "Graphic"),
-    "image": Text("影像", "Image"),
-    "multimedia": Text("多媒體", "Multimedia"),
-    "network": Text("網路資料", "Network data"),
-    "other": Text("其他", "Other"),
-    "raw": Text("原始資料", "Raw data"),
-    "science": Text("科學資料", "Scientific data"),
-    "software": Text("軟體", "Software"),
-    "structured": Text("結構化資料", "Structured data"),
-    "text": Text("文字", "Text"),
-}
 _COORDINATE = re.compile("[座坐]標")
 _AXES = (
     re.compile(r"緯度|latitude|(?:^|[_\s])lat(?:$|[_\s])", re.I),
@@ -95,7 +77,9 @@ def description_items(
         "tags": _tags(document, metadata),
         "publisher": _publisher(document, display),
         "language": _language(metadata),
-        "data_type": _labels(metadata["data_type"], _DATA_TYPES),
+        "data_type": _labels(
+            metadata["data_type"], CHOICES_BY_NAME["data_type"].all_labels
+        ),
     }
 
 
@@ -184,7 +168,7 @@ def _repeats(notes: str, title: str):
 
 
 def _tags(document: Mapping[str, Any], metadata: Mapping[str, Any]):
-    words = [*document["tags"], *metadata["keywords"]]
+    words = dict.fromkeys((*document["tags"], *metadata["keywords"]))
     topics = [word for word in words if re.fullmatch(r"Q\d+", word)]
     if words and len(topics) == len(words):
         plural = "s" * (len(topics) > 1)
@@ -259,7 +243,7 @@ def _coordinates(contexts: Sequence[Mapping[str, Any]]):
 def _language(metadata: Mapping[str, Any]):
     choice = CHOICES_BY_NAME["language"]
     codes = choice.values(metadata)
-    item = _labels(codes, choice.value_labels)
+    item = _labels(codes, choice.all_labels)
     if metadata["language"] or not codes:
         return item
     return Item("read", item.words, "text")
