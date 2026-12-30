@@ -328,3 +328,20 @@ def test_a_lost_title_stops_it_as_it_stops_the_installation(try_fields):
 def test_the_search_can_use_a_value(changes, usable):
     found = catalog.usable_fields(dataset(1, **changes))
     assert found & changes.keys() == usable
+
+
+def test_a_dataset_can_itself_have_fields_named_key_and_value(try_fields):
+    row = dataset(
+        1,
+        key="theme",
+        value="trees",
+        area="north",
+        details={"key": "text", "value": "notes", "abstract": "trees"},
+        extras=[{"key": "source", "value": "archive"}],
+    )
+    status, text = try_fields([row])
+    assert status == 0
+    assert text.endswith(
+        "1 area, details.abstract, details.key, details.value, "
+        "extras.source, key, value"
+    )
