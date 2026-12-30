@@ -6,7 +6,9 @@
 - 語言模型沒有在時限內回應
 - 在你的機器上執行的語言模型沒有使用顯示卡
 
-這是小型的監控，不會儲存訪客的問題或其他紀錄，告警只顯示在 Grafana 的頁面上。你需要 6 GiB 的磁碟空間，另外還要預留三個映像檔的空間。如果想收到告警信，請[設定電子郵件](alarms-by-e-mail.zh-TW.md)。如果需要紀錄和圖表，請改用[完整的監控](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)（英文）。
+這是小型的監控，不會儲存訪客的問題或其他紀錄，告警只顯示在 Grafana 的頁面上。你需要 6 GiB 的磁碟空間，另外還要預留三個映像檔的空間。如果想收到告警信，請[設定電子郵件](alarms-by-e-mail.zh-TW.md)。
+
+小型監控看不到網頁和網站入口，因此訪客遇到錯誤時，這三項告警都不會通知你。請另外[從外部檢查網站](open-to-visitors.md#set-up-the-checks-from-outside)（英文）。如果需要紀錄和圖表，請改用[完整的監控](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)（英文）。
 
 請在執行網站的主機上操作，並先進入 `~/depositarAI`。每次開啟新的 shell，都要先[設定網站的名稱](install.md#set-the-names)（英文），再設定以下名稱：
 
@@ -109,6 +111,8 @@ for part in metrics grafana; do
 done
 ```
 
+<a id="see-that-it-works"></a>
+
 ## 確認監控正常運作
 
 1. 建立通往兩個程式的連線。如果主機上沒有瀏覽器，請[從你的電腦連到這兩個連接埠](install.md#open-a-way-to-the-site)（英文）。
@@ -179,4 +183,4 @@ kubectl --namespace "$OBS_NAMESPACE" rollout status "statefulset/$OBS_RELEASE-ob
 
 最後一行出現 `complete`，就表示舊版本已恢復運作。
 
-<!-- English: 430d065132ba -->
+<!-- English: 713ac93093bf -->

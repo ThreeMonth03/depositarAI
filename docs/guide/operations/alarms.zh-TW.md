@@ -298,7 +298,7 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 **意思。** 模型停止回應或發生錯誤：一次呼叫超過時限 15 秒以上，或同一用途在約五分鐘內失敗兩次。API 重新啟動後從零計數，可能漏計前後的失敗。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.md#prepare-the-list)（英文）。
 
-**首先，** 在 **Search quality and use** 找出 `role`，並比較 `depositar_model_call_elapsed_seconds` 和 `depositar_model_limit_seconds`。`depositar_model_failed_total` 增加表示 API 無法連上伺服器、伺服器回覆錯誤（5xx），或完整回覆在時限過後才送達。`depositar_model_unconfirmed_total` 增加表示沒有收到完整回覆。再查看該模型的伺服器紀錄。
+**首先，** 在 **Search quality and use** 找出 `role`。[小型監控](monitoring.zh-TW.md)沒有這個儀表板，請[開啟 Prometheus](monitoring.zh-TW.md#see-that-it-works)，輸入以下名稱查詢。比較 `depositar_model_call_elapsed_seconds` 和 `depositar_model_limit_seconds`。`depositar_model_failed_total` 增加表示 API 無法連上伺服器、伺服器回覆錯誤（5xx），或完整回覆在時限過後才送達。`depositar_model_unconfirmed_total` 增加表示沒有收到完整回覆。再查看該模型的伺服器紀錄。
 
 **如果仍未解決，** 請查看外部服務的狀態和使用額度。如果你使用本機模型，請[檢查它的 Pod](#search-workload-has-unready-or-missing-pods)，只有在模型停止回應時才重新啟動。
 
@@ -390,11 +390,11 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 ### Sustained public entry admission rejections
 
-**意思。** 連續兩分鐘，入口每分鐘至少拒絕 12 個請求，因為請求過快或同時過多。一整個班級同時開啟網站時，就可能發生。
+**意思。** 連續兩分鐘，存取紀錄中每分鐘至少有 12 個請求遭到拒絕，因為請求過快或同時過多。一整個班級同時開啟網站時，就可能發生。同一位訪客多次遭到拒絕時，紀錄只保留部分樣本，實際次數可能更多。
 
 **是否緊急？** 幾分鐘內自行停止時，無須處理。
 
-**首先，** 在 Grafana 開啟 **Defenses by layer** 儀表板，查看 **Quota and rate denials by layer**，確認達到的是哪一項限制。圖中是累計事件數的變化，也包含通過的驗證。存取紀錄則可能只有抽樣。
+**首先，** 在 Grafana 開啟 **Defenses by layer** 儀表板，查看 **Quota and rate denials by layer**，確認達到的是哪一項限制。圖中是累計事件數的變化，也包含通過的驗證。
 
 **如果沒有停止，** 而且來自單一來源，請[限制入口](#close-or-limit-the-entry)。如果是真正的訪客，則比對人數和[速度限制](../reference/limits.md#limits-for-the-speed)。
 
@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 7493082afa5e -->
+<!-- English: 36cfc468c123 -->
