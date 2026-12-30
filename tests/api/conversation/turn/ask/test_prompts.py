@@ -16,10 +16,14 @@ from depositarai.api.conversation.turn.ask import (
     read_reply,
     reply_schema,
 )
+from depositarai.api.conversation.turn.limits import LIMIT_ROLES
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.prompts import (
     COUNTS,
     DOUBTED,
+    EARLIER,
+    ENDS_LIMIT,
+    LIMITS,
     OPEN_QUESTION,
     PROMPT,
     SECOND_TRY,
@@ -34,6 +38,7 @@ from depositarai.api.conversation.turn.roles import (
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.ollama import AnswerModelClient
 from tests.api.conversation.fixtures.mentions import CLOCK
+from tests.support.dataset_fixtures import with_usual
 
 from .fixtures import IBIS, SHOWN
 
@@ -58,6 +63,7 @@ def prompt_examples():
         (TERRACES, shown, after),
         (SearchState(), {}, first),
         (SearchState(topic="潮汐"), shown, followup),
+        (TERRACES, {}, LIMITS),
     ):
         pairs = re.findall(r"^([^{\n:]+)\n(\{.+?\})$", part, re.M | re.S)
         for message, reply in pairs:
@@ -65,10 +71,12 @@ def prompt_examples():
 
 
 def test_prompt_is_short_and_defines_every_value():
-    assert len((PROMPT + COUNTS).splitlines()) < 120
-    defined = set(re.findall(r"^- (\w+):", PROMPT + COUNTS, re.M))
+    prompt = PROMPT + COUNTS + LIMITS
+    assert len(prompt.splitlines()) < 130
+    defined = set(re.findall(r"^- (\w+):", prompt, re.M))
     roles = {role for values in ROLES.values() for role in values}
-    assert {*KINDS, REPLACE, *COUNT_KINDS} | roles <= defined
+    kinds = {*KINDS, REPLACE, *COUNT_KINDS}
+    assert kinds | roles | {*LIMIT_ROLES} <= defined
 
 
 @pytest.mark.parametrize("example", list(prompt_examples()))
@@ -77,9 +85,10 @@ def test_prompt_examples_match_what_the_code_sends_and_accepts(example):
     mentions = read_mentions(message, CLOCK)
     # The schema of the message itself must allow the reply.
     reading = Reading(catalog_kinds(state, list(shown)))
-    read = read_reply(
-        json.dumps(reply), message, state, mentions, shown, reading
-    )
+    # Only the examples about limits show an answer for each of them.
+    schema = reply_schema(state, mentions, shown, query=message)
+    answer = json.dumps(with_usual(reply, schema))
+    read = read_reply(answer, message, state, mentions, shown, reading)
     kind = "refine" if reply["kind"] == REPLACE else reply["kind"]
     assert (read.kind, read.roles) == (kind, reply["roles"])
     # The program writes the subject, so an example has only the new words.
@@ -102,12 +111,18 @@ def test_prompt_shows_every_kind_of_search_in_both_languages():
 
 
 @pytest.mark.parametrize("wrong", [*SECOND_TRY])
-def test_a_second_try_says_what_was_wrong(wrong):
+@pytest.mark.parametrize("state", [IBIS, SearchState(topic="朱鷺")])
+@pytest.mark.parametrize("searches", [[], [TERRACES]], ids=["first", "later"])
+def test_a_second_try_says_what_was_wrong(wrong, state, searches):
     planner = Mock(spec_set=AnswerModelClient)
-    request = planner_request("蛙類", IBIS, (), {})
+    before = Before(searches=searches)
+    request = planner_request("蛙類", state, (), {}, before=before)
     generate(planner, request.model_copy(update={"second_try": wrong}))
     ((prompt, message, _), _) = planner.generate.call_args
-    assert prompt == PROMPT + SECOND_TRY[wrong]
+    limits = LIMITS if state == IBIS or searches else ""
+    ends = ENDS_LIMIT if limits and wrong == "unchanged" else ""
+    notes = limits + EARLIER * bool(searches) + SECOND_TRY[wrong] + ends
+    assert prompt == PROMPT + notes
     assert message == request.message
 
 
@@ -134,7 +149,7 @@ def test_asks_through_the_planner_with_a_constrained_reply(question):
     assert prompt == PROMPT + (OPEN_QUESTION if question else "")
     assert json.loads(message)["message"] == "也要 CSV"
     assert json.loads(message).get("open_question") == question
-    assert schema == reply_schema(IBIS, mentions, SHOWN)
+    assert schema == reply_schema(IBIS, mentions, SHOWN, query="也要 CSV")
     roles = schema["properties"]["roles"]
     assert roles["additionalProperties"] is False
     assert roles["required"] == ["1"]

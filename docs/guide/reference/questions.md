@@ -29,7 +29,7 @@ First, the model says what the whole message wants:
 
 | `kind` | Meaning |
 | --- | --- |
-| `new_search` | Another subject. The conditions in force end. |
+| `new_search` | Another subject. The conditions in force end, apart from those that the message keeps. |
 | `refine` | The same search, with other conditions or a narrower topic |
 | `replace` | The same search, but the topic gives way to another one |
 | `record_question` | A question about one of the datasets on the page |
@@ -65,6 +65,27 @@ Then the model gives each number one role:
 The model may only choose roles that the wording leaves open. In 「不要 PDF」 (no
 PDF), for example, only `exclude` and `unsure` are possible.
 
+A message can end a condition in words that the program doesn't know, as in 「年代隨緣」 (the
+years don't matter). So in a follow-up, the model also answers `keep` or `remove` for each
+condition in force that no phrase settles. A message with nothing but conditions, such as 「改成
+PDF」 (change to PDF), gets no such question. Not every answer counts:
+
+- 「取消所有條件」 (drop every filter) is a phrase with a role of its own. If the model gives it
+  `remove`, every condition ends, whatever it answers for a single one.
+- 「換成石虎，其他條件不變」 (leopard cats instead, keep the rest) has no words left that could end
+  a condition. So all of them stay.
+- A phrase decides about its own condition, unless it is part of the subject, such as the year in
+  “the novel 1984”.
+- An answer counts only if it says more than the `kind`, because a program may correct the
+  `kind`. So for a new search with its own topic, only `keep` counts, and otherwise only
+  `remove`.
+- A message can also ask for something or keep a condition. If the model then ends several others
+  and keeps none, it has probably misread the message, and they all stay.
+
+An area drawn on the map stays in a new search anyway. A return to an earlier search brings back
+all its conditions. The model answers for them, too, but only a phrase can end one, as in
+「回到濕地，不限年份」 (back to the wetlands, any year). For a count, no answer counts.
+
 ## What a follow-up changes
 
 After the example above, these messages change only what they name:
@@ -77,9 +98,10 @@ After the example above, these messages change only what they name:
 | 「改成 PDF」 (change to PDF) | PDF instead of CSV |
 | 「不限時間」 (any time) | No period. The rest stays. |
 
-In such a message, only its own words can end a period, such as 「不限年份」 (any year).
-After a search for ibises, 「CSV 的水獺」 (otters in CSV) starts a new search without
-the old period.
+A message with nothing but conditions, such as 「改成 PDF」, never ends a condition that it doesn't
+name. Only if it has other words can the model take them for the end of one, as in 「改成 PDF，年代
+隨緣」 (change to PDF, the years don't matter). After a search for ibises, 「CSV 的水獺」 (otters in
+CSV) starts a new search without the old period.
 
 A message can mislead both models that read it, so the page always shows which conditions it used.
 After a follow-up, it also says which were added, removed and kept. For this, `condition_changes`

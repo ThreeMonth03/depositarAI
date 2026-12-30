@@ -385,6 +385,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual(
             {
                 "subject": "河口觀測",
+                # Never the names, because they are words of the catalog.
+                "dataset publisher": "one selected",
+                "dataset data type": "one excluded",
                 "dataset language": "zho",
                 "dataset licence": "open",
                 "dataset file access": "available",

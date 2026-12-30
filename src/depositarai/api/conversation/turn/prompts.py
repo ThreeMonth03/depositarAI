@@ -116,6 +116,19 @@ How many of these have KML files?
 這些有幾筆涵蓋 2019 年？
 {"topic":null,"kind":"count","record":null,"roles":{"1":"include"}}
 """
+# Sent only when the message has words that can be about a filter in force, or
+# about one of an earlier search.
+LIMITS = """
+limits has the filters that still need an answer:
+- keep: it stays.
+- remove: the message lifts or loosens it, in any words. A new_search
+  removes every filter that the message does not ask to keep.
+
+With a search for 梯田 in 2019, in PDF:
+年份隨你，檔案還是要一樣
+{"topic":null,"kind":"refine","roles":{},"limits":{"period":"remove",
+"file format":"keep"}}
+"""
 # Asked on its own, after a question about a dataset and if the visit had other
 # lists. In the first request, their subjects would change how searches read.
 # The reply is a subject, because 第二筆 would become list number two.
@@ -189,3 +202,5 @@ that describe the data as the topic. Write null if it has none, and for a
 correction or a question about the shown datasets.
 """,
 }
+# After "unchanged", which speaks only of new conditions.
+ENDS_LIMIT = "But if its words end a filter of limits, answer remove for it.\n"

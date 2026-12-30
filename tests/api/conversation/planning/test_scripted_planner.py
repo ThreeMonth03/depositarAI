@@ -48,3 +48,19 @@ class PlanningBoundaryTests(PlanningCase):
                 self.assertRaises(FixtureError),
             ):
                 self.scripted_turn(query, plan)
+
+    def test_a_limit_that_ends_without_a_phrase_needs_one_question(self):
+        limits = {"period": "remove", "file format": "keep"}
+        for query, kind, wanted in (
+            ("年代一概隨緣", "refine", "CSV"),
+            ("年代一概隨緣", "new_search", "CSV"),
+            ("年代一概隨緣，改成 PDF", "refine", "PDF"),
+        ):
+            with self.subTest(query=query, kind=kind):
+                plan = {"kind": kind, "limits": limits}
+                if wanted == "PDF":
+                    plan["roles"] = {"1": "only"}
+                state = self.scripted_turn(query, plan).state
+                self.assertEqual("水鳥", state.topic)
+                self.assertEqual([wanted], state.formats.include)
+                self.assertIsNone(state.time)

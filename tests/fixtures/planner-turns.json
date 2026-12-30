@@ -121,7 +121,7 @@
     "shown_record": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["topic", "kind", "roles"],
+      "required": ["topic", "kind", "roles", "limits"],
       "properties": {
         "topic": {
           "anyOf": [
@@ -150,13 +150,22 @@
           "additionalProperties": false,
           "required": [],
           "properties": {}
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["period", "file format"],
+          "properties": {
+            "period": {"type": "string", "enum": ["keep", "remove"]},
+            "file format": {"type": "string", "enum": ["keep", "remove"]}
+          }
         }
       }
     },
     "no_conditions": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["topic", "kind", "roles"],
+      "required": ["topic", "kind", "roles", "limits"],
       "properties": {
         "topic": {
           "anyOf": [
@@ -184,13 +193,22 @@
           "additionalProperties": false,
           "required": [],
           "properties": {}
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["period", "file format"],
+          "properties": {
+            "period": {"type": "string", "enum": ["keep", "remove"]},
+            "file format": {"type": "string", "enum": ["keep", "remove"]}
+          }
         }
       }
     },
     "earlier_period": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["topic", "kind", "back_to", "roles"],
+      "required": ["topic", "kind", "back_to", "roles", "limits"],
       "properties": {
         "topic": {
           "anyOf": [
@@ -229,13 +247,22 @@
               "enum": ["unsure", "include", "topic", "exclude"]
             }
           }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file format", "period"],
+          "properties": {
+            "file format": {"type": "string", "enum": ["keep", "remove"]},
+            "period": {"type": "string", "enum": ["keep", "remove"]}
+          }
         }
       }
     },
     "shown_period_format": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["topic", "kind", "roles"],
+      "required": ["topic", "kind", "roles", "limits"],
       "properties": {
         "topic": {
           "anyOf": [
@@ -272,13 +299,22 @@
               "enum": ["unsure", "also", "only", "topic"]
             }
           }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["period", "file format"],
+          "properties": {
+            "period": {"type": "string", "enum": ["keep", "remove"]},
+            "file format": {"type": "string", "enum": ["keep", "remove"]}
+          }
         }
       }
     },
     "period_format": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["topic", "kind", "roles"],
+      "required": ["topic", "kind", "roles", "limits"],
       "properties": {
         "topic": {
           "anyOf": [
@@ -314,6 +350,15 @@
               "type": "string",
               "enum": ["unsure", "also", "only", "topic"]
             }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["period", "file format"],
+          "properties": {
+            "period": {"type": "string", "enum": ["keep", "remove"]},
+            "file format": {"type": "string", "enum": ["keep", "remove"]}
           }
         }
       }
@@ -459,11 +504,12 @@
         "schema": "shown_record",
         "keep": ["topic", "time", "formats"],
         "body_sha256":
-          "9c8f707900d4ecbff36af60501644d6a1ada0f5d8267b568330521abc532bf90",
+          "a0a4bb16bac0d87b65bf5ebdb2c4bf045c2adec28eff247e6db059340f818db2",
         "reply": {
           "topic": null,
           "kind": "record_question",
-          "roles": {}
+          "roles": {},
+          "limits": {"period": "keep", "file format": "keep"}
         }
       }
     ]
@@ -495,8 +541,13 @@
         "schema": "no_conditions",
         "keep": ["time", "formats"], "change": ["topic"],
         "body_sha256":
-          "396712fdc111edd04a9613646c2f1d7a18eca21fc738cd088c29ab00db2430d6",
-        "reply": {"topic": "石虎", "kind": "replace", "roles": {}}
+          "9b44159d9d1c24ec9d0c221faf677b4733c23691d901c21221ada81d1a7e0b40",
+        "reply": {
+          "topic": "石虎",
+          "kind": "replace",
+          "roles": {},
+          "limits": {"period": "keep", "file format": "keep"}
+        }
       }
     ]
   },
@@ -527,8 +578,13 @@
         "schema": "no_conditions",
         "same_search": true,
         "body_sha256":
-          "f72ba560c61c9a11c9884024c9540b49665912e3f7af863cebedd1544f1dcd1f",
-        "reply": {"topic": null, "kind": "refine", "roles": {}}
+          "f2fdc520ab1e8d589fdf9f0bbcd6cbe214b289eb98e87a89c34e0f15e445d76f",
+        "reply": {
+          "topic": null,
+          "kind": "refine",
+          "roles": {},
+          "limits": {"period": "keep", "file format": "keep"}
+        }
       },
       {
         "message": {
@@ -544,8 +600,13 @@
         "schema": "no_conditions",
         "keep": ["topic", "time", "formats"],
         "body_sha256":
-          "7cfccb85b5de56b286843f8b36ad9d2fd6d2e5e83952f1cc378e9e4dc1ee6428",
-        "reply": {"topic": null, "kind": "refine", "roles": {}}
+          "7c9d102a3841bd36da0449c5e56c704171e80e7e7b63854a52efa2ee36fc0ed7",
+        "reply": {
+          "topic": null,
+          "kind": "refine",
+          "roles": {},
+          "limits": {"period": "keep", "file format": "keep"}
+        }
       }
     ]
   },
@@ -588,12 +649,13 @@
         "same_search": true,
         "outside_schema": true,
         "body_sha256":
-          "80257e5ee38d5816e2e8f235fa957516a37f3a0fed1b248f0602269c8f40a36b",
+          "3461cdc18054425be9e8585601351d01048f9099da483a640c25cf8288b6be5d",
         "reply": {
           "topic": "冬天",
           "kind": "refine",
           "record": 1,
-          "roles": {"1": "include", "2": "only"}
+          "roles": {"1": "include", "2": "only"},
+          "limits": {"period": "keep", "file format": "keep"}
         }
       },
       {
@@ -621,11 +683,12 @@
         "schema": "period_format",
         "change": ["topic", "time", "formats"],
         "body_sha256":
-          "a8be5b9a18e1d5cf9967ff0ac2caef0786359e967a3f42dcfbda666e4c0c05ab",
+          "4c977a8d10739e603b178e90766aa8e5fc76ccacff8225699a467aecd0b45e8c",
         "reply": {
           "topic": "冬天",
           "kind": "refine",
-          "roles": {"1": "include", "2": "only"}
+          "roles": {"1": "include", "2": "only"},
+          "limits": {"period": "keep", "file format": "keep"}
         },
         "correction": [
           "\nYour first reply to this message could not be used. ",
@@ -684,12 +747,13 @@
         "schema": "earlier_period",
         "change": ["topic", "time", "formats"],
         "body_sha256":
-          "2797487e5188c69c51b2dd21874ea0af7494b9b9c6aeace55dbe4ca134961a40",
+          "944f970cd9b5a863b1e9c94e72cc94824fc670a3849838d3c32210978910e83b",
         "reply": {
           "topic": null,
           "kind": "refine",
           "back_to": 2,
-          "roles": {"1": "include"}
+          "roles": {"1": "include"},
+          "limits": {"file format": "keep", "period": "keep"}
         }
       }
     ]

@@ -60,6 +60,24 @@ class ConversationHTTPTests(PlannerHTTPCase):
         removed = result["changes"]["removed"]
         self.assertEqual("2011", removed["time"]["start"])
 
+    def test_a_return_restores_what_the_planner_would_end(self):
+        """The page compares with the search before, so it can't show this."""
+        older = {"topic": "潮間帶", "time": {"start": "2015", "end": "2018"}}
+        for file_format in ("keep", "remove"):
+            limits = {"period": "remove", "file format": file_format}
+            with self.subTest(limits=limits):
+                result, _ = self.planned_turn(
+                    "回到潮間帶，其他條件不變",
+                    {"kind": "refine", "back_to": 1, "limits": limits},
+                    state={"topic": "風速", "formats": format_state(["CSV"])},
+                    earlier_searches=[older],
+                )
+                self.assertEqual("ok", result["status"])
+                self.assertEqual(
+                    SearchState.model_validate(older).model_dump(),
+                    result["state"],
+                )
+
     def test_the_roles_fit_the_search_that_returns(self):
         """The planner can lift or join what only one search has."""
         wind = {"topic": "風速", "time": {"start": "2024", "end": "2024"}}

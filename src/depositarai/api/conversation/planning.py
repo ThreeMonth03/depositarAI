@@ -151,7 +151,7 @@ def _doubt(
     if asked.note == "unchanged" and reply.kind not in SEARCH_KINDS:
         return PlannerRetry.NO_CHANGE
     changes = reply.kind != "refine" or reply.topic or reply.conditions
-    changes = changes or reply.base or reply.left_out
+    changes = changes or reply.base or reply.left_out or reply.lifts
     if not changes and says_more(query, state.topic, ()):
         return PlannerRetry.NO_CHANGE
     return ""
@@ -469,6 +469,7 @@ def _as_edit(reply: Reply, state: SearchState, edits_only: bool):
         return reply
     topic = None if edits_only else reply.topic
     changes = edits_only or {*reply.roles.values()} - {"unsure"}
+    changes = changes or reply.lifts
     refines = topic is None and state.has_search and changes
     return replace(
         reply, kind="refine" if refines else reply.kind, topic=topic

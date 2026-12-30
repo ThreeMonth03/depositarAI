@@ -9,7 +9,12 @@ from hypothesis import strategies as st
 
 from depositarai.api.conversation import changes
 from depositarai.api.conversation.turn.apply import apply_roles
-from depositarai.api.conversation.turn.ask import Reading, read_reply
+from depositarai.api.conversation.turn.ask import (
+    Reading,
+    read_reply,
+    reply_schema,
+)
+from depositarai.api.conversation.turn.limits import LIMIT_ROLES
 from depositarai.api.conversation.turn.mention_parts import (
     MAX_MENTIONS,
     Mention,
@@ -29,6 +34,7 @@ from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.conditions.predicates import date_bounds
 from tests.api.conversation.fixtures.applied import HUALIEN, YILAN, run
 from tests.api.conversation.fixtures.mentions import CLOCK
+from tests.support.dataset_fixtures import with_usual
 
 # A county and a city have this name.
 CHIAYI = ("county:10010", "county:10020")
@@ -634,13 +640,21 @@ TWICE_NEAR = "1999年附近附近"
         "new_search",
     ),
     False,
+    ("keep",) * 9,
 )
 @EXAMPLES
-@given(messages(), st.booleans())
-def test_a_topic_from_the_message_hides_no_mention(message, own_topic):
+@given(
+    messages(), st.booleans(), st.tuples(*[st.sampled_from(LIMIT_ROLES)] * 9)
+)
+def test_a_topic_from_the_message_hides_no_mention(
+    message, own_topic, answers
+):
     """The topic is the message, or what the code leaves of it."""
     query, state, mentions, roles, kind = message
-    reply = {"kind": kind, "roles": roles, "topic": query}
+    schema = reply_schema(state, mentions, {}, query=query)
+    reply = with_usual({"kind": kind, "roles": roles, "topic": query}, schema)
+    if limits := reply.get("limits"):
+        reply["limits"] = dict(zip(limits, answers, strict=False))
     read = read_reply(
         json.dumps(reply),
         query,
@@ -651,8 +665,13 @@ def test_a_topic_from_the_message_hides_no_mention(message, own_topic):
     )
     # A name that is only a word is no longer among them.
     found = read.mentions
-    applied = apply_roles(state, found, read.roles, read.topic, read.kind)
+    applied = apply_roles(
+        state, found, read.roles, read.topic, read.kind, read.limits
+    )
     check_visible(state, found, applied)
+    for field, role in read.limits.items():
+        left = held(state, field) if role == "keep" else None
+        assert held(applied.state, field) == left
 
 
 def check_state_from_placements(turn, applied):

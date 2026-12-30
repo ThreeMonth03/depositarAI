@@ -18,6 +18,7 @@ from depositarai.api.conversation.turn.ask import (
 from depositarai.api.conversation.turn.prompts import WHICH_LIST
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.ollama import AnswerModelClient
+from tests.support.dataset_fixtures import with_usual
 
 from .fixtures import IBIS, SHOWN, replied
 
@@ -104,9 +105,11 @@ def test_only_one_written_position_replaces_the_record_choice():
     for query in ("第二筆是誰做的？", "Who made the second one?"):
         request = planner_request(query, IBIS, (), SHOWN)
         fields = request.reply_schema["properties"]
-        assert list(fields) == ["topic", "kind", "roles"]
+        assert list(fields) == ["topic", "kind", "roles", "limits"]
         assert "record_question" in fields["kind"]["enum"]
-        reply = {"topic": None, "kind": "record_question", "roles": {}}
+        reply = with_usual(
+            {"kind": "record_question", "roles": {}}, request.reply_schema
+        )
         read = read_reply(json.dumps(reply), query, IBIS, (), SHOWN)
         assert read.kind == "record_question"
         for record in (None, 1):

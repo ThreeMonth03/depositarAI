@@ -100,7 +100,7 @@ def apply_plan(
     reply = value.plan
     previous = request.state
     applied = apply_roles(
-        state, mentions, reply.roles, reply.topic, reply.kind
+        state, mentions, reply.roles, reply.topic, reply.kind, reply.limits
     )
     if applied.needs_topic or reply.kind not in SEARCH_KINDS:
         return applied

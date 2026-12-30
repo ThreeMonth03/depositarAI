@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Callable, Collection, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import islice, pairwise
 from os.path import commonprefix
@@ -18,18 +18,11 @@ from depositarai.api.conversation.dates.calendar_masking import (
     same_clause,
     with_breaks,
 )
-from depositarai.api.conversation.notices import area_label, period_label
 from depositarai.api.conversation.translation import MAX_TOPIC_CHARS
 from depositarai.api.conversation.wire.types import EVERY_DATASET, SearchState
-from depositarai.api.retrieval.schemas import (
-    CatalogCondition,
-    ExtensionCondition,
-    FormatCondition,
-)
 from depositarai.api.shared.answer_model import closed_object
 from depositarai.api.shared.json_schema import matches_schema
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.catalog.choices import CHOICES, Choice
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.catalog.search_terms import count_subject
 from depositarai.ollama import AnswerModelClient
@@ -37,12 +30,21 @@ from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
 from .file_polarity import may_refuse
+from .limits import (
+    FIELD_MEANINGS,
+    LIMIT_ROLES,
+    asked_limits,
+    in_force,
+    own_limits,
+)
 from .mention_parts import MAX_MENTIONS, Mention, conditions_of, numbered
 from .place_mentions import names_place
 from .prompts import (
     COUNTS,
     DOUBTED,
     EARLIER,
+    ENDS_LIMIT,
+    LIMITS,
     OPEN_QUESTION,
     PROMPT,
     SECOND_TRY,
@@ -86,25 +88,6 @@ _BACK_TO = re.compile(
 )
 _GOES_BACK = re.compile(r"\b(?:back|return)\s+to\b|回到|[換换]回", re.I)
 _WORD = re.compile(r"[a-z0-9]+|[^\W\d_a-z]")
-_FIELD_NAMES = {
-    "time": "period",
-    "formats": "file format",
-    "extensions": "file suffix",
-    "place": "place",
-    **{
-        choice.name: f"dataset {choice.label.en.lower()}" for choice in CHOICES
-    },
-    "all": "every limit",
-    "other": "other condition",
-}
-# Beside a phrase, the name also says what the condition means.
-_FIELD_MEANINGS = _FIELD_NAMES | {
-    choice.name: f"{_FIELD_NAMES[choice.name]}: {choice.meaning}"
-    for choice in CHOICES
-    if choice.meaning
-}
-# The conditions whose values the table doesn't name in our own words.
-_CATALOG_VALUES = {item.name for item in CHOICES if not item.value_labels}
 
 # A few words, after a short reasoning.
 LIST_TOKENS = 768
@@ -127,6 +110,8 @@ class Reply:
     left_out: str = ""
     # What the roles number, without the names that are only words.
     mentions: tuple[Mention, ...] = field(default=(), compare=False)
+    # What happens to the limits in force that no phrase names.
+    limits: dict[str, str] = field(default_factory=dict)
 
     @property
     def conditions(self) -> list[Mention]:
@@ -136,6 +121,10 @@ class Reply:
             for key, item in numbered(self.mentions).items()
             if not (item.bare and self.roles.get(key) == "unsure")
         ]
+
+    @property
+    def lifts(self):
+        return "remove" in self.limits.values()
 
 
 @dataclass(frozen=True)
@@ -168,11 +157,11 @@ def turn_message(
     slots = planner_slots(mentions, *searches)
     question = before.open_question
     earlier = {
-        str(number): _in_force(search, mentions)
+        str(number): in_force(search)
         for number, search in enumerate(before.searches, 1)
     }
     given = {
-        "search": _in_force(state, mentions) if state.has_search else None,
+        "search": in_force(state) if state.has_search else None,
         **({"earlier": earlier} if earlier else {}),
         "shown": {
             str(number): title[:MAX_TITLE_CHARS]
@@ -181,7 +170,7 @@ def turn_message(
         **({"open_question": question} if question else {}),
         "conditions": {
             key: {
-                "field": _FIELD_MEANINGS[mention.field],
+                "field": FIELD_MEANINGS[mention.field],
                 "phrase": mention.text,
                 # Without the list, the model reasons its way to a role that
                 # the schema then turns into any other one.
@@ -223,60 +212,6 @@ def fitted_roles(
     }
 
 
-def _in_force(state: SearchState, mentions: Sequence[Mention]):
-    named = _CATALOG_VALUES & {mention.field for mention in mentions}
-    period = state.time and period_label(state.time.start, state.time.end)
-    lunar = state.unapplied_time and state.unapplied_time.text
-    search = {
-        "subject": state.topic,
-        "period": period or lunar,
-        "file format": _file_label(state.formats),
-        "file suffix": _file_label(state.extensions),
-        "place": state.place and area_label(state.place),
-        **{
-            _FIELD_NAMES[choice.name]: _choice_label(
-                choice, getattr(state, choice.name), named
-            )
-            for choice in CHOICES
-        },
-    }
-    return {name: value for name, value in search.items() if value}
-
-
-def _choice_label(
-    choice: Choice, group: CatalogCondition | None, named: Set[str]
-):
-    """Tell the values in our own words, and never those of the catalog.
-
-    Of a filter with other values, the planner only needs to know that it is
-    set, and only when the message lifts or keeps such a filter.
-    """
-    if group is None:
-        return None
-    values = {*group.include, *group.exclude}
-    if values <= {*choice.value_labels}:
-        return _file_label(group)
-    if not named:
-        return None
-    sides = (group.include, "selected"), (group.exclude, "excluded")
-    return ", ".join(
-        f"{len(values) if values[1:] else 'one'} {side}"
-        for values, side in sides
-        if values
-    )
-
-
-def _file_label(
-    group: CatalogCondition | FormatCondition | ExtensionCondition | None,
-):
-    if group is None:
-        return None
-    joiner = " and " if group.mode == "all" else " or "
-    excluded = [f"not {value}" for value in group.exclude]
-    included = [joiner.join(group.include)] if group.include else []
-    return ", ".join(included + excluded)
-
-
 def reply_schema(
     state: SearchState,
     mentions: tuple[Mention, ...],
@@ -302,7 +237,11 @@ def reply_schema(
             fields["back_to"] = number(range(1, len(earlier) + 1))
         if shown and not stated_rank(query):
             fields["record"] = number(tuple(shown)[:MAX_SHOWN_RECORDS])
-        return closed_object({**fields, "roles": closed_object(roles)})
+        fields["roles"] = closed_object(roles)
+        if limits := asked_limits(query, mentions, state, *earlier):
+            answers = dict.fromkeys(limits, choice(LIMIT_ROLES))
+            fields["limits"] = closed_object(answers)
+        return closed_object(fields)
 
     topic = {"type": "string", "minLength": 1, "maxLength": MAX_TOPIC_CHARS}
     needed = {"refine": state.has_search, "record_question": shown}
@@ -475,7 +414,10 @@ def _decided(
         kind, topic = _next_search(kind, topic, state, query, mentions, roles)
     elif kind == "refine":
         topic = _joined(state.topic, topic)
-    return Reply(kind, topic, roles, raw.get("record"), foreign, reread)
+    limits = own_limits(raw, query, state, mentions)
+    return Reply(
+        kind, topic, roles, raw.get("record"), foreign, reread, limits=limits
+    )
 
 
 def _returned(
@@ -500,6 +442,7 @@ def _returned(
     # A count knows only the subject of that search. More words need a search.
     counts = raw["kind"] in COUNT_KINDS and not topic
     kind = raw["kind"] if counts else "refine"
+    # The answers about limits can be for the search that the message leaves.
     return Reply(kind, topic, raw["roles"], base=base)
 
 
@@ -756,6 +699,7 @@ class PlannerRequest(StrictModel):
     open_question: bool = False
     doubted: bool = False
     counts: bool = False
+    limits: bool = False
     earlier: bool = False
     which_list: bool = False
     # Tell the model why it must plan again so it can revise its reply.
@@ -787,6 +731,7 @@ def planner_request(
         open_question=before.open_question is not None,
         doubted=allowed == OVERRULED_KINDS,
         counts=any(kind in allowed for kind in COUNT_KINDS),
+        limits=bool(asked_limits(query, mentions, state, *before.searches)),
         earlier=bool(before.searches),
     )
 
@@ -831,10 +776,13 @@ def generate(
 ) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
     notes = COUNTS * request.counts
+    notes += LIMITS * request.limits
     notes += EARLIER * request.earlier
     notes += OPEN_QUESTION * request.open_question
     notes += DOUBTED * request.doubted
     notes += SECOND_TRY[request.second_try] if request.second_try else ""
+    if request.second_try == "unchanged" and request.limits:
+        notes += ENDS_LIMIT
     given = request.message, request.reply_schema
     if request.which_list:
         return planner.generate(

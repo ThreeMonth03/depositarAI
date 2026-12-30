@@ -6,12 +6,13 @@ from unittest.mock import Mock
 import pytest
 
 from depositarai.api.conversation.turn.ask import (
+    REPLACE,
     Before,
     Reading,
     generate,
     planner_request,
 )
-from depositarai.api.conversation.turn.prompts import EARLIER, PROMPT
+from depositarai.api.conversation.turn.prompts import EARLIER, LIMITS, PROMPT
 from depositarai.api.conversation.turn.roles import KINDS
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.ollama import AnswerModelClient
@@ -27,7 +28,7 @@ WETLANDS = SearchState.model_validate(
 SEARCHES = {1: OTTERS, 2: WETLANDS}
 
 
-def went_back(query, **reply):
+def went_back(query, state=IBIS, **reply):
     """Read a reply after the searches for otters and for wetlands."""
     reply = {
         "topic": None,
@@ -37,14 +38,14 @@ def went_back(query, **reply):
         **reply,
     }
     reading = Reading((*KINDS, "count"), earlier=[*SEARCHES.values()])
-    return replied(query, IBIS, reading=reading, **reply)
+    return replied(query, state, reading=reading, **reply)
 
 
 def test_only_earlier_searches_let_a_message_return_to_one():
     planner = Mock(spec_set=AnswerModelClient)
     for searches, prompt in (
-        ([], PROMPT),
-        ([OTTERS, WETLANDS], PROMPT + EARLIER),
+        ([], PROMPT + LIMITS),
+        ([OTTERS, WETLANDS], PROMPT + LIMITS + EARLIER),
     ):
         request = planner_request(
             "回到水獺", IBIS, (), SHOWN, before=Before(searches=searches)
@@ -102,6 +103,35 @@ def test_a_return_brings_back_the_whole_earlier_search(
     reply = went_back(query, back_to=back_to, topic=planned)
     assert (reply.kind, reply.topic) == ("refine", expected)
     assert reply.base == SEARCHES[back_to]
+
+
+@pytest.mark.parametrize("kind", ["refine", REPLACE, "new_search"])
+@pytest.mark.parametrize(
+    "removed",
+    [
+        ["period"],
+        ["file format"],
+        ["period", "file format"],
+        ["period", "file format", "place"],
+    ],
+)
+@pytest.mark.parametrize(
+    "query", ["回到濕地，其他條件不變", "回到濕地，年代隨緣"]
+)
+def test_a_return_brings_back_every_limit(query, removed, kind):
+    """The answers can be about the search that the message leaves."""
+    limits = dict.fromkeys(("period", "file format", "place"), "keep")
+    limits |= dict.fromkeys(removed, "remove")
+    reply = went_back(query, back_to=2, kind=kind, topic="濕地", limits=limits)
+    assert (reply.kind, reply.topic) == ("refine", None)
+    assert (reply.base, reply.limits) == (WETLANDS, {})
+
+
+def test_no_answer_ends_a_limit_that_only_an_earlier_search_has():
+    birds = SearchState(topic="夜鷺", formats=OTTERS.formats)
+    limits = {"file format": "keep", "period": "remove"}
+    reply = went_back("年代隨緣", birds, back_to=None, limits=limits)
+    assert reply.limits == {}
 
 
 def test_a_message_without_a_return_stays_in_the_current_search():
