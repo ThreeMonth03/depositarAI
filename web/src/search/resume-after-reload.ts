@@ -208,6 +208,9 @@ export async function withSearches(
   if (!sent || !("committedVersion" in sent)) return sent;
   try {
     const { resume } = await readStatus(token, signal);
+    // Another tab can go on with the search before this read.
+    if (resume && resume.version !== sent.committedVersion)
+      throw new ApiError(409, "session_changed");
     return { ...sent, searches: resume?.searches };
   } catch (error) {
     return throwLookupFailure(error, error);

@@ -92,7 +92,8 @@ The site gives out a help reply only once. It remembers that for its latest help
 to ten minutes. After that, a lookup of this question gets `not_admitted`.
 
 After `committed`, the page reads which searches the site still has, with `GET /api/session`
-without `X-Search-Turn`.
+without `X-Search-Turn`. If `resume.version` is higher by then, another tab has gone on, and the
+visitor has to load the search again.
 
 After a 503 `session_store_unavailable`, the page asks too, because the store can fail before the
 search or after it. On a public site, only the visitor sends a lost question again, because each one

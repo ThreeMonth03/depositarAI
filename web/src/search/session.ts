@@ -629,9 +629,11 @@ export function useSearchSession(
 
   function offerRefresh(attempt: Attempt, err: unknown) {
     if (!isSessionChanged(err)) return false;
-    if (!opened || !versions.length || trace.isBlocked) return false;
+    // The first question starts before React knows of its session.
+    const current = history.current();
+    if (!current || trace.isBlocked) return false;
     if (!attempt.edit) box.putBack();
-    keepReload({ token: opened.session.token, expiresAt: opened.expiresAt });
+    keepReload({ token: current.session.token, expiresAt: current.expiresAt });
     setNotice({
       message: (m) => m.searchChanged,
       tone: "error",

@@ -1,3 +1,4 @@
+import type { Page, Request } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -333,6 +334,90 @@ test("a visitor can stop a retry and still get the first answer", async ({
   await composerReady(page);
   expect(posts).toBe(1);
   expect(lookups).toEqual(Array.from({ length: 4 }, () => lookups[0]));
+});
+
+/** Another tab asks the same as the question after `version`. */
+async function askInOtherTab(page: Page, request: Request, version: number) {
+  const data: Record<string, unknown> = request.postDataJSON();
+  const headers = {
+    ...(await request.allHeaders()),
+    "x-search-turn": `v2:${version}:${"c".repeat(32)}`,
+  };
+  const reply = await page.request.post("/api/turn", {
+    headers,
+    data: { ...data, version },
+  });
+  expect(reply.status()).toBe(200);
+}
+
+async function loadLatest(page: Page, version: number) {
+  await expect(activeAlert(page)).toContainText("這次搜尋的內容已經變更");
+  await page.getByRole("button", { name: "再試一次" }).click();
+  await composerReady(page);
+  const back = page.getByRole("button", { name: "回到這次搜尋" });
+  await expect(back.first()).toBeVisible();
+  await page.unroute("**/api/turn");
+  const next = page.waitForRequest("**/api/turn");
+  await submit(page, "只要 CSV");
+  expect((await next).postDataJSON()).toMatchObject({ version });
+}
+
+for (const earlier of [0, 1])
+  test(`a lost answer after ${earlier} searches doesn't hide a later one of another tab`, async ({
+    page,
+  }) => {
+    let posts = 0;
+    let search = () => Promise.resolve();
+    await pauseClock(page);
+    await page.goto("/");
+    if (earlier) {
+      await submit(page, "氣候資料");
+      await expect(page.locator(".results")).toHaveCount(1);
+      await composerReady(page);
+    }
+    const version = earlier + 1;
+    await page.route("**/api/turn", async (route) => {
+      posts++;
+      expect((await route.fetch()).status()).toBe(200);
+      search = () => askInOtherTab(page, route.request(), version);
+      return route.abort("connectionreset");
+    });
+    await page.route("**/api/session", async (route) => {
+      const request = route.request();
+      if (request.headers()["x-search-turn"])
+        return route.fulfill({ json: { status: "committed", version } });
+      if (request.method() === "GET") {
+        await search();
+        search = () => Promise.resolve();
+      }
+      return route.continue();
+    });
+    await submit(page, "颱風路徑");
+    await reconnect(page, 625);
+    await loadLatest(page, version + 1);
+    expect(posts).toBe(1);
+  });
+
+test("a retry of the first question loads what another tab has found", async ({
+  page,
+}) => {
+  let posts = 0;
+  let search = () => Promise.resolve();
+  await pauseClock(page);
+  await serveAccess(page, anonymousAccess);
+  await page.route("**/api/turn", (route) => {
+    posts++;
+    search = () => askInOtherTab(page, route.request(), 0);
+    return route.abort("connectionreset");
+  });
+  await page.goto("/");
+  await submit(page, "氣候資料");
+  await reconnect(page, 625);
+  await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
+  await search();
+  await page.getByRole("button", { name: "重試這次搜尋" }).click();
+  await loadLatest(page, 1);
+  expect(posts).toBe(1);
 });
 
 test("a visitor can go back to the search whose answer got lost", async ({
