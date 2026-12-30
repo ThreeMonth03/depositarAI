@@ -36,7 +36,7 @@ from 2020 to 2025, and then only for CSV files:
 
 `time`, `formats` and `retain_topic` are always needed. `retain_topic` says whether the
 topic stays the same. For a question back or a refusal, add `status` and `reason`.
-Other conditions, such as `organizations`, look like `formats`.
+Other conditions, such as `publisher`, look like `formats`.
 
 Without more, any subject passes, even a wrong one. To check it too, add the words that it must have
 to `expected`. Each list holds the accepted forms of one word:
@@ -74,7 +74,7 @@ python3 scripts/depositarai.py shared-searches quality --root "$trace_root" \
 | --- | --- |
 | `trace_root` | The folder `records` inside `sharedSearches.hostPath` of your Helm values |
 | `record_id` | The page showed it to the one who shared the search. [`inspect`](logs.md#read-a-record) lists it as `shared_search_id`. |
-| `manifest_sha256` | It names the catalog that the search ran on. [`export`](logs.md#read-a-record) writes the record into files, and each `turn-….json` there has it as `catalog_manifest_sha256`. |
+| `manifest_sha256` | It names the catalog that the search ran on. [`export`](logs.md#read-a-record) writes the record into files, and each `turn-….json` there has it under `identities` as `catalog_manifest_sha256`. It is `null` for a message without a search. |
 | `bundle_dir` | The folder of this catalog, `sha256-…`. The nightly refresh keeps its catalogs in `cache/bundles` in the [refresh root](../operations/nightly-refresh.md#the-settings). The first one of a site is the `bundle_path` in the file `catalog.json`, in the folder of the [installation](../operations/install.md). |
 
 If you have several catalogs, this prints the right one. `REFRESH_ROOT` is one of the [names in the

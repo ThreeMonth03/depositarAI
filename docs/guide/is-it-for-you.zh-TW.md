@@ -73,4 +73,4 @@
 3. [在 GitHub 上詢問我們](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)能否使用程式碼，因為它尚未採用任何授權條款。請告訴我們你的資料集目錄是哪一個，中文、英文都可以。
 4. 為自己的資料集目錄[安裝網站](operations/install.md)（英文），並試著搜尋。
 
-<!-- English: 11269cd7ad13 -->
+<!-- English: 929535fbd396 -->

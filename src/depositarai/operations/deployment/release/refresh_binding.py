@@ -37,6 +37,11 @@ from depositarai.operations.shared import source_identity
 
 from .commands import ReleaseError, _require
 
+_ANEW = (
+    "make the catalog anew. See "
+    "docs/guide/operations/update-the-site.md#make-the-catalog-anew"
+)
+
 
 def active_record(record: Mapping[str, Any]):
     """Return the serving catalog. No switch may be under way."""
@@ -66,7 +71,8 @@ def require_known_model(digest: str):
         embedding.is_known(digest),
         "identity.embeddingManifest must be "
         f"{embedding.MODEL_DIGEST} (EmbeddingGemma 2) or "
-        f"{embedding.R07_MODEL_DIGEST} (r07)",
+        f"{embedding.R07_MODEL_DIGEST} (r07). If the index was built with "
+        f"another model, choose one of these, and {_ANEW}",
     )
 
 
@@ -86,10 +92,7 @@ def _mismatch(recorded: RecordedEmbeddingIdentity | None, digest: str):
             f"identity.embeddingManifest is {digest}. "
             "Correct the setting if it is wrong. If it is right,"
         )
-    return (
-        f"{embedding.CATALOG_MISMATCH}: {reason} make the catalog anew. See "
-        "docs/guide/operations/update-the-site.md#make-the-catalog-anew"
-    )
+    return f"{embedding.CATALOG_MISMATCH}: {reason} {_ANEW}"
 
 
 def require_embedding(

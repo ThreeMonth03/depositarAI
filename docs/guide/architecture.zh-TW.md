@@ -106,4 +106,4 @@
 - [各個部分持有的密碼，以及可以互相連線的部分](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#passwords-and-network-rules)（英文）
 - [網站的日常維運](operations.zh-TW.md)
 
-<!-- English: 37a7d26da99a -->
+<!-- English: e8d5f182c038 -->

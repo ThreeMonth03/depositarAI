@@ -48,8 +48,8 @@ refresh: {enabled: true, start: "07:30"}
    `The site reads its catalog again every day at 07:30 UTC.`
 
 **All other times of the night move too.** With 07:30, everything comes twelve hours earlier: the
-searches move to the new catalog at 08:40, and you leave the site alone from 05:45 to 08:48. Only
-the hourly check stays where it is.
+searches move to the new catalog at 08:40. Don't release or update k3s from 05:45 on, and leave the
+site alone from 07:25 to 08:48. Only the hourly check stays where it is.
 
 **You can choose 00:30, 01:30 and so on, up to 19:30.** Then the hourly check is never in the way, and
 the whole night lies within one day in UTC. If your time doesn't fit, `install --check` says so.
@@ -337,10 +337,10 @@ Looks ordinary: river.example, 5 datasets, River Lab, 2026-03-01 to 2026-03-20
 | **No answer** | The model wasn't asked, or its reply was unusable. Look at the datasets yourself. If all groups say so, check the Pod `answer-model`. |
 
 A group has at least three datasets of one organisation, or of none, that were created within 30
-days and whose texts contain a link (`https://…`) to the same website. **An empty list proves
-nothing:** links in files, and addresses without `http://` or `https://`, aren't read. The addresses
-of the files don't count either, and uploads that link to several websites can stand in several
-groups.
+days and whose texts contain a link (`https://…`) to the same website. Links to your own site don't
+count. **An empty list proves nothing:** links in files, and addresses without `http://` or
+`https://`, aren't read. The addresses of the files don't count either, and uploads that link to
+several websites can stand in several groups.
 
 **Run it when few people search:** each question holds the model for about three seconds. The command
 asks only gpt-oss 20B, because we have tested no other model for this, and only while it is on the
@@ -399,11 +399,12 @@ memory, about 16 GB together. So a single card with 16 GB may be too small, but 
     as_refresh systemctl --user enable --now depositarai-k3s-find-facts.timer
     ```
 
-The timer starts the program at 20:55 UTC, after the refresh. It asks only about records that are new
-or have changed. If there are any, it also asks again about those whose last answer was cut or
-damaged. After two hours it starts no new record, and by about 23:15 UTC it has ended. If the time
-isn't enough for all, the next night goes on, in another order. The last lines of its log say how
-many datasets have an answer, and whether the answer model is loaded again:
+The timer starts the program at 20:55 UTC, after the refresh. It asks only about records without an
+answer: new ones, changed ones, and those that an earlier night didn't reach. If there are any, it
+also asks again about those whose last answer was cut or damaged. After two hours it starts no new
+record, and by about 23:15 UTC it has ended. If the time isn't enough for all, the next night goes
+on, in another order. The last lines of its log say how many datasets have an answer, and whether
+the answer model is loaded again:
 
 ```sh
 unit=depositarai-k3s-find-facts.service
@@ -445,9 +446,9 @@ updates them from now on:
 as_refresh rm "$REFRESH_ROOT/cache/found-facts/answers.json"
 ```
 
-If the program stops with an error, the site runs on, and the page shows the answers from before. The
-log says what went wrong, and [Messages and codes](messages.md#a-line-in-a-log) explains it. The next
-night tries again.
+If the program stops with an error, the site runs on, and the page still shows the answers about
+records that haven't changed. The log says what went wrong, and [Messages and
+codes](messages.md#a-line-in-a-log) explains it. The next night tries again.
 
 ### How much a night may read
 
@@ -559,8 +560,8 @@ while you [make it anew](update-the-site.md#make-the-catalog-anew). If your site
 `install`, [rebuild it from empty storage](recovery.md#rebuild-from-empty-storage) instead.
 
 The refresh leaves a dataset out if the catalog can't take its record, for example with more than
-128 keywords, and goes on with the others. The result names up to 20 of these datasets in
-`refused_record_ids`, and in `oversized_record_ids` if the record has more than 1 MiB. Those that
+128 keywords, and goes on with the others. The result names these datasets in `refused_record_ids`,
+or in `oversized_record_ids` if the record has more than 1 MiB, but at most 20 in each. Those that
 were in the last catalog count toward the limit of `refresh_missing_limit`. If more than 5 records
 can't be used, and more than 2 % of all, the refresh fails.
 

@@ -117,7 +117,8 @@ decade of its period.
   name without its HTML and without the spaces between Chinese characters.
 - Only up to three files per dataset were read, with up to 32 CSV column
   names or 8,192 characters from the start of a PDF.
-  The catalog has no rows or values.
+  The catalog has no rows or values, except a first row that was taken for
+  column names.
   A declared period and a matching file do not prove that the file
   contains observations for that year.
 
