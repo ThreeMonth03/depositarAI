@@ -297,6 +297,27 @@ def test_a_licence_can_stand_outside_the_package(tmp_path, monkeypatch):
         assert python_inventory.has_licence(demo) == found
 
 
+@pytest.mark.parametrize(
+    ("name", "found"),
+    [
+        ("LICENSE", True),
+        ("license.md", True),
+        ("Licence", True),
+        ("COPYING.txt", True),
+        ("unlicensed.py", False),
+    ],
+)
+def test_a_licence_file_has_a_usual_name(tmp_path, monkeypatch, name, found):
+    monkeypatch.setattr(python_inventory, "ADDED", tmp_path / "licenses")
+    info = tmp_path / "demo-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Name: demo\n")
+    (info / "RECORD").write_text(f"{name},,\n")
+    (tmp_path / name).write_text("MIT")
+    (demo,) = distributions(path=[str(tmp_path)])
+    assert python_inventory.has_licence(demo) == found
+
+
 def test_inventory_reports_the_marker_environment_and_distributions():
     from pip._vendor.packaging.markers import default_environment
 
@@ -373,8 +394,8 @@ def test_verify_prints_the_image_comparison(capsys, packages, matches, errors):
 def test_a_package_without_its_licence_fails(capsys, image):
     observed = {
         "environment": {},
-        "packages": [["transport", "5.0"]],
-        "without_licence": ["transport"],
+        "packages": [["transport", "5.0"], ["utility", "1.0"]],
+        "without_licence": ["transport", "utility"],
     }
     with mock.patch.multiple(
         image_python_lock,
@@ -384,7 +405,9 @@ def test_a_package_without_its_licence_fails(capsys, image):
     ):
         assert not image_python_lock.verify(image, IMAGE)
     assert json.loads(capsys.readouterr().out)["errors"] == [
-        "no licence text of transport"
+        "extra utility==1.0",
+        "no licence text of transport",
+        "no licence text of utility",
     ]
 
 

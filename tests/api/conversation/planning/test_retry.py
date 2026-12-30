@@ -214,7 +214,14 @@ class PlanningBoundaryTests(PlanningCase):
 
     def test_thanks_beside_a_filter_are_no_forgotten_subject(self):
         plan = {"kind": "new_search", "roles": {"CSV": "only"}}
-        for query in ("只要 CSV，謝謝", "謝謝，只要 CSV"):
+        for query in (
+            "只要 CSV，謝謝",
+            "謝謝，只要 CSV",
+            "只要 CSV，感謝您",
+            "只要 CSV，多謝你",
+            "只要 CSV，谢谢",
+            "只要 CSV，感谢",
+        ):
             with self.subTest(query):
                 reply = self.scripted_turn(query, plan, first_search=True)
                 self.assertEqual(1, len(planner_requests(self.backend)))
@@ -223,7 +230,14 @@ class PlanningBoundaryTests(PlanningCase):
     def test_thanks_in_quotation_marks_are_a_subject(self):
         plan = {"kind": "new_search", "roles": {"CSV": "only"}}
         named = {**plan, "topic": "謝謝"}
-        for title in ("「謝謝」", "《謝謝你》", "‘謝謝你’", "「 謝謝你 」"):
+        titles = (
+            "「謝謝」",
+            "《謝謝你》",
+            "‘謝謝你’",
+            "「 謝謝你 」",
+            "〈多謝〉",
+        )
+        for title in titles:
             for query in (f"找{title}的資料，要 CSV", f"{title}，只要 CSV"):
                 with self.subTest(query):
                     reply = self.scripted_turn(
