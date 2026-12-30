@@ -223,6 +223,9 @@ def check(file: Path, settings: ExtensionSettings, extensions: Extensions):
         print(f"agent {name}: {given.title.zh}, {given.title.en}")
         print(f"   It gets a message when: {given.when}")
         print(f"   Its tools: {', '.join(given.tools) or 'none'}")
+        twice = [name for name, n in Counter(given.tools).items() if n > 1]
+        if twice:
+            print(f"   More than once in this list: {', '.join(twice)}")
         if given.tools:
             print(f"   At most {given.steps} uses per message")
     for name, service in settings.services.items():

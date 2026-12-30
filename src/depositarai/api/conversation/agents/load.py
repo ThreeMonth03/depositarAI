@@ -9,7 +9,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, RootModel
 
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.flow import (
@@ -263,11 +263,13 @@ def checked_tool(code: Tool, seconds: float | None):
     """Find now what would otherwise fail before a visitor."""
     if not isinstance(code, CatalogSearch) and type(code).run is Tool.run:
         raise SettingsError("the class has no method run")
-    if not code.purpose:
-        raise SettingsError("the class has no purpose")
+    if not isinstance(code.purpose, str) or not code.purpose.strip():
+        raise SettingsError("the class has no purpose. Write it as a text")
     seconds = seconds or code.seconds
     if not 0 < seconds <= MAX_TOOL_SECONDS:
         raise SettingsError(f"seconds: at most {MAX_TOOL_SECONDS}")
+    if issubclass(code.Input, RootModel):
+        raise SettingsError("Input is a RootModel. Write a class Input(Form)")
     try:
         return LoadedTool(code, seconds, input_form(code.Input))
     except RecursionError:

@@ -58,6 +58,10 @@ def check_call(
         call = f"{_file(module)}: {cls}{method}({', '.join(arguments)})"
     if not callable(function):
         raise SettingsError(f"{call}: define a method")
+    if inspect.isgeneratorfunction(function) or inspect.isasyncgenfunction(
+        function
+    ):
+        raise SettingsError(f"{call}: use return instead of yield")
     if inspect.iscoroutinefunction(function) != asynchronous:
         if asynchronous:
             raise SettingsError(f"{call}: use async def {name}")
