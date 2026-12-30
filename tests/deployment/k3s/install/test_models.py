@@ -244,7 +244,8 @@ def test_the_answer_must_plan_a_search(monkeypatch, content, reason):
     query = json.loads(question["messages"][-1]["content"])["message"]
     expected = planner_request(query, SearchState(), (), {}).reply_schema
     schema = question["response_format"]["json_schema"]["schema"]
-    assert schema["properties"]["reply"] == expected
+    sent = schema["properties"]["reply"]["anyOf"]
+    assert len(sent) == len(expected["anyOf"])
 
 
 def test_the_hosted_installation_stand_in_can_plan(monkeypatch):

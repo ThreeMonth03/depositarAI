@@ -91,6 +91,8 @@ class PlanningBoundaryTests(PlanningCase):
             "used": ("stop", wrapped, ""),
             "complete_at_limit": ("length", wrapped, ""),
             "cut_at_limit": ("length", wrapped[:-1], ""),
+            "invalid_json": ("stop", "PRIVATE", ""),
+            "outside_schema": ("stop", wrapped.replace("氣候", ""), ""),
         }
         service = ModelService(ADDRESS, "test")
         with patch.object(

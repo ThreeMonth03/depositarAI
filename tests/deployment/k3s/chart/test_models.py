@@ -606,6 +606,10 @@ class AddressTests(ModelsCase):
                 setting("answer", keySecret="a-key"),
             ),
             (
+                "models.answer.temperature works only with api openai",
+                setting("answer", temperature="none"),
+            ),
+            (
                 "models.scope.provider works only with api openai",
                 setting("scope", provider="Example"),
             ),
@@ -644,6 +648,7 @@ class AddressTests(ModelsCase):
             ),
             "model": ("a/b:c@1.0-d_e", "two words", "a" * 201),
             "effort": ("low", "Low", "a lot"),
+            "temperature": ("none", "0.5"),
         }.items():
             for value in values:
                 with self.subTest(name=name, value=value):

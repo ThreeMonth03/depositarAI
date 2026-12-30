@@ -36,9 +36,15 @@ from depositarai.website_backend.visitor_data import (
 from tests.api.conversation.fixtures.agents import DONE, Site
 from tests.api.conversation.fixtures.quotes import PONDS, entry
 from tests.api.shared.test_model_service import completion
-from tests.support.dataset_fixtures import formats, in_memory, planner_reply
+from tests.support.dataset_fixtures import (
+    FixtureError,
+    formats,
+    in_memory,
+    planner_reply,
+)
 from tests.support.model_requests import OurModel
 from tests.support.projection import make_bundle
+from tests.support.service_forms import strict_reply
 from tests.support.web_support import SETTINGS
 
 from .render import containers, environment, render
@@ -64,11 +70,13 @@ PROFILES = {
         "answer",
         provider="Answer service",
         address="https://answer.example/v1",
+        temperature="none",
     ),
     "summary": outside(
         "summary",
         provider="Summary service",
         address="https://summary.example/v1",
+        temperature="none",
     ),
     "literal": ("--set", "models.answer=null"),
 }
@@ -151,9 +159,10 @@ class Models(Site):
             if request.url.endswith("/rerank"):
                 value = rank_scores([1.0] * len(body["passages"]))
             elif request.url.endswith("/chat/completions"):
-                return HTTPResponse(
-                    200, (), completion(self.reply).body, request.url
-                )
+                answer = strict_reply(body, completion(self.reply))
+                if answer.status != 200:
+                    raise FixtureError(f"a service refuses {self.operation}")
+                return HTTPResponse(200, (), answer.body, request.url)
             else:
                 model = OurModel(self.reply)
                 model.value["message"]["role"] = "assistant"
@@ -196,7 +205,7 @@ def conversation(settings: Settings, models: Models):
         previous_dataset_ids=[PONDS],
     )
     models.plan = {"kind": "refine", "topic": "observations"}
-    models.translation = {"topic_zh": None}
+    models.translation = {"topic_zh": "觀測"}
     result = asyncio.run(engine.turn(request, "test"))
 
     assert result.status == "ok", result
@@ -223,6 +232,11 @@ def conversation(settings: Settings, models: Models):
     first = asyncio.run(engine.turn(initial, "test"))
     assert first.search
     summarize(models, first, QUESTION)
+
+    models.plan = {"kind": "count", "topic": TOPIC}
+    total = TurnRequest(query=f"How many datasets about {TOPIC} are there?")
+    count = asyncio.run(engine.turn(total, "test"))
+    assert (count.status, count.reason) == ("ok", "catalog_count"), count
 
     # Only a verified public key adds a catalog match to the subject check.
     named = TurnRequest(query=f"Look up {WORDS['identifier']}")

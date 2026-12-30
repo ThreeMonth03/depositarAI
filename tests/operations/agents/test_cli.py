@@ -592,7 +592,7 @@ def test_the_trial_prints_all_results_in_order(folder, run):
         ("- {answer: ''}", "why: .*method answer: ValueError"),
         ("- {uses: [{tool: weigh, input: {}}]}", "the agent has measure"),
         ("- {answr: a}", "expected an answer or a nonempty list of uses"),
-        (USE * 3, "only 0 uses left for this message"),
+        (USE * 3, "no use of a tool is left for this message"),
     ],
 )
 def test_a_refused_answer_shows_the_reason_and_the_page(

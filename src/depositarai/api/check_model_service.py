@@ -18,7 +18,7 @@ from depositarai.api.conversation.turn.ask import (
     read_reply,
 )
 from depositarai.api.conversation.wire.types import SearchState
-from depositarai.api.shared.json_schema import matches_schema
+from depositarai.api.shared.json_schema import OUTSIDE_SCHEMA
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.setup_errors import SetupError
@@ -28,7 +28,6 @@ from depositarai.transport.http import HTTPTransport, UrllibTransport
 
 # Some services load the model only when somebody asks it.
 SECONDS = 120
-REPLIES = [{"colour": "green"}, {"colour": "red"}]
 QUESTION = {
     "model": "",
     "messages": [{"role": "user", "content": "Which colour has grass?"}],
@@ -36,6 +35,7 @@ QUESTION = {
         "type": "object",
         "properties": {"colour": {"type": "string", "enum": ["green", "red"]}},
         "required": ["colour"],
+        "additionalProperties": False,
     },
 }
 
@@ -52,10 +52,10 @@ def fault(role: str, service: ModelService, transport: HTTPTransport):
             service.request(QUESTION), timeout=SECONDS, max_bytes=1024**2
         )
         reply = strict_json(service.reply(QUESTION, result))
-        if reply["done_reason"] != "stop":
-            return "the model's reply is incomplete"
-        if strict_json(reply["message"]["content"].encode()) in REPLIES:
+        if reply["done_reason"] == "stop":
             return ""
+        if reply["done_reason"] != OUTSIDE_SCHEMA:
+            return "the model's reply is incomplete"
     except SetupError as error:
         return str(error)
     except TimeoutError:
@@ -78,13 +78,11 @@ def _plan(service: ModelService, transport: HTTPTransport):
         transport=transport,
     )
     result = generate(AnswerModelClient(client), question)
+    if result["done_reason"] == OUTSIDE_SCHEMA:
+        return "the reply doesn't follow the JSON schema"
     if result["status"] != "ok":
         return "the model's reply is incomplete"
     text = result["visible_output"]
-    if result["visible_characters"] != len(text) or not matches_schema(
-        strict_json(text.encode()), question.reply_schema
-    ):
-        return "the reply doesn't follow the JSON schema"
     try:
         plan = read_reply(text, query, state, (), {})
     except ValueError:

@@ -29,7 +29,7 @@
     "{api: openai, address: <address>/v1, model: <name>, provider: own}."
     "<address> is the address of Ollama without /v1.") $role $role) true -}}
 {{- end -}}
-{{- range $name := list "effort" "keySecret" "provider" -}}
+{{- range $name := list "effort" "temperature" "keySecret" "provider" -}}
 {{- if get $model $name -}}
 {{- $_ := set $.faults (printf (cat
     "models.%s.%s works only with api openai, because Ollama runs"
@@ -174,7 +174,7 @@ Without a setting, both stay as they are.
 {{- end -}}
 {{- end -}}
 {{- /* models.scope.use: answer → SEARCH_API_SCOPE_USE → checked_by_answer_model → _ask_answer_model */ -}}
-{{- range $name := list "use" "api" "address" "model" "effort" -}}
+{{- range $name := list "use" "api" "address" "model" "effort" "temperature" -}}
 {{- $value := get $model $name -}}
 {{- if and $value (or (ne $name "api") (ne $value "ollama")) -}}
 {{- $_ := set $api.env (printf "SEARCH_API_%s_%s" (upper $role) (upper $name)) $value -}}

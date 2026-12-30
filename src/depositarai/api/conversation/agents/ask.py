@@ -228,7 +228,8 @@ def next_step(request: dict[str, Any]):
     form. So it goes straight to the reply. There is no other limit for the
     tokens than for each request, because an answer that is cut off is lost.
     """
-    return ask(STEP, **request, constrain_final=True)
+    # The agent tells the model which field of a tool was wrong.
+    return ask(STEP, **request, constrain_final=True, checks_limits=True)
 
 
 TASKS = {CHOOSE: choose, STEP: next_step}

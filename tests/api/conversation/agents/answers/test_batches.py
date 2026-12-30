@@ -36,11 +36,16 @@ def test_a_later_use_can_read_a_result_and_spend_the_last_slot(index, limit):
     assert '"uses"' not in last["prompt"]
 
 
-def test_an_overlong_batch_runs_none_of_its_tools():
+def test_only_the_first_uses_of_an_overlong_batch_run():
     Threads.seen.clear()
     call = {"tool": "threads", "input": {"word": "a"}}
-    site = Site(use("first"), {"uses": [call, echo("last")]}, steps=2)
-    assert site.ask().search
+    batch = {"uses": [echo("second"), call]}
+    site = Site(use("first"), batch, DONE, steps=2)
+    assert site.ask().answer
+    assert [step["input"] for step in site.last_steps()] == [
+        {"word": "first"},
+        {"word": "second"},
+    ]
     assert Threads.seen == []
 
 

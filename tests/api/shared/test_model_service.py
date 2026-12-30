@@ -293,12 +293,18 @@ class ServiceCallTests(ServiceCase):
             self.assertEqual(
                 {
                     "model": MODEL,
-                    "max_completion_tokens": 2048,
+                    "max_completion_tokens": 4096,
                     "temperature": 0,
                     **efforts,
                 },
                 body,
             )
+
+    def test_a_service_can_use_its_own_temperature(self):
+        self.answers(planned())
+        with patch.dict(os.environ, SEARCH_API_ANSWER_TEMPERATURE="none"):
+            call("conversation_plan")
+        self.assertNotIn("temperature", self.service.requests[0][2])
 
     def test_a_local_service_needs_no_key(self):
         (self.keys / "answer_model_key").unlink()
@@ -585,6 +591,8 @@ class SiteMessageTests(ServiceCase, ConversationHTTPCase):
         for first, second, status in (
             (cut, planned(), "ok"),
             (completion("Sorry"), completion("Sorry"), "degraded"),
+            (planned(PLAN | {"topic": "氣" * 300}), planned(), "ok"),
+            (planned(PLAN | {"topic": ""}), planned({}), "degraded"),
         ):
             self.answers(first, second)
             result = self.run_turn(
@@ -607,6 +615,7 @@ class SettingTests(ServiceCase):
             ("MODEL", "two words"),
             ("EFFORT", "a lot"),
             ("EFFORT", "low\n"),
+            ("TEMPERATURE", "0.5"),
         ):
             variable = f"SEARCH_API_ANSWER_{name}"
             with (
