@@ -233,6 +233,48 @@ test("the reason for an unconfirmed period in both languages", async () => {
   }
 });
 
+test("the reason names the file years that are outside the period", async () => {
+  const previous = getLocale();
+  try {
+    for (const source of ["metadata", "title"] as const) {
+      const card = datasetCard(
+        "rain",
+        "Rain",
+        { start: "2015", end: "2016", status: "complete", source },
+        ["CSV"],
+        "unknown",
+      );
+      card.condition_parts = { time: "unknown" };
+      for (const [locale, years, expected] of [
+        [
+          "en",
+          [2020],
+          "A file name says 2020, but the data period doesn’t include it",
+        ],
+        [
+          "en",
+          [2019, 2020],
+          "File names say 2019, 2020, but the data period doesn’t include them",
+        ],
+        ["zh-TW", [2020], "檔名標示 2020 年，但資料期間不含這一年"],
+        [
+          "zh-TW",
+          [2019, 2020],
+          "檔名標示 2019、2020 年，但資料期間不含這些年份",
+        ],
+      ] as const) {
+        await setLocale(locale);
+        card.presentation = { filename_years: [...years] };
+        const wanted = overlap("2019", "2020", []);
+        expect(gapSentence(card, "time", wanted)).toBe(expected);
+        expect(gaps([card])).toBe(expected);
+      }
+    }
+  } finally {
+    await setLocale(previous);
+  }
+});
+
 test("a different year stays unconfirmed beside the title period", async ({
   page,
 }) => {
@@ -298,8 +340,7 @@ test("a file year stays unconfirmed beside the stated period", async ({
   const shown = page.locator(".results").last().locator(".result-card");
   await expect(shown.locator(".card-facts")).toContainText("2019～2025 年");
   await expect(shown.locator(".unknown")).toHaveText([
-    "標示的時間不夠精確，不能確定有沒有 2026 年的資料。",
-    "檔名提到 2026 年。",
+    "檔名標示 2026 年，但資料期間不含這一年。",
   ]);
   await ask(page, "改查2024年");
   await expect(shown.locator(".card-facts")).toContainText("2019～2025 年");

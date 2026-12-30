@@ -382,14 +382,26 @@ export function unknownLabel(fields: ConditionField[]): string {
   return names.length > 0 ? m.checkConditions(names) : m.someConditionsUnknown;
 }
 
+/** The years that only file names give, beside a period without them. */
+function yearsOutsidePeriod(card: Card) {
+  const years = card.presentation?.filename_years;
+  const dated = card.temporal_coverage.status !== "absent";
+  return dated && years?.length ? years : undefined;
+}
+
+function timeGap(card: Card): string {
+  const m = getMessages();
+  const { source, status } = card.temporal_coverage;
+  const years = yearsOutsidePeriod(card);
+  if (years) return m.yearsOutsidePeriod(years.map(String));
+  return source === "title" ? m.timeTitleOnly : m.timeGaps[status];
+}
+
 // Why the metadata cannot confirm one condition: missing evidence, which
 // is not evidence of a mismatch.
 function gap(card: Card, field: ConditionField): string {
   const m = getMessages();
-  if (field === "time")
-    return card.temporal_coverage.source === "title"
-      ? m.timeTitleOnly
-      : m.timeGaps[card.temporal_coverage.status];
+  if (field === "time") return timeGap(card);
   if (field === "place")
     return card.coverage_source === "text" ? m.placeFromText : m.placeMissing;
   if (field === "formats") return m.someFormatsMissing;
@@ -416,6 +428,7 @@ export function gapSentence(
 ) {
   const m = getMessages();
   const reason = gap(card, field);
+  if (field === "time" && yearsOutsidePeriod(card)) return reason;
   if (field === "time" && applied?.time)
     return reason + m.unknownTime(timeLabel(applied.time));
   const wanted = applied ? goal(field, applied) : "";
