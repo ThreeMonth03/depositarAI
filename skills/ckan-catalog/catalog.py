@@ -868,20 +868,26 @@ def mcp():
         print(json.dumps(reply), flush=True)
 
 
+def print_line(*values):
+    """Print texts of the catalog. A control character becomes a blank."""
+    line = " ".join(map(str, values))
+    print(re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", line))
+
+
 def print_fields(indent, values, fields):
     for field in fields:
         if values.get(field) not in (None, "", [], {}):
-            print(indent, field, values[field])
+            print_line(indent, field, values[field])
 
 
 def print_item(item):
-    print(item["ref"], item["title"], item["link"])
-    print("ID", item["id"])
+    print_line(item["ref"], item["title"], item["link"])
+    print_line("ID", item["id"])
     period = " – ".join(str(v or "?") for v in item["period"])
     if from_title(item):
         period = "{} – {} (from the title)".format(*item["years"])
-    print("Publisher", item["publisher"] or "?", "Period", period)
-    print("Licence", item["licence"] or "?")
+    print_line("Publisher", item["publisher"] or "?", "Period", period)
+    print_line("Licence", item["licence"] or "?")
     print_fields(" ", item, ("unknown", "hits"))
     for file in item["files"]:
         print_file(file)
@@ -889,7 +895,7 @@ def print_item(item):
 
 def print_file(file):
     formats = "/".join(file["formats"]) or file["format"]
-    print(" ", file["name"], formats, file["link"])
+    print_line(" ", file["name"], formats, file["link"])
     print_fields("  ", file, ("description", "size", "last_modified"))
     for group in file["column_collisions"]:
         print("  Saved names", *group, "match. Check the original header.")

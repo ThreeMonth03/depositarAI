@@ -78,3 +78,28 @@ def test_the_declared_format_stays_beside_the_recognized_one(
             ("text/csv", ["CSV"]),
             (None, ["CSV"]),
         ]
+
+
+def test_the_terminal_shows_control_characters_as_blanks(
+    catalog, tmp_path, capsys
+):
+    odd = "A\x1b[2J\rB\nC\x9bD\x7f水"
+    record = package(
+        1,
+        title=odd,
+        organization={"title": odd},
+        license_id="local",
+        license_title=odd,
+        start_time=odd,
+        resources=[{**file(odd), "description": odd, "last_modified": odd}],
+    )
+    write(tmp_path, record)
+    result = catalog["search_datasets"]()
+    [item] = result["items"]
+    detail = catalog["inspect_dataset"](item["ref"])
+    assert item["title"] == detail["files"][0]["description"] == odd
+    catalog["human"](result)
+    catalog["human"](detail)
+    shown = capsys.readouterr().out
+    assert all(line.isprintable() for line in shown.split("\n"))
+    assert shown.count("A [2J B C D 水") == 14
