@@ -220,6 +220,37 @@ def test_a_refusal_before_a_location_keeps_the_location():
     assert not applied.notices
 
 
+@pytest.mark.parametrize("words", ["not near", "not around"])
+@pytest.mark.parametrize(
+    ("places", "names"),
+    [
+        ("Taipei", ["Taipei"]),
+        ("25.05, 121.5.", ["25.05, 121.5"]),
+        ("Taipei or Kaohsiung", ["Taipei", "Kaohsiung"]),
+        ("Taipei, Hualien or Yilan", ["Taipei", "Hualien", "Yilan"]),
+    ],
+)
+def test_a_refused_neighbourhood_cannot_become_a_filter(words, places, names):
+    query = f"rainfall {words} {places}"
+    found = read_mentions(query)
+    assert [item.text for item in found] == names
+    for item in found:
+        assert allowed_roles(item, SearchState()) == ("unsure", "exclude")
+    applied = run(query, ["exclude"] * len(names), "rainfall", "new_search")
+    assert applied.state.place is None
+    (notice,) = applied.notices
+    assert all(name in notice for name in names)
+
+
+@pytest.mark.parametrize(
+    "place", ["Taipei", "25.05, 121.5", "Sun Moon Lake in Nantou County"]
+)
+def test_a_refused_neighbourhood_leaves_a_copied_question(place):
+    query = f"Rain not near {place}"
+    applied = run(query, ["exclude"], query, "new_search")
+    assert applied.state.topic == "Rain"
+
+
 def test_a_replacement_can_still_show_the_refused_place():
     applied = run(
         "不要台北，改成台南",

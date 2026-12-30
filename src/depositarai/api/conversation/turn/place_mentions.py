@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from itertools import chain
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar_masking import same_clause
@@ -16,6 +17,7 @@ from depositarai.catalog.search_terms import word_edges
 from .condition_names import is_language_name, lifts_value
 from .file_polarity import (
     continues_list,
+    separates_values,
 )
 from .mention_parts import Cue, Found, Mention, kept_or
 from .wording import (
@@ -95,10 +97,10 @@ def read_places(text: str):
             named = {n: k for n, k in named.items() if n not in inside}
             named[item.name] = keys
     occurrences = _place_occurrences(text, words, tokens, named)
-    # A repeated name has one mention but can still end a list.
-    spans = sorted(
-        span for matches in occurrences.values() for span in matches
-    )
+    # A repeated name has one mention but can still end a list. So can a
+    # county in front of a lake.
+    spans = [match.span() for match, _ in tokens]
+    spans = sorted({*spans, *chain.from_iterable(occurrences.values())})
     found = []
     for name, keys in named.items():
         # "In English" can look like an unknown place.
@@ -147,6 +149,18 @@ def _list_end(
     return end
 
 
+_NOT_NEAR = re.compile(r"\bnot\s+(?:near|around)\s+$", re.I)
+
+
+def _not_near(text: str, start: int, spans: Sequence[tuple[int, int]]):
+    """Whether "not near" leads to a place or to the list that it is in."""
+    for first, end in reversed(spans):
+        between = re.sub(r"\bnor\b", "or", text[end:start], flags=re.I)
+        if end <= start and separates_values(between):
+            start = first
+    return _NOT_NEAR.search(text, 0, start)
+
+
 def _place_cue(
     text: str,
     occurrences: Sequence[tuple[int, int]],
@@ -162,7 +176,9 @@ def _place_cue(
     if listed := _holding(exclusions.place_lists, occurrences):
         # In "neither A nor B" count refusals around the whole list.
         start, end = listed
-    exclusion = _holding(exclusions.rejected, occurrences)
+    exclusion = _holding(exclusions.rejected, occurrences) or _not_near(
+        text, span[0], spans
+    )
     around = text[:start], text[end:]
     if exclusion:
         return kept_or("exclude", *around)
@@ -216,7 +232,9 @@ def _distances(
     spatial = [m for m in cues._SPATIAL_WORDING.finditer(text) if m["spatial"]]
     if spatial and area and (area.startswith("radius:") or not named):
         span = _phrase(spatial[0])[0], _phrase(spatial[-1])[1]
-        yield Found(span, "place", (area,))
+        yield Found(
+            span, "place", (area,), _place_cue(text, [span], (), False)
+        )
         return
     # A named place already carries an adjacency cue such as 附近.
     spatial = [m for m in spatial if not named or _MEASURED.search(m[0])]
