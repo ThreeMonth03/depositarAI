@@ -7,7 +7,6 @@ from itertools import pairwise
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar import checked_calendar
-from depositarai.api.conversation.dates.calendar_eras import _ERA
 from depositarai.api.conversation.dates.calendar_masking import (
     catalog_date_clause,
     same_clause,
@@ -124,11 +123,6 @@ _QUARTERS = re.compile(
 _EDGE = re.compile(
     rf"(?P<period>{_NAMED_RE.pattern}|{_N}\s*[年月])\s*年?[初底末]"
     r"(?=[的到至及和與与或前後后以之起開开\Wa-z]|$)",
-    re.I,
-)
-# What stands before the last period of a range: 去年底到, 2018至民國.
-_RANGE_START = re.compile(
-    rf"(?:{_N}|[年月起初底末]){_RANGE_LINK.pattern}(?:{_ERA}|[\w\s]*年)?\s*$",
     re.I,
 )
 # Each wording has a plain form that the shared readers know.
@@ -378,24 +372,18 @@ def names_year(text: str):
 
 
 def _edges(query: str):
-    """Yield 去年底 or 上月初 with its whole period, outside a title.
-
-    去年底到今年底前 stays, because 今年前 would be every year until this one.
-    """
+    """Yield 去年底 or 上月初 with its whole period, outside a title."""
     unquoted = cues._without_quoted_text(query)
     for edge in _EDGE.finditer(query):
         start, end = edge.span()
         bare = re.match("[前後后]", query[end:])
-        if unquoted[start:end] != edge[0]:
-            continue
-        if bare and (
-            _RANGE_START.search(query[:start])
-            or _COMPOUND_PERIOD_SUFFIX.match(query, end)
+        if unquoted[start:end] != edge[0] or (
+            bare and _COMPOUND_PERIOD_SUFFIX.match(query, end)
         ):
             continue
         yield (start, end), edge["period"]
-        # Keep the bound distinct from a duration such as 110年前.
-        if bare and _ROC_YEAR.match(edge["period"]):
+        # Unlike 前, 以前 can end a range, and is never a duration (110年前).
+        if bare:
             yield (end, end + 1), "以" + bare[0]
 
 
