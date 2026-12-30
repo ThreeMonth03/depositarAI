@@ -99,22 +99,6 @@ figure.resource-context,
   background: transparent;
 }
 
-.csv-example {
-  margin-block: var(--space-2);
-}
-
-.csv-example button {
-  margin-inline-end: var(--space-3);
-}
-
-.csv-example pre {
-  padding: var(--space-2);
-  overflow: auto;
-  background: var(--subtle);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .resource-context p {
   margin: var(--space-1) 0 0;
   white-space: pre-wrap;

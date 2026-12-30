@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 
 /** Copy a text, and tell what became of the last one. */
 export function useCopy() {
-  const [outcome, setOutcome] = useState<"pending" | "copied" | "refused">();
+  const [outcome, setOutcome] = useState<"copied" | "refused">();
   const [value, setValue] = useState("");
   const latest = useRef(0);
 
@@ -14,7 +14,7 @@ export function useCopy() {
     };
     setValue(text);
     // A screen reader reads what changes in a status, so it comes empty first.
-    setOutcome("pending");
+    setOutcome(undefined);
     try {
       await navigator.clipboard.writeText(text);
       settle("copied");

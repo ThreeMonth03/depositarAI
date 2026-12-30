@@ -32,10 +32,23 @@ export function fileTitle(name: string, url: string | undefined, m: Messages) {
   return fileName(label, m);
 }
 
+/** The format of a file, unless its name already ends in it. */
+export function addedFormat(name: string, format: string) {
+  const text = name.trim().toLowerCase();
+  if (!text.endsWith(format.toLowerCase())) return format;
+  // "methods" doesn't end in ODS.
+  const before = text.slice(0, text.length - format.length);
+  return /[a-z0-9]$/.test(before) ? format : "";
+}
+
+/** Why a file has the chosen format although the catalog differs. */
 export function formatMatch(card: Card, m: Messages) {
   const match = card.format_match;
   if (!match) return undefined;
-  const { name, reason, format, declared } = match;
+  const { name, reason, declared } = match;
+  const format =
+    reason === "conflict" ? match.format : addedFormat(name, match.format);
+  if (reason === "read" && !format) return undefined;
   return {
     name: fileName(name, m),
     text: m.formatReason[reason](format, declared ?? ""),
@@ -127,7 +140,7 @@ export function datasetLanguage(card: Card, m: Messages) {
   if (card.language?.length)
     return card.language.map(languageLabel).join(m.listSeparator);
   if (card.inferred_language)
-    return m.inferredLanguage(languageLabel(card.inferred_language));
+    return m.inferred(languageLabel(card.inferred_language));
   return undefined;
 }
 

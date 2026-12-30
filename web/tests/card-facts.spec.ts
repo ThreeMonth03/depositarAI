@@ -10,11 +10,7 @@ import {
   fileTitle,
   formatMatch,
 } from "../src/card-facts";
-import {
-  columnPreview,
-  firstNames,
-  importGuide,
-} from "../src/csv-preview-text";
+import { columnPreview, firstNames } from "../src/csv-preview-text";
 import type { CsvResourceContext } from "../src/generated/public-types";
 import site from "../src/generated/site";
 import en from "../src/locale-en";
@@ -89,6 +85,13 @@ test("the card names the file and translates only the server's reason", () => {
   expect(formatMatch(card, chinese)?.text).toBe(
     "資料集目錄標示 CSV，從連結的副檔名看來是 XLSX",
   );
+  // The name says what the note would repeat.
+  const zip = { name: "boundaries.ZIP", format: "ZIP", declared: "SHP" };
+  card.format_match = { ...zip, reason: "archive" };
+  expect(formatMatch(card, english)?.text).toBe("The catalog says SHP");
+  expect(formatMatch(card, chinese)?.text).toBe("目錄標示 SHP");
+  card.format_match = { name: "data.csv", reason: "read", format: "CSV" };
+  expect(formatMatch(card, english)).toBeUndefined();
   card.format_match = { name: "", reason: "read", format: "CSV" };
   expect(formatMatch(card, english)).toEqual({
     name: "Unnamed file",
@@ -799,7 +802,6 @@ test("gaps and duplicate names preserve the matched header indices", () => {
       m.columnPosition(columns[3], 8),
     ]);
     expect(firstNames(file, m)).toContain(columns[0]);
-    expect(importGuide(file, m)?.text).toContain(columns[0]);
   }
 });
 

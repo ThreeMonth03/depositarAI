@@ -135,6 +135,43 @@ test("keyboard copy keeps the follow-up, draft and list", async ({ page }) => {
   expect(turns).toHaveLength(3);
 });
 
+test("a screen reader hears each copy", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await prepare(page, "en");
+  await askForError(page, "River water quality");
+  await pressEnter(retry(page));
+  const copy = notice(page).getByRole("button", { name: "Copy question" });
+  await expect(copy).toBeEnabled();
+  // It reads what changes, so the same word has to come again.
+  const heard = await notice(page)
+    .locator(".copy-text [aria-live]")
+    .evaluateHandle((region) => {
+      const texts: string[] = [];
+      new MutationObserver(() => texts.push(region.textContent)).observe(
+        region,
+        { childList: true, characterData: true, subtree: true },
+      );
+      return texts;
+    });
+  await copy.click();
+  await expect.poll(() => heard.jsonValue()).toEqual(["Copied"]);
+  await copy.click();
+  await expect.poll(() => heard.jsonValue()).toEqual(["Copied", "", "Copied"]);
+
+  // Without a clipboard, the browser refuses before the page can show anything.
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", { value: undefined }),
+  );
+  const byHand = notice(page).getByRole("textbox");
+  await copy.click();
+  await expect(byHand).toBeFocused();
+  // A second try starts again, and shows the question once more.
+  await copy.focus();
+  await copy.press("Enter");
+  await expect(byHand).toBeFocused();
+  await expect(byHand).toHaveValue("River water quality");
+});
+
 test("Load more copies the question behind the list", async ({ page }) => {
   const turns = await prepare(page, "en", true);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);

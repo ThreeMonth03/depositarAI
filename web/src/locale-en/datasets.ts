@@ -24,38 +24,18 @@ export const datasets: typeof chinese = {
       : shown === total
         ? `Show all columns (${String(total)})`
         : `Show ${String(shown)} of ${String(total)} columns`,
-  readCsv: "How to read this file",
-  csvSeparators: { ",": "comma", ";": "semicolon", "\t": "tab" },
-  csvSettings: ({ separator, line, heading, position, big5, tentative }) => {
-    const settings = [
+  unusualCsv: (big5, separator, line) => {
+    const text = [
       big5 && "Big5 encoding",
-      separator && `a ${separator} as separator`,
-    ].filter(Boolean);
-    const maybe = tentative ? "probably " : "";
-    const use = settings.length
-      ? `${tentative ? "Try to import" : "Import"} it with ` +
-        `${settings.join(" and ")}. `
-      : "";
-    return (
-      `The column names are ${maybe}on line ${String(line)} of the file. ` +
-      (position
-        ? `“${heading}” is ${maybe}column ${String(position)}. `
-        : `One of them is “${heading}”. `) +
-      `${use}Codes that start with zero should be imported as text.` +
-      (tentative ? "" : " The code below reads the file as data.csv.")
-    );
+      separator === ";" && "separated by semicolons",
+      separator === "\t" && "separated by tabs",
+      line > 1 && `column names on line ${String(line)}`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    return text.charAt(0).toUpperCase() + text.slice(1);
   },
-  csvRows: (count) =>
-    `First ${count} rows, with the expected number of columns:`,
-  csvHeadingCheck: "The column name differs from the card (card, file):",
-  csvReadError:
-    "The file can’t be read this way. Check that it is the file from the catalog.",
-  csvWidthError:
-    "The file has another number of columns than the catalog says.",
-  csvShortError: "The file has fewer than two rows of data.",
-  copyCode: (language) => `Copy ${language}`,
-  codeCopied: "Copied",
-  copyCodeByHand: "Copying failed. Select the code and copy it yourself.",
+  copied: "Copied",
   csvExcerptLabel: "CSV field preview",
   matchingColumn: "Matching column: ",
   matchingColumns: (names) =>
@@ -119,7 +99,7 @@ export const datasets: typeof chinese = {
   withNote: (text, note) => `${text} (${note})`,
   yearsInNames: "Years in file names",
   namesMention: (years) => `File names mention ${years}`,
-  inferredLanguage: (label) => `${label} (inferred)`,
+  inferred: (text) => `${text} (inferred)`,
   duplicates: (count) =>
     `${String(count)} duplicate ${count === 1 ? "dataset" : "datasets"}`,
   openFileSource: "View source file",
@@ -131,7 +111,10 @@ export const datasets: typeof chinese = {
     partial: "partial overlap",
   },
   formatReason: {
-    archive: (format, declared) => `${format} · the catalog says ${declared}`,
+    archive: (format, declared) =>
+      format
+        ? `${format} · the catalog says ${declared}`
+        : `The catalog says ${declared}`,
     conflict: (format, declared) =>
       `The catalog says ${declared}, the link suggests ${format}`,
     read: (format) => `Read as ${format}`,

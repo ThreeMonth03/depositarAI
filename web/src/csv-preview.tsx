@@ -1,55 +1,14 @@
 import type { ToggleEvent } from "react";
 
-import { useCopy } from "./clipboard";
 import {
   columnPreview,
   firstNames,
-  importGuide,
+  layoutNote,
   rowMeaning,
 } from "./csv-preview-text";
 import { FoldoutLabel } from "./foldout-label";
 import type { CsvResourceContext } from "./generated/public-types";
 import { useMessages } from "./locale";
-
-function Example({ language, code }: { language: string; code: string }) {
-  const m = useMessages();
-  const { outcome, copy } = useCopy();
-  return (
-    <div className="csv-example">
-      <button
-        type="button"
-        className="pill"
-        disabled={outcome === "pending"}
-        onClick={() => void copy(code)}
-      >
-        {m.copyCode(language)}
-      </button>
-      <span aria-live="polite">
-        {outcome === "copied" && m.codeCopied}
-        {outcome === "refused" && m.copyCodeByHand}
-      </span>
-      <pre>{code}</pre>
-    </div>
-  );
-}
-
-function OpenFile({ file }: { file: CsvResourceContext }) {
-  const m = useMessages();
-  const guide = importGuide(file, m);
-  if (!guide) return null;
-  return (
-    <details>
-      <FoldoutLabel>{m.readCsv}</FoldoutLabel>
-      <p>{guide.text}</p>
-      {guide.examples && (
-        <>
-          <Example language="Python" code={guide.examples.python} />
-          <Example language="R" code={guide.examples.r} />
-        </>
-      )}
-    </details>
-  );
-}
 
 function revealMatch({ currentTarget }: ToggleEvent<HTMLDetailsElement>) {
   if (!currentTarget.open) return;
@@ -75,12 +34,14 @@ export function CsvPreview({
 }) {
   const m = useMessages();
   const { names, matches, headings } = columnPreview(file, m);
+  const layout = layoutNote(file, m);
   const meaning = rowMeaning(file, descriptions);
   return (
     <>
       <p className="column-names">
         {headings ? m.matchingColumns(headings) : firstNames(file, m)}
       </p>
+      {layout && <p>{layout}</p>}
       {meaning && <p>{meaning}</p>}
       <details onToggle={revealMatch}>
         <FoldoutLabel>
@@ -108,7 +69,6 @@ export function CsvPreview({
           })}
         </div>
       </details>
-      <OpenFile file={file} />
     </>
   );
 }

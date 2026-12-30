@@ -115,7 +115,6 @@ const texts = {
       "在地圖上看",
       "levels.csv",
       "看全部 2 欄",
-      "怎麼讀取這個檔案",
       "stations.pdf",
       "檔案摘錄",
       "加入比較",
@@ -141,7 +140,6 @@ const texts = {
       "Show on a map",
       "levels.csv",
       "Show all columns (2)",
-      "How to read this file",
       "stations.pdf",
       "File excerpt",
       "Add to comparison",
@@ -216,6 +214,32 @@ for (const language of ["zh-TW", "en"] as const)
       await expect(toggle).toBeFocused();
       expect((await toggle.boundingBox())!.y).toBeCloseTo(y, 0);
     });
+
+test("a file shows its format only if its name does not", async ({ page }) => {
+  const names = [
+    ["levels.csv", "CSV"],
+    ["Stations", "PDF"],
+    ["borders.zip", "SHP"],
+  ];
+  await show(page, "en", [
+    {
+      url: address,
+      matched_resources: names.map(([name, format], index) => ({
+        name,
+        format,
+        url: `${address}/resource/${String(index)}`,
+      })),
+    },
+    {},
+  ]);
+  const card = page.locator(".result-card").first();
+  await openDetails(card);
+  await expect(card.locator(".resource-name")).toHaveText([
+    /^levels\.csv\s↗$/,
+    /^Stations\s↗PDF$/,
+    /^borders\.zip\s↗SHP$/,
+  ]);
+});
 
 test("a card without other facts opens in the same way", async ({ page }) => {
   const card = {

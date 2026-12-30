@@ -9,6 +9,7 @@ import type {
 } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
 import {
+  addedFormat,
   cardArea,
   cardFiles,
   datasetLanguage,
@@ -109,6 +110,7 @@ function CardFile({
 }) {
   const preview = "resource_id" in file ? file : undefined;
   const source = useSourceField("filename", preview?.resource_id);
+  const format = file.format && addedFormat(file.name, file.format);
   return (
     <div className="resource-context">
       <div className="resource-name">
@@ -117,7 +119,7 @@ function CardFile({
           source={preview && source}
           onOpen={onOpen}
         />
-        {file.format && <span className="file-format">{file.format}</span>}
+        {format && <span className="file-format">{format}</span>}
       </div>
       {preview && (
         <FilePreview
