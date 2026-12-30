@@ -351,7 +351,8 @@ async function awaitReply(
   let pauses = 0;
   try {
     if (turnFailure !== undefined) {
-      onWait?.({ kind: "reconnect" });
+      // After a refusal such as "busy", the website can be reached.
+      onWait?.({ kind: isEntryLost(turnFailure) ? "reconnect" : "recover" });
       await waitForLookup(turnFailure, deadline, signal);
     }
     if (!isCurrent()) return null;
