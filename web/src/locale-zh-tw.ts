@@ -240,6 +240,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   checkReply: "查看搜尋結果",
   stoppedUnsent: "已停止等待。",
   previousSearchExpired: "先前的搜尋已到期，可以重新送出保留的問題。",
+  previousSearchExpiredEmpty: "先前的搜尋已到期，可以直接輸入新的問題。",
   sessionExpired: "本次搜尋已到期，請開始新搜尋。",
   turnUnavailable: "搜尋已經開始，但沒有完成。",
   turnNotAdmitted: "網站沒有收到你的問題，請再送出一次。",

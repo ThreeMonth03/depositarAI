@@ -241,6 +241,34 @@ for (const scenario of [
   });
 }
 
+for (const [language, expired, typed] of [
+  ["zh-TW", "先前的搜尋已到期，可以直接輸入新的問題。", "雨量"],
+  [
+    "en",
+    "Your previous search expired. You can type a new question.",
+    "rainfall",
+  ],
+] as const)
+  test(`the box takes a question as soon as a search has expired in ${language}`, async ({
+    page,
+  }) => {
+    const start = new Date("2026-10-16T12:00:00Z");
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 1000));
+    await mockSearch(page, "expired", [], Promise.resolve());
+    await page.goto(`/?lang=${language}`);
+    await submitWithEnter(page, "河川水質");
+    await searchEnded(page, 1);
+    await page.clock.fastForward(1800_000);
+    await expect(activeAlert(page)).toHaveText(expired);
+    await expect(page.locator(".result-card")).toHaveCount(0);
+    await expect(newSearch(page, language)).toHaveCount(0);
+    await submitWithEnter(page, typed);
+    await searchEnded(page, 1);
+    await expect(activeAlert(page)).toHaveCount(0);
+    await expect(page.locator(".message").first()).toContainText(typed);
+  });
+
 for (const scenario of ["timer", "wake", "hidden", "reset", "expired"]) {
   test(`one status read after ${scenario} respects New search`, async ({
     page,

@@ -266,6 +266,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   stoppedUnsent: "Stopped waiting.",
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
+  previousSearchExpiredEmpty:
+    "Your previous search expired. You can type a new question.",
   sessionExpired: "This search expired. Start a new search.",
   turnUnavailable: "Your search started but didn’t finish.",
   turnNotAdmitted: "The site didn’t get your question. You can send it again.",
