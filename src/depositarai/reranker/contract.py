@@ -1,7 +1,7 @@
 """The reranker wire contract, without catalog or ML imports."""
 
-import math
 import os
+import sys
 from collections.abc import Sequence
 from hashlib import sha256
 from typing import Any
@@ -77,7 +77,9 @@ MODEL_DIGESTS = {
 
 
 def _finite(scores: Sequence[float]):
-    return all(type(s) in (float, int) and math.isfinite(s) for s in scores)
+    # Python's integers have no largest one, so math.isfinite() can fail.
+    largest = sys.float_info.max
+    return all(type(s) in (float, int) and abs(s) <= largest for s in scores)
 
 
 def score_order(scores: Sequence[float]) -> list[int]:

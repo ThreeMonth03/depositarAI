@@ -63,6 +63,14 @@ class ContractTests(unittest.TestCase):
             contract.MAX_RESPONSE_BYTES,
         )
 
+    def test_a_score_too_large_to_compute_with_is_refused(self):
+        """A caller expects ValueError here, not OverflowError."""
+        reply = {**contract.rank_scores([2, 1]), "scores": [10**400, 1]}
+        with self.assertRaisesRegex(ValueError, "invalid ranking scores"):
+            contract.validate_ranking(reply, 2)
+        with self.assertRaisesRegex(ValueError, "invalid ranking scores"):
+            contract.rank_scores([1, -(10**400)])
+
     def test_only_the_producer_rounds_before_ordering(self):
         raw = [1.00001, 1.00004]
         reply = contract.rank_scores(raw)
