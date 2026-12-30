@@ -9,9 +9,6 @@ from depositarai.catalog import embedding
 from depositarai.operations.deployment.install import inputs, nightly
 from depositarai.operations.deployment.release import settings
 from depositarai.operations.deployment.release.retired_settings import RENAMES
-from depositarai.operations.models.preparation import (
-    embedding_manifest_paths,
-)
 from tests.deployment.k3s.chart.render import CHART
 
 from .stand_in_machine import (
@@ -235,11 +232,17 @@ def test_the_model_folder_has_the_model_of_the_settings(
     inputs.import_embedding.assert_not_called()
 
 
-def test_a_half_model_folder_is_refused(machine, folder, file):
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+@pytest.mark.parametrize("lost", ["blobs/*", "manifests-v2/*/*/*/*"])
+def test_a_half_model_folder_is_refused(machine, folder, file, lost, flags):
     model = folder / "models/embedding"
     model_folder(model)
-    (model / embedding_manifest_paths(embedding.MODEL)[1]).unlink()
-    assert f"{model} doesn't have the model" in refused(file, machine)
+    [name] = model.glob(lost)
+    name.unlink()
+    code, _, error = invoke(file, *flags)
+    assert code == 1 and not machine.changes
+    assert f"{model} doesn't have the model" in error
+    assert f"Missing or wrong: {name.relative_to(model)}" in error
 
 
 @pytest.mark.parametrize("blank", ["", "''"])

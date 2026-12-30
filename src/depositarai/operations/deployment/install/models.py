@@ -135,17 +135,26 @@ def missing_answer_bytes(folder: Path) -> int:
     )
 
 
-def _complete(
+def _wrong_files(
     store: Path, model: str, expected: str, *, read: bool = False
-) -> bool:
-    """Look for each file of a model, and read the weights if told to."""
-    path = store / preparation.manifest_path(model)
-    return _matches(path, expected) and all(
-        _matches(store / name, record["sha256"])
-        if read
-        else _has_size(store / name, record["bytes"])
-        for name, record in preparation._blob_records(path.read_bytes())
-    )
+) -> list[str]:
+    """Name each file of a model that is missing or has the wrong size.
+
+    :param read: read the weights too, to find a damaged file
+    """
+    manifest = preparation.manifest_path(model)
+    if not _matches(store / manifest, expected):
+        return [manifest]
+    raw = (store / manifest).read_bytes()
+    return [
+        name
+        for name, record in preparation._blob_records(raw)
+        if not (
+            _matches(store / name, record["sha256"])
+            if read
+            else _has_size(store / name, record["bytes"])
+        )
+    ]
 
 
 def _check_embedding(folder: Path, digest: str):
@@ -154,15 +163,16 @@ def _check_embedding(folder: Path, digest: str):
     if digest == embedding.MODEL_DIGEST and not store.exists():
         # The installation downloads this one.
         return
+    wrong = _wrong_files(store, embedding.MODEL, digest, read=True)
     _, second = preparation.embedding_manifest_paths(embedding.MODEL)
-    if not (
-        _matches(store / second, digest)
-        and _complete(store, embedding.MODEL, digest, read=True)
-    ):
+    if not _matches(store / second, digest):
+        wrong.append(second)
+    if wrong:
         raise ValueError(
             f"{store} doesn't have the model that "
             "identity.embeddingManifest names. Put it there first, or correct "
-            "the setting. See deploy/models/README.md#embedding-model"
+            "the setting. See deploy/models/README.md#embedding-model. "
+            f"Missing or wrong: {', '.join(wrong)}"
         )
 
 
@@ -184,17 +194,17 @@ def check_stores(
     if not _local_scope(models):
         return
     store = folder / "models/api"
-    if not _complete(store, SCOPE_MODEL, preparation.PINS[SCOPE_MODEL]):
+    wrong = _wrong_files(store, SCOPE_MODEL, preparation.PINS[SCOPE_MODEL])
+    if wrong == [preparation.manifest_path(SCOPE_MODEL)]:
         raise ValueError(
             "Under models, write scope: {use: answer}. Our own model for the "
             "subject check isn't published."
         )
-    if not models["answer"].get("address") and not _complete(
-        store, ANSWER_MODEL, ANSWER_MODEL_DIGEST
-    ):
+    if not models["answer"].get("address"):
+        wrong += _wrong_files(store, ANSWER_MODEL, ANSWER_MODEL_DIGEST)
+    if wrong:
         raise ValueError(
-            "Files of the Ollama store in models/api are missing or "
-            "incomplete."
+            f"Missing in {store}, or of the wrong size: {', '.join(wrong)}"
         )
 
 
