@@ -148,9 +148,10 @@ def _first_words(
     """
     query, roles = request.query, value.plan.roles
     # A search for the message would find what it refuses. The words of a
-    # link or an ID say nothing about the data.
+    # link or an ID say nothing about the data, and neither do those that keep
+    # a filter, as in "find checklists, same kind of file".
     refused = refuses(query) or dropped_signs(query, mentions)
-    if refused or value.judged.exact_ids:
+    if refused or value.judged.exact_ids or applied.keeps_filter:
         return ""
     keep = {key for key, role in roles.items() if role == "topic"}
     words = without_unread_clauses(own_words(query, mentions, keep=keep))

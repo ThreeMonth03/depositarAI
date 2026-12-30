@@ -84,6 +84,8 @@ class Applied:
     named: tuple[Mention, ...]
     # Without a subject or a condition, there is nothing to search for.
     needs_topic: bool = False
+    # The message keeps a filter of the search before.
+    keeps_filter: bool = False
 
 
 def apply_roles(
@@ -136,7 +138,9 @@ def apply_roles(
         draft, slots, applied + edited, requested_roles
     )
     kept = _placements(draft, slots, usable_roles, in_force, loose)
-    return _applied(draft, slots, requested_roles, kept)
+    result = _applied(draft, slots, requested_roles, kept)
+    fields = _kept_fields(slots, usable_roles, limits)
+    return replace(result, keeps_filter=_has_filter(state, fields))
 
 
 def _with_shared_roles(
@@ -216,6 +220,24 @@ def _settled_roles(
     return usable_roles
 
 
+def _kept_fields(
+    slots: Mapping[str, Mention],
+    usable_roles: Mapping[str, str],
+    limits: Mapping[str, str],
+):
+    """Name what the message keeps, by its wording or by the planner."""
+    roles = [(slots[key].field, role) for key, role in usable_roles.items()]
+    return [name for name, role in (*roles, *limits.items()) if role == "keep"]
+
+
+def _has_filter(state: SearchState, fields: Collection[str]):
+    """Whether the search has one of these filters. "all" means any."""
+    names = {*_state_names(fields)}
+    if "all" in fields:
+        names = SearchState.model_fields.keys() - {"topic", "browse"}
+    return any(getattr(state, name, None) for name in names)
+
+
 def _base(
     state: SearchState,
     kind: str,
@@ -230,8 +252,7 @@ def _base(
         for key, role in usable_roles.items()
         if slots[key].field == "all" and role == "remove"
     ]
-    fields = [slots[key].field for key in keeps]
-    fields += [name for name, role in limits.items() if role == "keep"]
+    fields = _kept_fields(slots, usable_roles, limits)
     if "all" in fields or kind == "refine" and not lifts:
         return _without_limits(state, limits), keeps
     names = _state_names(fields)

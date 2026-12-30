@@ -122,6 +122,8 @@ not applied. The search looks for the topic alone if one of these is true:
   reservoirs. The program only looks for signs such as 「不」 or `without`. Words such as 「戶外」
   (outdoors) contain one, too.
 - It names a dataset of the catalog by its link or ID.
+- It starts another search and keeps a filter of the last one, as in "find checklists, same kind of
+  file". An area that you drew on the map doesn't count.
 - It is long. The place, the topic and the message have more than 256 characters together. A story
   around the question finds other datasets.
 

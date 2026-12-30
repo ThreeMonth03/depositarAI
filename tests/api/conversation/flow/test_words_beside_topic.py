@@ -310,6 +310,45 @@ def test_naming_the_filter_when_removing_it_keeps_the_words(
     assert payload["query"] == "現場照片 吊橋那次健檢的現場照片"
 
 
+@pytest.mark.parametrize(
+    ("message", "topic", "limits"),
+    [
+        ("找水庫清淤的檢查表，檔案類型照舊", "檢查表", {}),
+        ("find dam checklists, same format", "checklists", {}),
+        ("找水庫清淤的檢查表，其他條件照舊", "檢查表", {}),
+        # Only the planner knows what these words mean.
+        (
+            "find dam checklists, same kind of file",
+            "checklists",
+            {"limits": {"file format": "keep"}},
+        ),
+    ],
+)
+def test_a_new_search_that_keeps_a_filter_adds_no_words(
+    site, searched, message, topic, limits
+):
+    request = TurnRequest(query=message, **searched)
+    reply, (payload,) = site(request, kind="new_search", topic=topic, **limits)
+    assert reply.state.formats == searched["state"].formats
+    assert payload["query"] == topic
+
+
+def test_a_new_search_adds_words_if_there_is_no_such_filter(site):
+    message = "找水庫清淤的檢查表，年份照舊"
+    request = TurnRequest(query=message, state={"topic": "水質"})
+    _, (payload,) = site(request, kind="new_search", topic="檢查表")
+    assert payload["query"].startswith("檢查表 找水庫清淤的檢查表")
+
+
+def test_an_area_on_the_map_leaves_the_words(site):
+    area = "bbox:121.0000000,24.0000000,122.0000000,25.0000000"
+    state = {"topic": "水質", "place": area, "place_source": "map"}
+    request = TurnRequest(query=BRIDGES, state=state)
+    reply, (payload,) = site(request, topic="現場照片")
+    assert reply.state.place == area
+    assert payload["query"] == "現場照片 吊橋那次健檢的現場照片"
+
+
 def test_a_later_place_keeps_the_words(site, searched):
     request = TurnRequest(query="只要臺南市的", **searched)
     reply, (payload,) = site(
