@@ -114,6 +114,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = _report(
             input_path, candidate_path, plan_path, bundle_path, manifest
         )
+    except evaluator.OtherCatalogError:
+        error = "The capture names another catalog than --bundle."
+        print(json.dumps({"status": "invalid_input", "error": error}))
+        return 2
     except comparison.QuestionMismatchError as error:
         print(
             json.dumps(

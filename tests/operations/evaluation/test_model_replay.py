@@ -121,6 +121,13 @@ def test_a_failed_reply_is_asked_again_and_never_recorded(run, model, broken):
     assert run("replay", bodies=[ASK])[2] == replies[1:]
 
 
+def test_a_recording_with_two_replies_to_one_request_is_refused():
+    row = ["POST", "/v1/api/chat", "", []]
+    rows = json.dumps([[*row, "YQ=="], [*row, "Yg=="]])
+    with pytest.raises(ValueError, match="twice"):
+        model_replay.decode(rows.encode())
+
+
 def test_non_text_instructions_do_not_leave_a_pending_request():
     replay = model_replay.ModelReplay()
     body = b'{"messages":[{"role":"system","content":[]}]}'

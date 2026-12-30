@@ -148,7 +148,10 @@ def decode(raw: bytes):
             b64decode(answered, validate=True),
             "",
         )
-        replies[method, path, b64decode(asked, validate=True)] = reply
+        key = method, path, b64decode(asked, validate=True)
+        if key in replies:
+            raise ValueError("a request is there twice")
+        replies[key] = reply
     return replies
 
 
@@ -205,7 +208,9 @@ def main(argv: Sequence[str] | None = None):
             try:
                 replies = decode(raw)
             except ValueError:
-                parser.error("the recording is damaged or was cut off")
+                parser.error(
+                    "the recording is damaged, cut off or has a request twice"
+                )
         elif not args.model:
             parser.error("record needs the address of the model")
         elif path.exists():

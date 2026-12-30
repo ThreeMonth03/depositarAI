@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.serialization import mutable_json
 
 from .contract import (
     UNRESOLVED,
@@ -33,6 +34,17 @@ EVIDENCE_ISSUES = RELEVANCE_EVIDENCE_ISSUES | {
     "source_metadata_missing",
     "turn_not_captured",
 }
+
+
+class OtherCatalogError(ValueError):
+    """The capture names another catalog than the bundle."""
+
+
+def _with_evidence(turn: Mapping[str, Any], catalog: Mapping[str, Any]):
+    """Take the facts of each card from the catalog, not from the capture."""
+    keys = turn["source_metadata"]
+    evidence = {key: mutable_json(catalog.get(key)) for key in keys}
+    return {**turn, "source_metadata": evidence}
 
 
 def _scored(card: Any):
@@ -88,7 +100,8 @@ def _relevance_summary(reports: Sequence[Mapping[str, Any]]):
             row["review_status"] == "complete" for row in metrics
         ),
         "replay_available_turn_count": sum(
-            row["reranker_replay"]["status"] == "available" for row in metrics
+            row.get("reranker_replay", {}).get("status") == "available"
+            for row in metrics
         ),
         **{
             key: sum(row.get(key) or 0 for row in metrics)
@@ -113,7 +126,12 @@ def _case_report(
 ):
     turns, state, revision, manifest = [], None, None, None
     for number, turn in enumerate(case["turns"], 1):
+        if bundle is not None:
+            turn = _with_evidence(turn, bundle.condition_metadata)
         report, state = check_turn(turn, number, state)
+        catalog = report.get("catalog_manifest_sha256")
+        if bundle and catalog not in (None, bundle.manifest_sha256):
+            raise OtherCatalogError
         evaluate_replay_and_relevance(turn, report, bundle)
         for key, previous in (
             ("revision", revision),

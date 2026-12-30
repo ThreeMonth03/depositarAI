@@ -1,9 +1,11 @@
 """Use actual evidence, independent expectations and one sealed catalog."""
 
 import copy
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -15,6 +17,7 @@ from depositarai.ollama import AnswerModelClient
 from depositarai.operations.evaluation import (
     model_replay,
     planner_trials,
+    quality,
     turn_roles,
 )
 from depositarai.operations.evaluation.planner_cases import (
@@ -25,6 +28,7 @@ from depositarai.operations.evaluation.planner_cases import (
 from depositarai.quality.evaluator import evaluate
 from depositarai.trace.quality import capture
 from depositarai.trace.store import TraceStore
+from tests.quality.fixtures import non_search
 from tests.support.model_requests import OurModel
 
 from .fixtures import (
@@ -102,7 +106,7 @@ class QualityTests(unittest.TestCase):
 
     def test_count_answers_use_the_first_notice_or_the_text_reply(self):
         from depositarai.quality.turn_check import check_turn
-        from tests.quality.fixtures import non_search, turn
+        from tests.quality.fixtures import turn
 
         text = non_search("ok", "catalog_count")
         result = text["response"]["result"]
@@ -304,6 +308,50 @@ class QualityTests(unittest.TestCase):
         self.assertNotIn(
             "reranker_scores", evaluate(value, plan())["unavailable_trace"]
         )
+
+    def test_the_catalog_and_not_the_capture_proves_each_card(self):
+        bundle = CatalogBundle.load(
+            self.bundle, expected_manifest_sha256=self.manifest
+        )
+        for change, issue in (
+            ({"resource_formats": ["PDF"]}, "formats_source_mismatch"),
+            ({"dataset_id": OTHER}, "source_metadata_missing"),
+        ):
+            value = self.convert()
+            row = value["cases"][0]["turns"][0]
+            [card] = row["response"]["result"]["search"]["cards"]
+            [metadata] = row["source_metadata"].values()
+            metadata = {**metadata, "resource_declared_formats": None}
+            card.update(change)
+            metadata.update(change)
+            row["source_metadata"] = {card["dataset_id"]: metadata}
+            report = evaluate(value, plan(), bundle=bundle)
+            issues = report["cases"][0]["turns"][0]["issues"]
+            self.assertIn(issue, issues)
+
+        # A card of a refusal is reported too, though the catalog lacks it.
+        row["response"] = non_search("rejected", "off_topic")["response"]
+        report = evaluate(value, plan(), bundle=bundle)
+        issues = report["cases"][0]["turns"][0]["issues"]
+        self.assertIn("unexpected_source_metadata", issues)
+
+    def test_another_catalog_than_the_bundle_is_no_score(self):
+        value = self.convert()
+        search = value["cases"][0]["turns"][1]["response"]["result"]["search"]
+        search["catalog_manifest_sha256"] = "c" * 64
+        path = self.base / "capture.json"
+        path.write_text(json.dumps(value))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = quality.main(
+                [
+                    f"--input={path}",
+                    f"--bundle={self.bundle}",
+                    f"--expected-manifest-sha256={self.manifest}",
+                ]
+            )
+        self.assertEqual(2, code)
+        self.assertIn("--bundle", json.loads(output.getvalue())["error"])
 
     def test_sealed_trace_supplies_replay_evidence_but_needs_a_separate_review(
         self,

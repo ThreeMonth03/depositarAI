@@ -5,7 +5,9 @@ from datetime import date
 
 import pytest
 
+from depositarai.api.conversation.turn import ask
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.ollama import OPTIONS
 from depositarai.operations.evaluation import model_swap, planner_trials
 from depositarai.operations.evaluation.planner_cases import Expected, groups
 from depositarai.operations.evaluation.turn_roles import RecordedTurn, replay
@@ -126,8 +128,8 @@ class Planner:
         if isinstance(reply, BaseException):
             raise reply
         return {
-            "status": "ok",
-            "visible_output": model_reply(reply, schema),
+            "status": "incomplete" if reply is None else "ok",
+            "visible_output": model_reply(reply or {}, schema),
             "model_http_ms": 3,
         }
 
@@ -168,11 +170,18 @@ def test_all_groups_and_resume(tmp_path, capsys, monkeypatch):
         assert date.fromisoformat(json.loads(line)["capture_date"])
     planner_trials.main([str(path)], Planner([]))
     assert report(capsys) == rows
-    with pytest.raises(ValueError):
+    with pytest.raises(SystemExit, match="Use a new file"):
         planner_trials.main([str(path), "--format-hints"], Planner([]))
-    monkeypatch.setattr(planner_trials, "PROMPT", "Other instructions.")
-    with pytest.raises(ValueError, match="same run"):
-        planner_trials.main([str(path)], Planner([]))
+    for sent, key in (
+        (OPTIONS, "seed"),
+        (ask.SECOND_TRY, "no_topic"),
+        (ask.FIELD_MEANINGS, "time"),
+        (vars(ask), "PROMPT"),
+    ):
+        with monkeypatch.context() as changed:
+            changed.setitem(sent, key, "other")
+            with pytest.raises(SystemExit, match="Use a new file"):
+                planner_trials.main([str(path)], Planner([]))
 
 
 def test_bad_planner_loses_winter_and_guesses_a_record(tmp_path, capsys):
@@ -190,6 +199,24 @@ def test_bad_planner_loses_winter_and_guesses_a_record(tmp_path, capsys):
     assert rows[4]["request"]["failures"] == ["filters", "notices"]
     assert rows[9]["change"]["failures"] == ["record"]
     assert rows[-1]["groups_passed"] == 33
+
+
+@pytest.mark.parametrize(
+    ("replies", "usable"),
+    [
+        ([ValueError("model HTTP failure")], False),
+        ([None, None], False),
+        ([{}, {}], False),
+        ([None, {"kind": "refine", "roles": {"1": "include"}}], True),
+    ],
+)
+def test_a_trial_needs_a_usable_reply_of_the_planner(replies, usable):
+    """The program can make this edit without the planner."""
+    trial = groups()["zh-TW"][2].trials[0]
+    row = replay(Planner(replies), trial.turn, production=True)
+    failures = planner_trials.score(row, trial.expected).failures
+    assert ("failed" in failures) is not usable
+    assert usable is (not failures)
 
 
 def test_a_count_with_a_missing_filter_fails_even_if_the_page_stays():

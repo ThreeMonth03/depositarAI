@@ -7,7 +7,8 @@ PYTHONPATH=src python -m depositarai.operations.evaluation.paired planner
 PYTHONPATH=src python -m depositarai.operations.evaluation.paired overview
 
 Each JSON line compares one case. Gains are errors removed by the variant,
-losses are errors it introduced. Times in milliseconds include retries.
+losses are errors it introduced. If one side has no usable answer, the pair
+has no gains. Times in milliseconds include retries.
 """
 
 import argparse
@@ -17,6 +18,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, cast
 
 from depositarai.api.conversation.overview import ask
+from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.json_schema import matches_schema
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.model_transport import ModelTransport
@@ -27,6 +29,9 @@ from .planner_cases import groups
 from .planner_trials import score
 from .turn_roles import capture_date, replay
 
+# Without an answer, no other error of that side is known.
+NO_ANSWER = {"failed", "timeout", "incomplete", "invalid_output"}
+
 
 def _compare(
     case: str,
@@ -35,15 +40,16 @@ def _compare(
     variant: dict[str, Any],
     name: str,
 ):
-    baseline_errors = set(baseline["failures"])
-    variant_errors = set(variant["failures"])
+    baseline_errors: set[str] = set(baseline["failures"])
+    variant_errors: set[str] = set(variant["failures"])
+    answered = NO_ANSWER.isdisjoint(baseline_errors | variant_errors)
     return {
         "case": case,
         "language": language,
         "different_dates": baseline["capture_date"] != variant["capture_date"],
         "baseline": baseline,
         name: variant,
-        "gains": sorted(baseline_errors - variant_errors),
+        "gains": sorted(baseline_errors - variant_errors) if answered else [],
         "losses": sorted(variant_errors - baseline_errors),
     }
 
@@ -147,7 +153,9 @@ CASES = (
 def _judge(
     case: _Case, datasets: list[dict[str, Any]], drafts: list[dict[str, Any]]
 ):
-    yes = {entry["source"] for entry in drafts if entry["match"] == "yes"}
+    # The page keeps the first draft of a source.
+    verdicts = {entry["source"]: entry["match"] for entry in reversed(drafts)}
+    yes = {source for source, match in verdicts.items() if match == "yes"}
     with capture_stages(True) as trace:
         ask.checked_sentences(
             drafts, datasets, case.query, english=case.language == "en"
@@ -163,6 +171,7 @@ def _judge(
         for row in checks
         if row["decision"]
         in {
+            "invalid_sources",
             "metadata_fallback",
             "invalid_text",
             "wrong_language",
@@ -170,7 +179,7 @@ def _judge(
     )
     return {
         "failures": failures,
-        "verdicts": {entry["source"]: entry["match"] for entry in drafts},
+        "verdicts": verdicts,
         "checks": checks,
     }
 
@@ -184,9 +193,12 @@ def _write(
     schema: dict[str, Any],
 ) -> dict[str, Any]:
     day = capture_date()
-    result = cast(
-        dict[str, Any], client.generate(prompt, query, schema, think="low")
-    )
+    try:
+        result = cast(
+            dict[str, Any], client.generate(prompt, query, schema, think="low")
+        )
+    except (BackendFailure, OSError, ValueError):
+        return {"capture_date": day, "unfinished": 1, "failures": ["failed"]}
     side = {
         "capture_date": day,
         "total_ms": result["model_http_ms"],

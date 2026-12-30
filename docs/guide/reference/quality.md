@@ -88,12 +88,12 @@ sha256sum "$REFRESH_ROOT"/cache/bundles/*/bundle-manifest.json | grep "$manifest
 | ---: | --- |
 | 0 | All is right (`passed`), or the plan is well formed (`plan_valid`). |
 | 1 | Something is wrong (`failed`), or something couldn't be checked (`incomplete`). The command that reads a [shared search](logs.md#read-a-record) ends with 0 for `incomplete`. |
-| 2 | The files can't be read (`invalid_input`). |
+| 2 | The files can't be read, or the capture names another catalog than `--bundle` (`invalid_input`). |
 
-The report compares the conditions after each message, each card with the catalog, and
-the counts, order and warnings with each other. It can't say which datasets the search
-should have found. `failed` doesn't always mean a fault in the search. Your expectation
-can be wrong too, or the replies come from another catalog.
+The report compares the conditions after each message, the period and formats of each
+card with the catalog, and the counts, order and warnings with each other. It can't say
+which datasets the search should have found. `failed` doesn't always mean a fault in the
+search. Your expectation can be wrong too.
 
 To compare two versions, use the same plan and the same catalog for both. If an
 expectation turns out to be wrong, correct it and capture both versions again. If you
@@ -138,17 +138,18 @@ Each version, `baseline` and `candidate`, also gets these numbers under `strong_
 
 - `false_positive`: of the questions without a relevant dataset (`no_relevant`), those that still got
   a strong card
-- `false_negative`: of the questions with a relevant dataset (`has_relevant`), those without a
-  relevant card among the strong ones, also if the search never returned it
+- `false_negative`: of the questions with a relevant dataset (`has_relevant`), those for which the
+  page shows none before you open anything, also if the search never returned it
 
 For example, the catalog has the oxygen in a pond, but not its pH. For a question about the pH, both
 versions return the oxygen dataset, so both score zero in the ranking. Only the version that shows it
 as a strong card gets a `false_positive`.
 
-Strong cards are those that the page shows before you open anything: the first `relevant_count`
-cards, or all of them if this number is missing. A search that compares two datasets can show more, up
-to `comparison_visible_count`. The page folds away the weaker cards, those with unconfirmed
-conditions, and all copies after the first in each group.
+Strong cards are the first `relevant_count` cards, or all of them if this number is missing. A search
+that compares two datasets can have more, up to `comparison_visible_count`. The page shows them and
+folds away the weaker cards, those with unconfirmed conditions, and all copies after the first in each
+group. If no card is strong, the page says so and shows the whole list, except for the copies. These
+cards count as shown, but not as strong.
 
 For these counts, judge all cards of both lists, also the folded ones and those after the tenth. If you
 know a relevant dataset that neither list has, add it to `relevance_review`. If nothing fits a
@@ -157,8 +158,9 @@ or undecided judgment counts as `unknown`. The list `changed` has the questions 
 versions differ, with the outcome of each.
 
 The two counts don't change the verdict about the ranking. But if the new version folds away the last
-relevant card that was visible, `visible_loss` is true, and the comparison reports a loss even if the
-order stays the same. A missing judgment that could change the verdict leaves it inconclusive.
+relevant card that was visible, or no longer finds it, `visible_loss` is true, and the comparison
+reports a loss even if the score stays the same. A missing judgment that could change the verdict
+leaves it inconclusive.
 
 For example, `next_judgment` can point to rank 2 of turn 1 in the candidate capture.
 Judge that card, update `relevance_review` and compare again. The program tries both
@@ -180,10 +182,13 @@ for data at all.
 
 If models judged and no person did, say so wherever you show the numbers.
 
-The report of a shared search also takes judgments, as `relevance_review` in the
-capture. It then counts relevant cards that the page would hide
-(`false_negative_count`), and others that it would show as relevant
-(`false_positive_count`).
+The report of one capture also takes judgments, as `relevance_review` of a message. It then counts
+relevant cards that the page would hide (`false_negative_count`), and others that it would show as
+strong (`false_positive_count`). The page shows one card for all copies. If that card is relevant, its
+relevant copies don't count as hidden. If a card has no judgment, the report is `incomplete`.
+
+The record of a shared search doesn't say which cards were folded as copies, so the reports count them
+as shown. It also leaves out `comparison_visible_count`.
 
 ## How we decide on a change
 

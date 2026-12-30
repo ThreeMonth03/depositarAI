@@ -274,6 +274,7 @@ class ReviewFixture(unittest.TestCase):
 
     def evaluate_turn(self, value):
         captured = capture(value)
+        self.bundle.condition_metadata = value["source_metadata"]
         report = evaluator.evaluate(
             captured, plan_for(captured), bundle=self.bundle
         )
