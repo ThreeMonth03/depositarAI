@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from depositarai.api.conversation.agents import use_tool
+from depositarai.api.conversation.agents import result_preview
 from depositarai.api.conversation.agents.ask import fit_text, json_size
-from depositarai.api.conversation.agents.use_tool import as_data
+from depositarai.api.conversation.agents.result_preview import as_data
 from depositarai.extension import Item, List, Table
 
 
@@ -103,7 +103,7 @@ def test_a_very_long_list_is_measured_only_a_few_times(monkeypatch):
         assert len(sizes) < 25
         return sizes[-1]
 
-    monkeypatch.setattr(use_tool, "json_size", measure)
+    monkeypatch.setattr(result_preview, "json_size", measure)
     cut = as_data(page, 8000)
     assert (len(cut["items"]), cut["next"]) == (317, 2)
 
@@ -135,3 +135,81 @@ def test_a_wide_table_never_sends_a_partial_row_or_heading():
     assert as_data(table, 1000) == {"columns": columns, **empty}
     table = Table(columns=["欄" * 200] * 8, rows=rows)
     assert as_data(table, 1000) == empty
+
+
+def test_a_preview_spends_its_last_character_on_a_whole_title():
+    items = [
+        Item(text="A", url="https://example.test/" + "x" * 200),
+        Item(text="B" * 80),
+    ]
+    titles = {"1": "A", "2": "B" * 80}
+    size = len(json.dumps({"titles": titles}))
+    assert as_data(List(items=items), size) == {"titles": titles}
+    short = as_data(List(items=items), size - 1)
+    assert short["note"] == "titles shortened"
+    assert short["titles"]["1"] == "A"
+    assert short["titles"]["2"].endswith("…")
+    assert len(json.dumps(short, ensure_ascii=False)) == size - 1
+
+
+def test_a_preview_includes_a_description_that_just_fits():
+    items = [
+        Item(text="A", note="river"),
+        Item(text="B", note="x" * 200),
+    ]
+    preview = {
+        "titles": {"1": "A", "2": "B"},
+        "descriptions": {"1": "river"},
+        "note": "1 description omitted",
+    }
+    size = len(json.dumps(preview))
+    assert as_data(List(items=items), size) == preview
+    assert as_data(List(items=items), size - 1) == {
+        "titles": preview["titles"],
+        "note": "2 descriptions omitted",
+    }
+
+    # A complete preview avoids the cost of an omission notice.
+    complete = {"titles": preview["titles"], "descriptions": {"1": "river"}}
+    items[1] = Item(text="B", url="https://example.test/")
+    assert as_data(List(items=items), len(json.dumps(complete))) == complete
+
+
+def test_the_titles_fit_exactly_even_when_the_notes_do_not():
+    item = Item(text="A" * 100, note="water" * 70)
+    full = {"titles": {"1": item.text}, "note": "1 description omitted"}
+    size = len(json.dumps(full))
+    assert as_data(List(items=[item]), size) == full
+    trimmed = as_data(List(items=[item]), size - 1)
+    assert trimmed["titles"]["1"].endswith("…")
+    assert len(json.dumps(trimmed, ensure_ascii=False)) == size - 1
+
+
+@pytest.mark.parametrize(
+    ("title", "notes", "message"),
+    [
+        ("水" * 300, 0, "titles cut"),
+        ("水" * 300, 1, "all text cut"),
+        ('"', 20, "all text cut"),
+    ],
+)
+def test_the_smallest_share_keeps_every_item_number(title, notes, message):
+    items = [
+        Item(text=title, note="雨" * 400 if n < notes else "")
+        for n in range(20)
+    ]
+    preview = as_data(List(items=items), 250)
+    assert preview["note"] == message
+    assert list(preview["titles"]) == [str(n) for n in range(1, 21)]
+    assert len(json.dumps(preview, ensure_ascii=False)) <= 250
+
+
+def test_a_single_ellipsis_per_title_can_fill_the_share():
+    items = [Item(text="水" * 300, note="雨") for _ in range(20)]
+    items[0] = Item(text="水", note="雨")
+    expected = {
+        "titles": {"1": "水", **{str(n): "…" for n in range(2, 21)}},
+        "note": "titles shortened, 20 descriptions omitted",
+    }
+    size = len(json.dumps(expected, ensure_ascii=False))
+    assert as_data(List(items=items), size) == expected
