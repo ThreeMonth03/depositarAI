@@ -4,6 +4,7 @@ import hashlib
 import json
 import unittest
 
+from depositarai.api.conversation.scope import framed_text
 from depositarai.api.shared.identifiers import PublicKey, verified_public_keys
 from depositarai.model_policy import (
     ANSWER_MODEL,
@@ -14,6 +15,7 @@ from depositarai.model_policy import (
     SCOPE_NUM_CTX,
     SCOPE_NUM_PREDICT,
 )
+from depositarai.query_text import checked_message
 from depositarai.scope_classifier import (
     _SCOPE_RECONSIDERATION_PROMPT,
     _SCOPE_SYSTEM_PROMPT,
@@ -287,6 +289,26 @@ class ScopeAdapterTests(unittest.TestCase):
         )
         classifier = OllamaScopeClassifier(transport=transport)
         self.assertEqual("search", classifier.assess("找" * 512)["decision"])
+
+    def test_each_question_that_the_box_accepts_reaches_the_model(self):
+        for text, sent in (
+            ("👩\u200d🔬 研究", "👩🔬 研究"),
+            ("می\u200cرود", "میرود"),
+            ("क्\u200dष", "क्ष"),
+            ("𠀀" * 512, "𠀀" * 512),
+            ("😀" * 511 + "水", "😀" * 511 + "水"),
+        ):
+            with self.subTest(text=text[:9]):
+                transport = FakeTransport(
+                    tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+                    chat(SCOPE_MODEL, '{"decision":"search"}'),
+                )
+                classifier = OllamaScopeClassifier(transport=transport)
+                classifier.assess(framed_text(checked_message(text)))
+                [_, asked] = transport.requests
+                [_, user] = json.loads(asked["request"].body)["messages"]
+                data = json.loads(user["content"])
+                self.assertEqual({"untrusted_user_query": sent}, data)
 
     def test_scope_request_is_fixed_structured_toolless_and_digest_bound(self):
         transport = FakeTransport(

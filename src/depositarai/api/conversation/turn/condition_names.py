@@ -424,10 +424,21 @@ _CHOICE_WORDS: list[tuple[str, CatalogField, tuple[str, ...]]] = [
     for choice in CHOICES
     for word, values in choice.words.items()
 ]
-# The longest one wins, so CC BY-NC-SA is not CC BY.
-_CHOICE_WORDS.sort(key=lambda item: -len(item[0]))
+# The longest one wins, so CC BY-NC-SA is not CC BY. A name for several values
+# comes last, so 創用 CC BY is not 創用 CC.
+_CHOICE_WORDS.sort(key=lambda item: (len(item[2]) > 1, -len(item[0])))
+# People also leave out CC, and then only a hyphen shows a licence.
+_CC_BY = (
+    r"(?:(?:(?:創用\s*|Creative[\s-]+Commons[\s-]+)?CC"
+    r"|Creative[\s-]+Commons)[\s-]*"
+    r"|(?=BY-(?:NC|ND|SA)(?![a-z0-9_])))BY"
+)
 _CHOICE_WORD = re.compile(
-    "|".join(f"({_phrase(word)})" for word, *_ in _CHOICE_WORDS) or "(?!)",
+    "|".join(
+        f"({_phrase(word)})".replace(r"CC[\s-]+BY", _CC_BY)
+        for word, *_ in _CHOICE_WORDS
+    )
+    or "(?!)",
     re.I,
 )
 

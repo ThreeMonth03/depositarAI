@@ -20,7 +20,11 @@ from typing import (
 )
 
 from depositarai.catalog.policy import SHA256_RE
-from depositarai.catalog.query import MAX_QUERY_BYTES, MAX_QUERY_CHARS
+from depositarai.catalog.query import (
+    MAX_QUERY_BYTES,
+    MAX_QUERY_CHARS,
+    meaningful_join,
+)
 from depositarai.model_policy import (
     MAX_REQUEST_BYTES,
     OLLAMA_BASE_URL,
@@ -230,11 +234,15 @@ def _validate_query(value: Any) -> str:
         raise OllamaInputError("query must be text")
     if len(value) > MAX_QUERY_CHARS:
         raise OllamaInputError("query exceeds its size cap")
+    # A joiner in a word or an emoji has no meaning of its own, and it could
+    # hide a word from the model.
+    value = "".join(
+        c for i, c in enumerate(value) if not meaningful_join(value, i)
+    )
     normalized = unicodedata.normalize("NFKC", value)
     if not normalized.strip():
         raise OllamaInputError("query must not be blank")
-    # All bidi controls are format characters. The classifier rejects the
-    # entire category, including joiners that literal search can keep.
+    # All bidi controls are format characters.
     if any(
         unicodedata.category(character) in {"Cc", "Cf", "Cs"}
         for character in normalized
@@ -430,7 +438,11 @@ class OllamaScopeClassifier:
             raise OllamaAdapterError("model_digest_mismatch")
 
     @classmethod
-    def check_prompt(cls, messages: Sequence[Mapping[str, str]]):
+    def check_prompt(
+        cls,
+        messages: Sequence[Mapping[str, str]],
+        reserve: int = CONTEXT_RESERVE_TOKENS,
+    ):
         """Check the content budget before reserving a model call."""
         prompt_bytes = sum(
             len(message["content"].encode("utf-8", "strict"))
@@ -449,7 +461,7 @@ class OllamaScopeClassifier:
             prompt_bytes
             + CHAT_TEMPLATE_OVERHEAD_TOKEN_BOUND
             + cls.num_predict
-            + CONTEXT_RESERVE_TOKENS
+            + reserve
             > cls.num_ctx
         ):
             raise OllamaInputError(
@@ -462,7 +474,9 @@ class OllamaScopeClassifier:
         schema: Mapping[str, Any],
     ) -> str:
         """Ask the pinned scope model once, with its normal token limits."""
-        self.check_prompt(messages)
+        # With 4 bytes for each character, the longest question needs the room
+        # of the reserve. The count of tokens in the reply still leaves it.
+        self.check_prompt(messages, reserve=0)
         payload = {
             "model": self.model,
             "messages": [dict(message) for message in messages],
