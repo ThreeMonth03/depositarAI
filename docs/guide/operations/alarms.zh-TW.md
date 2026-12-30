@@ -436,7 +436,7 @@ python3 scripts/depositarai.py entry summaries-on-request
 
 ## 追蹤一次請求
 
-發生錯誤、提問遭到拒絕、網站反問訪客，或搜尋有一部分沒有完成時，頁面會顯示參考編號，例如「（參考編號 5f0c9a4be1d2）」，也就是請求編號的前 12 個字元。訪客點選「這裡少了你要的資料集嗎？」，編號就會寫進信件。只有在[紀錄保存期間](visitor-data.md#what-is-kept-and-for-how-long)（英文），才能憑它找到問題。如果你只知道問題的字詞和時間，請先[找出那個問題](visitor-data.md#find-it)（英文），再使用它的 `request_id`。
+發生錯誤、提問遭到拒絕、網站反問訪客，或搜尋有一部分沒有完成時，頁面會顯示參考編號，例如「（參考編號 5f0c9a4be1d2）」，也就是請求編號的前 12 個字元。訪客點選「來信回報缺少的資料集」，編號就會寫進信件。只有在[紀錄保存期間](visitor-data.md#what-is-kept-and-for-how-long)（英文），才能憑它找到問題。如果你只知道問題的字詞和時間，請先[找出那個問題](visitor-data.md#find-it)（英文），再使用它的 `request_id`。
 
 請先在主機上用 [site](../operations.zh-TW.md) 確認叢集和 namespace。接著將 `request_id` 設為前 12 個字元或完整編號，將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`，再執行下列指令：
 

@@ -46,7 +46,7 @@ export function ExpiryNotice({
     >
       {expiryMessage(m, expiring, Boolean(openMenu))}
       {expiring.failed && <p>{m.extensionFailed}</p>}
-      {expiring.refused && <p>{m.extensionFull}</p>}
+      {expiring.refused && <p>{m.extensionFull(Boolean(openMenu))}</p>}
       <div className="notice-actions">
         {expiring.keep && (
           <button
@@ -228,7 +228,7 @@ function DownloadItems({
           key={format}
           type="button"
           className="menu-item"
-          disabled={!available || (format === "ris" && !cards.length)}
+          disabled={!available}
           onClick={() => {
             download(format);
           }}
@@ -252,37 +252,40 @@ export function DownloadShare({
   const panel = useRef<HTMLDetailsElement>(null);
   // A closed menu forgets what it copied and what went wrong.
   const [closed, setClosed] = useState(0);
-  const { snapshot, canExport } = menu;
+  const { cards, snapshot, canExport } = menu;
+  const hasMenu = cards.length > 0;
   const available = snapshot !== null && canExport?.(snapshot) === true;
   return (
     <>
-      <PopupPanel
-        className="result-export"
-        panel={panel}
-        label={m.downloadShare}
-        onToggle={({ currentTarget }) => {
-          if (!currentTarget.open) setClosed((times) => times + 1);
-        }}
-      >
-        <div
-          key={closed}
-          className="export-panel"
-          role="group"
-          aria-label={m.downloadShare}
+      {hasMenu && (
+        <PopupPanel
+          className="result-export"
+          panel={panel}
+          label={m.downloadShare}
+          onToggle={({ currentTarget }) => {
+            if (!currentTarget.open) setClosed((times) => times + 1);
+          }}
         >
-          <CopyItems {...menu} />
-          <DownloadItems
-            {...menu}
-            onDone={() => {
-              closePanel(panel.current);
-            }}
-          />
-        </div>
-      </PopupPanel>
+          <div
+            key={closed}
+            className="export-panel"
+            role="group"
+            aria-label={m.downloadShare}
+          >
+            <CopyItems {...menu} />
+            <DownloadItems
+              {...menu}
+              onDone={() => {
+                closePanel(panel.current);
+              }}
+            />
+          </div>
+        </PopupPanel>
+      )}
       <ExpiryNotice
         expiring={expiring}
         openMenu={
-          available
+          hasMenu && available
             ? () => {
                 if (panel.current) panel.current.open = true;
                 panel.current?.querySelector("summary")?.focus();

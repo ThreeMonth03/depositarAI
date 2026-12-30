@@ -60,7 +60,7 @@ class WebHTTPTests(TurnFixture):
         )
         self.assertEqual(formats(["CSV"]), value["state"]["formats"])
         self.assertIn(
-            f"未套用的條件：「{limit}」。目前無法依此篩選，未套用。",
+            f"目前無法依「{limit}」篩選。",
             [notice["text"] for notice in value["notices"]],
         )
 

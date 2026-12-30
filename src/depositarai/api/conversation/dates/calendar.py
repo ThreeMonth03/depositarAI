@@ -64,7 +64,7 @@ def checked_calendar(
 def corrected_range_notice(start: str, end: str):
     return coded(
         "range_corrected",
-        f"已改為 {range_text(start, end)}。",
+        f"期間已改為 {range_text(start, end)}。",
         start=start,
         end=end,
     )

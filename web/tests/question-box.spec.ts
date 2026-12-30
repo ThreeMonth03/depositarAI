@@ -308,7 +308,7 @@ for (const draft of ["", "Lakes"])
     await posted;
     if (draft) await box(page).fill(draft);
     await page.getByRole("button", { name: "Stop waiting" }).click();
-    const check = page.getByRole("button", { name: "Check for results" });
+    const check = page.getByRole("button", { name: "Check for a reply" });
     await expect(check).toBeVisible();
     await expect(box(page)).toHaveValue(draft);
     await expect(keepQuestion(page)).toHaveCount(draft ? 1 : 0);
@@ -328,7 +328,7 @@ test("a last answer without its text leaves the question to keep", async ({
   await send(page, "River");
   await page.getByRole("button", { name: "Stop waiting" }).click();
   gate.resolve();
-  await page.getByRole("button", { name: "Check for results" }).click();
+  await page.getByRole("button", { name: "Check for a reply" }).click();
   await expect(page.locator(".message.assistant")).toHaveCount(1);
   await expect(box(page)).toHaveValue("River");
   await keepQuestion(page).click();

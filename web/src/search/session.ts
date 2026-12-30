@@ -9,6 +9,7 @@ import {
   isPublicEntryMaintenance,
   isSessionChanged,
   isVerificationRequired,
+  messageWithWait,
   openingFailed,
   UnconfirmedTurn,
   withReference,
@@ -565,9 +566,12 @@ export function useSearchSession(
 
   function stoppedFailure(attempt: Attempt, error: unknown) {
     if (!requiredReset || offerRefresh(attempt, error)) return;
-    const { message } = classifySearchError(error);
     const actions = isSessionChanged(error) ? {} : requiredReset;
-    setNotice({ message, tone: "error", reset: actions });
+    setNotice({
+      message: messageWithWait(error),
+      tone: "error",
+      reset: actions,
+    });
   }
 
   function applyStopped(

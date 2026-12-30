@@ -9,9 +9,9 @@ import { decodeOverview } from "../api/decode-replies";
 import type { Session } from "../api/endpoints";
 import {
   ApiError,
-  classifySearchError,
   isPublicEntryMaintenance,
   maintenanceMessage,
+  messageWithWait,
 } from "../api/errors";
 import { currentPage, fetchApi } from "../api/http";
 import type { LocalizedText } from "../locale";
@@ -69,7 +69,7 @@ function failureOf(err: unknown) {
   ) {
     return {
       state: "failed" as const,
-      message: classifySearchError(err).message,
+      message: messageWithWait(err),
       retry: true,
       until: manualRetryUntil(err),
     };

@@ -1,7 +1,7 @@
 import type { datasets as chinese } from "../locale-zh-tw/datasets";
 
 export const datasets: typeof chinese = {
-  csvExcerpt: "CSV field preview",
+  csvExcerpt: "CSV column preview",
   fileExcerpt: "Excerpt",
   wholeExcerpt: "Show the whole excerpt",
   sourceField: {
@@ -90,7 +90,7 @@ export const datasets: typeof chinese = {
   descriptionCheckOf: (title) =>
     `Description check: ${title} (opens in a new tab)`,
   fileVersion: (date) => `File version ${date}`,
-  checkedDetail: "Shows what we read in the file",
+  checkedDetail: "Shows what this site read in the file",
   cardDetails: "Details",
   labelled: (label, text) => `${label}: ${text}`,
   withNote: (text, note) => `${text} (${note})`,
@@ -132,7 +132,8 @@ export const datasets: typeof chinese = {
     files: "from coordinates in the files",
     text: "from the title, the description or the tags",
   },
-  fromTitle: "from the title",
+  // A line never breaks inside this note.
+  fromTitle: "from\u00a0the\u00a0title",
   inferredSuffix: (names) =>
     names.length
       ? ` (includes inferred: ${names.join(", ")})`
@@ -140,7 +141,7 @@ export const datasets: typeof chinese = {
   processStep: "How it was made",
   summarySources: {
     remarks: "From dataset notes: ",
-    resource_description: "From the resource description: ",
+    resource_description: "From the file description: ",
     archived_extract: "From file contents: ",
   },
   quotedFrom: (name) => `From ${name}: `,

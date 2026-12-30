@@ -17,7 +17,6 @@ from .format_wording import (
 )
 from .places import english_regions
 from .wire.notice_codes import NoticeText, coded
-from .wire.public_replies import MESSAGES
 from .wire.types import SearchState
 
 
@@ -129,9 +128,6 @@ def omission_labels(values: Iterable[str]):
             yield {"kind": "literal", "value": value}
 
 
-_OMISSION_EXPLANATIONS = {"unsupported": "目前無法依此篩選，未套用。"}
-
-
 _FORMAT_LABELS = {
     "GEOJSON": "GeoJSON",
     "GPKG": "GeoPackage (GPKG)",
@@ -176,8 +172,9 @@ def omitted_notice(values: Iterable[str], explanation: str | None = None):
         )
     return coded(
         "conditions_omitted",
-        f"{_OMISSION_PREFIX}{'、'.join(values)}。"
-        + _OMISSION_EXPLANATIONS.get(explanation or "", ""),
+        f"目前無法依{'、'.join(values)}篩選。"
+        if explanation == "unsupported"
+        else f"{_OMISSION_PREFIX}{'、'.join(values)}。",
         labels=list(omission_labels(values)),
         **({"explanation": explanation} if explanation else {}),
     )
@@ -221,7 +218,7 @@ def excluded_places_notice(names: Sequence[str]):
     labels = [f"排除 {name}" for name in names]
     return coded(
         "place_exclusion_unapplied",
-        omitted_notice(labels) + MESSAGES["place_exclusion_unapplied"],
+        f"目前無法排除地區，結果可能包含{'、'.join(names)}。",
         labels=list(omission_labels(labels)),
     )
 
@@ -234,8 +231,8 @@ def searched_as_text_notice(words: Sequence[str]):
     return coded(
         "searched_as_text",
         "、".join(f"「{word}」" for word in words)
-        + "只當成搜尋文字，沒有當成篩選條件。"
-        "要用來篩選，請用結果上方的篩選條件。",
+        + "只用於文字搜尋，沒有用來篩選。"
+        "如需篩選，請使用結果上方的篩選條件。",
         labels=list(omission_labels(words)),
     )
 

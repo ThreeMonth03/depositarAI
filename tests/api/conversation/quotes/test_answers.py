@@ -57,7 +57,7 @@ def test_an_answer_quotes_the_file_word_for_word(
     reply = ask(QUESTION, pick("溫度計"))
     assert (reply.status, reply.reason) == ("ok", "catalog_metadata")
     assert reply.message == (
-        "《埤塘調查》的檔案裡有這些相關段落。我們只讀過每個檔案的開頭。"
+        "《埤塘調查》的檔案中有這些相關段落。網站只讀取每個檔案的開頭。"
     )
     (quote,) = reply.quotes
     assert "水溫以手持式溫度計在水面下二十公分量測。" in quote.text
@@ -73,14 +73,14 @@ def test_a_text_without_the_answer_is_not_quoted(
     reply = ask(QUESTION, NOTHING)
     assert (reply.status, reply.quotes) == ("rejected", None)
     assert reply.message == (
-        "在《埤塘調查》的檔案裡，我們讀過的部分找不到答案。每個檔案只讀了開頭，"
-        "本站也不會查詢或計算數值。想確定請開啟檔案。"
+        "《埤塘調查》的檔案中，已讀取的部分沒有答案。"
+        "網站只讀取每個檔案的開頭，也無法查詢或計算數值，請開啟檔案確認。"
         "\n查過的檔案：2 個（共 2 個）。"
     )
     assert [file.format for file in reply.catalog_sources] == ["CSV", "PDF"]
     reply = ask("Does the first dataset mention otters?", NOTHING)
-    assert "We found no answer in the parts we have read" in reply.message
-    assert "we don’t look up or calculate values" in reply.message
+    assert "parts of the files that were read don’t have the" in reply.message
+    assert "it can’t look up or calculate values" in reply.message
 
 
 @pytest.mark.parametrize(
@@ -109,7 +109,7 @@ def test_a_question_about_no_dataset_reads_all_of_them(
 ):
     query = "哪些資料集裡有提到水溫？"
     reply = ask(query, pick("水溫"), record=None)
-    assert reply.message.startswith("這些資料集的檔案裡有")
+    assert reply.message.startswith("這些資料集的檔案中有")
     assert [quote.dataset_title for quote in reply.quotes] == [
         "埤塘調查",
         "蝙蝠調查",
@@ -126,7 +126,7 @@ def test_a_question_about_no_dataset_reads_all_of_them(
 
     reply = ask(query, NOTHING, record=None)
     assert reply.message.startswith(
-        "在這些資料集的檔案裡，我們讀過的部分找不到"
+        "這些資料集的檔案中，已讀取的部分沒有答案。"
     )
     assert reply.catalog_sources == []
     assert "《埤塘調查》" in reply.message

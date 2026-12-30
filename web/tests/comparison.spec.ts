@@ -655,7 +655,7 @@ test("different reasons for blank cells are visible by keyboard", async ({
     "The dates couldn’t be read",
     "No dates given",
   ]);
-  await expect(cells("CSV field preview")).toHaveText([
+  await expect(cells("CSV column preview")).toHaveText([
     "No files provided.",
     "No CSV listed",
     "No column preview",
@@ -740,7 +740,7 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
   await expect(files.getByRole("cell").first()).toHaveText(
     "Files not public. Ask the publisher.",
   );
-  const csv = table.getByRole("row").filter({ hasText: "CSV field preview" });
+  const csv = table.getByRole("row").filter({ hasText: "CSV column preview" });
   await expect(csv.getByRole("cell").first()).toHaveText(
     "Files not public. Ask the publisher.",
   );

@@ -35,11 +35,11 @@ export const usage = ({ example, literal, hasSearch }: HelpFacts) => ({
         </p>
       ) : (
         <p>
-          The site recognizes the conditions in your sentence. It also
-          translates the topic, so an English question finds datasets that are
-          described in Chinese. When you see the results, you can add a
-          condition, such as “Only show 2022”, or use the filters above them. To
-          change the topic, select “New search”.
+          The site recognizes the filters in your sentence. It also translates
+          the topic, so an English question finds datasets that are described in
+          Chinese. When you see the results, you can add a filter, such as “Only
+          show 2022”, or use the filters above them. To change the topic, select
+          “New search”.
         </p>
       )}
       <p>
@@ -52,11 +52,11 @@ export const usage = ({ example, literal, hasSearch }: HelpFacts) => ({
 
 export const conditions = (usesTaiwan: boolean, clock?: string) => ({
   id: "conditions",
-  heading: "Write conditions",
+  heading: "Filters in your question",
   content: (
     <>
       <Table
-        head={["Condition", "Examples"]}
+        head={["Filter", "Examples"]}
         rows={[
           ["Period", "2010 to 2015, since 2020, last year"],
           ...(usesTaiwan
@@ -90,8 +90,7 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
       </p>
       <p>
         Above the results, you can also filter by {choiceTexts.en.names}, or
-        draw an area on the map. If the catalog has no data for a filter, its
-        button is missing. The site can’t leave out a place, and it can’t
+        draw an area on the map. The site can’t leave out a place, and it can’t
         measure a distance from one
         {usesTaiwan && ", as in “within 5 km of Hualien”"}.
       </p>
@@ -105,8 +104,8 @@ export const noResults = (site: string, literal?: boolean) => ({
   content: (
     <>
       <p>
-        Use fewer conditions, or a broader word. If “chlorophyll a” finds
-        nothing, try “water quality”.
+        Use fewer filters, or a broader word. If “chlorophyll a” finds nothing,
+        try “water quality”.
       </p>
       <p>
         Some datasets say “No dates given, so we can’t tell whether it has data
@@ -160,8 +159,8 @@ export const summary = {
         sentence leads to the dataset below, so that you can check it.
       </p>
       <p>
-        Some sites write the summary only when you ask for it. If you want one,
-        select “Generate AI summary” above the results.
+        If “Generate AI summary” stands above the results, select it to get the
+        summary.
       </p>
     </>
   ),

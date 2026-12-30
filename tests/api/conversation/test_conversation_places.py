@@ -38,9 +38,7 @@ from tests.support.dataset_fixtures import formats as format_state
 
 
 def excluded_place(name: str):
-    return (
-        f"未套用的條件：排除 {name}。" + MESSAGES["place_exclusion_unapplied"]
-    )
+    return f"目前無法排除地區，結果可能包含{name}。"
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

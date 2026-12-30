@@ -31,16 +31,15 @@ test("says that nothing fits closely and shows all that comes close", async ({
   await page.goto("/");
   await ask(page, "火星探測影像");
   await expect(results(page).locator(".result-total")).toContainText(
-    "沒有完全符合的，這 5 筆比較接近",
+    "沒有完全符合的資料集，以下 5 筆較為接近",
   );
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "搜尋已完成。沒有完全符合的，這 5 筆比較接近",
+    "搜尋已完成。沒有完全符合的資料集，以下 5 筆較為接近",
   );
   await expect(results(page).locator(".result-card")).toHaveCount(5);
   await expect(results(page).locator(".result-card:visible")).toHaveCount(5);
   await expect(results(page).locator(".more-results-toggle")).toHaveCount(0);
-  const rephrase = results(page).getByRole("group", { name: "換個說法再找" });
-  await expect(rephrase.getByRole("button")).toHaveText(["換個說法再找"]);
+  await expect(results(page).locator(".relax-conditions")).toHaveCount(0);
   const feedback = results(page).getByRole("group", {
     name: "這樣有幫助嗎？",
   });
@@ -83,8 +82,8 @@ for (const [locale, intro, one, two] of [
   [
     "zh-TW",
     "搜尋已完成。",
-    "沒有完全符合的，這 1 筆比較接近",
-    "沒有完全符合的，這 2 筆比較接近",
+    "沒有完全符合的資料集，以下 1 筆較為接近",
+    "沒有完全符合的資料集，以下 2 筆較為接近",
   ],
 ] as const) {
   test(`a single uncertain card and two weak ones stay in view (${locale})`, async ({
@@ -132,7 +131,7 @@ test("collapses weaker results after the relevant ones and labels them when show
   await ask(page, "颱風路徑");
   await expect(lastAnswer(page).locator(".message-text")).toHaveCount(0);
   await expect(results(page).locator(".result-total")).toHaveText(
-    "2 筆相關資料",
+    "2 筆相關資料集",
   );
   const visible = results(page).locator(".result-card:visible");
   await expect(visible).toHaveCount(2);
@@ -205,7 +204,7 @@ test("an empty search announces its own explanation", async ({ page }) => {
   await page.goto("/?lang=en");
   await search(page);
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "Search complete. No results found. Try a different search.",
+    "Search complete. No datasets found. Try other search words.",
   );
   await expect(page.locator(".more-results-toggle")).toHaveCount(0);
 });
@@ -216,14 +215,14 @@ test("a comparison shows a match below the band without calling it close", async
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
     const reply = await response.json();
-    reply.result.followup_notice = { text: "我無法直接回答或比較數值。" };
+    reply.result.followup_notice = { text: "網站無法直接回答或比較數值。" };
     reply.result.comparison_visible_count = 3;
     await route.fulfill({ response, json: reply });
   });
   await page.goto("/");
   await ask(page, "颱風路徑");
   await expect(lastAnswer(page).locator(".turn-notice")).toHaveText(
-    "我無法直接回答或比較數值。",
+    "網站無法直接回答或比較數值。",
   );
   const visible = results(page).locator(".result-card:visible");
   await expect(visible.locator(".card-rank")).toHaveText(["1.", "2.", "3."]);
@@ -242,7 +241,7 @@ test("leaves the displayed cards open after a file row request", async ({
   const before = await titles.allTextContents();
   expect(before).toHaveLength(2);
   await ask(page, "請列出這份 CSV 檔案第 20 列到第 35 列");
-  await expect(lastAnswer(page)).toContainText("無法讀取檔案內容");
+  await expect(lastAnswer(page)).toContainText("無法計算檔案中的數值");
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(titles).toHaveText(before);
 });
@@ -337,7 +336,7 @@ test("explains the file-content limit and keeps the earlier results", async ({
   await ask(page, "颱風路徑");
   await ask(page, "裡面有寫到怎麼用 pandas 嗎？");
   await expect(lastAnswer(page).locator(".message-text")).toHaveText(
-    /^我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。（參考編號 [0-9a-f]{12}）$/,
+    /^網站只能讀取部分檔案的開頭，無法計算檔案中的數值。請開啟資料集查看原始檔案。（參考編號 [0-9a-f]{12}）$/,
   );
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(results(page).locator(".result-card:visible")).toHaveCount(2);

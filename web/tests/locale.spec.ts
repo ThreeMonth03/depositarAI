@@ -238,11 +238,7 @@ test("derived summary prefixes separate each source from its text in both langua
 }) => {
   const sources = [
     ["remarks", "摘自資料集備註：", "From dataset notes: "],
-    [
-      "resource_description",
-      "摘自資源說明：",
-      "From the resource description: ",
-    ],
+    ["resource_description", "摘自檔案說明：", "From the file description: "],
     ["archived_extract", "摘自檔案內容：", "From file contents: "],
   ] as const;
   const text = "Includes station coordinates and dates.";

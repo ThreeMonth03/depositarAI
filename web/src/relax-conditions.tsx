@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-
 import type { ConditionGroup } from "./api/turn";
 import { cardArea, licenceText } from "./card-facts";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
@@ -49,7 +47,7 @@ function RemovalExample({
 
 type Choice = Pick<ConditionChip, "label" | "group"> & {
   id: string;
-  count?: number;
+  count: number;
   example?: PublicFilterExample | null;
 };
 
@@ -78,69 +76,112 @@ function RemovalChoice({
           );
         }}
       >
-        {count ? counted(label(), count) : m.removeRelaxedCondition(label())}
+        {counted(label(), count)}
       </SearchButton>
       {example && <RemovalExample {...{ example, group }} label={label()} />}
     </div>
   );
 }
 
-function Rephrase({
-  onRelax,
-  editLocked,
-  editOmissions,
-  children,
+function TopicOnly({
+  topic,
+  offer: { count, example },
+  disabled,
+  onEdit,
 }: {
-  onRelax?: (edited?: string) => void;
-  editLocked?: boolean;
-  editOmissions?: string[];
-  children: ReactNode;
+  topic: string;
+  offer: PublicFilterSuggestion;
+  disabled?: boolean;
+  onEdit?: SubmitEdit;
 }) {
   const m = useMessages();
-  if (!onRelax) return null;
   return (
-    <div className="relax-conditions" role="group" aria-label={m.editQuery}>
-      {editOmissions?.length && (
-        <p>{m.linkOmissions(editOmissions.join(m.listSeparator))}</p>
-      )}
-      {children}
+    <div className="removal-choice">
       <SearchButton
         className="pill"
-        disabled={editLocked}
+        disabled={disabled}
         onClick={() => {
-          onRelax();
+          void onEdit?.({ op: "topic_only" }, (messages) =>
+            messages.topicOnly(topic),
+          );
         }}
       >
-        {m.editQuery}
+        {m.topicOnlyCount(topic, count)}
       </SearchButton>
+      {example && <RemovalExample example={example} />}
     </div>
   );
 }
 
-function RemoveQuotes({
+/** Put a question into the search box, for the visitor to send. */
+export type Reword = (question: string, isUnquoted: boolean) => void;
+
+function RewordButton({
   question,
-  editLocked,
-  onRelax,
+  isUnquoted = false,
+  disabled,
+  onReword,
 }: {
   question?: string;
-  editLocked?: boolean;
-  onRelax?: (edited?: string) => void;
+  isUnquoted?: boolean;
+  disabled?: boolean;
+  onReword?: Reword;
 }) {
   const m = useMessages();
-  if (!question || !onRelax) return null;
+  if (!question) return null;
   return (
     <SearchButton
       className="pill"
-      disabled={editLocked}
+      disabled={disabled}
       onClick={() => {
-        onRelax(question);
+        onReword?.(question, isUnquoted);
       }}
     >
-      {m.removeQuotes}
+      {isUnquoted ? m.removeQuotes : m.editQuery}
     </SearchButton>
   );
 }
 
+/** The ways on where no search with fewer filters finds more. */
+function OtherWords({
+  unquoted,
+  edited,
+  omissions,
+  ...button
+}: {
+  unquoted?: string;
+  edited?: string;
+  omissions?: string[];
+  disabled?: boolean;
+  onReword?: Reword;
+}) {
+  const m = useMessages();
+  if (!unquoted && !edited) return null;
+  return (
+    <div className="relax-conditions" role="group" aria-label={m.editQuery}>
+      {omissions?.length ? (
+        <p>{m.linkOmissions(omissions.join(m.listSeparator))}</p>
+      ) : null}
+      <RewordButton question={unquoted} isUnquoted {...button} />
+      <RewordButton question={edited} {...button} />
+    </div>
+  );
+}
+
+type Sections = Pick<
+  ResultSections,
+  "primary" | "nothingClose" | "uncertainEmpty"
+>;
+
+/** A folded list still has cards. Its offers count only the gain. */
+const isEmpty = ({ primary, nothingClose }: Sections) =>
+  !primary.length && !nothingClose;
+
+/** The text of an empty list leads to the offers by itself. */
+const needsHint = (sections: Sections) =>
+  !isEmpty(sections) || sections.uncertainEmpty;
+
+/** Other searches that find more. The filters themselves stand above. */
 export function RelaxConditions({
   choices,
   topicOnlyOffer,
@@ -148,62 +189,55 @@ export function RelaxConditions({
   topic,
   disabled,
   onEdit,
-  onRelax,
+  onReword,
   editLocked,
+  editQuestion,
   editOmissions,
   unquotedQuestion,
 }: {
   choices: Choice[];
   topicOnlyOffer?: PublicFilterSuggestion;
-  sections: Pick<ResultSections, "primary" | "nothingClose" | "uncertainEmpty">;
+  sections: Sections;
   topic: string | null;
   disabled?: boolean;
   onEdit?: SubmitEdit;
-  onRelax?: (edited?: string) => void;
+  onReword?: Reword;
   editLocked?: boolean;
+  editQuestion?: string;
   editOmissions?: string[];
   unquotedQuestion?: string;
 }) {
   const m = useMessages();
-  // A folded list still has cards. Its offers count only the gain.
-  const empty = !sections.primary.length && !sections.nothingClose;
-  const showHint = !empty || sections.uncertainEmpty;
-  const topicOnly = topic && topicOnlyOffer && onEdit;
-  const unquote = (
-    <RemoveQuotes question={unquotedQuestion} {...{ editLocked, onRelax }} />
+  const empty = isEmpty(sections);
+  const topicOnly = topic && topicOnlyOffer && (
+    <TopicOnly offer={topicOnlyOffer} {...{ topic, disabled, onEdit }} />
   );
   if (!choices.length && !topicOnly)
     return (
-      <Rephrase {...{ onRelax, editLocked, editOmissions }}>{unquote}</Rephrase>
+      <OtherWords
+        unquoted={unquotedQuestion}
+        edited={empty ? editQuestion : undefined}
+        omissions={editOmissions}
+        disabled={editLocked}
+        onReword={onReword}
+      />
     );
   return (
     <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>
-      {showHint && <p>{m.relaxHint}</p>}
-      {topicOnly && (
-        <div className="removal-choice">
-          <SearchButton
-            className="pill"
-            disabled={disabled}
-            onClick={() => {
-              void onEdit({ op: "topic_only" }, (messages) =>
-                messages.topicOnly(topic),
-              );
-            }}
-          >
-            {m.topicOnlyCount(topic, topicOnlyOffer.count)}
-          </SearchButton>
-          {topicOnlyOffer.example && (
-            <RemovalExample example={topicOnlyOffer.example} />
-          )}
-        </div>
-      )}
+      {needsHint(sections) && <p>{m.relaxHint}</p>}
+      {topicOnly}
       {choices.map((choice) => (
         <RemovalChoice
           key={choice.id}
           {...{ choice, empty, disabled, onEdit }}
         />
       ))}
-      {unquote}
+      <RewordButton
+        question={unquotedQuestion}
+        isUnquoted
+        disabled={editLocked}
+        onReword={onReword}
+      />
     </div>
   );
 }

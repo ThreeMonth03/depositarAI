@@ -38,6 +38,19 @@ test("a lifted limit names what can still appear in both languages", () => {
   );
 });
 
+test("a filter that the site doesn’t have is quoted once", () => {
+  const params = {
+    labels: [{ kind: "literal" as const, value: "「at least 620 dpi」" }],
+    explanation: "unsupported" as const,
+  };
+  expect(en("", "").notices.conditions_omitted(params)).toBe(
+    "This site can’t filter by “at least 620 dpi”.",
+  );
+  expect(zhTW("", "").notices.conditions_omitted(params)).toBe(
+    "目前無法依「at least 620 dpi」篩選。",
+  );
+});
+
 const copy = {
   off_topic:
     "We didn’t search, because this didn’t look like a question about data.",
@@ -45,24 +58,26 @@ const copy = {
   distress: "It sounds like things are very hard right now.",
   missing_topic: "What kind of dataset are you looking for?",
   conditions_omitted: "Not applied: CSV",
-  place_exclusion_unapplied: "Not applied: exclude Taipei",
+  place_exclusion_unapplied: "Results may include Taipei.",
   searched_as_text:
-    "“1999”, “Japan” were only searched as text, not used as filters.",
+    "“1999”, “Japan” were searched as text, not used as filters.",
   range_corrected: "Changed the date range to 2020–2024.",
   calendar_converted: "Converted “109” to the Gregorian date 2020.",
   ambiguous_place: "“River District” can mean A, B.",
   degraded: "Search is busy. This time, we searched for your message as",
   plan_unavailable: "This time, we searched for your message as you typed it.",
-  file_contents_unavailable: "I can’t read or calculate values from the files.",
+  file_contents_unavailable:
+    "This site can read only the beginning of some files,",
   preference_unapplied: "Preferences weren’t applied as filters.",
   no_preferred_area_match:
-    "No result has confirmed coverage of the preferred area.",
-  recency_order: "Within each relevance group, results are ordered",
-  search_unchanged: "This message didn’t change the search:",
+    "None of these results is known to cover the place that you named.",
+  recency_order: "Among equally relevant datasets, newer data comes first.",
+  search_unchanged: "This message didn’t change the search.",
   value_not_answered: "Relevant datasets may contain the values you need.",
   lunar_time_unapplied: "The lunar date filter wasn’t applied.",
-  direct_value_unavailable: "I can’t answer or compare the values directly.",
-  version_excluded: "I excluded the specified version",
+  direct_value_unavailable:
+    "This site can’t answer or compare values directly.",
+  version_excluded: "The version that you named is left out",
   version_unconfirmed: "The catalog doesn’t show which file is the version",
   version_unlinked: "File version 2026-01-08: shore_v20260108.",
 } satisfies Record<Notice["code"], string>;
@@ -246,7 +261,7 @@ test("no preferred area match is visible in Traditional Chinese", async ({
     throw new Error("Invalid public fixture reply");
   expect(replyHasCode(value.result, "no_preferred_area_match")).toBe(true);
   await expect(
-    page.getByText("沒有結果可確認涵蓋優先指定的地區。", { exact: true }),
+    page.getByText("目前的結果都無法確認涵蓋你提到的地區。", { exact: true }),
   ).toBeVisible();
 });
 
@@ -286,7 +301,7 @@ test("the English turn renders every notice label in English", async ({
     [
       "Find coastal erosion in northern Canada",
       ".result-notices .turn-notice",
-      "“Canada” was only searched as text, not used as a filter.",
+      "“Canada” was searched as text, not used as a filter.",
     ],
     [
       "Find noise measurements in CSV, but not 2020.",
@@ -345,8 +360,12 @@ test("a recovered refusal follows the UI locale", async ({ page }) => {
 
 test("Western Taiwan is rendered in the page language", async ({ page }) => {
   for (const [locale, query, text] of [
-    ["zh-TW", "Find kite launch counts in Western Taiwan", "「西部」只當成"],
-    ["en", "找台湾西部的纸鸢放飞次数", "“Western Taiwan” was only searched"],
+    [
+      "zh-TW",
+      "Find kite launch counts in Western Taiwan",
+      "「西部」只用於文字搜尋",
+    ],
+    ["en", "找台湾西部的纸鸢放飞次数", "“Western Taiwan” was searched as text"],
   ]) {
     await page.goto(`/?lang=${locale}`);
     const response = await submit(page, query);
@@ -369,8 +388,8 @@ test("an unsupported intercardinal region follows the page language", async ({
   page,
 }) => {
   for (const [locale, text] of [
-    ["zh-TW", "「東北部」只當成"],
-    ["en", "“Northeastern Taiwan” was only searched"],
+    ["zh-TW", "「東北部」只用於文字搜尋"],
+    ["en", "“Northeastern Taiwan” was searched as text"],
   ]) {
     await page.goto(`/?lang=${locale}`);
     const response = await submit(

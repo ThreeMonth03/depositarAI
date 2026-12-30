@@ -34,8 +34,9 @@ ANSWER_TIMEOUT_S = 60
 # A file may answer the question, or say more than the catalog does.
 OPEN_STATUSES = {"described", "insufficient", "partial", "needs_file_contents"}
 NOTHING_IN_FILES = (
-    "檔案裡我們讀過的部分也找不到答案。",
-    "We found no answer in the parts of its files that we have read either.",
+    "檔案中已讀取的部分也沒有答案。",
+    "The parts of its files that this site has read don’t have the answer "
+    "either.",
 )
 
 
@@ -289,8 +290,8 @@ def _unreadable_files(turn: TurnContext):
 def _ask_which(turn: TurnContext):
     return _ask(
         turn,
-        "你指的是哪一筆已顯示的資料集？請提供卡片序號或名稱。",
-        "Which displayed dataset do you mean? Please give its number or name.",
+        "你指的是哪一筆資料集？請輸入編號或名稱。",
+        "Which dataset do you mean? Please give its number or name.",
     )
 
 
@@ -299,7 +300,7 @@ def _ask_another(turn: TurnContext):
     return _ask(
         turn,
         "目前無法查詢這筆資料集，它可能已經撤下。請改問其他筆，或重新搜尋。",
-        "I can’t check this dataset now. It may have been withdrawn. "
+        "This dataset can’t be checked now. It may have been withdrawn. "
         "Please ask about another one, or search again.",
     )
 

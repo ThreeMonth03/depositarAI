@@ -24,7 +24,7 @@ class CatalogQuestions(CatalogCase):
         self.assertEqual("conversation_failed", failure["event"])
         self.assertEqual("eligibility_unavailable", failure["stage"])
         self.assertIsNone(reply.search)
-        self.assertIn("統計", answer(reply))
+        self.assertIn("無法計算筆數", answer(reply))
         self.assertIn("稍後再試", answer(reply))
 
     def test_count_and_restore_keep_the_place_and_subject(self):
@@ -280,7 +280,8 @@ class CatalogQuestions(CatalogCase):
                 reply = self.ask(query, topic=topic, roles={"1": "include"})
                 self.assertEqual("clarification_required", reply.status)
                 self.assertIn(
-                    "can’t count" if topic.isascii() else "無法", answer(reply)
+                    "can’t be counted" if topic.isascii() else "無法",
+                    answer(reply),
                 )
 
     def test_browse_count_keeps_area_and_names_uncertain_matches(self):

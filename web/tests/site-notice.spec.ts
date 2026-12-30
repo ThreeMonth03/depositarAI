@@ -60,7 +60,7 @@ for (const [locale, labels] of Object.entries({
   "zh-TW": {
     banner: "網站公告",
     kind: "預定維護",
-    more: "更多",
+    more: "看更多",
     less: "收合",
     dismiss: "關閉公告",
     toggle: "English",

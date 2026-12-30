@@ -88,7 +88,7 @@ test("a stopped distress reply still gives help and the original choice", async 
   await ready.promise;
   await page.getByRole("button", { name: "停止等待" }).click();
   release.resolve();
-  await page.getByRole("button", { name: "查看搜尋結果" }).click();
+  await page.getByRole("button", { name: "查看是否已有回覆" }).click();
   await expect(numbers(lastReply(page))).toHaveText(NUMBERS);
   await expect(
     page.getByRole("button", { name: "我是要找資料集" }),

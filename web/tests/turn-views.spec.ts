@@ -36,15 +36,25 @@ function listMessage(version: number) {
   };
 }
 
-test("editing a restored search uses its filters after reload", () => {
+test("the question of a restored search has its filters after reload", () => {
   const result = results({
+    cards: [],
+    filter_suggestions: [],
     applied_conditions: {
       time: null,
       place: null,
       formats: { mode: "any", include: ["CSV"], exclude: [] },
     },
   });
-  result.state.topic = "rain";
+  result.state.topic = '"rain"';
+  result.search_words = {
+    your_words: "rain",
+    translation: null,
+    translation_unavailable: false,
+    also_looked_for: [],
+    preferred_place: [],
+    missing_phrases: ["rain"],
+  };
   const saved = {
     id: "1",
     role: "assistant" as const,
@@ -60,7 +70,9 @@ test("editing a restored search uses its filters after reload", () => {
     editedFilters: manualEdit([saved], edit),
   };
   const view = selectTurns([saved, restored]).results.get("2");
-  expect(view?.editQuestion).toBe(
+  const { separator } = getMessages().searchWording;
+  expect(view?.editQuestion).toBe(`"rain"${separator}CSV`);
+  expect(view?.unquotedQuestion).toBe(
     `rain${getMessages().searchWording.separator}CSV`,
   );
 });
@@ -370,10 +382,13 @@ test("the question follows its search through edits and restores", () => {
   expect(originalQuestion(searches, restore)).toBe(first);
   expect(originalQuestion([searches[1]], restore)).toBeUndefined();
 
+  const typed = { id: "typed", role: "user" as const, text: second };
   const removal = { ...listMessage(3), question: second, editedFilters: true };
   removal.result = results({ cards: [], applied_conditions: null });
-  const views = selectTurns([...searches, removal]).results;
-  expect(views.get("2")?.editQuestion).toBe(second);
+  const views = selectTurns([...searches, typed, removal]).results;
+  expect(views.get("1")?.editQuestion).toBe(first);
+  // "Edit" beside the typed question does the same.
+  expect(views.get("2")?.editQuestion).toBeUndefined();
   expect(views.get("3")?.editQuestion).toBe("River water quality");
 });
 

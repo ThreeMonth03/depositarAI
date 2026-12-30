@@ -83,6 +83,17 @@
   scroll-margin-block-start: var(--space-6);
 }
 
+/* The tab just above says the same. With one tab, and on paper, there is none. */
+@media screen {
+  .page-tabs:has(a + a) ~ .page-card .named-by-tab {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 .page-card h3 {
   margin: var(--space-4) 0 var(--space-1);
   font-size: var(--text-base);

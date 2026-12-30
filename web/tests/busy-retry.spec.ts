@@ -340,12 +340,12 @@ for (const stop of [true, false]) {
     if (stop) {
       await page.getByRole("button", { name: "停止等待" }).click();
       await expect(
-        page.getByRole("button", { name: "重新確認" }),
+        page.getByRole("button", { name: "再試一次" }),
       ).toBeEnabled();
       await page.clock.runFor(2000);
       await requests.expectStarted(1);
       expect(checks).toBe(1);
-      await page.getByRole("button", { name: "重新確認" }).click();
+      await page.getByRole("button", { name: "再試一次" }).click();
       await expect(box).toHaveValue("河川水質");
       await expect(
         page.getByRole("button", { name: "送出搜尋" }),
@@ -541,7 +541,7 @@ for (const [lang, label] of [
     await exhaustRetries(page);
     const alert = page.locator(".state-notice");
     await expect(alert.getByRole("alert")).toContainText(
-      lang === "en" ? "Search is busy" : "服務正在處理其他搜尋",
+      lang === "en" ? "Search is busy" : "搜尋服務忙碌",
     );
     const link = alert.locator('a[href="/catalog"]');
     if (!label) {
@@ -570,7 +570,7 @@ for (const access of [anonymousAccess, privateAccess]) {
     await submit(page, "氣候");
     await exhaustRetries(page);
     const alert = page.locator(".state-notice");
-    await expect(alert).toContainText("服務正在處理其他搜尋", {
+    await expect(alert).toContainText("這次的要求沒有處理", {
       timeout: 15_000,
     });
     await expect(alert).toHaveCSS(
@@ -584,7 +584,7 @@ for (const access of [anonymousAccess, privateAccess]) {
     await expect(alert.locator(".retry-countdown")).toBeVisible();
     await page.clock.runFor(1000);
     await expect(alert.locator(".retry-countdown")).toHaveText(
-      "現在可以按「重試這次搜尋」。",
+      "現在可以重試。",
     );
     await composerReady(page);
     await expect(newSearch(page)).toBeEnabled();
@@ -675,21 +675,29 @@ test("the entry holds manual retry without announcing each tick", async ({
   await expect(alert.locator('a[href="/catalog"]')).toHaveCount(0);
   const countdown = alert.locator(".retry-countdown");
   const live = alert.locator('[aria-live="polite"]');
-  await expect(button).toHaveAccessibleDescription(/再按「重試這次搜尋」/);
+  await expect(button).toHaveAccessibleDescription("5 秒後可以重試。");
   await expect(live).toBeEmpty();
   await expect(countdown).toHaveAttribute("aria-hidden", "true");
   await expect(region).not.toBeEmpty();
   await expect(region.getByRole("button")).toHaveCount(0);
   await expect(region.locator(".retry-countdown")).toHaveCount(0);
+  // The wait is on the screen once. A screen reader hears it once.
+  await expect(alert.getByText("5 秒後可以重試。")).toHaveCount(2);
+  const spoken = region.getByText("5 秒後可以重試。");
+  await expect(spoken).toHaveClass("sr-only");
   expect(await region.evaluate((node, old) => node === old, original)).toBe(
     true,
   );
   await page.clock.runFor(4_500);
+  await expect(countdown).toHaveText("1 秒後可以重試。");
+  await expect(spoken).toHaveCount(1);
   await expect(live).toBeEmpty();
   await expect(button).toBeDisabled();
   expect(bodies).toHaveLength(4);
   await page.clock.runFor(500);
-  await expect(live).toHaveText("現在可以按「重試這次搜尋」。");
+  await expect(live).toHaveText("現在可以重試。");
+  await expect(spoken).toHaveCount(0);
+  await expect(region).not.toContainText("秒後");
   await expect(button).toBeEnabled();
   await expect(button).toHaveAccessibleDescription("");
   await button.press("Enter");
@@ -727,7 +735,7 @@ for (const locale of ["zh-TW", "en-US"])
   test.describe(locale, () => {
     test.use({ locale });
 
-    test("the countdown names the button below it", async ({ page }) => {
+    test("the countdown ends when the button works again", async ({ page }) => {
       await pauseClock(page);
       let calls = 0;
       // The page sends again three times. Then the countdown takes longer.
@@ -744,16 +752,13 @@ for (const locale of ["zh-TW", "en-US"])
       const alert = page.locator(".state-notice");
       const button = alert.getByRole("button");
       await expect(button).toBeVisible({ timeout: 15_000 });
-      const label = await button.innerText();
       const countdown = alert.locator(".retry-countdown");
       await expect(button).toBeDisabled();
       const counting = await countdown.innerText();
       expect(counting).toMatch(/\d/);
-      expect(counting).toContain(label);
       await page.clock.runFor(5000);
       await expect(button).toBeEnabled();
       await expect(countdown).not.toHaveText(/\d/, { timeout: 10_000 });
-      await expect(countdown).toContainText(label);
     });
   });
 
@@ -953,7 +958,7 @@ for (const [name, end] of Object.entries({
     await page.goto("/");
     await ask(page, "颱風路徑");
     const panel = page.getByRole("region", { name: "AI 摘要" });
-    await expect(panel).toContainText("搜尋服務忙碌");
+    await expect(panel).toContainText("服務忙碌，等待中。");
     await expect(page.locator(".result-card").first()).toBeVisible();
     const button = panel.getByRole("button", { name: "停止等待" });
     const box = page.getByRole("search").getByRole("textbox");

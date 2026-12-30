@@ -10,19 +10,22 @@ import { map } from "./locale-en/map";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
 import type { NoticeCatalog } from "./search/notices";
-import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
+import {
+  excludedNames,
+  noticeLabels,
+  removedLimits,
+  unquotedLabels,
+  unsetChoices,
+} from "./search/notices";
 
 const restoreSearch = "Go back to this search";
 const undoChange = "Undo";
-const retrySearch = "Try this search again";
 
 function duration(value: number) {
   const divisor = value < 60 ? 1 : value < 3600 ? 60 : 3600;
   const unit = divisor === 3600 ? "hour" : divisor === 60 ? "minute" : "second";
   return inUnit("en", Math.ceil(value / divisor), unit);
 }
-
-const retryHint = (value: number) => ` Try again in about ${duration(value)}.`;
 
 function noticePeriod(value: string) {
   const [start, end = start] = value.split(" ");
@@ -47,18 +50,17 @@ const notices: NoticeCatalog = {
         `Removed the limit to ${names}. ` +
         `Results may still include ${names}.`
       );
-    return (
-      `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.` +
-      (explanation === "unsupported" ? " This filter isn’t supported." : "")
-    );
+    if (explanation === "unsupported")
+      return `This site can’t filter by “${unquotedLabels(labels, texts()).join("”, “")}”.`;
+    return `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.`;
   },
   place_exclusion_unapplied: ({ labels }) =>
-    `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}. ${texts().exclusionUnsupported}`,
+    texts().placesKept(excludedNames(labels, texts()).join(", ")),
   searched_as_text: ({ labels }) => {
     const names = noticeLabels(labels, texts()).map((name) => `“${name}”`);
     return names.length > 1
-      ? `${names.join(", ")} were only searched as text, not used as filters. To filter by them, use the filters above the results.`
-      : `${names[0]} was only searched as text, not used as a filter. To filter by it, use the filters above the results.`;
+      ? `${names.join(", ")} were searched as text, not used as filters. To filter, use the filters above the results.`
+      : `${names[0]} was searched as text, not used as a filter. To filter, use the filters above the results.`;
   },
   range_corrected: ({ start, end }) =>
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
@@ -76,23 +78,23 @@ const notices: NoticeCatalog = {
   plan_unavailable: () =>
     "This time, we searched for your message as you typed it. No filters from it were applied, and there is no AI summary. To filter, use the filters above the results.",
   file_contents_unavailable: () =>
-    "I can’t read or calculate values from the files. Open a dataset to view its original files.",
+    "This site can read only the beginning of some files, and it can’t calculate values. Open a dataset to see its files.",
   preference_unapplied: () =>
     "Preferences weren’t applied as filters. Check them on the dataset page.",
   no_preferred_area_match: () =>
-    "No result has confirmed coverage of the preferred area.",
+    "None of these results is known to cover the place that you named.",
   recency_order: () =>
-    "Within each relevance group, results are ordered by latest coverage date, or latest update if no coverage date is available.",
+    "Among equally relevant datasets, newer data comes first. Without a data date, the last update counts.",
   search_unchanged: () =>
-    "This message didn’t change the search: the topic and the filters are the same as before. To look for something else, start a new search.",
+    "This message didn’t change the search. To look for something else, select “New search”.",
   value_not_answered: () =>
     "Relevant datasets may contain the values you need. Open a dataset to check its original values.",
   lunar_time_unapplied: () =>
     "The lunar date filter wasn’t applied. Enter a Gregorian date or range.",
   direct_value_unavailable: () =>
-    "I can’t answer or compare the values directly.",
+    "This site can’t answer or compare values directly.",
   version_excluded: () =>
-    "I excluded the specified version where the catalog identified it.",
+    "The version that you named is left out where the catalog identifies it.",
   version_unconfirmed: () =>
     "The catalog doesn’t show which file is the version you asked for. Open the dataset to check its files.",
   version_unlinked: ({ value, date }) =>
@@ -108,16 +110,16 @@ const en = (site: string, siteTitle: string): Messages => ({
   catalogSources: "Catalog sources",
   aboutResults: "About these results",
   generalOrdering:
-    "No model sorted these results, so a better match may be further down.",
+    "The order is less precise this time, so a better match may be further down.",
   goToOverview: "Go to AI summary",
   backToOverview: "Back to AI summary",
   overviewLoading: "Summarizing relevant datasets…",
   overviewWarning: "Can be wrong. Check the original data.",
   overviewNote: "Written by AI. It may be wrong. Check the sources.",
-  overviewExpand: "Full summary",
+  overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
   overviewRequest: "Generate AI summary",
-  whereToLook: "Where to look",
+  whereToLook: "Files that may have the answer",
   overviewRetry: "Try again",
   overviewRetryNow: "You can try the AI summary again now.",
   overviewRetrying: "Writing the AI summary again.",
@@ -134,8 +136,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   exportFailed: "The download failed. Try again in a moment.",
   keepSearch: `Keep for ${String(limits.searchMinutes)} more minutes`,
   extensionGranted: `Your search has ${String(limits.searchMinutes)} more minutes.`,
-  extensionFull:
-    "The site is too busy to keep your search longer. Please try again in a moment, or download the list.",
+  extensionFull: (canDownload) =>
+    `The site is too busy to keep your search longer. Please try again in a moment${canDownload ? ", or download the list" : ""}.`,
   extensionFailed: "We couldn’t confirm the extra time. Please try again.",
   extensionLimit: "You can’t extend this search again.",
   downloadBeforeExpiry: "You can still download the list.",
@@ -153,9 +155,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   copySummary: "Copy summary and sources",
   copySummaryByHand:
     "Copying didn’t work. Please select the summary and copy it yourself.",
-  linkOmissions: (names) => `This question leaves out ${names}.`,
+  linkOmissions: (names) =>
+    `This question doesn’t mention these filters: ${names}.`,
   linkTooLong: "This search is too long for a link.",
-  linkEmpty: "A link can’t hold this search.",
+  linkEmpty: "This search can’t be put into a link.",
   searchWording: {
     separator: ", ",
     fileBreak: "; ",
@@ -174,8 +177,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     `Copied a link to “${question}”` +
     (leftOut.length ? `, without ${leftOut.join(", ")}.` : "."),
   summaryCopied: "Copied the summary and its sources.",
-  copyLinkByHand:
-    "Your browser doesn’t let the site copy. Copy this link yourself:",
+  copyLinkByHand: "Copying didn’t work. Please copy this link yourself:",
   omittedNames: {
     archive_format: "archive files",
     spreadsheet_format: "spreadsheets",
@@ -204,8 +206,8 @@ const en = (site: string, siteTitle: string): Messages => ({
     ),
   },
   locationExcluded: (label: string) => `exclude ${label}`,
-  exclusionUnsupported:
-    "Areas can’t be excluded yet. Results may include them.",
+  placesKept: (names) =>
+    `This site can’t exclude places. Results may include ${names}.`,
   overview: "AI summary",
   overviewSource: (rank: number, title: string) => `Source ${rank}: ${title}`,
   showMore: "Show more",
@@ -216,7 +218,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   keywordSearchNotice:
     "Only the words you typed were compared. Some results may be missing.",
   partFailed: "Part of this search didn’t work.",
-  missingDataset: "Is a dataset missing here?",
+  missingDataset: "Email us about a missing dataset",
   missingDatasetSubject: "A dataset that the search doesn’t find",
   catalogVersion: (version: string) => `Catalog version: ${version}`,
   searchReference: (code: string) =>
@@ -248,39 +250,39 @@ const en = (site: string, siteTitle: string): Messages => ({
       : "Some datasets";
     return `No confirmed matches. ${candidates} may match your filters.`;
   },
-  noFilteredResults: "No results match these filters.",
-  tryRemovingFilter: "No results match these filters. Try removing a filter.",
-  noHelpfulRemoval: "No results match these filters. Try other search words.",
+  noFilteredResults: "No datasets match these filters.",
+  noHelpfulRemoval: "No datasets match these filters. Try other search words.",
   fileBrowseVerificationUnavailable:
     "The catalog check couldn’t finish. Try again in a moment.",
-  noResults: "No results found. Try a different search.",
+  noResults: "No datasets found. Try other search words.",
   incompleteSearch:
     "Part of the search didn’t work, so there may still be matching datasets. Please try again.",
   noKeywordResults:
     "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
-  identityChanged: "Your browser’s access was renewed. Start a new search.",
+  identityChanged: "Your earlier search is no longer valid.",
   resetUnconfirmed:
     "We couldn’t confirm that the site deleted your previous search.",
   traceResetUnconfirmed:
     "We couldn’t confirm that sharing stopped or that the record was deleted. Withdraw the record again.",
   traceWithdrawalUnconfirmed:
     "We couldn’t confirm that sharing stopped. Try again before searching.",
-  turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,
+  turnLimit: `This search has reached its limit of ${String(limits.searchQuestions)} questions.`,
   stoppedSent: "Stopped waiting. Your question may have reached the server.",
-  checkReply: "Check for results",
+  checkReply: "Check for a reply",
   stoppedUnsent: "Stopped waiting.",
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
   previousSearchExpiredEmpty:
     "Your previous search expired. You can type a new question.",
-  sessionExpired: "This search expired. Start a new search.",
+  sessionExpired: "This search has expired.",
   turnUnavailable: "Your search started but didn’t finish.",
   turnNotAdmitted: "The site didn’t get your question. You can send it again.",
   replyUnknown: "We don’t know whether your previous question was answered.",
   turnResultMissing:
     "Your question was answered, but the site no longer has the answer.",
-  overviewBusy: "AI summaries are busy.",
-  overviewUnavailable: "No AI summary for this search.",
+  overviewBusy: "The AI summary service is busy.",
+  overviewWaiting: "The service is busy. Waiting…",
+  overviewUnavailable: "No summary was written for this search.",
   overviewLost: "The AI summary was lost when you reloaded the page.",
   overviewFailed: "We couldn’t write the AI summary.",
   retryTrackingExhausted:
@@ -289,12 +291,8 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Browser verification couldn’t finish. Try again in a moment.",
   entryContractChanged:
     "The site is being updated, or it isn’t set up correctly. Try again in a few minutes.",
-  searchOutOfSync:
-    "This search expired or fell out of sync. Start a new search.",
-  newSearchQuota: (seconds: number) =>
-    "The limit for new searches has been reached." +
-    retryHint(seconds) +
-    ` You can still explore public data on ${site}.`,
+  searchOutOfSync: "This search expired, or it changed in another tab.",
+  newSearchQuota: `The limit for new searches has been reached. You can still explore public data on ${site}.`,
   searchCapacity:
     "Too many searches are open at the moment. Please try again later.",
   requestRefused:
@@ -303,14 +301,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   requestReference: (code: string) => ` (Reference ${code})`,
   searchesRunning:
     "Your earlier searches are still running. Try again when one of them has finished.",
-  rateLimit: (seconds: number) =>
-    "Too many searches in a short time." + retryHint(seconds),
-  searchBusy: "Search is busy, so nothing has changed. Try again in a moment.",
+  rateLimit: "Too many searches in a short time.",
+  searchBusy: "Search is busy, so this request wasn’t processed.",
   busyCatalog:
     "You can also download the catalog and search it on your computer",
   searchAnywayExpired:
     "“Search anyway” has expired. Enter your question again.",
-  conditionExpired: "Your filters changed or expired. Start a new search.",
+  conditionExpired: "Your filters changed or expired.",
   invalidCondition:
     "This filter couldn’t be applied. Check what you changed, and try again.",
   invalidTimezone:
@@ -321,9 +318,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   followUpUnavailable:
     "We couldn’t update your search. You still see your earlier results.",
   searchUnavailable: "We couldn’t complete your search. Try again later.",
-  unreadableReply: "We couldn’t read the reply. Please start a new search.",
+  unreadableReply: "We couldn’t read the reply.",
   searchDisconnected:
-    "The connection dropped before we could confirm this search. Start a new search to reset your filters.",
+    "The connection dropped before we could confirm this search.",
   maintenance: "Search is unavailable for now. Please try again later.",
   maintenanceUntil: (time: string) =>
     `Search is down for maintenance. It should be back at ${time}.`,
@@ -333,21 +330,21 @@ const en = (site: string, siteTitle: string): Messages => ({
       : "You’ve reached the search limit for now.",
   networkQuota: "Your network has reached its shared search limit.",
   siteQuota: "The site has reached its shared search limit.",
-  retryHint,
+  retryHint: (seconds) => ` Try again in about ${duration(seconds)}.`,
   traceRetention: (period: string) =>
     `The record is kept for up to ${period}. Until then, you can ask us to delete it.`,
   traceId: (id: string) => `Record ID: ${id}`,
   traceConsent: "I understand and agree to share a record of this search",
-  traceReady: "You’re sharing a record of this search.",
+  traceReady: "No question has been saved yet.",
   traceQueued: "This question is waiting to be saved.",
   traceCaptured: "Earlier questions were saved.",
   traceDisabled: "You haven’t shared a record of this search.",
   traceRevoked: "Sharing stopped.",
   traceSaveFailed:
     "Some records couldn’t be saved. Your search results are unaffected.",
-  traceVisitorLimit: `Each network can share one search every ${String(limits.sharingHours)} hours, and yours already has. Your search continues without sharing.`,
+  traceVisitorLimit: `Each network can share one search every ${String(limits.sharingHours)} hours, and yours already has. Your search isn’t affected.`,
   traceNotStarted:
-    "Sharing is unavailable at the moment. Your search continues without it.",
+    "Sharing is unavailable at the moment. Your search isn’t affected.",
   traceDeletionComplete: "Sharing stopped and the saved record was deleted.",
   traceDeletionPending:
     "Sharing stopped. Deletion is pending. Check again later.",
@@ -357,7 +354,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Sharing stopped. We couldn’t delete the record yet. Try again.",
   traceDeletionContact:
     "Sharing stopped. We couldn’t confirm deletion. Contact the maintainers.",
-  traceNeedsAttention: "Record needs attention",
+  traceNeedsAttention: "View record problem",
   traceSharingOn: "Sharing is on",
   traceSharingSelected: "Sharing is selected",
   traceStatus: "Record status",
@@ -409,10 +406,10 @@ const en = (site: string, siteTitle: string): Messages => ({
     "This search has changed since you opened it here. Try again to load the latest version.",
   searchUpdated: "This is the latest version of your search.",
   replyRecovered:
-    "This is the answer from before the reload. The text of your question isn’t kept.",
+    "This is the answer from before you reloaded. The page can’t show your question again.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
-  unchangedWithHistory: `This message didn’t change the search. To use earlier filters, select “${restoreSearch}” beside them.`,
+  unchangedWithHistory: `This message didn’t change the search. To use earlier filters, select “${restoreSearch}” below an earlier question.`,
   previousResults: (label) =>
     label ? `Earlier results (${label})` : "Earlier results",
   fillExample: (label: string) => `${label}: use this example`,
@@ -462,7 +459,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   helpNote:
     "If you or someone close to you needs to talk, you can call these numbers in Taiwan: 1925 (day and night, free), 1995 Lifeline or 1980 Teacher Chang. In immediate danger, call 119.",
   restartKeepQuestion: "Start a new search and keep your question",
-  retrySearch,
+  retrySearch: "Try this search again",
   turnNewReply: "A new reply is available.",
   askAgent: "Or ask:",
   agentPlaceholder: (name: string) => `Ask “${name}”…`,
@@ -476,7 +473,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   turnClarification: "Refine your search",
   turnReply: "Reply",
   followUpPlaceholder: "Ask a follow-up…",
-  firstColumnsQuestion: "Which columns does the first dataset have?",
+  firstColumnsQuestion: "e.g. Which columns does dataset 1 have?",
   editPreviousQuestion: "Edit previous question",
   editDraft: "Edit draft",
   searchPlaceholder: "What data are you looking for?",
@@ -490,7 +487,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   languageTarget: "中文",
   languageSwitch: "Switch to Chinese, 中文",
   languageLoadFailed: "Couldn’t load Chinese. Try again.",
-  siteDescription: `Explore ${site} datasets by asking a question and following up.`,
+  siteDescription: `Find public research datasets on ${site} with one sentence, and ask follow-up questions.`,
   cancel: "Cancel",
   close: "Close",
   accessChecking: "Checking access…",
@@ -499,10 +496,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   accessNotSent: "The question in the box wasn’t sent.",
   accessUnavailable:
     "The search service can’t be reached right now. Please try again later.",
-  accessRecheck: "Check again",
+  accessRecheck: "Try again",
   verifying: "Verifying your browser…",
   verificationDraftUnavailable:
-    "We couldn’t save your search. Please enter it again after verification.",
+    "We couldn’t save your question. Please enter it again after verification.",
   verificationContinue: "Continue to verification",
   verificationConditionsUnchanged: "Your filters stayed the same.",
   verificationInterrupted: "Verify your browser again to start a new search.",
@@ -512,6 +509,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   siteNotice: "Site announcement",
   noticeScheduled: "Scheduled maintenance",
   noticeDegraded: "Some features are off",
+  // On a phone, a longer name takes a line from the text beside it.
   noticeMore: "More",
   noticeLess: "Less",
   noticeDismiss: "Close announcement",
@@ -525,10 +523,12 @@ const en = (site: string, siteTitle: string): Messages => ({
   progressStop: "Stop waiting",
   progressKeepQuestion: "You can stop waiting and keep your question.",
   retryLater: (delay) =>
-    `Choose “${retrySearch}” in about ${inUnit("en", delay, "second")}.`,
+    `You can try again in ${
+      delay < 120 ? inUnit("en", delay, "second") : `about ${duration(delay)}`
+    }.`,
   filterWait: (seconds) =>
-    `You can apply filters again in about ${duration(seconds)}.`,
-  retryNow: `You can now choose “${retrySearch}”.`,
+    `Filters can’t be changed right now. Try again in about ${duration(seconds)}.`,
+  retryNow: "You can try again now.",
   feedbackRetry: "We couldn’t send your feedback. Please try again.",
   feedbackHelpful: "Helpful",
   feedbackNotHelpful: "Not helpful",

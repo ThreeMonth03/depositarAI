@@ -28,7 +28,7 @@ Write a follow-up below the results, or use the buttons above them, such as **Pe
 and **Format**. **More** shows the rest of the buttons. On a phone, **Filters** shows all of them.
 A filter that is set has a label instead of a button: select the label to change the filter, or
 **×** to remove it. If the label can't be selected, as for a file extension, you can only remove
-the filter. The other conditions of your search stay as they are.
+the filter. The other filters of your search stay as they are.
 
 | You want | Write |
 | --- | --- |
@@ -192,15 +192,15 @@ publisher has the most datasets, or which years they cover.
 3. Look at the end of the list. If there is more, buttons there show weaker matches and load up
    to ten more results.
 
-If you see **Is a dataset missing here?** after an empty or weak list, the link opens a draft email
-with the catalog version and, if the search has one, its reference. Your question isn't in it, so
-add what you were looking for before sending. While the site keeps its records, the reference can
+If you see **Email us about a missing dataset** after an empty or weak list, the link opens a draft
+email with the catalog version and, if the search has one, its reference. Your question isn't in it,
+so add what you were looking for before sending. While the site keeps its records, the reference can
 help the operator find your question. Each question has one of its own. If there is none, write when
 you searched. If you don't want that, delete the line.
 
-The site searches descriptions, not values. It can find out who measures the temperature of a
-river, but not how warm it was yesterday. After such a question, **Where to look** can name up to
-three files with a column that fits.
+The site searches descriptions, not values. It can find out who measures the temperature of a river,
+but not how warm it was yesterday. After such a question, **Files that may have the answer** can
+name up to three files with a column that fits.
 
 ## Keep and share your results
 

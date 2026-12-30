@@ -439,7 +439,6 @@ export function Transcript({
   function currentResults(source: SearchMessage, view: ResultView) {
     const tools = latestReply?.conditionEditor;
     const state = latestReply?.result?.state;
-    const question = view.editQuestion;
 
     return (
       <Results
@@ -456,17 +455,10 @@ export function Transcript({
         canRestore={messages.some(goesBack)}
         undo={undo && { source: undo, disabled, onEdit: editConditions }}
         editLocked={editLocked}
-        onRelax={
-          question
-            ? (edited) => {
-                fillQuery(
-                  edited ?? question,
-                  source.editedFilters || !!edited,
-                  edited && view.sections.missingPhrase,
-                );
-              }
-            : undefined
-        }
+        onReword={(question, isUnquoted) => {
+          const phrase = isUnquoted ? view.sections.missingPhrase : undefined;
+          fillQuery(question, true, phrase);
+        }}
         onRetryOverview={() => {
           retryOverview(source.id);
         }}

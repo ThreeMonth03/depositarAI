@@ -1,6 +1,6 @@
 .result-export {
   position: relative;
-  /* The panel hangs from the right edge, also where no count stands beside. */
+  /* The panel hangs from the right edge, also on a line without the count. */
   margin-inline-start: auto;
 }
 

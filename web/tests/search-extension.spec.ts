@@ -41,7 +41,10 @@ async function mockSearch(
       return reply(
         route,
         results({
-          cards: [{ ...sampleCards(1)[0], rank: 1, metadata_modified: "" }],
+          cards:
+            scenario === "an empty list"
+              ? []
+              : [{ ...sampleCards(1)[0], rank: 1, metadata_modified: "" }],
           relevant_count: null,
           warnings: [],
           parsed_conditions: conditions,
@@ -80,7 +83,8 @@ async function respond(
   extensions: number,
 ) {
   if (scenario === "lost" && counts.length === 1) return route.abort();
-  if (scenario === "full" && counts.length === 1)
+  const isFull = ["full", "an empty list"].includes(scenario);
+  if (isFull && counts.length === 1)
     return route.fulfill({
       status: 429,
       json: { error: { code: "session_capacity" } },
@@ -119,6 +123,16 @@ async function noExtension(
     await expect(warning).toBeVisible();
     await expect(keep).toHaveCount(0);
     expect(counts).toEqual([]);
+    return true;
+  }
+  if (scenario === "an empty list") {
+    // It has nothing to download.
+    await expect(keep).toBeEnabled();
+    await expect(warning.getByRole("button")).toHaveCount(1);
+    await expect(page.locator(".result-export")).toHaveCount(0);
+    await keep.click();
+    await expect(warning).toContainText("暫時無法延長。請稍後再試。");
+    await expect(warning).not.toContainText("下載");
     return true;
   }
   if (scenario === "full") {
@@ -166,6 +180,7 @@ async function reachLimit(page: Page, counts: number[]) {
 
 for (const scenario of [
   "old server",
+  "an empty list",
   "full",
   "last second",
   "lost",

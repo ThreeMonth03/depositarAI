@@ -59,7 +59,9 @@ test("a server that doesn’t know the words of the page still searches", async 
   state.rejectsCapture = true;
   await submit(page, "氣候資料");
   await expect(completedReplies(page)).toHaveCount(1);
-  await expect(page.getByText("目前無法提供搜尋紀錄。")).toBeVisible();
+  await expect(
+    page.getByText("目前無法提供搜尋紀錄，這次搜尋不受影響。"),
+  ).toBeVisible();
   await expect(page.locator(".trace-id")).toHaveCount(0);
   expect(state.sessionBodies).toEqual([
     { capture: true, consent_version: noticeVersion },
@@ -401,7 +403,7 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
     await expect(page.locator(".previous-results")).toHaveCount(1);
     await expect(
       page.getByRole("button", {
-        name: /^回到這次搜尋/,
+        name: /^回到這個搜尋/,
       }),
     ).toHaveCount(0);
     await composerReady(page);
@@ -684,7 +686,7 @@ test("upstream errors preserve capture degradation and require manual retry", as
   // The reply before had no results, so the page can't point to any.
   await expect(activeAlert(page)).toContainText("暫時無法完成搜尋");
   await openTrace(page);
-  await expect(page.locator(".trace-state")).toContainText("有些紀錄沒能保存");
+  await expect(page.locator(".trace-state")).toContainText("部分紀錄未能保存");
   expect(api.turns).toEqual([
     { query: "氣候資料", version: 0 },
     { query: "改 2023", version: 1 },
@@ -746,7 +748,7 @@ test("authenticated status polling recognizes captured and stops after success",
   await expect(page.locator(".trace-state")).toContainText(
     "先前提問的紀錄已保存",
   );
-  await expect(page.locator(".trace-state")).not.toContainText("沒能保存");
+  await expect(page.locator(".trace-state")).not.toContainText("未能保存");
   await passTimeToAskAgain(page);
   await reads.expectStarted(1);
   expect(api.gets).toEqual(["Bearer synthetic-session-1"]);
@@ -792,10 +794,10 @@ test("a late status poll cannot replace the next turn's degraded capture status"
     await submit(page, "改成 2023");
     await expect(completedReplies(page)).toHaveCount(2);
     await openTrace(page);
-    await expect(page.locator(".trace-state")).toContainText("沒能保存");
+    await expect(page.locator(".trace-state")).toContainText("未能保存");
     gate.resolve();
     await read();
-    await expect(page.locator(".trace-state")).toContainText("沒能保存");
+    await expect(page.locator(".trace-state")).toContainText("未能保存");
     await expect(page.locator(".trace-state")).not.toContainText(
       "先前提問的紀錄已保存",
     );

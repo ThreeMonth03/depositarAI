@@ -36,7 +36,7 @@ const toolbar = (page: Page) =>
 const latest = (page: Page) => page.locator(".results").last();
 const coordinateGroup = (page: Page) =>
   page.getByRole("group", {
-    name: "Enter area coordinates (decimal degrees)",
+    name: "Longitude and latitude of the area (such as 121.5)",
   });
 const coordinatePreview = (page: Page) =>
   coordinateGroup(page).getByRole("button", { name: "Preview coordinates" });
@@ -644,7 +644,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(apply).toBeEnabled();
         await apply.press("Enter");
         await expect(page.locator(".message.assistant").last()).toContainText(
-          "No results match these filters.",
+          "No datasets match these filters.",
         );
         await expect(latest(page).getByText("Try fewer filters:")).toHaveCount(
           0,
@@ -705,9 +705,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await composerReady(page);
         await search(page, "Exclude Taipei");
         await expect(
-          latest(page).getByText("Not applied: exclude Taipei", {
-            exact: true,
-          }),
+          latest(page).getByText(
+            "This site can’t exclude places. Results may include Taipei.",
+            { exact: true },
+          ),
         ).toBeVisible();
         await capture("conditions-place-notice");
       });

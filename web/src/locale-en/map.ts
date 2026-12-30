@@ -8,12 +8,12 @@ export const map: typeof chinese = {
   mapZoomIn: "Zoom in",
   mapZoomOut: "Zoom out",
   mapRegion: "Search area map",
-  mapWorld: "World",
-  mapTaiwan: "Taiwan",
-  mapLeafletLicense: "Download Leaflet license",
+  mapWorld: "Show world",
+  mapTaiwan: "Show Taiwan",
+  mapLeafletLicense: "Download Leaflet licence",
   mapAttribution:
     " · Natural\u00a0Earth\u00a0· National Land Surveying and Mapping Center",
-  mapCoordinateLegend: "Enter area coordinates (decimal degrees)",
+  mapCoordinateLegend: "Longitude and latitude of the area (such as 121.5)",
   mapCoordinates: {
     west: "West longitude",
     south: "South latitude",

@@ -147,13 +147,13 @@ def test_the_kept_year_breaks_a_tie_between_column_passages(
     ("question", "message"),
     [
         (
-            "Which columns does the first dataset have?",
+            "Which columns does dataset 1 have?",
             "《埤塘調查》\nThese passages from its files may answer your "
-            "question. We have read only the beginning of each file.",
+            "question. This site reads only the beginning of each file.",
         ),
         (
-            "第一筆有哪些欄位？",
-            "《埤塘調查》的檔案裡有這些相關段落。我們只讀過每個檔案的開頭。",
+            "第一筆資料集有哪些欄位？",
+            "《埤塘調查》的檔案中有這些相關段落。網站只讀取每個檔案的開頭。",
         ),
     ],
 )
@@ -188,8 +188,8 @@ def test_an_answer_says_that_it_lacks_column_names(
     monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
     item["context"]["csv_layout"] = {"column_count": total}
     reply = ask("第一筆有哪些欄位？", choice)
-    text = "\n「埤塘.csv」共有 200 欄，我們只有其中 32 欄的欄名。"
+    text = "\n「埤塘.csv」共有 200 欄，網站只取得其中 32 欄的欄名。"
     assert reply.message.endswith(text) == shown
     reply = ask("Does the first dataset record salinity?", choice)
-    text = "\n“埤塘.csv” has 200 columns. We have the names of 32."
+    text = "\n“埤塘.csv” has 200 columns. This site has the names of 32."
     assert reply.message.endswith(text) == shown

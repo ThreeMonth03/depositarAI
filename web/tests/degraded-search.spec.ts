@@ -154,11 +154,9 @@ test("after three busy retries the visitor can keep the search", async ({
   await submit(page, "只要 2024 年");
   await exhaustRetries(page);
   const alert = page.locator(".state-notice");
-  await expect(alert).toContainText("這次沒有修改條件", { timeout: 15_000 });
+  await expect(alert).toContainText("這次的要求沒有處理", { timeout: 15_000 });
   await page.clock.runFor(1000);
-  await expect(alert.locator(".retry-countdown")).toHaveText(
-    "現在可以按「重試這次搜尋」。",
-  );
+  await expect(alert.locator(".retry-countdown")).toHaveText("現在可以重試。");
   expect(attempts).toHaveLength(4);
   await expect(results).toHaveCount(1);
   await expect(results.locator(".applied-item")).toHaveText(filters);

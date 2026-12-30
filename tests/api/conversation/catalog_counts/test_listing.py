@@ -512,5 +512,5 @@ class CatalogQuestions(CatalogCase):
             reply = self.run_turn(query="How many datasets?")
         self.assertEqual("unavailable", reply.status)
         self.assertIsNone(reply.search)
-        self.assertIn("verify", answer(reply))
+        self.assertIn("can’t be counted", answer(reply))
         self.assertIn("try again", answer(reply))

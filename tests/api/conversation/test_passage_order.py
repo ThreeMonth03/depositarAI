@@ -72,7 +72,7 @@ def test_a_full_header_stays_short_enough_without_its_contacts(table):
     context |= {"columns": names, "csv_layout": {"column_count": 32}}
     passage = rank("water temperature")
     assert passage.quote.text == "、".join(names[:-1])
-    note = "“survey.csv” has 32 columns. We have the names of 31."
+    note = "“survey.csv” has 32 columns. This site has the names of 31."
     assert note in file_quotes._unnamed_columns([passage], True)
     context["columns"] = names[-1:]
     with pytest.raises(IndexError):

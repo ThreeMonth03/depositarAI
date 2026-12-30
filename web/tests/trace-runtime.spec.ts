@@ -101,7 +101,7 @@ test("real website server consent captures two turns, polls status, withdraws an
   await expect(page.locator(".trace-state")).toContainText(
     "先前提問的紀錄已保存",
   );
-  await expect(page.locator(".trace-state")).not.toContainText("沒能保存");
+  await expect(page.locator(".trace-state")).not.toContainText("未能保存");
   await trigger.press("Enter");
   const second = await ask(page, "只要 CSV");
   await openChoice();
@@ -176,7 +176,7 @@ test("real website server consent captures two turns, polls status, withdraws an
   }
 
   const restore = page.getByRole("button", {
-    name: /^回到這次搜尋（第 1 次）：/,
+    name: /^回到這個搜尋（第 1 次）：/,
   });
   await expect(restore).toHaveCount(1);
   const withdrawal = page.waitForResponse(

@@ -67,6 +67,15 @@ const shownSections = (page: Page) =>
       sections.map((section) => section.getAttribute("aria-labelledby")),
     );
 
+/** A heading that repeats its tab shows only there. */
+async function expectInViewport(page: Page, section: string) {
+  const heading = page.locator(`h2#${section}`);
+  const isInTab = await heading.evaluate(({ classList }) =>
+    classList.contains("named-by-tab"),
+  );
+  await expect(isInTab ? currentTab(page) : heading).toBeInViewport();
+}
+
 test.beforeEach(async ({ page }) => {
   await serveAccess(page);
 });
@@ -84,7 +93,7 @@ for (const [device, options] of Object.entries(devices)) {
           for (const [first] of pages[path].sections) {
             await page.goto(`${path}?lang=${locale}#${first}`);
             await expect(page.locator(`h2#${first}`)).toBeFocused();
-            await expect(page.locator(`h2#${first}`)).toBeInViewport();
+            await expectInViewport(page, first);
             const [main, title, nav, card] = await Promise.all(
               ["main", "h1", ".page-tabs", ".page-card"].map(
                 async (part) =>
@@ -171,7 +180,7 @@ for (const [device, options] of Object.entries(devices)) {
             const heading = page.locator(`h2#${section}`);
             await expect(heading).toBeFocused();
             await expect(heading).toHaveCSS("outline-style", "none");
-            await expect(heading).toBeInViewport();
+            await expectInViewport(page, section);
             await expect(currentTab(page)).toHaveText(labels[index]);
           }
       });
@@ -273,6 +282,33 @@ for (const [chapter, address, section] of [
     );
     await expect(page.locator(`h2#${section}`)).toBeVisible();
   });
+
+test("a tab stands in for a first heading with the same words", async ({
+  page,
+}) => {
+  for (const locale of locales) {
+    await page.goto(`/help?lang=${locale}`);
+    for (const [index, name] of pages["/help"][locale].entries()) {
+      await tabs(page).nth(index).click();
+      const heading = page.getByRole("heading", { name, exact: true });
+      // A screen reader still finds it, and an address still leads to it.
+      await expect(heading).toHaveCSS("height", "1px");
+      await expect(heading).toHaveCSS("clip-path", "inset(50%)");
+      await expect(
+        page.locator(".page-card h2:visible:not(.named-by-tab)"),
+      ).toHaveCount(pages["/help"].sections[index].length - 1);
+    }
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator(".named-by-tab").first()).toHaveCSS(
+      "clip-path",
+      "none",
+    );
+    await page.emulateMedia({ media: "screen" });
+  }
+  await page.goto("/privacy");
+  await expect(page.locator("h2").first()).toBeVisible();
+  await expect(page.locator(".named-by-tab")).toHaveCount(0);
+});
 
 // Links from outside name these. Each test above opens the sections of a page
 // by their address, so no address may leave the list of its page.

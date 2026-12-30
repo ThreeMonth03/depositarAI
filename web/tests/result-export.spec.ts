@@ -535,7 +535,6 @@ for (const format of ["json", "csv"] as const)
   });
 
 type MockOptions = {
-  count?: number;
   expires?: number;
   failReset?: boolean;
   turnRevision?: (version: number) => string;
@@ -570,7 +569,7 @@ async function mockWebsite(page: Page, options: MockOptions = {}) {
       });
     }
     const body = request.postDataJSON();
-    let value = reply(options.count ?? 2, body.version + 1);
+    let value = reply(2, body.version + 1);
     value = await (options.turn?.(value, body) ?? value);
     return route.fulfill({
       headers: {
@@ -701,11 +700,8 @@ test("refinements preserve an independent export for each accepted search", asyn
   expect(calls.filter((call) => call === "POST /api/turn")).toHaveLength(2);
 });
 
-test("zero-result browser files retain metadata and malformed export fields only disable download", async ({
-  page,
-}) => {
+test("malformed export fields only disable download", async ({ page }) => {
   await mockWebsite(page, {
-    count: 0,
     turn: (value, body) => {
       if (body.version > 0) delete value.result.search!.parsed_conditions;
       return value;
@@ -713,20 +709,11 @@ test("zero-result browser files retain metadata and malformed export fields only
   });
   await page.goto("/");
   await ask(page, defaultQuestion);
-  expect(JSON.parse(await download(page, "JSON")).items).toEqual([]);
-  expect(csvRows(await download(page, "CSV"))).toHaveLength(2);
-  await expect(
-    page.getByRole("button", {
-      name: "下載引用資料（RIS）",
-      includeHidden: true,
-    }),
-  ).toBeDisabled();
+  await expect(exportOption(page, "JSON")).toBeEnabled();
   await ask(page, "再搜尋");
   await expect(exportOption(page, "JSON")).toBeDisabled();
   await composerReady(page);
-  await expect(page.locator(".message").last()).toContainText(
-    "沒有確認符合條件的資料集，但有些資料集可能符合。",
-  );
+  await expect(page.locator(".result-card:visible")).toHaveCount(1);
   const unavailable = page.getByText("目前無法下載這份清單。");
   await expect(unavailable).toBeHidden();
   await exportMenu(page).click();

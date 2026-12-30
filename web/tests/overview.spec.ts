@@ -417,12 +417,14 @@ test("an entry limit on a summary leaves the cards usable", async ({
   await page.goto("/");
   await ask(page, "颱風路徑");
   const panel = overview(page);
-  await expect(panel).toContainText("短時間內的搜尋太多，請約 1 分鐘後再試。");
+  await expect(panel).toContainText(
+    "短時間內的搜尋太多。約 1 分鐘後可以再試。",
+  );
   await expect(page.locator(".result-card").first()).toBeVisible();
   const retry = panel.getByRole("button", { name: "再試一次" });
   const live = panel.locator('.overview-status [aria-live="polite"]');
   await expect(retry).toBeDisabled();
-  await expect(retry).toHaveAccessibleDescription(/請約 1 分鐘後再試。$/);
+  await expect(retry).toHaveAccessibleDescription(/約 1 分鐘後可以再試。$/);
   await expect(live).toBeEmpty();
   await page.clock.fastForward(59_000);
   await expect(live).toBeEmpty();
@@ -453,9 +455,9 @@ test("an unavailable requested summary leads to the heading of the list", async 
   await ask(page, "颱風路徑");
   const panel = overview(page);
   await panel.getByRole("button", { name: "產生 AI 摘要" }).press("Enter");
-  await expect(summaryNews(page)).toHaveText("這次沒有 AI 摘要。");
+  await expect(summaryNews(page)).toHaveText("這次沒有產生摘要。");
   await expect(panel.locator(".overview-status")).toHaveText(
-    "這次沒有 AI 摘要。",
+    "這次沒有產生摘要。",
   );
   // The heading of the summary is only visible above a summary.
   await expect(page.locator(".result-total")).toBeFocused();
@@ -784,7 +786,7 @@ test("a public overview that stays busy can be retried by hand", async ({
     // The page waits for one to two seconds and asks again.
     await page.clock.runFor(2000);
   }
-  await expect(panel).toContainText("AI summaries are busy.");
+  await expect(panel).toContainText("The AI summary service is busy.");
   await requests.expectStarted(4);
   expect(calls).toBe(4);
   await page.clock.resume();

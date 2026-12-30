@@ -237,7 +237,7 @@ test("a failed check announces the unsent question, and the next one sends nothi
   await expect(activeAlert(page)).toContainText(
     "The question in the box wasn’t sent.",
   );
-  await page.getByRole("button", { name: "Check again" }).click();
+  await page.getByRole("button", { name: "Try again" }).click();
   await composerReady(page);
   await expect(input).toHaveValue("Rivers");
   expect(turns).toEqual([]);
@@ -352,7 +352,7 @@ test("a lost search session requires reset without offering a login route in pri
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(activeAlert(page)).toContainText("請開始新搜尋");
+  await expect(activeAlert(page)).toContainText("已在其他分頁變更");
   await expect(
     page.getByRole("link", { name: "免費登入", exact: true }),
   ).toHaveCount(0);
@@ -401,7 +401,7 @@ test("access failure keeps a draft until the visitor checks again", async ({
   const submit = page.getByRole("button", { name: "送出搜尋" });
   await input.fill("河川水質");
   expect(checks).toBe(1);
-  await page.getByRole("button", { name: "重新確認" }).click();
+  await page.getByRole("button", { name: "再試一次" }).click();
   await expect(submit).toBeEnabled();
   await expect(input).toHaveValue("河川水質");
   expect(checks).toBe(2);
@@ -431,7 +431,7 @@ test("maintenance on access offers a manual recheck before enabling search", asy
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await expect(input).toBeEnabled();
   expect(checks).toBe(1);
-  await page.getByRole("button", { name: "重新確認" }).click();
+  await page.getByRole("button", { name: "再試一次" }).click();
   await composerReady(page);
 });
 
@@ -665,7 +665,7 @@ test("an interrupted turn requires a new search before another model request", a
   await page.goto("/");
   await submitRivers(page);
   await expect(activeAlert(page)).toContainText(
-    "搜尋已到期或狀態不同步，請開始新搜尋。",
+    "這次搜尋已到期，或已在其他分頁變更。",
   );
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   expect(turns).toBe(1);
@@ -750,9 +750,12 @@ test("guest mode lets visitors search immediately with a compact mobile layout",
 
 for (const [code, message] of [
   ["guest_quota_exceeded", "本小時的搜尋次數已用完"],
-  ["network_quota_exceeded", "你所在網路共用的搜尋次數已用完"],
-  ["pool_quota_exceeded", "你所在網路共用的搜尋次數已用完"],
-  ["global_quota_exceeded", "全站的搜尋次數已用完"],
+  [
+    "network_quota_exceeded",
+    "你所在的網路（例如學校或公司）共用的搜尋次數已用完",
+  ],
+  ["pool_quota_exceeded", "你所在的網路（例如學校或公司）共用的搜尋次數已用完"],
+  ["global_quota_exceeded", "所有訪客共用的搜尋次數已用完"],
 ] as const)
   test(`${code} preserves results and retries only the failed turn when requested`, async ({
     page,
@@ -804,7 +807,7 @@ for (const [code, message] of [
       "border-left-color",
       await paletteColor(page, "--error-ink"),
     );
-    await expect(alert).toContainText("約 2 分鐘後再試");
+    await expect(alert).toContainText(/約 2 分鐘後可以重試|1\d\d 秒後可以重試/);
     await expect(
       alert.getByRole("link", { name: "免費登入，取得較多額度" }),
     ).toHaveCount(0);
@@ -876,7 +879,7 @@ test("identity changes discard the old conversation and use a fresh session", as
   await submitRivers(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
   await submitRivers(page);
-  await expect(activeAlert(page)).toContainText("使用資格已更新");
+  await expect(activeAlert(page)).toContainText("先前的搜尋已失效");
   await expect(page.locator(".message")).toHaveCount(0);
   await expect(page.locator(".result-card")).toHaveCount(0);
   await submitRivers(page);
@@ -898,7 +901,7 @@ test("malformed access never enables search", async ({ page }) => {
   });
   await page.goto("/");
   await expect(activeAlert(page)).toContainText("目前無法連線到搜尋服務");
-  await page.getByRole("button", { name: "重新確認" }).click();
+  await page.getByRole("button", { name: "再試一次" }).click();
   await expect.poll(() => calls).toEqual(["/api/access", "/api/access"]);
   await expect(activeAlert(page)).toContainText("目前無法連線到搜尋服務");
   await expect(page.getByRole("button", { name: "送出搜尋" })).toBeDisabled();
@@ -923,7 +926,9 @@ test("a quota refusal uses only Retry-After", async ({ page }) => {
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(activeAlert(page)).toContainText("約 2 分鐘後再試");
+  await expect(activeAlert(page)).toContainText(
+    /約 2 分鐘後可以重試|1\d\d 秒後可以重試/,
+  );
   expect(sessions).toBe(1);
 });
 
@@ -943,5 +948,5 @@ test("an old gateway without Retry-After gives a short wait", async ({
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(activeAlert(page)).toContainText("約 2 秒後再試");
+  await expect(activeAlert(page)).toContainText(/(\d 秒後|現在)可以重試/);
 });

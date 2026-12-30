@@ -1,7 +1,7 @@
 import choices from "../generated/choices";
 
 /** Latin letters and numbers have a space before them. */
-const spaced = (text: string) => (/^\w/.test(text) ? ` ${text}` : text);
+export const spaced = (text: string) => (/^\w/.test(text) ? ` ${text}` : text);
 
 /** 「已加上 CSV」, but 「已加上：不含 ZIP」, which is no name. */
 const named = (label: string) =>
@@ -28,11 +28,11 @@ export const filters = {
   searchedAsText: (text: string) => `${text}（只作文字搜尋）`,
   lunarQuery: (text: string) => `農曆日期只作文字搜尋：${text}`,
   noConditionEvidence: (count: number) =>
-    `比對的 ${String(count)} 筆資料都缺少足夠資訊。`,
+    `比對的 ${String(count)} 筆資料集都缺少足夠的資訊。`,
   needConfirmation: (label: string) => `待確認：${label}。`,
   conditionReason: (label: string) => `原因：${label}。`,
-  conditionsNotConfirmed: "條件無法確認",
-  areaNotConfirmed: "無法確認是否涵蓋這個範圍",
+  conditionsNotConfirmed: "條件待確認的資料集",
+  areaNotConfirmed: "地區待確認的資料集",
   calendarDate: (value: string) => {
     const [year, month, day] = value.split("-");
     return `${year} 年${month ? ` ${String(Number(month))} 月` : ""}${day ? ` ${String(Number(day))} 日` : ""}`;
@@ -86,15 +86,14 @@ export const filters = {
   incompleteMetadata: "資料的說明不完整，無法確認是否符合所有條件",
   goalCoverage: (label: string, open: boolean) =>
     `涵蓋${/^[0-9]/.test(label) ? " " : ""}${label}${open ? "的期間" : ""}`,
-  unknownTime: (label: string) => `，不能確定有沒有${spaced(label)}的資料`,
+  unknownTime: (label: string) => `，無法確定是否有${spaced(label)}的資料`,
   unknownWork: (wanted: string) =>
-    `，不能確定是否${wanted.replace("至少列有", "有")}`,
+    `，無法確定是否${wanted.replace("至少列有", "有")}`,
   sentenceEnd: (text: string) => `${text}。`,
   anyCoverage: "不限資料涵蓋時間",
   startYear: "起始年份",
   endYear: "結束年份",
-  anyStartYear: "不限起年",
-  anyEndYear: "不限迄年",
+  anyYear: "不限",
   includeFilter: "包含",
   excludeFilter: "排除",
   matchFormats: "符合方式",
@@ -153,7 +152,6 @@ export const filters = {
   removeCondition: (label: string) => `移除條件：${label}`,
   addCondition: (name: string) => `新增${name}條件`,
   addExclusion: (name: string) => `排除${name}`,
-  removeRelaxedCondition: (label: string) => `移除「${label}」`,
   noFacetOptions: "目前沒有符合的選項。",
   filterBudget: "選取的條件太多，請移除幾項。",
 };

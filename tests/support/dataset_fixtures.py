@@ -239,8 +239,8 @@ def searched_as_text(*words):
     """Return the notice about words that no condition holds."""
     named = "、".join(f"「{word}」" for word in words)
     return (
-        f"{named}只當成搜尋文字，沒有當成篩選條件。"
-        "要用來篩選，請用結果上方的篩選條件。"
+        f"{named}只用於文字搜尋，沒有用來篩選。"
+        "如需篩選，請使用結果上方的篩選條件。"
     )
 
 

@@ -44,7 +44,7 @@ FieldName = Literal[
 ]
 DATA_FIELDS = {
     "format": ("目錄格式", "Catalog format"),
-    "description": ("資源說明", "Resource description"),
+    "description": ("檔案說明", "File description"),
     "created": ("建立日期", "Created"),
     "modified": ("修改日期", "Modified"),
     "size": ("大小（位元組）", "Size (bytes)"),
@@ -259,8 +259,8 @@ def render_period_answer(
     lang = int(english)
     selected = [(row, (field,)) for row, field in matches[:MAX_CITATIONS]]
     message = (
-        "符合期別的目錄資源",
-        "Catalog resources for the requested period",
+        "符合這段期間的檔案",
+        "Files for this period",
     )[lang]
     rows, links = _render_selection(selected, resources, lang)
     return _record_text(evidence, message, rows, lang), links
@@ -378,14 +378,14 @@ def _select_resources(
     if named is not None:
         status, selected = "partial", [(named, ("format",))]
         message = (
-            "可核對名稱與格式的資源",
-            "Resource with a matching catalog name",
+            "名稱相符的檔案",
+            "File with a matching name",
         )[lang]
     elif status == "insufficient":
         message = (
-            "目錄資料不足以確認所問細節。以下是可核對的資源。",
-            "The catalog has limited evidence for this question. "
-            "These resource entries can be verified.",
+            "目錄的說明不足以回答這個問題。相關檔案如下。",
+            "The catalog doesn’t say enough to answer this. "
+            "These files are listed.",
         )[lang]
         if not selected:
             selected = [(row, ("format",)) for row in evidence_rows[:3]]
@@ -395,7 +395,7 @@ def _select_resources(
             "Which file do you mean? Please give its name.",
         )[lang]
     else:
-        message = ("目錄列出的資源", "Catalog resource entries")[lang]
+        message = ("目錄中的檔案", "Files in the catalog")[lang]
         assert selection is not None
         order = selection.order
         status = _answer_status(selected, order)
@@ -444,8 +444,10 @@ def _render_selection(
     if missing > sum(not row.has_file_url for row, _ in selected):
         rows.append(
             (
-                f"有 {missing} 筆資源：{MISSING_LINK}。",
-                f"The catalog provides no file link for {missing} resources.",
+                f"有 {missing} 個檔案沒有連結。",
+                "1 file has no link."
+                if missing == 1
+                else f"{missing} files have no link.",
             )[lang]
         )
     return rows, links
@@ -459,8 +461,8 @@ def render_answer(
     lang = int(english)
     if not offered:
         message = (
-            "目錄沒有可核對的資源記錄。",
-            "The catalog has no verifiable resource entries.",
+            "目錄沒有列出檔案。",
+            "The catalog lists no files.",
         )[lang]
         return (
             "answer" if licence else "insufficient",
@@ -476,9 +478,9 @@ def render_answer(
         return status, "", []
     if status == "insufficient" and licence not in (None, NO_LICENCE):
         message = (
-            "除了授權，目錄沒有其他能回答這個問題的資料。以下是可核對的資源。",
-            "Besides the licence, the catalog has nothing that answers this "
-            "question. These resource entries can be verified.",
+            "除了授權，目錄沒有其他能回答這個問題的說明。相關檔案如下。",
+            "Besides the licence, the catalog has nothing that answers this. "
+            "These files are listed.",
         )[lang]
     rows, links = _render_selection(selected, resources, lang)
     return (

@@ -129,7 +129,7 @@ export function TabbedPage({
         </nav>
         <div className="page-card" ref={card}>
           <PageLanguage value={locale}>
-            {groups.map(({ sections }, index) => (
+            {groups.map(({ label, sections }, index) => (
               <FindableGroup
                 key={sections[0].id}
                 open={index === current}
@@ -139,7 +139,11 @@ export function TabbedPage({
               >
                 {sections.map(({ id, heading: name, content }) => (
                   <section aria-labelledby={id} key={id}>
-                    <h2 id={id} tabIndex={-1}>
+                    <h2
+                      id={id}
+                      tabIndex={-1}
+                      className={name === label ? "named-by-tab" : undefined}
+                    >
                       {name}
                     </h2>
                     {content}

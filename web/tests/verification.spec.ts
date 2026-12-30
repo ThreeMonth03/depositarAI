@@ -345,10 +345,10 @@ test("a second challenge offers same-tab verification and the automatic cooldown
   await expect(retry).toBeVisible();
   await expect(input(page)).toBeEnabled();
   await expect(activeAlert(page)).toContainText(
-    "無法完成瀏覽器驗證。請確認瀏覽器允許 cookie 與 JavaScript，再重新驗證。",
+    "無法完成瀏覽器驗證。請確認瀏覽器允許 Cookie 與 JavaScript，再重新驗證。",
   );
   await expect(
-    page.getByRole("button", { name: "重新確認", exact: true }),
+    page.getByRole("button", { name: "再試一次", exact: true }),
   ).toHaveCount(0);
   expect(visits).toEqual(["/verify"]);
   for (const [device, viewport] of [
@@ -414,7 +414,7 @@ for (const code of ["challenge_required", "busy", "rate_limited"] as const) {
     await expect(page.getByRole("button", { name })).toBeVisible();
     if (code !== "challenge_required")
       await expect(activeAlert(page)).toContainText(
-        code === "busy" ? "服務正在處理其他搜尋" : "短時間內的搜尋太多",
+        code === "busy" ? "搜尋服務忙碌" : "短時間內的搜尋太多",
       );
     expect(visits).toEqual(["/verify"]);
     expect(turns).toBe(1);
@@ -611,7 +611,7 @@ test("retrying a failed verification preserves the edited draft for manual submi
   await page.getByRole("link", { name: "回到搜尋" }).click();
   await expect(input(page)).toHaveValue(query);
   await expect(activeAlert(page)).toContainText(
-    "請確認瀏覽器允許 cookie 與 JavaScript",
+    "請確認瀏覽器允許 Cookie 與 JavaScript",
   );
   expect(visits).toEqual(["/verify"]);
   expect(turns).toEqual([]);
@@ -728,7 +728,7 @@ for (const blocked of ["storage disabled", "query write quota"]) {
     const turns = await refuseFirstSession(page);
     await page.goto("/");
     await submit(page, "這次查詢不能遺失");
-    const warning = page.getByText("無法暫存這次的查詢，驗證後請重新輸入");
+    const warning = page.getByText("無法暫存你的問題，驗證後請重新輸入");
     const retry = retryButton(page);
     if (blocked === "storage disabled") await retry.click();
     await expect(warning).toBeVisible();

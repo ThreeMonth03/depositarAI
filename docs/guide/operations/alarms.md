@@ -566,10 +566,10 @@ For planned work, use the maintenance page instead. It can say when you expect t
 
 The page shows a reference such as `(Reference 5f0c9a4be1d2)` with an error, a refusal or a question
 of its own, and below a search of which a part failed. These are the first 12 characters of the ID
-of the request. **Is a dataset missing here?** writes them into the mail. The reference leads to the
-question only while [the records are kept](visitor-data.md#what-is-kept-and-for-how-long). If you
-have only the words of the question and the time, [find the question](visitor-data.md#find-it) and
-take its `request_id`.
+of the request. **Email us about a missing dataset** writes them into the mail. The reference leads
+to the question only while [the records are kept](visitor-data.md#what-is-kept-and-for-how-long). If
+you have only the words of the question and the time, [find the question](visitor-data.md#find-it)
+and take its `request_id`.
 
 On the host, check the cluster and namespace with [site](../operations.md). Set `request_id` to
 the reference or the full ID and `from_utc` to a time before the request, such as

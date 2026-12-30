@@ -83,7 +83,7 @@ for (const code of ["session_required", "unavailable"])
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: "送出搜尋" })).toBeDisabled();
     expect(calls).toEqual(["/api/access"]);
-    await page.getByRole("button", { name: "重新確認" }).click();
+    await page.getByRole("button", { name: "再試一次" }).click();
     await composerReady(page);
     expect(calls).toEqual(["/api/access", "/api/access"]);
   });
@@ -280,7 +280,7 @@ test("malformed successful turns keep prior results and require an explicit new 
     await ask(page, "河川水質");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     await submit(page, "河川水質");
-    await expect(activeAlert(page)).toContainText("請開始新搜尋");
+    await expect(activeAlert(page)).toContainText("無法讀取回覆");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     await expectDecision(page);
     expect(turns).toHaveLength(2);
@@ -340,7 +340,7 @@ for (const end of ["the website", "the timer"] as const)
       await expect(retry).toBeVisible();
       await input.fill("宜蘭的空氣品質");
       await retry.click();
-      await expect(activeAlert(page)).toContainText("請開始新搜尋");
+      await expect(activeAlert(page)).toContainText("這次搜尋已到期");
       await page
         .getByRole("button", { name: "開始新搜尋並保留問題", exact: true })
         .click();
@@ -434,7 +434,6 @@ test("an open page reads the replies of a newer site", async ({ page }) => {
   await expect(page.locator(".calendar-note")).toHaveText([
     "新的說明。",
     "也是新的說明。",
-    "未套用的條件：CC BY-ND。",
   ]);
 
   await page.getByRole("button", { name: "看更多結果" }).click();
@@ -668,7 +667,7 @@ test("a changed visitor loses both pending texts on return", async ({
         new PageTransitionEvent("pageshow", { persisted: true }),
       );
     });
-    await expect(activeAlert(page)).toContainText("access was renewed");
+    await expect(activeAlert(page)).toContainText("no longer valid");
     await expect(input).toHaveValue("");
     await expect(page.locator(".message, .switch-question")).toHaveCount(0);
   } finally {
@@ -836,7 +835,7 @@ test("a 204 without proof offers another read, never another POST", async ({
   await expect(activeAlert(page)).toContainText(
     "無法確認網站是否已回覆上一個問題",
   );
-  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  const check = page.getByRole("button", { name: "查看是否已有回覆" });
   await check.click();
   await expect(activeAlert(page)).toHaveText("正在確認這次搜尋，請稍候。");
   const link = page.locator('.state-notice a[href="/catalog"]');

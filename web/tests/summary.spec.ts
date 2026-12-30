@@ -99,7 +99,7 @@ for (const outcome of ["ready", "failed"]) {
       await expect(summaryNews(page)).toHaveText(
         outcome === "ready"
           ? "AI summary is ready."
-          : "No AI summary for this search.",
+          : "No summary was written for this search.",
       );
       const after = await position();
       expect(Math.abs(after.top - before.top)).toBeLessThan(1);

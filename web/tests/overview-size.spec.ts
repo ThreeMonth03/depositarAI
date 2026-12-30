@@ -125,7 +125,7 @@ test.describe("on a touch screen", () => {
     expect(await top()).toBe(before);
     // The room for a finger around the source is no hidden line.
     await expect(
-      page.getByRole("button", { name: "Full summary" }),
+      page.getByRole("button", { name: "Show full summary" }),
     ).toHaveCount(0);
     await card.evaluate((element) => element.scrollIntoView());
     const read = await top();
@@ -141,7 +141,7 @@ const longSummaries = {
   "zh-TW": {
     path: "/",
     panel: "AI 摘要",
-    expand: "完整摘要",
+    expand: "看完整摘要",
     texts: [
       "以下資料可能只符合部分需求：〈颱風路徑觀測〉收錄歷年颱風中心的位置與強度變化，可以依颱風名稱和日期比對不同年份的路徑，也能查看登陸前後的移動方向與速度（2020–2025 年，CSV）。",
       "〈颱風路徑逐時紀錄〉記錄每小時的颱風位置、觀測方式與缺值註記，並說明各年度資料採用的時間基準，方便比較不同年份的觀測結果，也附有欄位說明和讀取範例（2018–2024 年，CSV、PDF）。",
@@ -150,7 +150,7 @@ const longSummaries = {
   en: {
     path: "/?lang=en",
     panel: "AI summary",
-    expand: "Full summary",
+    expand: "Show full summary",
     texts: [
       "These may only partly match your request: “臺灣颱風路徑觀測資料” contains the hourly position and strength of each typhoon centre, with the observation method and notes about missing values (2020–2025, CSV).",
       "“Typhoon track records” covers the direction and speed of each storm before and after landfall, and explains the time standard and the columns of every year (2018–2024, CSV, PDF).",
@@ -246,8 +246,8 @@ for (const [locale, { path, panel, expand, texts }] of Object.entries(
 }
 
 for (const [path, panel, text] of [
-  ["/", "AI 摘要", "這次沒有 AI 摘要。"],
-  ["/?lang=en", "AI summary", "No AI summary for this search."],
+  ["/", "AI 摘要", "這次沒有產生摘要。"],
+  ["/?lang=en", "AI summary", "No summary was written for this search."],
 ]) {
   for (const width of [390, 1440]) {
     test(`a search without a summary gives its place back on ${path} at ${width} px`, async ({
@@ -310,7 +310,7 @@ test("a long summary expands and collapses with the keyboard", async ({
   await page.goto("/");
   await ask(page, "颱風路徑");
   const panel = page.getByRole("region", { name: "AI 摘要" });
-  const expand = panel.getByRole("button", { name: "完整摘要" });
+  const expand = panel.getByRole("button", { name: "看完整摘要" });
   const preview = panel.locator(".overview-preview");
   await expect(expand).toBeVisible();
   const collapsed = (await preview.boundingBox())!.height;

@@ -30,7 +30,7 @@ test("the count names only what surely fits", async () => {
       "1 result",
     );
     await setLocale("zh-TW");
-    expect(count(2)).toBe("2 筆相關資料");
+    expect(count(2)).toBe("2 筆相關資料集");
   } finally {
     await setLocale(previous);
   }
@@ -150,7 +150,7 @@ test("an empty keyword fallback can be retried with or without filters", async (
     }
     await setLocale("zh-TW");
     expect(resultSections(search).emptyMessage).toBe(
-      "這次只能比對你輸入的字詞，沒有找到資料。請稍後再試一次。",
+      "這次只能比對你輸入的字詞，沒有找到資料集。請稍後再試一次。",
     );
   } finally {
     await setLocale(previous);
@@ -173,16 +173,16 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
   const previous = getLocale();
   try {
     await setLocale("en");
-    expect(resultSummary(search)).toBe("No results match these filters.");
+    expect(resultSummary(search)).toBe("No datasets match these filters.");
     expect(resultSummary({ ...search, filter_suggestions: [] })).toBe(
-      "No results match these filters. Try other search words.",
+      "No datasets match these filters. Try other search words.",
     );
     expect(
       resultSummary({
         ...search,
         filter_suggestions: [{ group: "formats_include", count: 3 }],
       }),
-    ).toBe("No results match these filters. Try removing a filter.");
+    ).toBe("No datasets match these filters.");
     expect(
       resultSummary({
         ...search,
@@ -319,7 +319,7 @@ test("the disclosure counts groups across hidden sections", async () => {
     expect(sections.weaker).toEqual([2, 4]);
     expect(sections.folds).toBe(true);
     // The heading counts only what surely fits. The rest is behind a button.
-    expect(sections.countLabel).toBe("1 筆相關資料");
+    expect(sections.countLabel).toBe("1 筆相關資料集");
   } finally {
     await setLocale(previous);
   }
@@ -400,11 +400,11 @@ test("datasets that match every filter are only far from the topic", async () =>
       const free = { ...search, applied_conditions: null };
       expect(resultSections(free).farLabel).toBe(getMessages().noCloseMatch(2));
       expect(resultSections(free).countLabel).toBe(
-        locale === "en" ? "2 come close" : "2 筆比較接近",
+        locale === "en" ? "2 come close" : "2 筆較為接近",
       );
       const one = { ...free, cards: free.cards.slice(0, 1) };
       expect(resultSections(one).countLabel).toBe(
-        locale === "en" ? "1 comes close" : "1 筆比較接近",
+        locale === "en" ? "1 comes close" : "1 筆較為接近",
       );
     }
   } finally {

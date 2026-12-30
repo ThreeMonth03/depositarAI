@@ -180,7 +180,7 @@ const states: Record<string, State> = {
       await page.goto("/?lang=en");
     },
     says: `The search service can’t be reached right now. Please try again later. ${notSent}`,
-    button: "Check again",
+    button: "Try again",
     repair: (site) => (site.access = undefined),
     version: 0,
   },
@@ -190,7 +190,7 @@ const states: Record<string, State> = {
       await page.goto("/?lang=en");
     },
     says: `Please try again later. ${notSent}`,
-    button: "Check again",
+    button: "Try again",
     repair: (site) => (site.access = undefined),
     version: 0,
   },
@@ -247,7 +247,7 @@ const states: Record<string, State> = {
     },
     says: `We don’t know whether your previous question was answered. ${notSent}`,
     asks: "answer",
-    button: "Check for results",
+    button: "Check for a reply",
     repair(site) {
       site.lookUp = (route) => sendAnswer(route, 1);
       site.turn = undefined;
@@ -403,20 +403,21 @@ for (const [name, end] of Object.entries(endings))
     await box.fill(draft);
     const line = noticeLine(page);
     const heard = await listen(page);
+    const ended = "This search has ";
     for (let times = 0; times < 3; times++) {
       await box.press("Enter");
       await expect(line).toBeFocused();
-      await expect(line).toContainText(`Start a new search. ${notSent}`);
-      await expectHeardOnce(heard, "Start a new search.");
+      await expect(line).toContainText(new RegExp(`${ended}.+[.] ${notSent}`));
+      await expectHeardOnce(heard, ended);
     }
     await box.press("End");
     await box.press("!");
     await expect(line).not.toContainText(notSent);
-    expect(await heard("Start a new search.")).toEqual([]);
+    expect(await heard(ended)).toEqual([]);
     await box.fill(draft);
     await box.press("Enter");
     await expect(line).toBeFocused();
-    await expectHeardOnce(heard, "Start a new search.");
+    await expectHeardOnce(heard, ended);
     await expect(line).toHaveCSS("border-radius", "8px");
     await expectAboveBox(page, keepQuestion(page));
     // A key that is held down presses nothing.
@@ -624,7 +625,7 @@ test("a browser that can’t save the question leaves it in the box", async ({
   const box = advance(page);
   await box.fill(draft);
   typed.resolve();
-  await expect(activeAlert(page)).toContainText("couldn’t save your search");
+  await expect(activeAlert(page)).toContainText("couldn’t save your question");
   await box.press("Enter");
   await expect(activeAlert(page)).toContainText(notSent);
   await click(page, "Cancel");
@@ -686,7 +687,7 @@ for (const hasAnswer of [false, true])
     await expect(page.locator(".trace-error")).toContainText("無法確認");
     await expect(page.locator(".trace-id")).toContainText("a".repeat(32));
     const line = noticeLine(page);
-    await expect(line).toHaveText("本次搜尋已到期，請開始新搜尋。");
+    await expect(line).toHaveText("這次搜尋已到期。");
     await page.locator(".trace-choice > summary").click();
 
     const posts: { path: string; key?: string; body: object }[] = [];
@@ -744,7 +745,7 @@ test("on a phone, a long question doesn’t cover the notice, and nothing moves 
     await box.press("Enter");
     await expect(line).toContainText(notSent);
     await expect(line).toBeInViewport({ ratio: 1 });
-    const check = page.getByRole("button", { name: "Check for results" });
+    const check = page.getByRole("button", { name: "Check for a reply" });
     await expect(check).toBeEnabled();
     await expectAboveBox(page, check);
     await expectAboveBox(page, keepQuestion(page));
@@ -921,7 +922,7 @@ test("a refused filter leaves the buttons that send nothing", async ({
   await expect(form).toHaveCount(0);
   const wait = tools.locator(".retry-countdown");
   await expect(wait).toHaveText(
-    "You can apply filters again in about 2 minutes.",
+    "Filters can’t be changed right now. Try again in about 2 minutes.",
   );
   const remove = tools.getByRole("button", { name: /^Remove filter: .*CSV/ });
   await expect(remove).toBeDisabled();

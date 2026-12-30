@@ -25,7 +25,7 @@ export type ResultView = {
   requestId?: string;
   sections: ResultSections;
   filters: ReturnType<typeof resultFilters>;
-  canRelax: boolean;
+  /** What the list answers now, if the typed question says something else. */
   editQuestion?: string;
   editOmissions?: string[];
   unquotedQuestion?: string;
@@ -75,8 +75,7 @@ function suggestedChoices(
   const available = chips.flatMap(({ group, label, id }) =>
     id && (group !== "place" || !preference) ? [{ group, label, id }] : [],
   );
-  const offers = search.filter_suggestions;
-  if (!offers) return { choices: available };
+  const offers = search.filter_suggestions ?? [];
   const topicOnlyOffer = editor && offers.find(({ group }) => group === "all");
   const choices = offers.flatMap(({ group, count, example }) => {
     const chip = available.find((item) => item.group === group);
@@ -129,24 +128,16 @@ function resultDetails(
     current ? latestReply : undefined,
     typed,
   );
-  const { choices, topicOnlyOffer } = filters.relaxChoices;
-  const hasRemoval =
-    choices.length > 0 || Boolean(result.state.topic && topicOnlyOffer);
   const sections = resultSections(
     result.search,
     result.comparison_visible_count,
     result,
-    hasRemoval,
   );
   // Without a condition no result can be "confirmed".
   filters.unconfirmed &&= sections.conditioned;
   return {
     sections,
     filters,
-    canRelax:
-      sections.canReword &&
-      (Boolean(result.search.filter_suggestions?.length) ||
-        sections.primary.length === 0),
     unquotedQuestion: questionWithoutQuotes(
       current ? question : undefined,
       sections.missingPhrase,
@@ -172,7 +163,7 @@ function resultView(
 ): ResultView {
   const { search, status } = result;
   const isLatestReply = message === latestReply;
-  const wording = editWording(message, result);
+  const { editQuestion, editOmissions } = editWording(message, result);
   return {
     result,
     requestId: message.requestId,
@@ -180,10 +171,11 @@ function resultView(
       result,
       current,
       latestReply,
-      wording.editQuestion,
+      editQuestion,
       message.question,
     ),
-    ...wording,
+    editQuestion,
+    editOmissions,
     current,
     replaced,
     summaryLink: visible ? summaryLink(message) : undefined,
@@ -218,6 +210,11 @@ function editableQuestion(newestFirst: SearchMessage[]) {
   );
 }
 
+/** "Edit" beside the typed question brings that one back already. */
+function leaveToEdit(view: ResultView, typed?: SearchMessage) {
+  if (view.editQuestion === typed?.text) delete view.editQuestion;
+}
+
 export function selectTurns(
   messages: SearchMessage[],
   openResults: ReadonlySet<string> = new Set(),
@@ -229,6 +226,7 @@ export function selectTurns(
   const latestResult = newestFirst.find((item) => item.result?.search);
   // Only its filters can change. It can also be a text without a list.
   const latestReply = newestFirst.find((item) => item.role === "assistant");
+  const latestQuestion = editableQuestion(newestFirst);
   let replaced = false;
   for (const message of newestFirst) {
     const { id, result } = message;
@@ -243,6 +241,7 @@ export function selectTurns(
       announcing,
       latestReply,
     );
+    leaveToEdit(view, latestQuestion);
     results.set(id, view);
     // Load more replaces the preceding list, even if it was open.
     replaced = Boolean(message.expandedResults);
@@ -251,7 +250,7 @@ export function selectTurns(
   return {
     messages,
     latest,
-    latestQuestion: editableQuestion(newestFirst),
+    latestQuestion,
     announcing,
     latestResult,
     latestReply,

@@ -54,11 +54,9 @@ test("editing an empty linked search keeps the draft typed while waiting", async
   await box.fill(draft);
   gate.release();
   const edit = page.getByRole("button", {
-    name: "Try other words",
-    exact: true,
+    name: "Edit this question",
   });
   await expect(edit).toBeEnabled();
-  await expect(page.getByText("Try other words:")).toHaveCount(0);
   await expect(box).toHaveValue(draft);
   await edit.click();
   await expect(box).toBeFocused();
@@ -121,9 +119,7 @@ test("a busy plain search with no cards offers the submitted words", async ({
   await page.goto("/?lang=en");
   await search(page, question);
   await expect(page.locator(".turn-notice")).toContainText("Search is busy.");
-  await page
-    .getByRole("button", { name: "Try other words", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Edit this question" }).click();
   await expect(advance(page)).toHaveValue(question);
 });
 
@@ -138,20 +134,20 @@ test("a title with no matches can be edited as written", async ({ page }) => {
   await page.goto("/?lang=en");
   await search(page, question);
   await expect(page.locator(".message.assistant .message-text")).toHaveText(
-    "No results found. Try a different search.",
+    "No datasets found. Try other search words.",
   );
   await expect(
     page.getByRole("button", { name: "Remove quotation marks" }),
   ).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Try other words", exact: true })
-    .click();
+  await expect(
+    page.getByRole("button", { name: "Download and share" }),
+  ).toHaveCount(0);
+  await expect(page.locator(".relax-conditions")).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit this question" }).click();
   await expect(advance(page)).toHaveValue(question);
 });
 
-test("an incomplete keyword search offers a retry without rephrasing", async ({
-  page,
-}) => {
+test("an incomplete keyword search offers a retry", async ({ page }) => {
   const empty = results({
     cards: [],
     relevant_count: null,
@@ -165,9 +161,6 @@ test("an incomplete keyword search offers a retry without rephrasing", async ({
   await expect(
     list.getByRole("button", { name: "Try this search again" }),
   ).toBeVisible();
-  await expect(
-    list.getByRole("button", { name: "Try other words", exact: true }),
-  ).toHaveCount(0);
 });
 
 async function openHelpAt(page: Page, rank: number) {
@@ -286,7 +279,9 @@ test("a disappearing summary keeps the visible card in place", async ({
     return element.getBoundingClientRect().top;
   });
   release.release();
-  await expect(summaryNews(page)).toHaveText("No AI summary for this search.");
+  await expect(summaryNews(page)).toHaveText(
+    "No summary was written for this search.",
+  );
   await expect(card).toBeInViewport();
   expect((await card.boundingBox())!.y).toBeCloseTo(top, 0);
 });

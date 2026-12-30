@@ -16,7 +16,11 @@ import type { SearchSession } from "./search/session";
 import { NoticeText } from "./search-access";
 import { SearchButton } from "./search-button";
 import type { useSearchFocus } from "./search-focus";
-import { RetryCountdown, useRetryCountdown } from "./search-progress";
+import {
+  RetryCountdown,
+  SpokenWait,
+  useRetryCountdown,
+} from "./search-progress";
 import { siteFeaturesOf } from "./site-features";
 
 type NoticeProps = {
@@ -65,14 +69,16 @@ function NoticeLine({
   said,
   unsent,
 }: NoticeProps & { said: string; unsent: string }) {
-  const { announced, sending } = search;
+  const { announced, notice, sending } = search;
   const { line } = focus;
+  const until = notice?.retry?.until;
   // Beside an answer, Enter moves the focus to the line, and that reads it.
   const isFocused = sending === "choose";
   return (
     <p id={reasons.notice} ref={line} tabIndex={-1}>
       <span role="alert" key={announced}>
         <NoticeText said={said} added={isFocused ? "" : unsent} />
+        {until != null && <SpokenWait said={said} until={until} key={until} />}
       </span>
       {isFocused && sentenceAfter(said, unsent)}
     </p>
