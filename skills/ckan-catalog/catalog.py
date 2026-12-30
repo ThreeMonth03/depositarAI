@@ -30,9 +30,10 @@ BROKEN = "Check the catalog and download it again."
 REF = "Use a ref from search_datasets."
 YEAR = "Use a year such as 2024 for 民國113年, or a range such as 2020–2024."
 FILES = """
-SELECT f.dataset_id, f.name, f.link, {format} AS format, {formats} AS formats,
-       {formats_complete} AS formats_complete, c.kind, c.columns,
-       {complete} AS header_complete, c.text, f.description, f.size, f.raw
+SELECT f.dataset_id, f.name, f.link, coalesce({known}, f.format) AS format,
+       {formats} AS formats, {formats_complete} AS formats_complete,
+       c.kind, c.columns, {complete} AS header_complete, c.text,
+       f.description, f.size, f.raw
 FROM files f LEFT JOIN file_contents c
 ON f.dataset_id = c.dataset_id AND f.id = c.file_id
 ORDER BY f.dataset_id, f.id
@@ -49,14 +50,8 @@ COLUMN_MODES = ("columns_any", "columns_all")
 COUNTS = "Matches {matched} Uncertain {uncertain}"
 EVIDENCE = ("title", "labels", "description", "name", "columns", "pdf")
 SUMMARY = (
-    "ref",
-    "id",
-    "title",
-    "link",
-    "publisher",
-    "period",
-    "years",
-    "licence",
+    *("ref", "id", "title", "link"),
+    *("publisher", "period", "years", "licence"),
 )
 
 
@@ -92,9 +87,7 @@ def queries(site):
     names = ("formats", "formats_complete", "file_years")
     facts = {n: n if "filter_facts" in site else "NULL" for n in names}
     files = FILES.format(
-        format="coalesce(c.kind, f.format)"
-        if older
-        else "coalesce(f.canonical_format, f.format)",
+        known="c.kind" if older else "f.canonical_format",
         complete="NULL" if older else "c.header_complete",
         **facts,
     )
@@ -244,12 +237,11 @@ def read_files(db, query):
     for row in db.execute(query):
         file = dict(row)
         record = json.loads(file.pop("raw") or "{}")
-        file["last_modified"] = (
-            record.get("last_modified") if isinstance(record, dict) else None
-        )
+        if isinstance(record, dict):
+            file["last_modified"] = record.get("last_modified")
         for key in ("description", "size", "last_modified"):
-            if file[key] in (None, ""):
-                del file[key]
+            if file.get(key) in (None, ""):
+                file.pop(key, None)
         file["format"] = file["format"] or file["kind"]
         file["formats"], file["formats_complete"] = read_formats(file)
         file["columns_seen"] = json.loads(file.pop("columns") or "[]")
@@ -705,16 +697,6 @@ def overview(read=read_catalog, /, **filters):
     return with_age(result)
 
 
-OVERVIEW = (
-    "datasets",
-    "files",
-    "uncertain",
-    "data_types",
-    "publishers",
-    "topics",
-    "formats",
-    "decades",
-)
 STRING = {"type": "string"}
 WORDS = {"type": "array", "items": STRING, "minItems": 1}
 INTEGER = {"type": "integer"}
@@ -828,12 +810,9 @@ def respond(method, params, read=read_catalog):
     if method in ("initialize", "server/discover"):
         version = "2026-07-28"
         if method == "initialize":
-            requested = params.get("protocolVersion")
-            version = (
-                requested
-                if requested in SESSION_VERSIONS
-                else SESSION_VERSIONS[0]
-            )
+            version = SESSION_VERSIONS[0]
+            if params.get("protocolVersion") in SESSION_VERSIONS:
+                version = params["protocolVersion"]
         hello = {"protocolVersion": version, "serverInfo": info}
         return dict(hello, capabilities={"tools": {}})
     if method == "tools/list":
@@ -923,10 +902,11 @@ def human(result):
 
 def print_overview(result):
     print("Catalog", result["built"])
-    counts = [f"{k.title()} {result[k]}" for k in OVERVIEW[:3]]
-    print(*counts)
-    for name in OVERVIEW[3:]:
-        group = result[name]
+    totals = ("datasets", "files", "uncertain")
+    print(*(f"{name.title()} {result[name]}" for name in totals))
+    for name, group in result.items():
+        if not isinstance(group, dict):
+            continue
         values = ", ".join(f"{value!r} {n}" for value, n in group["top"])
         print(name.replace("_", " ").capitalize() + ":", values or "none")
         print("  Without", group["missing"], "Further values", group["other"])
