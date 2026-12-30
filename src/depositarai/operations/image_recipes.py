@@ -92,6 +92,7 @@ NAMED_INPUTS = {
         "deploy/docker/extractor/log4j2.xml",
         "deploy/docker/extractor/install-jars.sh",
         "deploy/docker/extractor/jars.lock",
+        "deploy/docker/extractor/slf4j-api-LICENSE",
     ),
 }
 
