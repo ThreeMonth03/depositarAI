@@ -9,6 +9,7 @@ import json
 import os
 import runpy
 import tempfile
+import unittest
 from pathlib import Path
 
 import pytest
@@ -279,9 +280,15 @@ def pytest_collection_modifyitems(session, config, items):
     # A failed import has no tests either, but pytest reports the reason.
     if job and not session.testsfailed:
         check_files(session, config, items)
-    # These tests need the container job's environment even under pytest.
+    # These tests need the container job's environment even under pytest. That
+    # job runs unittest, which finds no plain function, so functions stay here.
     in_image = tuple(f"{suite}." for suite in docker_suites("unittest"))
-    left_out = [i for i in items if dotted_name(i).startswith(in_image)]
+    left_out = [
+        item
+        for item in items
+        if dotted_name(item).startswith(in_image)
+        and issubclass(getattr(item, "cls", None) or object, unittest.TestCase)
+    ]
     items[:] = [i for i in items if i not in left_out]
     config.hook.pytest_deselected(items=left_out)
     if job:

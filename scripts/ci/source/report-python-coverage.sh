@@ -25,6 +25,8 @@ done
 
 mkdir -p "$report_dir"
 export COVERAGE_FILE="$report_dir/coverage"
+# A program that a test stops can leave an unfinished file. Coverage goes on
+# without that file, which can only lower the numbers below.
 python3 -m coverage combine "${shards[@]}"
 python3 -m coverage xml -o "$report_dir/cobertura.xml"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then

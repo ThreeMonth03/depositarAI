@@ -41,8 +41,13 @@ moved=$(api "issues/$number/events?per_page=100" '.[].event
   | select(IN("base_ref_changed", "automatic_base_change_succeeded"))' --paginate)
 [[ -z "$moved" ]]
 
+# Another workflow or app can have a check with the same name.
+suites=$(api "actions/runs?head_sha=$head&per_page=100" '[.workflow_runs[]
+  | select(.path | IN(".github/workflows/ci.yml", ".github/workflows/container-images.yml"))
+  | .check_suite_id]')
 passed=$(api "commits/$head/check-runs?per_page=100" \
-  '[.check_runs[] | select(.conclusion != "skipped")] | group_by(.name)[]
+  '[.check_runs[] | select(.conclusion != "skipped")
+     | select(.check_suite.id | IN('"$suites"'[]))] | group_by(.name)[]
    | max_by(.id) | select(.conclusion == "success") | .name')
 for check in "${checks[@]}"; do
   grep -Fxq -- "$check" <<< "$passed"

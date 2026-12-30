@@ -142,17 +142,28 @@ def merged(github):
         github.save(f"git/commits/{commit}", answer)
     github.save(f"compare/{PARENT}...h", {"behind_by": 0})
     github.save("issues/5/events", [{"event": "labeled"}])
+    paths = ("container-images.yml", "ci.yml", "contribution.yml")
+    runs = [
+        {"path": f".github/workflows/{path}", "check_suite_id": number}
+        for number, path in enumerate(paths, 1)
+    ]
+    github.save("actions/runs", {"workflow_runs": runs})
     save_checks(github, {})
     return github
 
 
-def save_checks(github, changed):
+def save_checks(github, changed, *others):
     rows = [
-        {"id": number, "name": name, "conclusion": conclusion}
+        {
+            "id": number,
+            "name": name,
+            "conclusion": conclusion,
+            "check_suite": {"id": 1 if name == CHECKS[-1] else 2},
+        }
         for name in CHECKS
         for number, conclusion in enumerate(changed.get(name, ["success"]))
     ]
-    github.save("commits/h/check-runs", {"check_runs": rows})
+    github.save("commits/h/check-runs", {"check_runs": [*rows, *others]})
 
 
 def light(github):
@@ -177,10 +188,24 @@ def test_each_check_must_have_passed(merged, name, results):
     assert not light(merged)
 
 
+# The workflow that checks the description has suite 3. Suite 4 is of an app.
+@pytest.mark.parametrize("suite", [3, 4])
+def test_only_the_checks_of_the_two_workflows_count(merged, suite):
+    other = {"id": 9, "name": "validate", "check_suite": {"id": suite}}
+    save_checks(merged, {}, {**other, "conclusion": "failure"})
+    assert light(merged)
+    for own in ([], ["failure"]):
+        save_checks(
+            merged, {"validate": own}, {**other, "conclusion": "success"}
+        )
+        assert not light(merged)
+
+
 @pytest.mark.parametrize(
     ("path", "answer"),
     [
         ("commits/m/pulls", []),
+        ("actions/runs", {"workflow_runs": []}),
         ("git/commits/h", {"tree": {"sha": "c" * 40}}),
         (f"compare/{PARENT}...h", {"behind_by": 1}),
         ("commits/h/pulls", [{"head": {"sha": "h"}}] * 2),
@@ -200,6 +225,7 @@ def test_other_files_or_another_base_need_a_full_run(merged, path, answer):
         [f"compare/{PARENT}...h"],
         ["commits/h/pulls"],
         ["issues/5/events"],
+        ["actions/runs"],
         ["commits/h/check-runs"],
     ],
 )
