@@ -1,4 +1,4 @@
-"""Record the exact reranker inputs and publish only complete evidence."""
+"""Record the exact reranker inputs, and rebuild them from the catalog."""
 
 import re
 from collections.abc import Collection, Mapping, Sequence
@@ -7,12 +7,17 @@ from typing import Any
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.rerank_replay import (
     PASSAGE_VERSION,
+    passage,
     replay_release_id,
+    validate_replay_candidates,
 )
+from depositarai.catalog.formats import format_labels
 from depositarai.environment import is_commit
 from depositarai.reranker.contract import (
+    MODEL_DIGESTS,
     MODEL_ID,
     MODEL_REVISION,
+    PROMPT_SHA256,
     text_sha256,
 )
 
@@ -89,3 +94,59 @@ def record_group(
         for i, document in zip(group, payload["passages"], strict=True)
     )
     replay["versions"].update(versions)
+
+
+def rebuild_replay(
+    value: Mapping[str, Any],
+    dataset_ids: Sequence[str | None],
+    bundle: Any,
+    revision: str | None,
+    *,
+    stages: Any,
+):
+    """Rebuild verified score inputs and exact reranker request batches."""
+    if (
+        bundle is None
+        or bundle.bundle_id != value["bundle_id"]
+        or bundle.manifest_sha256 != value["catalog_manifest_sha256"]
+    ):
+        raise ValueError("catalog_identity")
+    input_ids = validate_replay_candidates(
+        value, dataset_ids, revision, bundle.manifest_sha256, stages=stages
+    )
+    if value["passage_version"] != PASSAGE_VERSION:
+        raise ValueError("passage_version")
+    if (value["model_id"], value["model_revision"]) != (
+        MODEL_ID,
+        MODEL_REVISION,
+    ) or value["model_sha256"] not in MODEL_DIGESTS.values():
+        raise ValueError("model_identity")
+    if value["prompt_sha256"] != PROMPT_SHA256:
+        raise ValueError("prompt_identity")
+    documents = {
+        row["dataset_id"]: row
+        for row in bundle.documents
+        if row["dataset_id"] in input_ids
+    }
+    rebuilt = []
+    for entry in value["inputs"]:
+        row = documents.get(entry["dataset_id"])
+        if row is None:
+            raise ValueError("catalog_dataset")
+        # The reranker read the formats that the card showed.
+        labels = format_labels(
+            row, bundle.condition_metadata[entry["dataset_id"]]
+        )
+        document = passage({**row, "resource_formats": labels})
+        if text_sha256(document) != entry["passage_sha256"]:
+            raise ValueError("passage_sha256")
+        query = value["queries"][entry["query_index"]]["text"]
+        rebuilt.append((query, document))
+    calls = [
+        {
+            "query": rebuilt[batch[0]][0],
+            "passages": [rebuilt[index][1] for index in batch],
+        }
+        for batch in value["calls"]
+    ]
+    return rebuilt, calls

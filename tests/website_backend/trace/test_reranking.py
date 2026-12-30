@@ -13,8 +13,8 @@ from depositarai.api.conversation.wire.turn_replies import (
     MAX_TURN_RESPONSE_BYTES,
 )
 from depositarai.api.retrieval.relevance import CALIBRATED_RELEVANCE_FLOOR
+from depositarai.api.retrieval.replay import rebuild_replay
 from depositarai.api.shared.admission import MAX_REPLAY_BYTES
-from depositarai.api.shared.rerank_replay import rebuild_replay
 from depositarai.api.shared.stages import MAX_STAGE_BYTES
 from depositarai.reranker.contract import (
     MODEL_ID,

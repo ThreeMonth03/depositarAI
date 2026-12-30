@@ -3,11 +3,11 @@
 import unittest
 from types import SimpleNamespace
 
+from depositarai.api.retrieval.replay import rebuild_replay
 from depositarai.api.retrieval.results import card_fields
 from depositarai.api.shared.rerank_replay import (
     ReplayCoverageError,
     passage,
-    rebuild_replay,
     validate_replay,
 )
 from depositarai.reranker.contract import MAX_PASSAGE_CHARS, text_sha256
