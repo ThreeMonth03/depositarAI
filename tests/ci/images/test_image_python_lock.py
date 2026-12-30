@@ -250,6 +250,20 @@ def test_inventory_only_counts_metadata_on_the_interpreters_path(tmp_path):
     assert package_index(isolated["packages"]) == {"image-demo": "2.0"}
     assert (system_site / "image_demo-1.0.dist-info/METADATA").is_file()
 
+    # A licence counts only if the file is there and has text.
+    licence = service_site / "image_demo-2.0.dist-info/LICENSE"
+    record = f"{licence.relative_to(service_site)},,\n"
+    licence.with_name("RECORD").write_text(record)
+    for text, without in (
+        (None, ["image-demo"]),
+        ("\n", ["image-demo"]),
+        ("MIT", []),
+    ):
+        if text:
+            licence.write_text(text)
+        found = json.loads(subprocess.check_output(command))
+        assert found["without_licence"] == without
+
     (service_site / "base.pth").write_text(f"{system_site}\n")
     shared = json.loads(subprocess.check_output(command, text=True))
     with pytest.raises(ValueError, match="duplicate .*: image-demo"):
@@ -299,7 +313,11 @@ def test_inventory_formats_prerelease_implementations(monkeypatch):
 )
 def test_verify_prints_the_image_comparison(capsys, packages, matches, errors):
     environment = {"python_version": "3.13"}
-    image = {"environment": environment, "packages": packages}
+    image = {
+        "environment": environment,
+        "packages": packages,
+        "without_licence": ["transport"],
+    }
     locked = {"app-core": "2.1", "transport": "5.0"}
     fakes = {
         "read_image": mock.Mock(return_value=image),
@@ -319,8 +337,27 @@ def test_verify_prints_the_image_comparison(capsys, packages, matches, errors):
         "packages": sorted(packages),
         "matches": matches,
         "accepted": exceptions,
+        "without_licence": ["transport"],
         "errors": errors,
     }
+
+
+@pytest.mark.parametrize("image", ["conversation-api", "web"])
+def test_a_package_without_its_licence_fails(capsys, image):
+    observed = {
+        "environment": {},
+        "packages": [["transport", "5.0"]],
+        "without_licence": ["transport"],
+    }
+    with mock.patch.multiple(
+        image_python_lock,
+        read_image=mock.Mock(return_value=observed),
+        lock_packages=mock.Mock(return_value={"transport": "5.0"}),
+    ):
+        assert not image_python_lock.verify(image, IMAGE)
+    assert json.loads(capsys.readouterr().out)["errors"] == [
+        "no licence text of transport"
+    ]
 
 
 def test_allowlist_changes_select_the_python_images():

@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
+
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 import site from "./src/generated/site.ts";
+
+const thirdParty = "assets/third-party.txt";
 
 export default defineConfig({
   plugins: [
@@ -50,8 +54,22 @@ export default defineConfig({
         },
       },
     },
+    {
+      // Vite lists only the packages that it finds by itself.
+      name: "third-party",
+      apply: "build",
+      generateBundle: {
+        order: "post",
+        handler(_, bundle) {
+          const list = bundle[thirdParty];
+          if (list?.type !== "asset") throw new Error(`Missing ${thirdParty}`);
+          list.source += readFileSync("src/third-party.txt", "utf8");
+        },
+      },
+    },
   ],
   build: {
+    license: { fileName: thirdParty },
     sourcemap: false,
     rolldownOptions: {
       input: { index: "index.html", "dataset-page": "src/dataset-page.css" },

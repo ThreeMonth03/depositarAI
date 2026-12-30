@@ -41,6 +41,7 @@
 !src/depositarai/catalog/geometry.py
 !src/depositarai/catalog/spatial.py
 !src/depositarai/catalog/geo_data/areas.json
+!src/depositarai/catalog/geo_data/README.md
 !src/depositarai/api/__init__.py
 !src/depositarai/api/conversation/__init__.py
 !src/depositarai/api/conversation/wire/*.py

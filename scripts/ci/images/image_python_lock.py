@@ -203,6 +203,10 @@ def verify(name: str, image: str) -> bool:
     reviewed = accepted_packages(ALLOWLIST, name)
     result = compare(installed, expected, reviewed)
     errors = sorted(duplicates) + result.errors
+    without = observed["without_licence"]
+    # The next image of the reranker gets the texts that it lacks.
+    if name in {"conversation-api", "web"}:
+        errors += [f"no licence text of {package}" for package in without]
     print(
         json.dumps(
             {
@@ -211,6 +215,7 @@ def verify(name: str, image: str) -> bool:
                 "packages": sorted(listed),
                 "matches": result.matches,
                 "accepted": result.exceptions,
+                "without_licence": without,
                 "errors": errors,
             },
             sort_keys=True,

@@ -19,6 +19,7 @@
 !web/src/styles/*.css
 !web/src/*.ts
 !web/src/*.tsx
+!web/src/third-party.txt
 !web/src/api/*.ts
 !web/src/assets/*.json.gz
 !web/src/assets/*.svg

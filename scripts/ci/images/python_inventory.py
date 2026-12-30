@@ -1,10 +1,24 @@
-"""Print the packages of the Python that runs this, and its marker values."""
+"""Print the packages of the Python that runs this, and its marker values.
+
+It names each package again that comes without the text of its licence.
+"""
 
 import json
 import os
 import platform
+import re
 import sys
 from importlib.metadata import distributions
+from pathlib import Path
+
+
+def has_licence(files) -> bool:
+    paths = [
+        Path(file.locate())
+        for file in files or ()
+        if re.match("licen[cs]e|copying", file.name, re.IGNORECASE)
+    ]
+    return any(path.is_file() and path.read_bytes().strip() for path in paths)
 
 
 def python_inventory() -> dict:
@@ -31,6 +45,11 @@ def python_inventory() -> dict:
         "packages": [
             (dist.metadata["Name"], dist.version) for dist in distributions()
         ],
+        "without_licence": sorted(
+            dist.metadata["Name"]
+            for dist in distributions()
+            if not has_licence(dist.files)
+        ),
     }
 
 

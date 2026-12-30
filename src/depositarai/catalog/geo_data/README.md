@@ -13,6 +13,15 @@ All sources were downloaded on 2026-12-12 UTC.
 | Township, city, and district boundaries (`TOWN_MOI_1120317`) | [National Land Surveying and Mapping Center township boundaries](https://data.gov.tw/dataset/7441), [download](https://maps.nlsc.gov.tw/download/%E9%84%89%E9%8E%AE%E5%B8%82%E5%8D%80%E7%95%8C%E7%B7%9A%28TWD97%E7%B6%93%E7%B7%AF%E5%BA%A6%29.zip), [Open Government Data License, version 1.0](https://data.gov.tw/license) | `e028e5a750eee48cf7913330655e5e5c5bb1f176868fbd0afdfc661fca60557c` |
 | Urban and Regional Development Statistics | [National Development Council regional definitions](https://www.ndc.gov.tw/Content_List.aspx?n=32630C8F2494504D), [source PDF](https://ws.ndc.gov.tw/Download.ashx?icon=.pdf&n=MTEyX3BkZi5wZGY%3D&u=LzAwMS9hZG1pbmlzdHJhdG9yLzEwL3JlbGZpbGUvMC8xNTY3Ni85M2UyMmU1NC1hOTg2LTRhOTItYTk4ZS0wNjg1Y2Q3ZmY2YzUucGRm), [CC BY 4.0 license notice](https://www.ndc.gov.tw/cp.aspx?n=3834119503953383) | `c83fd7b6318660ce3ba109e53109330eaf2b020a343cf7ffd1ae0b1eaec5f1e4` |
 
+The licence of the boundaries asks for this statement:
+
+> National Land Surveying and Mapping Center, Ministry of the Interior, 2020,
+> 直轄市、縣市界線(TWD97經緯度), version 1090820, and 2023,
+> 鄉鎮市區界線(TWD97經緯度), version 1120317. The Open Data is made available to
+> the public under the Open Government Data License, User can make use of it
+> when complying to the condition and obligation of its terms. Open Government
+> Data License: https://data.gov.tw/license
+
 Search uses the council's northern, central, southern, and eastern regions.
 Yilan County belongs to the north in this classification. Some other
 classifications place it in the east. The product groups Penghu, Kinmen,

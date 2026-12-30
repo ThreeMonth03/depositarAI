@@ -13,6 +13,8 @@ site, you say where each of them runs. This is what you can use today:
 The chart starts our own models by default. We haven't published the file for the subject check,
 so set `scope: {use: answer}` or give it a service of its own.
 
+If you use our reranker, its licence asks you to [show three words](#what-the-licences-ask).
+
 ## Search without a language model
 
 If you have neither a graphics card nor a model service, your site can still search. Replace the
@@ -549,6 +551,39 @@ When you change the card:
    again](install.md#start-the-installation) or [release the setting](release.md#change-a-setting).
 3. [Test the models](#test-the-models), and search for a dataset that you know. If the reranker runs
    on this card, the search must have an AI summary again.
+
+## What the licences ask
+
+These are the models that our commands download, and the two that this project trained further:
+
+| Model | Made by | Licence | What you must show |
+|---|---|---|---|
+| gpt-oss-20b, the answer model | OpenAI | [Apache 2.0](https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE) | Nothing |
+| Llama Nemotron Rerank 1B v2, the reranker | NVIDIA, from Llama 3.2 by Meta | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE) and the [Llama 3.2 Community License](https://www.llama.com/llama3_2/license/) | [Built with Llama](#built-with-llama) |
+| EmbeddingGemma 2, 270M, the embedding | Google. The file is from ggml-org. | [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Nothing. Google asks you to keep to its [list of prohibited uses](https://ai.google.dev/gemma/prohibited_use_policy). |
+| Gemma 4 26B, for missing entries | Google | [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Nothing |
+| [Our subject check](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) | depositarAI, from Ministral 3 8B by Mistral AI | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) | Nothing |
+| [r07](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/models/r07-model-card.md), another embedding | depositarAI, from EmbeddingGemma 2 by Google | Not decided yet | The file isn't published yet. |
+
+If you give one of these files to somebody else, add the text of its licence and its notices. If you
+have changed the file, Apache 2.0 also asks you to say so.
+
+### Built with Llama
+
+NVIDIA made the reranker from Llama 3.2. Every site that uses it has these duties:
+
+- **Show the words "Built with Llama"** on the site, on a page about it, or in its documentation,
+  where they are easy to see. For our own site, they stand beside [its
+  models](../architecture.md#the-models).
+- **Keep to the [Acceptable Use Policy](https://www.llama.com/llama3_2/use-policy)** of Llama 3.2.
+- **If you give the files to somebody else,** add the Llama licence and a text file `Notice` with
+  this line:
+
+    > Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright © Meta Platforms, Inc.
+    > All Rights Reserved.
+
+- **If you train a model with the reranker or with its results,** and others can use that model, its
+  name must begin with "Llama".
 
 ## If something goes wrong
 

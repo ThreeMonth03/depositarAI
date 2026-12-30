@@ -1,8 +1,8 @@
 # Foreign places that can rule out a Taiwan filter. Separate names with |.
 # Without this file, these names give no evidence of a foreign place.
 
-# ISO alpha-2 order, with Taiwan handled by the domestic catalog.
-# Babel 2.19.0 (CLDR en, zh-Hant-TW, zh-Hans-CN).
+# From CLDR (en), as Babel 2.19.0 has it, in the order of the ISO codes.
+# We left out Taiwan, and added the last section.
 # UNICODE LICENSE V3
 #
 # COPYRIGHT AND PERMISSION NOTICE

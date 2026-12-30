@@ -31,7 +31,9 @@ def test_wheel_contains_exactly_the_tracked_package_files(tmp_path):
         source, copy = ROOT / name, checkout / name
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, copy)
-        if source.is_relative_to(PACKAGE) and source.suffix != ".md":
+        # A README beside data names its sources and their licences.
+        guide = source.suffix == ".md" and not name.endswith("_data/README.md")
+        if source.is_relative_to(PACKAGE) and not guide:
             expected.add(source.relative_to(PACKAGE.parent).as_posix())
             copy.with_name("local.json").write_text("{}")
     subprocess.run(
