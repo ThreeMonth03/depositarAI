@@ -100,6 +100,9 @@ _FILE_QUESTIONS = {
     "裡面有寫到怎麼用 pandas 嗎?",
     "第二筆是什麼格式？",
 }
+# Nothing in this message says what the language is for. The page then names
+# it as not used.
+_LANGUAGE_WORD = "颱風路徑 2020–2025 CSV 英文"
 # Neutral words: only this fixture takes them for a person in distress.
 DISTRESS_QUERY = "求助測試"
 _OFF_TOPIC = {
@@ -129,6 +132,8 @@ def _conversation_plan(payload):
         if item["field"].startswith("dataset ")
         and re.search(rf"(?:不要|\bno) ?{re.escape(item['phrase'])}", query)
     }
+    if query == _LANGUAGE_WORD:
+        roles["英文"] = "unsure"
     # A message with a known subject of its own starts a new search.
     topic = _fixture_topic(query)
     own = topic or FAILED_OVERVIEW in query
