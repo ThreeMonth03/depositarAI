@@ -6,6 +6,7 @@ from bisect import bisect_left, bisect_right
 from itertools import accumulate
 
 from depositarai.api.retrieval.card_text import link_labels
+from depositarai.catalog.shortening import cut_text
 
 # Fold full-width forms for matching while preserving retained characters.
 _WIDE_ASCII = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
@@ -201,10 +202,16 @@ def _without_notices(text: str):
         )
 
 
+def _shortened(text: str, limit: int | None):
+    """A part of a number would count as evidence for another number."""
+    text = without_contacts(text)
+    return text if limit is None else cut_text(text, limit)
+
+
 def clean_publisher_text(text: str, limit: int | None = None):
     """Remove contacts and labelled notices from publisher evidence."""
     retained = " ".join(_without_notices(text[:_MAX_SOURCE_CHARS]))
-    return without_contacts(" ".join(retained.split())[:limit])
+    return _shortened(retained, limit)
 
 
 def clean_description(text: str, limit: int | None = None):
@@ -219,4 +226,4 @@ def clean_publisher_label(text: str, limit: int | None = _MAX_LABEL_CHARS):
         return clean_publisher_text(text, limit)
     if _FIELD_NOTICE.match(_notice_line(text)):
         return ""
-    return without_contacts(text[:limit])
+    return _shortened(text, limit)

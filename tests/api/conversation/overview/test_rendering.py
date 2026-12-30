@@ -33,6 +33,12 @@ def test_the_summary_names_a_file_year_within_the_requested_period(query):
     assert "file names say 2020)" in result
 
 
+def test_a_shortened_title_keeps_a_count_whole():
+    name = "水" * 39
+    result = text("收錄雨量", title=name + "1234 筆")
+    assert f"〈{name}…〉" in result
+
+
 def test_three_separate_file_years_stay_separate():
     result = text("收錄雨量", file_years=[2018, 2020, 2023])
     assert "2018、2020、2023" in result
@@ -201,7 +207,7 @@ class RenderingTests(unittest.TestCase):
         )
         self.assertEqual(
             "“Water quality and landscape metrics of irrigation ponds in the "
-            "Taoyuan…” covers ponds.",
+            "Taoyuan tableland…” covers ponds.",
             text(
                 "covers ponds",
                 True,

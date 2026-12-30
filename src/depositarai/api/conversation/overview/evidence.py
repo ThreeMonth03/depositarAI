@@ -28,6 +28,7 @@ from depositarai.catalog.search_terms import (
     literal_text,
     search_terms,
 )
+from depositarai.catalog.shortening import cut_text
 from depositarai.eligibility import EligibilityError
 
 from .publisher_text import (
@@ -124,18 +125,18 @@ def _files(document: Mapping[str, Any], conditions: Mapping[str, Any]):
     previews = {item.resource_id: item for item in visible if item.resource_id}
     files: list[dict[str, Any]] = list(visible)
     title = catalog_comparison_key(
-        document["title"][:MAX_FILE_DESCRIPTION_CHARS]
+        cut_text(document["title"], MAX_FILE_DESCRIPTION_CHARS)
     )
     seen: set[str] = set()
     for key, name, description in conditions.get("resource_descriptions", ()):
         text = _without_at_signs(clean_description(description))
-        text = without_contacts(text[:MAX_FILE_DESCRIPTION_CHARS])
+        text = cut_text(text, MAX_FILE_DESCRIPTION_CHARS)
         comparison = catalog_comparison_key(text)
         if not comparison or comparison == title or comparison in seen:
             continue
         label = _without_at_signs(clean_publisher_label(name, None))
         if comparison == catalog_comparison_key(
-            label[:MAX_FILE_DESCRIPTION_CHARS]
+            cut_text(label, MAX_FILE_DESCRIPTION_CHARS)
         ):
             continue
         seen.add(comparison)
@@ -143,7 +144,10 @@ def _files(document: Mapping[str, Any], conditions: Mapping[str, Any]):
             preview["description"] = text
         else:
             files.append(
-                {"name": label[:MAX_FILE_NAME_CHARS], "description": text}
+                {
+                    "name": cut_text(label, MAX_FILE_NAME_CHARS),
+                    "description": text,
+                }
             )
         if len(seen) == resources.MAX_RESOURCES:
             break
@@ -263,7 +267,9 @@ def dataset_input(
     record.update(
         {
             "number": number,
-            "title": without_contacts(document["title"][:MAX_TITLE_CHARS]),
+            "title": cut_text(
+                without_contacts(document["title"]), MAX_TITLE_CHARS
+            ),
             "organization": clean_publisher_label(
                 document["organization_title"]
             ),

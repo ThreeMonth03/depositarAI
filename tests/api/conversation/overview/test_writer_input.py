@@ -185,6 +185,16 @@ def test_distinct_descriptions_are_counted_as_the_model_reads_them():
     ]
 
 
+@pytest.mark.parametrize("field", ["title", "name"])
+def test_a_description_that_repeats_a_long_name_is_left_out(field):
+    text = "River rainfall " * 9
+    names = {"title": "Rain", "name": "rain.csv", field: text}
+    facts = conditions(None, None)
+    facts["resource_descriptions"] = [("", names["name"], text)]
+    doc = document(IDS[0], title=names["title"], resource_context=())
+    assert dataset_input(1, doc, facts)["resources"] == []
+
+
 def test_summary_uses_the_confirmed_format_instead_of_the_index_label():
     doc = document(IDS[0], resource_formats=("XLSX",))
     facts = conditions(None, None)
@@ -197,3 +207,51 @@ def test_summary_uses_the_confirmed_format_instead_of_the_index_label():
         }
     ]
     assert dataset_input(1, doc, facts)["formats"] == ["CSV"]
+
+
+@pytest.mark.parametrize(
+    ("field", "limit"),
+    [("notes", 600), ("description", 128), ("name", 120), ("excerpt", 200)],
+)
+def test_a_cut_number_cannot_be_cited_as_a_smaller_count(field, limit):
+    text = "水" * (limit - 2) + "1234 筆"
+    file = {
+        "resource_id": IDS[1],
+        "name": "river",
+        "format": "PDF",
+        "columns": [],
+        "excerpt": "rain",
+    }
+    facts = conditions(None, None)
+    if field == "description":
+        facts["resource_descriptions"] = [(IDS[1], "river", text)]
+    elif field != "notes":
+        file[field] = text
+    doc = document(
+        IDS[0], notes=text if field == "notes" else "", resource_context=[file]
+    )
+    record = dataset_input(1, doc, facts)
+    [item] = shown(draft(1, "收錄 12 筆"), datasets=[record])
+    assert "12" not in item["text"]
+    assert "field" not in item
+
+
+def test_the_shared_writer_budget_keeps_counts_whole():
+    name = "水" * 126
+    records = [
+        dataset_input(
+            i,
+            document(
+                key,
+                title=name + "1234 筆",
+                notes="水" * 600,
+                tags=["水" * 512] * 12,
+            ),
+            conditions(None, None),
+        )
+        for i, key in enumerate(IDS[:5], 1)
+    ]
+    sent = overview.model_input("水質", records)
+    assert len(sent.encode()) <= overview.MAX_INPUT_BYTES
+    for item in json.loads(sent)["datasets"]:
+        assert item["title"] == name
