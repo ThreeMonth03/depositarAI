@@ -1,13 +1,18 @@
 """What a site already has decides whether the command may go on."""
 
+import copy
 import json
+import os
 import shutil
 from unittest.mock import patch
 
 import pytest
 import yaml
 
+from depositarai import eligibility
 from depositarai.operations.deployment.install import (
+    catalog,
+    inputs,
     nightly,
     run,
 )
@@ -16,6 +21,7 @@ from depositarai.operations.deployment.release import commands
 from depositarai.serialization import compact_json
 
 from .stand_in_machine import (
+    RECORD,
     as_new,
     installed,
     invoke,
@@ -50,6 +56,87 @@ def test_reinstall_after_uninstall(machine, folder, file):
     installed(file)
 
 
+def test_correcting_the_name_keeps_the_nights_and_withdrawals(
+    machine, folder, refresh_config, monkeypatch
+):
+    original_site = os.environ["DEPOSITAR_SITE"]
+    machine.record = {
+        **RECORD,
+        "site": original_site,
+        "recipe": catalog.RECIPE_VERSION,
+    }
+    installed(refresh_config)
+    state = (folder / STATE).read_bytes()
+    listing = machine.objects["configmap", inputs.LISTS["withdrawals"]]
+    listing["data"][eligibility.FILE_NAME] = (
+        "00000000-0000-4000-8000-000000000001\n"
+    )
+    before = copy.deepcopy(listing)
+    machine.copy.reset_mock()
+    machine.fill.reset_mock()
+
+    values = yaml.safe_load(refresh_config.read_text())
+    values["site"]["name"] = {"zh": "公開資料", "en": "Public Data"}
+    corrected = compact_json(values["site"]).decode()
+    for text in (corrected, original_site):
+        values["site"] = json.loads(text)
+        refresh_config.write_text(yaml.safe_dump(values))
+        monkeypatch.setenv("DEPOSITAR_SITE", text)
+        installed(refresh_config)
+        saved = catalog.read(folder, nightly.SETTINGS)
+        assert saved["environment"]["DEPOSITAR_SITE"] == text
+        assert saved["seed"]["bundle_id"] == RECORD["bundle_id"]
+        assert catalog.read(folder, catalog.RECORD)["site"] == text
+        assert (folder / STATE).read_bytes() == state
+        assert machine.timers
+        assert machine.objects["configmap", inputs.LISTS["withdrawals"]] == (
+            before
+        )
+    machine.copy.assert_not_called()
+    machine.fill.assert_not_called()
+
+
+def test_retry_after_a_rename_stops_between_records(
+    machine, folder, refresh_config, monkeypatch
+):
+    original_site = os.environ["DEPOSITAR_SITE"]
+    machine.record = {
+        **RECORD,
+        "site": original_site,
+        "recipe": catalog.RECIPE_VERSION,
+    }
+    installed(refresh_config)
+    state = (folder / STATE).read_bytes()
+    values = yaml.safe_load(refresh_config.read_text())
+    values["site"]["name"]["en"] = "Library"
+    renamed = compact_json(values["site"]).decode()
+    refresh_config.write_text(yaml.safe_dump(values))
+    monkeypatch.setenv("DEPOSITAR_SITE", renamed)
+    write = nightly.build_records.write_record
+
+    def interrupt(root, name, *args, **kwargs):
+        if name == nightly.SETTINGS:
+            raise KeyboardInterrupt
+        return write(root, name, *args, **kwargs)
+
+    with (
+        patch.object(nightly.build_records, "write_record", interrupt),
+    ):
+        assert invoke(refresh_config)[0] == 130
+    assert catalog.read(folder, catalog.RECORD)["site"] == renamed
+    saved = catalog.read(folder, nightly.SETTINGS)
+    assert saved["environment"]["DEPOSITAR_SITE"] == original_site
+
+    installed(refresh_config)
+    saved = catalog.read(folder, nightly.SETTINGS)
+    assert saved["environment"]["DEPOSITAR_SITE"] == renamed
+    assert catalog.read(folder, catalog.RECORD)["site"] == renamed
+    assert (folder / STATE).read_bytes() == state
+    assert machine.timers
+    machine.copy.assert_called_once()
+    machine.fill.assert_called_once()
+
+
 def test_changed_source_refused_before_writes(
     machine, folder, refresh_config, monkeypatch
 ):
@@ -67,7 +154,8 @@ def test_changed_source_refused_before_writes(
     )
     count = len(machine.releases)
     code, _, error = invoke(refresh_config)
-    assert code == 1 and "make-the-catalog-anew" in error
+    assert code == 1 and "site changed: filter." in error
+    assert "make-the-catalog-anew" in error
     assert saved.read_bytes() == before and len(machine.releases) == count
 
 

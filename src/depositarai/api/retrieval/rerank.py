@@ -4,9 +4,11 @@ import asyncio
 import hashlib
 import logging
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from contextlib import nullcontext
 from functools import partial
+from itertools import cycle
 from typing import Any
 
 from depositarai.api.shared.admission import (
@@ -20,6 +22,8 @@ from depositarai.api.shared.backend_contract import (
     BackendTimeout,
     before_deadline,
 )
+from depositarai.api.shared.rerank_replay import passage
+from depositarai.api.shared.service_address import RERANKERS, reranker_service
 from depositarai.api.shared.session_cache import (
     CacheKey,
     SessionCache,
@@ -32,17 +36,18 @@ from depositarai.api.shared.stages import (
 )
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.reranker.contract import (
+    DEVICE,
     LOCK_WAIT_S,
     MODEL_ID,
     MODEL_REVISION,
     REQUEST_DEADLINE_S,
-    passage,
+    score_order,
     validate_ranking,
     validate_request,
 )
 
 from .languages import ranking_queries
-from .ranking import merged_ranking, ranking_calls, score_order
+from .ranking import merged_ranking, ranking_calls
 from .relevance import relevance_cutoff
 from .replay import record_group
 from .results import ValidatedSearch
@@ -52,6 +57,8 @@ LOGGER = logging.getLogger(__name__)
 
 # Pauses before asking the shared reranker again after it answered busy.
 RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)
+# Keep time for the reply when a CPU ranking could use the rest of the turn.
+AFTER_RANKING_S = 5 if DEVICE == "cpu" else 0
 
 
 def _record_failure(result: dict[str, Any], error: Exception):
@@ -114,11 +121,35 @@ async def rank_when_free(
         raise BackendTimeout("rerank deadline") from None
 
 
+async def _together(work: Callable[[str], Any], copies: Sequence[str]):
+    """Let the copies work at the same time. An error cancels the others."""
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(work(copy)) for copy in copies]
+    except ExceptionGroup as errors:  # noqa: F821
+        # A bad reply only costs the ranking, so it must not hide a defect.
+        _, defects = errors.split((BackendFailure, ValueError, TypeError))
+        raise (defects or errors).exceptions[0] from errors
+    for task in tasks:
+        task.result()  # The group doesn't tell that one was cancelled.
+
+
 class Reranker:
     """Rank dataset and file passages under the same local admission limit."""
 
-    def __init__(self, slots: ConcurrencyLimit | None, cache: SessionCache):
+    def __init__(
+        self,
+        slots: ConcurrencyLimit | None,
+        cache: SessionCache,
+        copies: int = 1,
+        failed: Callable[[str, str], None] = lambda copy, kind: None,
+        on_hold: Callable[[str], bool] = lambda copy: False,
+    ):
         self.slots = slots
+        self.copies = RERANKERS[:copies]
+        self._starts = cycle((self.copies, self.copies[::-1]))
+        self.failed = failed
+        self.on_hold = on_hold
         self.cache = cache
         self.reranker_scores: bool | None = None
 
@@ -206,6 +237,48 @@ class Reranker:
             versions,
         )
 
+    def _available(self, copies: Sequence[str], errors: Collection[str]):
+        working = [copy for copy in copies if copy not in errors]
+        # A lost call can hold its slot beyond the whole search.
+        free = [copy for copy in working if not self.on_hold(copy)]
+        return free or working
+
+    async def _share(
+        self,
+        calls: Sequence[tuple[str, Sequence[int]]],
+        ask: Callable[[str, Sequence[int]], Awaitable[None]],
+        deadline: float,
+    ):
+        """Let each copy take the next call until none is left.
+
+        A copy that fails gives its call back and gets no other one, so the
+        copy that still works does the rest. Any other error ends the search.
+        """
+        waiting, errors = deque(calls), dict[str, BackendFailure]()
+        copies = next(self._starts)
+
+        async def work(copy: str):
+            reranker_service.set(copy)
+            while waiting and copy not in errors:
+                _remaining(deadline)
+                call = waiting.popleft()
+                try:
+                    await ask(*call)
+                except BackendFailure as error:
+                    waiting.append(call)
+                    errors[copy] = error
+                    if len(self.copies) > 1:
+                        self.failed(copy, type(error).__name__)
+
+        while waiting:
+            working = self._available(copies, errors)
+            if len(working) > 1:
+                await _together(work, working)
+            elif working:
+                await work(*working)
+            else:
+                raise errors[self.copies[0]]
+
     async def rank_passages(
         self,
         texts: Sequence[str],
@@ -254,8 +327,8 @@ class Reranker:
             parts = []
             all_versions: set[tuple[str, ...] | None] = set()
             learned: dict[CacheKey, tuple[float, tuple[str, ...] | None]] = {}
-            for text, group in ranking_calls(texts):
-                _remaining(ranking_deadline)
+
+            async def ask(text: str, group: Sequence[int]):
                 payload = {
                     "query": text,
                     "passages": [passages[i] for i in group],
@@ -275,6 +348,8 @@ class Reranker:
                     assert scores is not None
                     order = score_order(scores)
                 parts.append((group, order, scores))
+
+            await self._share(ranking_calls(texts), ask, ranking_deadline)
             _remaining(ranking_deadline)
             ranking = merged_ranking(parts, len(passages))
             self.cache.put("score", session, learned)
@@ -313,7 +388,7 @@ class Reranker:
                 texts,
                 [passage(row) for row in found.rows],
                 run.call,
-                run.deadline,
+                run.deadline - AFTER_RANKING_S,
                 (session, run.settings.manifest_sha256) if session else None,
                 capture and partial(record_group, capture, found.rows),
             )

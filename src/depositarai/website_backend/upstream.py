@@ -59,6 +59,7 @@ from depositarai.api.shared.admission import (
     TURN_DEADLINE_S,
     ScoreCacheSessionKey,
 )
+from depositarai.api.shared.rerank_replay import validate_replay
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
     ACCEPTED_OVERVIEW,
@@ -75,7 +76,6 @@ from depositarai.http_server.request_audit import (
     correlation_headers,
     mark_event,
 )
-from depositarai.reranker.contract import validate_replay
 from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.transport.version import (

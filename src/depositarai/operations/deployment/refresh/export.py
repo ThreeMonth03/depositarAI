@@ -174,7 +174,8 @@ def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
     digest = hashlib.sha256(raw).hexdigest()
     # A new release can change what the exporter publishes.
     revision = active["revision"]
-    inputs = f"{active['bundle_id']} {digest} {revision} "
+    spelling = hashlib.sha256(export.SITE.name["en"].encode()).hexdigest()
+    inputs = f"{active['bundle_id']} {digest} {revision} {spelling} "
     if keep_current:
         files = target.exists() and record.exists()
         if files and record.read_bytes() == _receipt(inputs, target):

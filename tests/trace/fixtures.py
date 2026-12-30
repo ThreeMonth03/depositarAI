@@ -2,15 +2,17 @@
 
 import copy
 
+from depositarai.api.shared.rerank_replay import (
+    PASSAGE_VERSION,
+    passage,
+    replay_release_id,
+)
 from depositarai.api.shared.stages import capture_stages
 from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
     MODEL_SHA256,
-    PASSAGE_VERSION,
     PROMPT_SHA256,
-    passage,
-    replay_release_id,
     text_sha256,
 )
 

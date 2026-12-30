@@ -6,12 +6,15 @@ import tempfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from depositarai.api.conversation.explain import ExplainRequest
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.catalog import export, formats, resources
 from depositarai.catalog.presentation import public_key
+from depositarai.operations.agents import cli as agents
 from depositarai.operations.documents import source as documents
 from depositarai.operations.metadata_sync import ckan, storage, visibility
 from depositarai.site import PUBLIC, SITE
+from depositarai.website_backend.user_turn import user_turn
 
 FILE = (
     "/dataset/a/resource/00000000-0000-4000-8000-000000000001/download/a.xyz"
@@ -39,6 +42,18 @@ def downloaded_facts():
                 "SELECT key, value FROM site WHERE key IN ('address', 'name')"
                 " ORDER BY key"
             ).fetchall()
+
+
+def clocks():
+    """Return the time zone of a turn by who asks."""
+    turn = {"version": 0, "query": "water"}
+    explained = ExplainRequest(query="water", dataset="rain").initial_turn()
+    return {
+        "browser": user_turn({**turn, "timezone": "UTC"}).timezone,
+        "browser without one": user_turn(turn).timezone,
+        "explain-search": explained.context.timezone,
+        "trial of an agent": agents._request("water").context.timezone,
+    }
 
 
 if __name__ == "__main__":
@@ -82,6 +97,7 @@ if __name__ == "__main__":
                 in overview.prompt(english=False),
                 "reply": PUBLIC,
                 "download": downloaded_facts(),
+                "clocks": clocks(),
             }
         )
     )

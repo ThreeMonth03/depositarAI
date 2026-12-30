@@ -2,6 +2,7 @@
 
 import copy
 
+from depositarai.reranker.contract import MODEL_DIGESTS
 from tests.quality.fixtures import (
     ReviewFixture,
 )
@@ -92,6 +93,15 @@ class RelevanceQualityTests(ReviewFixture):
                     "not_measured",
                     row["relevance"]["reranker_replay"]["status"],
                 )
+
+    def test_a_replay_from_before_16_bits_is_still_read(self):
+        for digest in MODEL_DIGESTS.values():
+            value, search = self.assessed_turn(
+                "air-quality-english-pm25", ["relevant"], 1
+            )
+            search["rerank_replay"]["model_sha256"] = digest
+            report, _ = self.evaluate_turn(value)
+            self.assertEqual("passed", report["status"])
 
     def test_replay_accepts_explicit_partial_and_full_cache_hits(self):
         for calls, hits in (([[0]], [1]), ([], [0, 1])):

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,8 @@ from depositarai.operations.deployment.page import read_page
 from depositarai.operations.deployment.public_entry import quota
 from depositarai.operations.deployment.public_entry.policy import EntryQuotas
 from depositarai.operations.deployment.refresh import reader
+from depositarai.operations.deployment.refresh.record import start_on
+from depositarai.operations.deployment.refresh.timing import start_time
 from depositarai.operations.deployment.release import capacity, settings
 from depositarai.operations.deployment.release.commands import (
     _deployments,
@@ -29,7 +32,7 @@ from depositarai.website_backend.visitor_data import (
     read_services,
 )
 
-from . import inputs
+from . import inputs, models
 
 IGNORED_SUMMARY = "models.summary has no effect without the reranker."
 
@@ -112,12 +115,61 @@ def _limits(limits: EntryQuotas):
     return lines
 
 
+def _cards(place: models.Place):
+    if not place.runtime:
+        return "the CPU"
+    if not place.cards:
+        some = "a card" if place.count == 1 else f"{place.count} cards"
+        return f"{some} that Kubernetes chooses"
+    if place.cards == "all":
+        return "all cards"
+    some = "cards" if "," in place.cards else "card"
+    return f"{some} {place.cards.replace(',', ' and ')}"
+
+
+def _models(rows: Sequence[Mapping[str, Any]]):
+    """Say which card each model gets that runs here, and which ones share."""
+    names = {
+        "answer": "the answer model",
+        "scope": "the subject check",
+        "reranker": "the reranker",
+        "embedding": "the embedding model",
+    }
+    places = [*models.places(rows)]
+    where = [f"{names[place.role]} on {_cards(place)}" for place in places]
+    lines = [f"On this machine: {', '.join(where)}."]
+    # Two copies of the reranker have two places.
+    chosen = [
+        (names[place.role], place.cards.split(","))
+        for place in places
+        if place.runtime and place.cards
+    ]
+    named = {card for _, cards in chosen for card in cards}
+    if any(card.isdigit() for card in named) and any(
+        card.startswith("GPU-") for card in named
+    ):
+        lines.append(
+            "The preview cannot tell if a number and a UUID name one card."
+        )
+    for card in sorted(named):
+        users = [name for name, cards in chosen if {card, "all"} & {*cards}]
+        if len(users) > 1:
+            some = "all cards" if card == "all" else f"card {card}"
+            lines.append(
+                f"On {some}, {' and '.join(users)} share the memory. "
+                "Check that it is enough."
+            )
+    return lines
+
+
 def _refresh(refresh: Mapping[str, Any]):
     if refresh["enabled"]:
-        start = refresh.get("start")
-        when = f"day at {start} UTC" if start else "night"
+        start = start_on(
+            datetime.now(timezone.utc).date(), start_time(refresh)
+        )
         return [
-            f"The catalog is updated every {when}.",
+            f"The catalog is updated every day at {start:%H:%M} UTC, which "
+            f"is {start.astimezone():%H:%M} on this machine.",
             "Withdrawn datasets are removed every hour.",
         ]
     return [
@@ -175,14 +227,9 @@ def _same_disk(folder: Path, store: Path):
 
 def _disk(values: Mapping[str, Any]):
     folder = Path(values["storage"]["folder"])
-    try:
-        required = inputs.required_install_bytes(folder, values["models"])
-        beside = inputs.bytes_before_images(folder, values["models"])
-    except PermissionError:
-        raise ValueError(
-            f"Cannot open the site folder {folder}. Check your permissions."
-        ) from None
-    size = required // 10**9
+    required = inputs.required_install_bytes(folder, values["models"])
+    beside = inputs.bytes_before_images(folder, values["models"])
+    size = math.ceil(required / 10**9)
     lines = [f"The first install needs {size} GB free for {folder}."]
     try:
         available = shutil.disk_usage(folder).free
@@ -249,17 +296,16 @@ def describe(
         lines.append("Without the reranker, the index alone sorts results.")
     if ignored_summary:
         lines.append(IGNORED_SUMMARY)
+    lines.extend(_models(rows))
+    folder = Path(values["storage"]["folder"])
+    if missing := models.missing_files(folder, rows):
+        lines.append(missing)
     lines.extend(_refresh(values["refresh"]))
     records = RecordSettings.from_environment(web)
     logs = "logs" if records.monitoring else "no logs"
-    lines.append(
-        "Search steps, including unused flows: "
-        + ", ".join(
-            f"{name} ({'flow.yaml' if name in overrides else 'built-in'})"
-            for name in ("message", "literal", "summary")
-        )
-        + "."
-    )
+    if overrides:
+        flows = ", ".join(sorted(overrides))
+        lines.append(f"Your flow.yaml replaces our search steps for: {flows}.")
     lines += [
         f'"Data and privacy" says that monitoring keeps {logs}.',
     ]
@@ -269,6 +315,7 @@ def describe(
         "",
         *_requests(rows, values["refresh"]),
         *_disk(values),
-        "The installation also checks the cluster, disk and models.",
+        "The installation also checks the cluster, the cards, the disk and "
+        "the models.",
     ]
     return "\n".join(lines)

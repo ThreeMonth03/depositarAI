@@ -23,6 +23,7 @@ from depositarai.operations.metadata_sync import (
 from depositarai.operations.metadata_sync import sync as syncer
 from depositarai.operations.metadata_sync.options import SyncPolicy
 from depositarai.serialization import compact_json
+from depositarai.site import SITE
 from tests.metadata_sync.sync_fixture import SyncFixture, dataset
 
 
@@ -220,14 +221,50 @@ class CacheTests(SyncFixture):
         self.sync()
         marker = self.cache / "cache.json"
         original = json.loads(marker.read_text())
+        renamed = {
+            **SITE.settings(),
+            "name": {"zh": "圖書館", "en": "Library"},
+        }
         for values in (
             {**original, "endpoint": "http://127.0.0.1"},
             {**original, "schema_version": True},
+            {**original, "site": None},
+            {**original, "site": json.dumps(renamed)},
             {**original, "site": {"filter": "organization:parks"}},
+            {**original, "site": {**renamed, "fields": {"title": "notes"}}},
+            {**original, "site": {**renamed, "name": {"en": "Library"}}},
+            {**original, "site": {**renamed, "title": "Search"}},
+            {**original, "site": renamed, "extra": 1},
         ):
             marker.write_bytes(compact_json(values))
             with self.assertRaises(storage.SyncError):
                 self.sync()
+        self.assertEqual(4, len(self.calls))
+
+    def test_a_name_change_updates_the_marker_only_after_admission(self):
+        self.sync()
+        marker = self.cache / "cache.json"
+        old = {
+            **SITE.settings(),
+            "name": {"zh": "圖書館", "en": "Library"},
+        }
+        marker.write_bytes(compact_json({**storage.MARKER, "site": old}))
+        before = marker.read_bytes()
+        runs = self.cache / "runs"
+        runs.chmod(0o755)
+        with self.assertRaises(storage.SyncError):
+            self.sync()
+        self.assertEqual(before, marker.read_bytes())
+        runs.chmod(0o700)
+        with (
+            patch.object(cache, "catalog_source", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+            cache.locked_cache(self.cache),
+        ):
+            self.fail("admitted the cache without checking its source")
+        self.assertEqual(before, marker.read_bytes())
+        with cache.locked_cache(self.cache):
+            self.assertEqual(storage.MARKER, json.loads(marker.read_bytes()))
         self.assertEqual(4, len(self.calls))
 
     def test_existing_managed_directories_cannot_be_symlinks_or_public(self):

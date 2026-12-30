@@ -254,7 +254,7 @@ def test_every_image_that_reads_the_site_file_has_it():
         for image, files in PYTHON_IMAGES.items()
         if "src/depositarai/site.py" in files
     }
-    assert readers == {"conversation-api", "reranker", "web"}
+    assert readers == {"conversation-api", "web"}
     assert all(SITE_FILE in PYTHON_IMAGES[image] for image in readers)
 
 
@@ -262,8 +262,8 @@ def test_every_image_that_reads_the_site_file_has_it():
     ("content", "message"),
     [
         (None, "No such file or directory"),
-        ("{", "SiteError: site file: "),
-        ("{}", "SiteError: site file: "),
+        ("{", "SiteError: site: expected "),
+        ("{}", "SiteError: site.address is missing: "),
     ],
 )
 def test_an_image_without_a_good_site_file_does_not_start(

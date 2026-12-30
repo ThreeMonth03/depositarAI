@@ -22,6 +22,8 @@ from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import record
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh import visibility as watchdog
+from depositarai.operations.metadata_sync import ckan, storage
+from depositarai.serialization import canonical_json
 from tests.support.catalog_export import saved_contents
 
 from .stand_in_site import (
@@ -118,6 +120,46 @@ class ExportTests(RefreshFixture):
         with patch.object(watchdog, "routed_inputs", upgraded):
             refresh_export.replace_outdated(self.root / "config.json")
         self.assertNotEqual(before, path.read_bytes())
+
+    def test_a_corrected_name_keeps_the_cache_and_manual_withdrawal(self):
+        site = replace(ckan.SITE, filter="organization:parks")
+        old = site.settings()
+        marker = self.root / "cache/cache.json"
+        original = {**storage.MARKER, "site": old}
+        marker.write_bytes(canonical_json(original))
+        self.use_patch(storage, "MARKER", original)
+        self.use_patch(ckan, "SITE", site)
+        self.cfg["environment"] = {"DEPOSITAR_SITE": json.dumps(old)}
+        withdrawn = self.rows[0]["id"]
+        self.withdrawn[withdrawn] = {
+            "evidence": "manual",
+            "observed_at": "2026-07-01T00:00:00Z",
+        }
+        self.set_window()
+        self.assertEqual("refreshed", self.run_cli()[1]["status"])
+        before = self.downloaded()
+        self.assertNotIn(withdrawn, before)
+
+        name = {**site.name, "en": "Public Data"}
+        corrected = {**old, "name": name}
+        self.cfg["environment"]["DEPOSITAR_SITE"] = json.dumps(corrected)
+        self.use_patch(storage, "MARKER", {**original, "site": corrected})
+        self.use_patch(refresh_export.export, "SITE", replace(site, name=name))
+        self.set_window(day=16)
+        self.assertEqual("unchanged", self.run_cli()[1]["status"])
+        self.assertEqual(storage.MARKER, json.loads(marker.read_bytes()))
+        self.assertEqual(before, self.downloaded())
+        with (
+            closing(sqlite3.connect(":memory:")) as file,
+            gzip.open(refresh_export.offered(self.root)) as packed,
+        ):
+            file.deserialize(packed.read())
+            self.assertEqual(
+                (name["en"],),
+                file.execute(
+                    "SELECT value FROM site WHERE key='name'"
+                ).fetchone(),
+            )
 
     def test_a_dataset_withdrawn_by_hand_stays_out_of_the_file(self):
         withdrawn = self.rows[0]["id"]

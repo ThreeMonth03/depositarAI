@@ -31,6 +31,7 @@ from .stand_in_machine import (
     refused_probe,
     render,
     replace_key,
+    reranker_on_a_card,
     templates,
     tree,
 )
@@ -181,10 +182,13 @@ def test_a_new_setting_without_a_value_asks_nobody(machine, file, monkeypatch):
     assert len(machine.asked) == FORMS
 
 
-def test_the_answer_model_is_asked_again_for_a_new_step(machine, file):
+def test_the_answer_model_is_asked_again_for_a_new_step(
+    machine, file, folder, tmp_path
+):
     installed(file)
     settings = yaml.safe_load(file.read_text())
-    settings["models"]["reranker"]["enabled"] = True
+    reranker = reranker_on_a_card(machine, folder, tmp_path)
+    settings["models"]["reranker"] = reranker
     file.write_text(yaml.safe_dump(settings))
     installed(file)
     assert len(machine.questions) == 2 * FORMS + 1
@@ -198,11 +202,11 @@ def test_the_answer_model_is_asked_again_for_a_new_step(machine, file):
 
 @pytest.mark.parametrize("role", ["answer", "scope", "summary"])
 def test_only_the_api_restarts_with_the_tested_key(
-    machine, tmp_path, file, role
+    machine, tmp_path, file, folder, role
 ):
     settings = yaml.safe_load(file.read_text())
     roles = settings["models"]
-    roles["reranker"]["enabled"] = True
+    roles["reranker"] = reranker_on_a_card(machine, folder, tmp_path)
     for other in ("scope", "summary"):
         roles[other] = roles["answer"] | {"keySecret": f"{other}-key"}
         replace_key(machine, f"{other}-key", other)

@@ -510,7 +510,7 @@ def _release_refresh_units(*paths: str | Path):
         binding["root"], seed=binding["seed"]
     )
     _require(active["revision"] == revision, "refresh binding revision")
-    release_units.confirm_and_record_embedding_digest(binding, *comparison)
+    release_units.confirm_embedding_image(binding, *comparison)
     status, next_elapse = release_units.install_units(
         directory, rendered, start
     )

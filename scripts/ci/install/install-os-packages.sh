@@ -1,4 +1,5 @@
 #!/bin/sh
+# Install or upgrade the system packages of an image, from its section in a list.
 set -eu
 
 apt_update() {

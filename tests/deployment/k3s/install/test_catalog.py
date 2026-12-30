@@ -619,6 +619,47 @@ def test_without_a_refresh_an_older_version_makes_its_own_catalog(
     assert made["recipe"] == catalog.RECIPE_VERSION
 
 
+def test_the_copy_counts_the_dates_that_the_search_cannot_read(
+    folder, snapshot, capsys
+):
+    rows = [_record(number, f"set-{number}") for number in range(1, 13)]
+    dates = [2015, "2015-3", "2015-03-01T08:00:00", "0001-01-01", ""]
+    dates += ["2015/03/01", "1 March 2015", "2015-02-30", "2015-2017"]
+    dates += ["２０２０", "<b>2019</b>", " 0001 "]
+    for row, date in zip(rows, dates, strict=False):
+        row["from"] = date
+    site = replace(SITE, fields={"start_time": "from"})
+    snapshot.use([site.translate(row) for row in rows])
+    with patch.object(catalog, "SITE", site):
+        catalog.download(folder, REVISION, MODEL_DIGEST)
+    lines = capsys.readouterr().out.splitlines()
+    assert "start_time: 5 of 12 datasets have a usable value." in lines
+    assert (
+        "WARNING: start_time: The search can't read 4 of 9 dates. "
+        "It reads 2015, 2015-03 and 2015-03-01."
+    ) in lines
+
+
+def test_the_copy_distinguishes_missing_dates_from_unreadable_ones(
+    folder, snapshot, capsys
+):
+    row = _record(1, "observations")
+    row["start_time"] = "2015"
+    snapshot.use([row])
+    site = replace(SITE, fields={"start_time": "from", "end_time": "to"})
+    with patch.object(catalog, "SITE", site):
+        catalog.download(folder, REVISION, MODEL_DIGEST)
+    out = capsys.readouterr().out
+    assert "0 of 1 datasets have a usable value at `to`" in out
+    assert "can't read" not in out
+    with (
+        patch.object(catalog, "SITE", site),
+        patch.object(catalog, "date_bounds", side_effect=RuntimeError),
+        pytest.raises(RuntimeError),
+    ):
+        catalog._show_fields([row], {})
+
+
 def test_the_copy_says_how_often_a_field_has_a_value(folder, snapshot, capsys):
     rows = [_record(number, f"set-{number}") for number in range(1, 13)]
     for row in rows[:5]:
@@ -761,9 +802,29 @@ def test_an_unavailable_list_warns_without_printing_the_error(
     assert "untrusted text" not in out
 
 
+def test_a_new_name_reuses_the_first_copy(folder, record, snapshot):
+    renamed = replace(SITE, name={"zh": "公開資料", "en": "Public Data"})
+    site = json.dumps(renamed.settings())
+    with patch.dict(os.environ, DEPOSITAR_SITE=site):
+        assert catalog.download(folder, REVISION, MODEL_DIGEST) == record
+    assert len(list((folder / "catalog").iterdir())) == 1
+
+
+def test_the_hourly_check_must_have_a_known_catalog_source(folder, record):
+    previous = folder / nightly.SETTINGS
+    for settings in (None, {"environment": {}}):
+        if settings:
+            inputs.write(previous, json.dumps(settings))
+        with pytest.raises(ValueError, match="refresh-settings.json"):
+            run._check_source(folder, 0, MODEL_DIGEST)
+    with pytest.raises(ValueError, match="refresh-settings.json"):
+        run._check_source(folder, None, MODEL_DIGEST)
+
+
 def test_another_site_gets_a_cache_of_its_own(folder, record, snapshot):
     snapshot.use([_record(1, "other")])
-    with patch.dict(os.environ, DEPOSITAR_SITE="{}"):
+    changed = replace(SITE, filter="organization:parks")
+    with patch.dict(os.environ, DEPOSITAR_SITE=json.dumps(changed.settings())):
         other = catalog.download(folder, REVISION, MODEL_DIGEST)
     assert other["documents"] == 1
     assert len(list((folder / "catalog").iterdir())) == 2
@@ -776,7 +837,7 @@ def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
     inputs.write(folder / "private/api_key", "a" * 64)
     done = subprocess.CompletedProcess([], 0)
     with (
-        patch.dict(os.environ, KUBECONFIG="fixture"),
+        patch.dict(os.environ, KUBECONFIG="fixture", clear=True),
         patch.object(
             nightly,
             "get",
@@ -791,11 +852,23 @@ def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
         ),
         patch.object(nightly.subprocess, "run", return_value=done),
         patch.object(nightly.units, "switch_timers"),
+        patch.object(
+            nightly.build_records,
+            "write_record",
+            wraps=nightly.build_records.write_record,
+        ) as write,
     ):
         nightly.configure(
             folder, "library", record, IMAGES, {"files": {"per_night": 0}}
         )
+    assert catalog.RECORD not in [
+        call.args[1] for call in write.call_args_list
+    ]
     cfg = json.loads((folder / nightly.SETTINGS).read_text())
+    assert cfg["environment"] == {
+        "SITE_NAMESPACE": "library",
+        "DEPOSITAR_SITE": "",
+    }
     seed = cfg["seed"]
     assert seed["slot"] == "first"
     assert refresh_once(cfg, seed)["status"] == "unchanged"
@@ -819,6 +892,8 @@ def refresh_once(cfg, seed):
         "metadata": {"name": slot},
         "spec": {"template": {"spec": pod}},
     }
+    model = cfg["embedding"]["services"]["ollama-embedding"]
+    vectors = {"spec": {"template": {"spec": {"containers": [model]}}}}
     amounts = {"cpu": "2", "memory": "2Gi"}
     node = {"metadata": {"name": "n"}, "status": {"allocatable": amounts}}
     selector = {journal.SLOT: seed["slot"]}
@@ -828,6 +903,7 @@ def refresh_once(cfg, seed):
             "spec": {"selector": selector, "clusterIP": "192.0.2.2"},
         },
         ("deployment", slot): deployment,
+        ("deployment", "filtered-embedding"): vectors,
         ("deployments",): {"items": [deployment]},
         ("nodes",): {"items": [node]},
         ("pods", "--all-namespaces"): {"items": []},

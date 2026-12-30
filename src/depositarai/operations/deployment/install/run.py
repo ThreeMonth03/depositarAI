@@ -9,6 +9,7 @@ finished index.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,7 +25,7 @@ from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
 from depositarai.conditions.found_facts import FOLDER
 from depositarai.operations import refresh_policy
-from depositarai.operations.deployment import site, storage
+from depositarai.operations.deployment import page, site, storage
 from depositarai.operations.deployment.install import (
     agents,
     catalog,
@@ -43,7 +44,6 @@ from depositarai.operations.deployment.refresh.record import (
     require_current,
 )
 from depositarai.operations.deployment.release import (
-    helm_errors,
     refresh_binding,
     settings,
 )
@@ -53,6 +53,7 @@ from depositarai.operations.deployment.release.commands import (
     Support,
     _require,
     _run,
+    missing_tool,
     template_version,
 )
 from depositarai.operations.shared.source_identity import (
@@ -60,7 +61,7 @@ from depositarai.operations.shared.source_identity import (
 )
 from depositarai.secrets import SERVICE_KEY, one_line
 from depositarai.serialization import compact_json, strict_json
-from depositarai.site import catalog_source
+from depositarai.site import catalog_changes
 
 from .namespace import (
     NAMESPACE,
@@ -73,7 +74,11 @@ from .namespace import (
     _owner,
     _store,
 )
-from .recovery import _preflight, _replace_programs
+from .recovery import (
+    _check_models_here,
+    _preflight,
+    _replace_programs,
+)
 
 CHART = settings.CHART
 
@@ -92,6 +97,10 @@ WAY_IN = " ".join(
 )
 
 
+def _embedding_manifest(values: Mapping[str, Any]) -> str:
+    return values["identity"]["embeddingManifest"] or MODEL_DIGEST
+
+
 def check_site(file: Path, *, preview: bool):
     """Check the index and full site before taking a lock or calling out."""
     _require(
@@ -103,18 +112,27 @@ def check_site(file: Path, *, preview: bool):
         values["storage"]["folder"],
         "storage.folder must name a folder of this machine",
     )
-    digest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
+    digest = _embedding_manifest(values)
     refresh_binding.require_known_model(digest)
-    inputs.check_model(Path(values["storage"]["folder"]), digest)
     # The programs of the night write there, and no other claim gets made.
     for name in ("catalogDownload", "foundFacts"):
         _require(
             values["inputs"][name] in ("", "cache"),
             f"inputs.{name} must be cache or empty",
         )
+    data = Path(values["storage"]["folder"])
+    try:
+        _require_catalog_for_first_install(values, data)
+        models.check_stores(data, values["models"], digest)
+    except PermissionError:
+        raise ValueError(
+            f"Cannot open the site folder {data}. Check your permissions."
+        ) from None
     refresh = values["refresh"]
     if refresh["enabled"]:
         reader.limits(refresh)
+        if preview:
+            nightly.warn_about_vectors(data)
     elif values["entry"]["proxy"]["enabled"]:
         _require(
             refresh.get("withdrawals") == "manual",
@@ -138,6 +156,24 @@ def check_site(file: Path, *, preview: bool):
     made = _example(values, files, services)
     manifests = _render_index_and_site(values, made)
     return values, files, services, manifests, overrides
+
+
+def _require_catalog_for_first_install(
+    values: Mapping[str, Any], folder: Path
+):
+    """Refuse what is seldom meant. A site that is there already can go on."""
+    if (folder / "mark").exists():
+        return
+    _require(
+        values.get("site"),
+        "site is missing. Write the address and the name of your CKAN site.",
+    )
+    for field, paths in page.read_catalog(values).fields.items():
+        _require(
+            not re.search(r"\[\d*\]", str(paths)),
+            f"site.fields.{field}: leave out numbers such as [0], because a "
+            "path goes through each entry of a list",
+        )
 
 
 # The keys that --rotate can change, with the input of the chart for each
@@ -203,7 +239,7 @@ def _require_no_search_for_facts(answers: Path):
 
 
 def install(file: Path, support: Support, *, rotate: str = ""):
-    values, files, services, _, _ = check_site(file, preview=False)
+    values, files, services, manifests, _ = check_site(file, preview=False)
     if models.ignores_summary(values["models"]):
         print(preview.IGNORED_SUMMARY)
     support.step = "install.prepare"
@@ -218,10 +254,17 @@ def install(file: Path, support: Support, *, rotate: str = ""):
         support.revision = revision
         # The site then has its catalog from the nightly refresh.
         has_refresh_journal = (folder / STATE).exists()
-        manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
+        manifest = _embedding_manifest(values)
         _check_source(folder, lock if has_refresh_journal else None, manifest)
+        node = _check_models_here(folder, manifests[-1])
         made, restart = _prepare(
-            folder, values, files, services, has_refresh_journal, rotate
+            folder,
+            values,
+            files,
+            services,
+            has_refresh_journal,
+            node,
+            rotate,
         )
         support.step = "install.catalog"
         if has_refresh_journal:
@@ -269,9 +312,7 @@ def install(file: Path, support: Support, *, rotate: str = ""):
         }
         embedding = _builders(manifest)[1] if enabled else None
         nightly.configure(folder, NAMESPACE, first, embedding, refresh)
-        if models.local_answer(values["models"]):
-            support.step = "install.warm"
-            _warm_answer()
+        _warm_answer(values["models"], support)
     site.installed(SCOPE)
     print(f"To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
@@ -319,8 +360,8 @@ def _example(
     listener = settings._uses_listener(values["entry"]["proxy"])
     _require(
         listener or not values["publicEntry"]["enabled"],
-        "For publicEntry.enabled, set entry.proxy.precheck or "
-        "entry.proxy.enabled to true.",
+        "For a private site, set publicEntry.enabled to false. For visitors, "
+        "set entry.proxy.precheck or entry.proxy.enabled to true.",
     )
     if listener:
         names = made["inputs"]
@@ -405,15 +446,13 @@ def _check_source(folder: Path, journal_fd: int | None, manifest: str):
     if record and "site" in record:
         sources.append(record["site"])
     _require(
-        journal_fd is None or saved,
+        (journal_fd is None or saved) and None not in sources,
         "Check refresh-settings.json before installing.",
     )
+    changed = catalog_changes(expected, *sources)
     _require(
-        all(
-            source is not None and catalog_source(source) == expected
-            for source in sources
-        ),
-        "site changed. See update-the-site.md"
+        not changed,
+        f"site changed: {changed}. See update-the-site.md"
         "#make-the-catalog-anew before installing.",
     )
 
@@ -435,19 +474,14 @@ def _prepare(
     own: dict[str, Any],
     services: dict[str, Any],
     has_refresh_journal: bool,
+    node: str,
     rotate: str,
 ):
-    """Check the cluster, store the inputs, and return the values.
+    """Store the inputs and return the values for both releases.
 
     :param own: the files of the agents, which are one more input
     :return: the values and whether the programs must go
     """
-    nodes = _get("nodes")["items"]
-    here = Path("/etc/machine-id").read_text().strip()
-    _require(
-        [row["status"]["nodeInfo"]["machineID"] for row in nodes] == [here],
-        "the cluster must be this one machine, where the files are",
-    )
     roles = models.active(values["models"])
     keys = {name: _read_key(name) for name in _key_names(roles, services)}
     # A declared key may already be there even when its model is off.
@@ -463,18 +497,17 @@ def _prepare(
             "Run install without --rotate first.",
         )
         _check_rotation(folder, rotate, values, has_refresh_journal)
-    if not last and not owner[2]:
-        required = inputs.required_install_bytes(folder, values["models"])
-        missing = required - shutil.disk_usage(folder).free
-        _require(
-            missing <= 0,
-            f"Need {missing} bytes more for install. Make room.",
-        )
+    required = inputs.required_install_bytes(
+        folder, values["models"], first=not last and not owner[2]
+    )
+    missing = required - shutil.disk_usage(folder).free
+    _require(
+        missing <= 0, f"Need {missing} bytes more for install. Make room."
+    )
     # A lost connection can leave the model check in this namespace.
     _claim(folder, *owner)
     _disable_default_token()
     network.remove_interrupted_checks(SCOPE)
-    node = nodes[0]["metadata"]["name"]
 
     def probe_rows():
         made = _example(values, own, services)
@@ -521,13 +554,12 @@ def _made(
 ) -> dict[str, Any]:
     volumes = {"modelCache": "models", "catalogBundle": "catalog"}
     volumes["catalogDictionary"] = "dictionary"
-    manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
     return {
         "prepared": True,
         "identity": {
             "uid": os.getuid(),
             "gid": os.getgid(),
-            "embeddingManifest": manifest,
+            "embeddingManifest": _embedding_manifest(values),
         },
         "placement": {"nodeName": node},
         "refresh": {"slot": first, "firstSlot": first},
@@ -595,8 +627,12 @@ def _release(
     )
 
 
-def _warm_answer():
+def _warm_answer(roles: Mapping[str, Mapping[str, Any]], support: Support):
     """Use the routed API, also after the refresh has replaced its Pod."""
+    # This check wants the whole model on a card.
+    if not (models.local_answer(roles) and models.answer_on_card(roles)):
+        return
+    support.step = "install.warm"
     print("Asking the answer model a question on the GPU.", flush=True)
     args = (
         f"service/{API}",
@@ -671,9 +707,9 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
     if options.check and file.is_dir():
         file /= "site.yaml"
     try:
+        # Without the names, Python also lacks its packages. So look first.
         if not shutil.which("helm"):
-            print(helm_errors.GET_HELM, file=sys.stderr)
-            raise ReleaseError("helm template failed")
+            raise missing_tool("helm")
         if options.check:
             with redirect_stdout(sys.stderr):
                 values, _, _, rows, overrides = check_site(file, preview=True)

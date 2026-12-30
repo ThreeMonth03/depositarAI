@@ -12,9 +12,11 @@ import yaml
 from depositarai.api.shared import model_service
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.setup_errors import SetupError
+from depositarai.operations.deployment import site as site_report
 from depositarai.operations.shared import kubernetes_yaml
 
 from .render import (
+    DEPLOY,
     GPU_MODELS,
     LISTENER,
     assert_restricted,
@@ -87,6 +89,39 @@ class ModelsCase(unittest.TestCase):
 
 
 class PlaceTests(ModelsCase):
+    def test_only_configured_rerankers_can_make_ranking_available(self):
+        def ready(name):
+            labels = {"app.kubernetes.io/component": name}
+            return {
+                "metadata": {"labels": labels},
+                "status": {
+                    "conditions": [{"type": "Ready", "status": "True"}]
+                },
+            }
+
+        health = {}
+        second = ready("reranker-2")
+        site_report._rerankers([second], {}, health)
+        self.assertIsNone(health["reranker"])
+        env = {"SEARCH_API_RERANKER_COPIES": "2"}
+        site_report._rerankers([second], env, health)
+        self.assertTrue(health["reranker"])
+        self.assertEqual(["reranker"], health["copies_not_ready"])
+
+    def test_a_missing_setting_leaves_ranking_unknown(self):
+        api = objects(render(), "Deployment")["conversation-api"]
+        pod = api["spec"]["template"]
+        pod["status"] = {"conditions": [{"type": "Ready", "status": "True"}]}
+        container = pod["spec"]["containers"][0]
+        container["env"] = [
+            {"name": "SOURCE_REVISION", "value": "a" * 40},
+            {"name": "SEARCH_API_MANIFEST_SHA256", "value": "b" * 64},
+        ]
+        health = site_report._health()
+        site_report._api([], [pod], [pod], health)
+        self.assertIsNone(health["enabled"])
+        self.assertIsNone(health["reranker"])
+
     def test_literal_search_uses_only_the_embedding(self):
         literal = ("--set", "models.answer=null")
         text = render(*SITE, *literal)
@@ -165,6 +200,73 @@ class PlaceTests(ModelsCase):
                         environment(container)["NVIDIA_VISIBLE_DEVICES"],
                     )
 
+    def test_two_cards_get_a_copy_of_the_reranker_each(self):
+        cards = {"answer": "0\\,1", "scope": "2", "reranker": "2\\,3"}
+        options = [
+            part
+            for role, device in cards.items()
+            for part in setting(role, device=device)
+        ]
+        for profile in PROFILES:
+            text = render(*profile, *options, *gpu_label())
+            checked = validate(text)
+            self.assertEqual(0, checked.returncode, checked.stdout)
+            deployments = objects(text, "Deployment")
+            services = objects(text, "Service")
+            pods = []
+            for name, card in (("reranker", "2"), ("reranker-2", "3")):
+                template = deployments[name]["spec"]["template"]
+                labels = template["metadata"]["labels"]
+                self.assertEqual(name, labels["app.kubernetes.io/component"])
+                self.assertEqual(services[name]["spec"]["selector"], labels)
+                self.assertIn(
+                    f"conversation-api-to-{name}",
+                    objects(text, "NetworkPolicy"),
+                )
+                [container] = template["spec"]["containers"]
+                shown = {"name": "NVIDIA_VISIBLE_DEVICES", "value": card}
+                container["env"].remove(shown)
+                pods.append(template["spec"])
+            self.assertEqual(*pods)
+            api = environment(containers(text)["conversation-api"])
+            self.assertEqual("2", api["SEARCH_API_RERANKER_COPIES"])
+        for unused in ("models.reranker.enabled=false", "onlyIndex=true"):
+            text = render(*options, *gpu_label(), "--set", unused)
+            self.assertNotIn("reranker-2", text)
+        one = render(*on_cards(), *gpu_label())
+        self.assertNotIn("reranker-2", one)
+        self.assertNotIn("SEARCH_API_RERANKER_COPIES", one)
+
+    def test_our_rule_for_the_cards_accepts_named_ones(self):
+        rule = (DEPLOY / "k3s/gpu/admission.yaml").read_text()
+        [allowed] = re.findall(r"containers\[0\]\.name in \[(.+?)\]", rule)
+        self.assertIn("runtimeClassName.orValue('') == 'depositarai-", rule)
+        text = render(
+            *setting("answer", device="0\\,1"),
+            *setting("scope", device="2"),
+            *setting("reranker", device="2\\,3"),
+            *gpu_label(),
+            "--set-string",
+            "placement.gpuRuntimeClass=depositarai-nvidia",
+        )
+        on_a_card = [pod for pod in pods(text) if "runtimeClassName" in pod]
+        self.assertEqual(4, len(on_a_card))
+        for pod in on_a_card:
+            self.assertEqual("depositarai-nvidia", pod["runtimeClassName"])
+            self.assertEqual(
+                {
+                    "depositarai-gpu-handoff": "approved",
+                    "depositarai-gpu-product": "approved",
+                    "depositarai-gpu": "fixture",
+                },
+                pod["nodeSelector"],
+            )
+            self.assertIs(False, pod["automountServiceAccountToken"])
+            self.assertNotIn("initContainers", pod)
+            [container] = pod["containers"]
+            self.assertIn(repr(container["name"]), allowed.split(", "))
+            self.assertFalse(any("hostPath" in v for v in pod["volumes"]))
+
     def test_the_embedding_can_have_a_card(self):
         roles = CONTAINERS
         text = render(*on_cards(roles=roles))
@@ -210,6 +312,49 @@ class PlaceTests(ModelsCase):
             limits = found["answer-model"]["resources"]["limits"]
             self.assertEqual({"cpu": "16", "memory": "32Gi"}, limits)
 
+    def test_the_reranker_on_the_cpu_gets_threads_and_more_time(self):
+        """The search API must know it too, or it would give up first."""
+        for profile in PROFILES:
+            text = render(
+                *profile,
+                *setting("reranker", device="cpu"),
+                "--set-string",
+                "limits.reranker.cpu=16",
+            )
+            self.assertEqual(0, validate(text).returncode)
+            found = containers(text)
+            container = found["reranker"]
+            [threads] = [v for v in container["env"] if "valueFrom" in v]
+            self.assertEqual(
+                {
+                    "name": "OMP_NUM_THREADS",
+                    "valueFrom": {
+                        "resourceFieldRef": {"resource": "limits.cpu"}
+                    },
+                },
+                threads,
+            )
+            used = environment(
+                container
+                | {"env": [v for v in container["env"] if v != threads]}
+            )
+            self.assertEqual("cpu", used["RERANKER_DEVICE"])
+            self.assertEqual("void", used["NVIDIA_VISIBLE_DEVICES"])
+            self.assertEqual(
+                {"cpu": "16", "memory": "20Gi"},
+                container["resources"]["limits"],
+            )
+            self.assertEqual(
+                {"cpu": "500m", "memory": "6Gi"},
+                container["resources"]["requests"],
+            )
+            api = environment(found["conversation-api"])
+            self.assertEqual("cpu", api["RERANKER_DEVICE"])
+            [pod] = [
+                pod for pod in pods(text) if container in pod["containers"]
+            ]
+            self.assertNotIn("runtimeClassName", pod)
+
     def test_places_that_do_not_go_together(self):
         for reason, options in (
             (
@@ -222,12 +367,9 @@ class PlaceTests(ModelsCase):
                 on_cards(roles=("embedding",)),
             ),
             (
-                "models.reranker.device must name exactly one card",
-                setting("reranker", device="cpu"),
-            ),
-            (
-                "models.reranker.device must name exactly one card",
-                setting("reranker", device="0\\,1"),
+                "models.reranker.device must name one card, or two different "
+                "cards, both by number or both by UUID.",
+                setting("reranker", device="1\\,1"),
             ),
             (
                 "requests.answer-model.cpu is too high",
@@ -241,6 +383,10 @@ class PlaceTests(ModelsCase):
             ),
             ("at '/models/scope/device'", setting("scope", device="gpu0")),
             ("at '/models/scope/device'", setting("scope", device="0;1")),
+            *(
+                ("at '/models/reranker/device'", setting("reranker", device=d))
+                for d in ("0\\,1\\,2", "1\\,01", f"2\\,GPU-{'0' * 36}")
+            ),
             (
                 "at '/limits': additional properties 'web' not allowed",
                 ("--set-string", "limits.web.cpu=2"),

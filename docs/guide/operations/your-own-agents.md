@@ -206,6 +206,10 @@ export SEARCH_API_ANSWER_MODEL=the-name-at-the-service
 For the model that checks each message, do the same with `SCOPE` in place of `ANSWER`. If your
 settings have `scope: {use: answer}`, set only `SEARCH_API_SCOPE_USE=answer`.
 
+If your site searches another catalog than depositar, also [set
+`DEPOSITAR_SITE`](another-ckan-site.md#give-the-keys-to-another-command). Without it, the
+model reads examples from Taiwan, and "today" follows the clock of Taipei.
+
 If a service needs a key, the commands read it from a file that only you can read:
 `/run/secrets/answer_model_key`, `/run/secrets/scope_model_key`, or for the service `models` from above
 `/run/secrets/models_service_key`:

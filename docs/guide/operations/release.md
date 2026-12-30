@@ -233,8 +233,9 @@ sure`.
 the settings that a newer `install` has stored.
 
 **You needn't save any settings.** The older version gets those of today. If it doesn't know one of
-them, the release says `Unknown setting` and changes nothing. Then [go back by
-hand](release-by-hand.md#go-back-by-hand), because that also brings back the settings of that time.
+them, the release says `Unknown setting` or `site file: unknown key 'country'`, and changes nothing.
+Then [go back by hand](release-by-hand.md#go-back-by-hand), because that also brings back the
+settings of that time.
 
 **Is it the program, a setting or the catalog?**
 
@@ -471,30 +472,85 @@ back](#go-back). We compare each new image with the old one more closely before 
 [Compare a new model image](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#compare-a-new-model-image)
 shows how.
 
+For the comparison, ask the model itself through `kubectl port-forward`. Keep the weights,
+requests and settings fixed. Record the same cases after each fresh start.
+
+- **A language model:** start it three times per image. Before the cases, send a different prompt
+  on each start. Use the same three prompts on both images. Set the temperature to 0 and fix the seed.
+- **The reranker:** start it twice per image.
+
+| Model | What to check before accepting the image |
+| --- | --- |
+| Subject check | Each new start gives each question one of the JSON answers from before. |
+| Answer model | Each new start gives each question the choices and citations of an earlier answer. Free sentences may use other words. Check that each citation supports its sentence. Neither refusals nor unreadable replies may increase. |
+| Reranker | Keep the order, the shown datasets and their relevance. Each score may differ by at most 0.001. |
+| Embedding | Each number may differ by at most 0.00001. This compares invented texts and doesn't search your catalog, so also repeat the three searches from above. |
+
+Use [`model_swap`](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#compare-a-new-model-image)
+to compare the recordings. It counts reworded replies in `wording_changed`, and first replies of the
+planner that nobody could read in `unreadable_before` and `unreadable_after`.
+If it returns 2, correct the recordings and compare again.
+
+**If the command returns 1, [go back](#go-back) unless the release notes name the change.**
+Then continue only if every case is `same` or `new_differs`. Go back for `failed` or `old_differs`.
+The exception covers only the change in the notes, and rankings may change only within the limits
+that the notes give. Go back if any other check above fails.
+
 ### After a change of the embedding image
 
 The search compares the vectors of a question with those of the index. Both must come from the same
 program. So the file `compared-embedding-digest` in the refresh root names the image that made the
-vectors of the index. If another image runs, [Finish](#finish) refuses to turn on the timer.
+vectors of the index. If another image runs, [Finish](#finish) refuses to turn on the timer, and a
+refresh pauses.
 
-Compute the vectors of the same texts before and after the release. Each number may differ by at
-most 0.00001. Write the result and the full digests of both images into this new file:
+So compare the vectors that both images give for the same invented texts. The program asks them as
+the search and the nightly refresh do, one at a time and several at once. It needs the packages of
+[Compare a new model
+image](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#compare-a-new-model-image)
+in the folder `tools`, and a folder `private` that only you can open (mode 0700). Run it on the
+machine of the site, and use the same commit for all three commands. While it records, a search may
+wait for one of its requests.
 
-```sh
-COMPARISON_RESULT=$(mktemp /var/tmp/embedding-comparison.XXXXXX) && echo "$COMPARISON_RESULT"
-```
+1. **Before the release,** forward the port of the embedding in one terminal:
 
-Then add the file to the command of [Finish](#finish):
+    ```sh
+    kubectl -n "$SITE_NAMESPACE" port-forward deployment/filtered-embedding 11434
+    ```
 
-```sh
-chmod 0644 "$COMPARISON_RESULT"
-as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units \
-  "$COMPARISON_RESULT"
-```
+    In another one, record the vectors together with the digest of the image:
 
-The command only checks that the file names both digests. Whether the vectors are the same, you must
-see yourself. If they differ, go back to the image from before. This needs no comparison, unless you
-have accepted the new one already.
+    ```sh
+    image=$(kubectl -n "$SITE_NAMESPACE" get deployment filtered-embedding \
+      -o jsonpath='{.spec.template.spec.containers[0].image}')
+    PYTHONPATH=src "$tools/release/bin/python" -m depositarai.operations.evaluation.vectors \
+      record --address http://127.0.0.1:11434 --image-digest "${image##*@}" "$private/old.json"
+    ```
+
+2. **After the release,** forward the port again, because the Pod is a new one. Run both commands
+   once more, with `new.json` in place of `old.json`. Then compare:
+
+    ```sh
+    PYTHONPATH=src "$tools/release/bin/python" -m depositarai.operations.evaluation.vectors \
+      compare "$private/old.json" "$private/new.json" "$private/result.json"
+    ```
+
+    **Go on only if** it says `The vectors are the same`, and `version` under `new` is the version of
+    Ollama that you expect. No number may differ by more than 0.00001. If they do, the program names
+    the text and leaves no `result.json`, not even an earlier one. [Go back](#go-back) then, or [make
+    the catalog anew](update-the-site.md#make-the-catalog-anew) with the new image.
+
+3. Give the result to the command of [Finish](#finish). It accepts only a passed comparison of these
+   two images with the model of the refresh. It notes the new image, and then turns on the timer:
+
+    ```sh
+    COMPARISON_RESULT=$(mktemp /var/tmp/embedding-comparison.XXXXXX) &&
+      install -m 0644 "$private/result.json" "$COMPARISON_RESULT" &&
+      as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units \
+        "$COMPARISON_RESULT"
+    ```
+
+Going back needs no comparison, unless you have accepted the new image already. Then give Finish the
+same `result.json` once more.
 
 If [`install`](install.md) made your site, it leaves the refresh off then. Don't compare anything,
 but [make the catalog anew](update-the-site.md#make-the-catalog-anew).

@@ -396,3 +396,24 @@ test("the privacy page links to the other site", async ({ page }) => {
   await expect(catalogLink(page)).toHaveText("探索 開放資料 ↗");
   await expect(catalogLink(page)).toHaveAttribute("href", site.address);
 });
+
+for (const timeZone of ["", "Etc/Unknown"]) {
+  test(`the clock of the site counts if the browser's is "${timeZone}"`, async ({
+    page,
+  }) => {
+    await page.addInitScript((name) => {
+      const { prototype } = Intl.DateTimeFormat;
+      const options = prototype.resolvedOptions;
+      prototype.resolvedOptions = function () {
+        return { ...options.call(this), timeZone: name };
+      };
+    }, timeZone);
+    await serveAccess(page, privateAccess);
+    await page.goto("/?lang=en");
+    const pending = page.waitForRequest("**/api/turn");
+    await submitWithEnter(page, "Water quality last year");
+    const sent = (await pending).postDataJSON();
+    expect(sent).toMatchObject({ query: "Water quality last year" });
+    expect(sent).not.toHaveProperty("timezone");
+  });
+}

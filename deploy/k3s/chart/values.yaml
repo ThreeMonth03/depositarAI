@@ -1,3 +1,7 @@
+# These defaults are made for our own site. It is open to visitors, has
+# four graphics cards and monitoring, and searches depositar. For a site of
+# your own, start with my-site/site.yaml, and look up other settings here.
+
 # What you choose
 # Edit your copy of my-site/site.yaml. Run install --check on that file.
 # It renders this chart with examples for all that the commands fill in.
@@ -19,10 +23,14 @@ operator:
   name: ""  # The privacy page shows who runs the site.
   email: ""  # Visitors write here about their data.
 
-# Leave this empty to search depositar. For another CKAN catalog,
-# give its HTTPS address and name here or use --set-file site=site.json.
+# Our own site leaves this empty and searches depositar. Install refuses
+# a new site without it. Give the HTTPS address and the name of your CKAN
+# catalog. Helm alone also takes --set-file site=site.json.
 # Give both zh and en names of 1 to 60 characters. Install accepts
 # capital letters in the host and a final slash in the address.
+# Set country to the English name of the country that the datasets are
+# about, and timezone to a name such as America/Toronto. Omit them to use
+# Taiwan and Asia/Taipei.
 # Use filter for one condition such as organization:parks.
 # List other types to count as datasets. Use fields to map title, notes,
 # remarks, keywords, language, data_type, start_time, end_time,
@@ -60,7 +68,8 @@ placement:
   # Set this to the value of depositarai-gpu for models with named cards.
   gpuNodeLabel: ""
   # For named cards, give the Kubernetes RuntimeClass that lets programs
-  # use them. Change nvidia only if your machine uses a different name.
+  # use them. Change nvidia only if your machine uses a different name, or
+  # to depositarai-nvidia if your cluster has the rule in deploy/k3s/gpu/.
   gpuRuntimeClass: nvidia
   nodeName: ""  # Set by install. The node that holds the site's data.
 
@@ -91,15 +100,15 @@ models:
     # this name, up to 120 characters. Use own only for a private service
     # you run that keeps questions on your machines.
     provider: ""
-    # If empty, Kubernetes chooses two cards. This works only with four
-    # cards, the GPU plug-in and the depositarai-nvidia RuntimeClass. Two
-    # labels on the node allow it. With depositarai-gpu-handoff: approved,
-    # the plug-in may hand out the cards. With depositarai-gpu-product:
-    # approved, the models of this site may take them.
-    # This applies to scope and reranker too. See deploy/k3s/gpu/.
-    # To choose yourself, give a card number, a GPU UUID, a list such
-    # as "0,1", all or cpu. If you name cards, choose for every model
-    # that needs one. You cannot mix named and automatic cards.
+    # Give a card number, a GPU UUID, a list such as "0,1", all or cpu,
+    # also for scope. For both, the CPU is too slow for a search. If you
+    # name cards, choose for every model that needs one. You cannot mix
+    # named and automatic cards. If this is empty, Kubernetes chooses two
+    # cards. For that it needs the plug-in and the RuntimeClass in
+    # deploy/k3s/gpu/ and two labels on the node. With
+    # depositarai-gpu-handoff: approved, the plug-in may hand out the cards.
+    # With depositarai-gpu-product: approved, the models of this site may
+    # take them. docs/development/OUR_SITE.md has the steps.
     device: ""
   # Checks whether the visitor asks for data. Our model isn't available
   # for download yet, so choose a service or reuse the answer model.
@@ -112,14 +121,17 @@ models:
     temperature: ""  # Write none if an openai service refuses our 0.
     keySecret: ""  # Name the Secret if the service needs a key.
     provider: ""  # With openai, name who gets the questions or use own.
-    device: ""  # Kubernetes chooses one card unless you choose as above.
+    device: ""  # Choose a card or the CPU as for answer.
   # Sorts the results again and chooses datasets for the AI summary.
   reranker:
     # On a smaller machine, set this to false to skip both steps. The site
     # then also ignores models.summary.
     enabled: true
     address: ""  # Give a private address for the supplied reranker elsewhere.
-    device: ""  # Name one card or leave empty for Kubernetes to choose.
+    # Use cpu, name one card or let Kubernetes choose a card. The CPU is
+    # slow and reserves 6Gi of memory, unless requests says otherwise. With
+    # two cards, such as "2,3", a copy on each shares the work of a search.
+    device: ""
   # Compares the meaning of the question and the dataset descriptions.
   embedding:
     device: ""  # Uses the CPU. Name a card to run the model on it instead.

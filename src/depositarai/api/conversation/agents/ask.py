@@ -16,6 +16,7 @@ from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.answer_model import ask, closed_object
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.clock import normalize_context
+from depositarai.site import SITE
 
 if TYPE_CHECKING:
     from .load import LoadedAgent, LoadedTool
@@ -24,7 +25,8 @@ CHOOSE = "conversation_choose_agent"
 STEP = "conversation_agent"
 
 # Measured with eight agents in December 2026. Measure again after a change.
-CHOICE_PROMPT = """\
+CHOICE_PROMPT = SITE.for_country(
+    """\
 You read one message sent to a search engine for public datasets. Decide which
 part of the site answers it. Reply with one JSON object.
 
@@ -53,7 +55,9 @@ Messages and their replies:
 房租的比較 -> {"agent":"search"}
 how many bakeries are there in Chiayi -> {"agent":"search"}
 唱歌給我聽 -> {"agent":"search"}
-"""
+""",
+    {"Chiayi": "Iceland"},
+)
 
 RULES = """\
 

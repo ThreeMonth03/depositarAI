@@ -160,7 +160,8 @@ warns.
 ## Hand out the graphics cards
 
 A plug-in hands our four cards to the Pods of the models, so that Kubernetes counts them. A site
-with the setting `device` for each model [doesn't need it](../guide/operations/models.md).
+with the setting `device` for each model [doesn't need it](../guide/operations/models.md). We need
+it until our models [have named cards](#give-the-reranker-a-second-card).
 
 Install the NVIDIA driver and the NVIDIA container runtime. Then prepare what the plug-in needs:
 
@@ -184,15 +185,55 @@ The rule knows the site only in the namespaces `depositarai` and `depositarai-sh
 another name, write it into the list in `admission.yaml` before you apply the file. Otherwise the
 cluster refuses the model Pods.
 
+### Give the reranker a second card
+
+Kubernetes gives a counted card to one model only. A second copy of the reranker has to share the
+card of the subject check, so all three models need [named
+cards](../guide/operations/models.md#use-a-second-copy-of-the-reranker). We haven't done this on our
+cluster yet.
+
+1. Ask which cards each model has now, and keep them:
+
+    ```sh
+    for name in answer-model scope-model reranker; do
+      echo "$name $(kubectl -n "$SITE_NAMESPACE" exec "deployment/$name" -- printenv NVIDIA_VISIBLE_DEVICES)"
+    done
+    ```
+
+2. Write a file with these names, because the numbers of the cards can change after a restart. The
+   reranker keeps its card and also gets the one of the subject check:
+
+    ```yaml
+    placement:
+      gpuRuntimeClass: depositarai-nvidia
+    models:
+      answer: {device: "GPU-…,GPU-…"}
+      scope: {device: "GPU-…"}
+      reranker: {device: "GPU-…,GPU-…"}
+    ```
+
+3. [Release it](../guide/operations/release.md#change-a-setting) with the maintenance page, because
+   all models start again. The rule about the GPUs stays as it is: with this RuntimeClass, the chart
+   sets the labels that the rule asks for.
+4. [Check the models](#check-the-models-on-the-gpus). Then look at the memory of the shared card
+   while a few people search. It needs about 8.5 of its 11 GB:
+
+    ```sh
+    nvidia-smi --query-gpu=uuid,memory.used,memory.total --format=csv
+    ```
+
+**If a Pod doesn't start or the memory is short,** [go back](../guide/operations/release.md#go-back).
+Then Kubernetes counts the cards again.
+
 ### Check the models on the GPUs
 
 This check needs our models for the subject check and the answers, and the reranker, in this
 cluster. If one of them runs elsewhere, [test the models](../guide/operations/models.md#test-the-models) instead.
 
 Do this after the first release, and after work on the GPUs or on k3s. First compare the cards. The
-model for the subject check has one, the answer model two and the reranker one. No other program may
-use them. Then run this. It makes both language models answer, asks the search API for its version
-and state, and lets the reranker sort one text:
+model for the subject check has one, the answer model two and each copy of the reranker one. No other
+program may use them. Then run this. It makes both language models answer, asks the search API for
+its version and state, and lets each copy of the reranker sort one text:
 
 ```bash
 timeout -k 2s "$((GPU_GATE_SECONDS + 2))s" \
@@ -205,7 +246,8 @@ import sys
 import time
 from urllib.request import build_opener, ProxyHandler, Request
 
-from depositarai.api.shared.service_address import service_address
+from depositarai.api.shared.config import Settings
+from depositarai.api.shared.service_address import RERANKERS, service_address
 from depositarai.model_policy import OLLAMA_BASE_URL
 from depositarai.operations.shared.runtime_probe import ProbeTransport, probe_models
 from depositarai.reranker.contract import validate_order
@@ -251,10 +293,10 @@ if (version["revision"], version["catalog_manifest_sha256"]) != (revision, manif
 ready = request(api + "/readyz", 30, headers=headers)
 if ready != {"ready": True, "documents": int(documents), "reranker_ready": True}:
     raise SystemExit("catalog, embedding or reranker readiness failed")
-reranker = service_address("reranker", 8001)
 body = json.dumps({"query": "Taipei", "passages": ["Taipei is in Taiwan."]}).encode()
-validate_order(request(reranker + "/rerank", 10, body=body,
-                       headers={"Content-Type": "application/json"}), 1)
+for copy in RERANKERS[:Settings.from_environment().reranker_copies]:
+    validate_order(request(service_address(copy, 8001) + "/rerank", 10, body=body,
+                           headers={"Content-Type": "application/json"}), 1)
 print("private API and reranker ready")
 PY
 ```
@@ -271,10 +313,23 @@ models, or [go back](../guide/operations/release.md#go-back).
 
 ## Compare a new model image
 
-This is for a new image of the answer model or the reranker, before others use it. Record the same
-invented cases twice on the old image and twice on the new one. Use a fresh model process and a new
-private file for each start. Keep the weights, requests, case order and settings fixed. Avoid
-cached replies.
+Compare the same invented cases on both images. Keep the weights, requests, order and settings
+fixed. Start the model anew for each recording. Use a separate private file for each start.
+
+- **A language model:** start it three times per image. Before the cases, send a different prompt
+  on each start. Use the same three prompts on both images.
+- **The reranker:** start it twice per image.
+
+Set `pod` to the name of the running Pod. Read the image digest from its `imageID`:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" get pod "$pod" \
+  -o jsonpath='{.status.containerStatuses[0].imageID}{"\n"}'
+```
+
+If the model is in another container, use its index in place of `0`. Use the 64 hexadecimal
+digits after `sha256:` as `image_digest`. For `model_digest`, use the SHA-256 of the weights file.
+Ignore the reranker header for this field. Its digest can depend on the precision.
 
 The two programs below need Python 3.13 and the packages of the search API. Install the packages
 once, into a new folder:
@@ -286,32 +341,88 @@ bash scripts/ci/install/packages.sh "$tools" release
 
 For the pinned answer model, forward the port to the model and set `SEARCH_API_ANSWER_ADDRESS`
 to it. Run this once per start, with the full image digest (64 hex digits), a unique start ID
-and one of `old1.jsonl`, `old2.jsonl`, `new1.jsonl` and `new2.jsonl`:
+and a new file for each start:
 
 ```sh
 PYTHONPATH=src "$tools/release/bin/python" -m depositarai.operations.evaluation.planner_trials \
   --image-digest "$digest" --start-id "$start" "$file"
 ```
 
-For the reranker, record the exact request bodies and replies from the same ranking trials on
-each start. Use the [record format](../../src/depositarai/operations/evaluation/model_swap.py).
-Write one JSON object per line. Start with `image_digest`, `model_digest`, `start_id` and
-`request_count` (all requests in the file). For each case give `case_id`, `case_digest` (SHA-256
-of the same case input), `requests` (the bodies as strings, each with a list of `passages`) and
-the actual `decision`. In `ranking`, map each dataset ID to its score in `scores`, give all IDs
-in descending score order in `order`, and the IDs shown to the visitor in order in `shown`.
+For other trials, write the file yourself, with one JSON object per line. The [record
+format](../../src/depositarai/operations/evaluation/model_swap.py) has all keys:
+
+- The first line has `image_digest`, `model_digest`, `start_id` and `request_count`, the number of
+  all requests in the file.
+- Each case has `case_id`, `case_digest` (SHA-256 of its input) and `requests` (the exact bodies as
+  strings). The requests must be the same in every start. For a language model this holds only for the
+  first one, because the next one depends on its reply. `unreadable` is `true` if nobody could read
+  that first reply.
+- **The answer model:** each reply is an object with its `text` in `replies`. All choices and
+  citations go into `decision`.
+- **The subject check:** the same, without `decision`. The full JSON is in `text`.
+- **For both, if you know it:** `refused` and `correct`, each `true` or `false`. The result doesn't
+  depend on them.
+- **The reranker:** `ranking` has the score of each dataset ID in `scores`, all IDs from the highest
+  score to the lowest in `order`, and in `shown` the IDs in the order of the page. Each request has
+  its list of `passages`, and `decision` says what the search did with the scores.
 
 ```sh
 PYTHONPATH=src "$tools/release/bin/python" -m depositarai.operations.evaluation.model_swap \
-  old1.jsonl old2.jsonl new1.jsonl new2.jsonl
+  old1.jsonl old2.jsonl old3.jsonl new1.jsonl new2.jsonl new3.jsonl
 ```
 
-**0** means that the image can stay. Both old runs must agree exactly. On each new run, the text
-and decisions must agree, and the reranker must keep the shown order and the same datasets above
-the relevance cutoff. Scores may differ by at most 0.001. **1** means [go
-back](../guide/operations/release.md#go-back), because a result changed or was incomplete. **2**
-means that the recordings can't be compared. Fix the inputs and record again before continuing.
-Keep the files private.
+For the reranker, leave out `old3.jsonl` and `new3.jsonl`.
+
+| Result | What it means |
+| --- | --- |
+| **0** | Each new start gave each question one of its earlier answers: the same choices and citations, or the same text if there is no `decision`. Not more first replies of the planner were unreadable. The reranker kept the order, the shown datasets and their relevance, and no score moved by more than 0.001. Now check the citations and the refusals as the release rules say. |
+| **1** | Something changed. See the rule below. |
+| **2** | The recordings can't be compared. Correct the inputs, and record again. |
+
+The first line gives both image digests. For each language case, `matching_starts` counts the
+new starts that match an old one. All of them must. The line before the last one counts over all
+cases. For a language model:
+
+- `wording_changed`: replies in other words with the same choices, and a second try more or less
+- `unreadable_before`, `unreadable_after`: first replies of the planner that nobody could read. It
+  then asks once more, so the choice can still be right, but the visitor waits longer.
+- `refused_before`, `refused_after`, `correct_before`, `correct_after`: starts that refused the
+  question, or answered it right. **Read each question where they get worse.** If one of three old
+  starts refused it and all three new ones do, the command still returns 0. If a start failed or
+  has no label, the counts say `unknown`, and `refused_labels_before` says how many old starts have
+  one.
+
+For the reranker:
+
+- `first_result_changed`: rankings with another first dataset
+- `first_ten_replaced`: rankings with other datasets among the first ten
+- `shown_order_changed`: rankings with another order on the page, where close scores count as equal
+- `shown_first_changed`, `shown_ten_replaced`: pages with another first dataset, or with other
+  datasets among the first ten. Read these pages.
+- `relevance_crossed`: scores that moved across the limit for relevance in any start, out of all
+  `scores`
+- `max_score_delta`: the largest change of a score
+
+**If the command returns 1, [go back](../guide/operations/release.md#go-back) unless the release
+notes name the change.** Then continue only if every case is `same` or `new_differs`, and if the
+counts of the reranker stay within the limits in the notes. Go back for `failed` or `old_differs`.
+The [release checks](../guide/operations/release.md#when-the-image-of-a-model-changes) still apply.
+
+### From 32 to 16 bits
+
+In the first release with 16 bits, scores change by more than 0.001, and datasets with close scores
+change places. We measured it once on a card outside the site:
+
+| Out of 100 searches with 40 datasets each | Limit | Measured |
+| --- | ---: | ---: |
+| Another first dataset | 2 | 0 |
+| Other datasets among the first ten | 5 | 5 |
+| Scores that move across the limit for relevance, out of 4,000 | 20 | 1 |
+| Largest change of a score | 0.15 | 0.06 |
+
+The first three limits are older than the measurement. We set the last one after it, to half of the
+0.30 within which the search treats two scores as equal. The measurement didn't look at the order on
+the page, so the counts that begin with `shown` have no limit.
 
 ## Compare two embedding models
 

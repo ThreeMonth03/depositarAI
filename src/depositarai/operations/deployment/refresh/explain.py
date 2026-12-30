@@ -17,8 +17,9 @@ from depositarai.serialization import strict_json
 from .cluster import APIStatusError, Cluster
 
 _NEW_SEARCH = (
-    "This searches anew, with today's date in Taipei and without earlier "
-    "filters. If the visitor had others, write them into the question."
+    "This searches anew, with today's date in the time zone of the site and "
+    "without earlier filters. If the visitor had others, write them into the "
+    "question."
 )
 # Only fixed advice, bounded numbers and individual search terms may print.
 _ADVICE = {

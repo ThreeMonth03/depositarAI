@@ -36,8 +36,10 @@ MAX_RECORD_BYTES = 4 * 1024**2
 RUN_ID = re.compile(r"[0-9a-f]{32}")
 # Two weeks of nightly receipts.
 KEPT_RUNS = 14
-_OWN = {} if SITE.source() == BUILT_IN.source() else {"site": SITE.source()}
-# A cache with another marker belongs to another site or another site file.
+# Keep the full settings on disk for the previous version of the refresh.
+_OWN = (
+    {} if SITE.settings() == BUILT_IN.settings() else {"site": SITE.settings()}
+)
 MARKER = {
     "schema_version": 1,
     "kind": "depositar-public-metadata-cache",

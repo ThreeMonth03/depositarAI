@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, TypeVar
 
-from depositarai.reranker.contract import MAX_CANDIDATES
+from depositarai.reranker.contract import MAX_CANDIDATES, score_order
 
 # Datasets whose scores differ by less than this count as equal. Measured only
 # with depositar's catalog and this reranker, so measure it again for others.
@@ -30,11 +30,6 @@ def ranking_calls(texts: Sequence[str]):
             for start in range(0, len(group), MAX_CANDIDATES)
         )
     return calls
-
-
-def score_order(scores: Sequence[float]):
-    """Break equal scores by the original retrieval position."""
-    return sorted(range(len(scores)), key=lambda i: (-scores[i], i))
 
 
 def merged_ranking(

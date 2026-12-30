@@ -85,12 +85,14 @@
     "private IP address or <service>.<namespace>.svc. Name who runs"
     "the service") $role) true -}}
 {{- end -}}
-{{- else if and (eq $role "reranker") (or (eq $device "cpu") (contains "," $device)) -}}
-{{- $_ := set $.faults (cat
-    "models.reranker.device must name exactly one card."
-    "Leave it empty for Kubernetes to choose.") true -}}
 {{- else if and $device (ne $device "cpu") -}}
 {{- $named = $role -}}
+{{- $cards := splitList "," $device -}}
+{{- if and (eq $role "reranker") (ne (len $cards) (len (uniq $cards))) -}}
+{{- $_ := set $.faults (cat
+    "models.reranker.device must name one card, or two different cards,"
+    "both by number or both by UUID.") true -}}
+{{- end -}}
 {{- else if and (not $device) (not (has $role (list "embedding" "summary"))) -}}
 {{- $counted = $role -}}
 {{- end -}}
@@ -173,6 +175,16 @@ Without a setting, both stay as they are.
 {{- if ne $device "cpu" -}}
 {{- $_ := set $contract "cards" $device -}}
 {{- $_ := unset $contract.env "CUDA_VISIBLE_DEVICES" -}}
+{{- if and (eq $role "reranker") (contains "," $device) -}}
+{{- $_ := set $groups "reranker-2" (list $container) -}}
+{{- $_ := set $api.env "SEARCH_API_RERANKER_COPIES" "2" -}}
+{{- end -}}
+{{- else if eq $role "reranker" -}}
+{{- $_ := set $contract "threadsAsLimit" true -}}
+{{- $_ := set $contract "memoryRequest" "6Gi" -}}
+{{- range $program := list $contract $api -}}
+{{- $_ := set $program.env "RERANKER_DEVICE" $device -}}
+{{- end -}}
 {{- else if has $role (list "answer" "scope") -}}
 {{- $_ := set $api.env (printf "SEARCH_API_%s_CPU" (upper $role)) "1" -}}
 {{- end -}}

@@ -75,7 +75,9 @@ async def use_tool(
         if isinstance(tool.code, CatalogSearch):
             async with asyncio.timeout(tool.seconds):
                 request = _input(tool.code.Input.model_validate, given)
-                found = await tool.code.search(request, turn)
+                found = await tool.code.search(
+                    request, turn, deadline=started + tool.seconds - 1
+                )
             result = as_data(found, size)
         else:
             end = min(parent_deadline.get(), started + tool.seconds)

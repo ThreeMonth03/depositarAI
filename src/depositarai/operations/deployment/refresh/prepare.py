@@ -40,6 +40,7 @@ from .cluster import (
 )
 from .preflight import catalog_index_name
 from .record import (
+    COMPARED,
     NAMESPACE,
     RefreshStateError,
     name,
@@ -116,6 +117,13 @@ def _inventory_matches(
     return True
 
 
+def _embedding_image(cluster: Cluster):
+    """Return the digest of the image that would make the new vectors."""
+    deployment = cluster.get("deployment", "filtered-embedding")
+    [server] = deployment["spec"]["template"]["spec"]["containers"]
+    return server["image"].rpartition("@")[2]
+
+
 def prepare_catalog(
     cluster: Cluster,
     cfg: Mapping[str, Any],
@@ -134,7 +142,12 @@ def prepare_catalog(
     baseline = preflight.load_catalog(active)
     bundle = baseline.catalog
     current = chunks.embedding_identity(cfg["embedding"])
-    if not chunks.matches_build(bundle.embedding_identity, current):
+    # A release can end before it has checked its new embedding image.
+    accepted = (Path(cfg["root"]) / COMPARED).read_text().strip()
+    if (
+        not chunks.matches_build(bundle.embedding_identity, current)
+        or _embedding_image(cluster) != accepted
+    ):
         return {
             "status": "paused",
             "reason": "catalog_embedding_identity_changed",

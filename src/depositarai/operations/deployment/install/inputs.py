@@ -13,7 +13,6 @@ from base64 import b64encode
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -27,10 +26,7 @@ from depositarai.operations.deployment.certificate_check import RENEW, RENEW_CA
 from depositarai.operations.deployment.release.settings import get, stored
 from depositarai.operations.deployment.storage import VOLUMES
 from depositarai.operations.metadata_sync import cache
-from depositarai.operations.models.preparation import (
-    embedding_manifest_paths,
-    import_embedding,
-)
+from depositarai.operations.models.preparation import import_embedding
 from depositarai.operations.shared.openssl import CERT_BEGIN, expiry
 from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
@@ -46,7 +42,6 @@ EMBEDDING = (
 # embedding model and the images. A local answer model comes on top.
 SITE_BYTES = 60_000_000_000
 EMBEDDING_BYTES = 400_000_000
-ANSWER_BYTES = 14_000_000_000
 LISTS = {
     "withdrawals": "withdrawals",
     "notice": "notice",
@@ -106,24 +101,6 @@ def write(path: Path, text: str):
     with private_io.opened_directory(path.parent) as folder:
         private_io.write_file(
             folder, path.name, text.encode(), replace=True, max_bytes=2**20
-        )
-
-
-def check_model(folder: Path, digest: str):
-    """Refuse a model folder that doesn't have the model of the settings."""
-    model = folder / MODEL_FOLDER
-    if digest == embedding.MODEL_DIGEST and not model.exists():
-        # The installation downloads this one.
-        return
-    paths = [model / p for p in embedding_manifest_paths(embedding.MODEL)]
-    if not all(
-        path.is_file() and sha256(path.read_bytes()).hexdigest() == digest
-        for path in paths
-    ):
-        raise ValueError(
-            f"{model} doesn't have the model that "
-            "identity.embeddingManifest names. Put it there first, or correct "
-            "the setting. See deploy/models/README.md#embedding-model"
         )
 
 
@@ -404,16 +381,18 @@ def lists(namespace: str, installed: Mapping[str, Any]):
 def _answer_bytes(folder: Path, roles: Mapping[str, Mapping[str, Any]]):
     from . import models
 
-    if models.local_answer(roles) and not (folder / "models/api").exists():
-        return ANSWER_BYTES
+    if models.local_answer(roles):
+        return models.missing_answer_bytes(folder)
     return 0
 
 
 def required_install_bytes(
-    folder: Path, roles: Mapping[str, Mapping[str, Any]]
+    folder: Path, roles: Mapping[str, Mapping[str, Any]], *, first: bool = True
 ):
-    """Include the answer download if it has not started yet."""
-    return SITE_BYTES + _answer_bytes(folder, roles)
+    """Count all for a new site, and else only the models that it lacks."""
+    if first:
+        return SITE_BYTES + _answer_bytes(folder, roles)
+    return bytes_before_images(folder, roles)
 
 
 def bytes_before_images(folder: Path, roles: Mapping[str, Mapping[str, Any]]):

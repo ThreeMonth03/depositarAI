@@ -19,6 +19,9 @@
 {{- $model := get $.Values.models $role }}
 {{- if or $model.address (get $model "use") (and (eq $role "reranker") (not $model.enabled)) }}
 {{- $_ := set $peers "conversation-api" (without (get $peers "conversation-api") $name) }}
+{{- else if and (eq $role "reranker") (contains "," (toString $model.device)) }}
+{{- $_ := set $ports "reranker-2" (get $ports $name) }}
+{{- $_ := set $peers "conversation-api" (append (get $peers "conversation-api") "reranker-2") }}
 {{- end }}
 {{- end }}
 {{- if not .Values.publicEntry.enabled }}

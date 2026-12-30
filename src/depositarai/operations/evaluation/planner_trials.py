@@ -24,6 +24,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
+from depositarai.api.conversation.planning import PlannerRetry
 from depositarai.api.conversation.turn import ask
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.model_transport import ModelTransport
@@ -68,6 +69,12 @@ class Score:
     missed: int
     doubt: bool
     unfinished: int = 0
+    unreadable: int = 0
+
+
+def _first_unreadable(calls: Sequence[dict[str, Any]]):
+    # The second call says why there is one.
+    return any(c.get("retry_reason") == PlannerRetry.UNREADABLE for c in calls)
 
 
 def score(row: dict[str, Any], expected: Expected):
@@ -105,6 +112,7 @@ def score(row: dict[str, Any], expected: Expected):
         and checks["action"]
         and checks["notices"],
         sum(call["status"] == "incomplete" for call in calls),
+        int(_first_unreadable(calls)),
     )
 
 
@@ -136,6 +144,7 @@ def _summary(scores: list[Score]):
         "justified_doubts": sum(r.doubt for r in scores),
         "calls": len(times),
         "unfinished": sum(r.unfinished for r in scores),
+        "unreadable": sum(r.unreadable for r in scores),
         "total_ms": sum(times),
         "median_ms": statistics.median(times),
         "p95_ms": times[math.ceil(len(times) * 0.95) - 1],
@@ -235,7 +244,12 @@ class Recording:
         self.start.request_count += 1
 
     def record(
-        self, index: int, trial: Trial, outcome: dict[str, Any], day: str
+        self,
+        index: int,
+        trial: Trial,
+        outcome: dict[str, Any],
+        day: str,
+        result: Score,
     ):
         calls: list[dict[str, Any]] = outcome["calls"]
         replies = [Reply(text=c["raw"]) for c in calls if "raw" in c]
@@ -245,6 +259,9 @@ class Recording:
                 capture_date=day,
                 case_digest=canonical_json_sha256(_trial_input(trial)),
                 requests=self.requests,
+                unreadable=_first_unreadable(calls),
+                refused=outcome["kind"] == "unsafe",
+                correct=not result.failures,
                 replies=replies,
                 decision={
                     key: value
@@ -279,7 +296,7 @@ def _run(
         outcome = replay(planner, trial.turn, production=True, hints=hints)
         result = score(outcome, trial.expected)
         if recording:
-            recording.record(index, trial, outcome, day)
+            recording.record(index, trial, outcome, day, result)
         else:
             row = {
                 "run": identity,

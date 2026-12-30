@@ -9,6 +9,7 @@ from typing import Any
 
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
+from depositarai.api.shared.rerank_replay import reranker_digests
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.policy import needs_newer_program
@@ -30,7 +31,6 @@ from depositarai.reranker.contract import (
     METRICS_HEADER,
     MODEL_REVISION,
     REQUEST_DEADLINE_S,
-    reranker_digests,
     validate_order,
     validate_request,
 )
@@ -54,17 +54,21 @@ from .shared.catalog import public_keys, sealed_bundle, withdrawals
 from .shared.model_service import checked_by_answer_model
 from .shared.model_slots import send_model
 from .shared.model_transport import ModelTransport
-from .shared.service_address import service_address
+from .shared.service_address import (
+    RERANKERS,
+    reranker_service,
+    service_address,
+)
 from .shared.stages import MAX_MODEL_CALLS, current_trace
 
 
-def _reranker():
+def _reranker(name: str):
     """Return where the reranker answers, and whether it shares our clock.
 
     A deadline of our clock means nothing to a reranker on another machine.
     """
     address = os.environ.get("SEARCH_API_RERANKER_ADDRESS", "").rstrip("/")
-    return address or service_address("reranker", 8001), not address
+    return address or service_address(name, 8001), not address
 
 
 def run(operation: str, payload: Mapping[str, Any], settings: Settings):
@@ -74,7 +78,7 @@ def run(operation: str, payload: Mapping[str, Any], settings: Settings):
         if not settings.rerank_enabled:
             raise ValueError("reranker is disabled")
         _, passages = validate_request(payload)
-        origin, same_clock = _reranker()
+        origin, same_clock = _reranker(reranker_service.get())
         url = origin + "/rerank"
         deadline = current_deadline.get() or CallDeadline(REQUEST_DEADLINE_S)
         headers = (("Content-Type", "application/json"),)
@@ -350,21 +354,26 @@ def _ready(settings: Settings):
         _check_model("answer", ANSWER_MODEL, ANSWER_MODEL_DIGEST)
     result = {"ready": True, "documents": len(bundle.documents)}
     if settings.rerank_enabled:
-        result["reranker_ready"] = False
-        try:
-            url = _reranker()[0] + "/healthz"
-            response = UrllibTransport().send(
-                HTTPRequest("GET", url, ()),
-                timeout=2,
-                max_bytes=MAX_RESPONSE_BYTES,
-            )
-            result["reranker_ready"] = (
-                response.status == 200
-                and response.url == url
-                and strict_json(response.body)
-                == {"ready": True, "model_revision": MODEL_REVISION}
-            )
-        except Exception:  # noqa: BLE001
-            # Optional ranking may degrade without taking search offline.
-            pass
+        # One copy ranks everything, only slower.
+        names = RERANKERS[: settings.reranker_copies]
+        result["reranker_ready"] = any(map(_reranker_ready, names))
     return result
+
+
+def _reranker_ready(name: str):
+    try:
+        url = _reranker(name)[0] + "/healthz"
+        response = UrllibTransport().send(
+            HTTPRequest("GET", url, ()),
+            timeout=2,
+            max_bytes=MAX_RESPONSE_BYTES,
+        )
+        return (
+            response.status == 200
+            and response.url == url
+            and strict_json(response.body)
+            == {"ready": True, "model_revision": MODEL_REVISION}
+        )
+    except Exception:  # noqa: BLE001
+        # Optional ranking may degrade without taking search offline.
+        return False

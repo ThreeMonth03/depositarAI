@@ -53,6 +53,8 @@ class ReportFixture(SyncFixture):
     def report(self, *options, code=0):
         out, err = io.StringIO(), io.StringIO()
         with (
+            # The command sets the names of the site for its process.
+            patch.dict(os.environ),
             patch.object(transport, "read_page", side_effect=AssertionError),
             patch("sys.stdout", out),
             patch("sys.stderr", err),

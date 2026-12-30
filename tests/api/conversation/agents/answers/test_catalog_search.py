@@ -28,10 +28,11 @@ def test_the_agent_distinguishes_failure_from_no_matches(
     status, error, reason
 ):
     found = {"status": status, "cards": [], "relevant_count": 0}
-    turn = Mock(retrieval=Mock(search=AsyncMock(return_value=found)))
+    search = AsyncMock(return_value=found)
+    turn = Mock(retrieval=Mock(search=search), deadline=42)
     with pytest.raises(error, match=reason):
         query = CatalogSearch.Input(query="ponds")
-        asyncio.run(CatalogSearch().search(query, turn))
+        asyncio.run(CatalogSearch().search(query, turn, deadline=42))
 
 
 @pytest.mark.parametrize(
@@ -75,9 +76,12 @@ def test_the_tool_sees_only_relevant_cards_within_the_turn():
     card = {"title": "P", "snippet": "x" * 400, "url": "https://example.org"}
     found = {"status": "ok", "cards": [card, card], "relevant_count": 1}
     search = AsyncMock(return_value=found)
-    turn = Mock(retrieval=Mock(search=search), deadline=42)
     query = CatalogSearch.Input(query="ponds")
-    result = asyncio.run(CatalogSearch().search(query, turn))
+    for end_of_turn, end_of_tool in ((42, 50), (50, 42)):
+        turn = Mock(retrieval=Mock(search=search), deadline=end_of_turn)
+        result = asyncio.run(
+            CatalogSearch().search(query, turn, deadline=end_of_tool)
+        )
+        assert search.call_args.kwargs["request_deadline"] == 42
     assert [item.note for item in result.items] == [card["snippet"]]
-    assert search.call_args.kwargs["request_deadline"] == 42
     assert search.call_args.args[0].top_k == 5

@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import time
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -11,8 +12,9 @@ import yaml
 from depositarai import model_policy
 from depositarai.catalog import embedding
 from depositarai.operations.deployment import storage
-from depositarai.operations.deployment.install import inputs, run
+from depositarai.operations.deployment.install import inputs, models, run
 from depositarai.operations.deployment.release.retired_settings import RENAMES
+from depositarai.operations.models import preparation
 from tests.deployment.k3s.chart.render import (
     CHART,
     KUBERNETES_VERSION,
@@ -73,31 +75,24 @@ def test_preview_names_both_disks(machine, file, folder, monkeypatch):
     assert "same disk" not in out
 
     # The missing models come to this disk before the images.
+    missing = models.missing_answer_bytes(folder)
     store.mkdir()
     _, out, _ = invoke(file, "--check")
     assert "The images come to the same disk." in out
+    (folder / "models").mkdir(mode=0o700)
     model_folder(folder / "models/embedding")
-    invoke(file, "--check")
-    (folder / "models/api").mkdir()
     invoke(file, "--check")
     measured = [w[-2] for w in machine.programs if "preview" in w]
     assert measured == [
         "--beside=0",
-        "--beside=14400000000",
-        "--beside=14000000000",
-        "--beside=0",
+        f"--beside={missing + inputs.EMBEDDING_BYTES}",
+        f"--beside={missing}",
     ]
 
 
-@pytest.mark.parametrize(
-    ("model", "size"),
-    [
-        (embedding.MODEL, inputs.EMBEDDING_BYTES),
-        (model_policy.ANSWER_MODEL, inputs.ANSWER_BYTES),
-    ],
-)
-def test_the_preview_counts_a_model_with_at_least_its_pinned_size(model, size):
-    name, tag = model.split(":")
+def test_the_preview_counts_the_embedding_with_at_least_its_pinned_size():
+    size = inputs.EMBEDDING_BYTES
+    name, tag = embedding.MODEL.split(":")
     pins = CHART.parents[1] / f"models/ollama/{name}/{tag}.json"
     pinned = json.loads(pins.read_text())
     parts = [pinned["config"], *pinned["layers"]]
@@ -168,14 +163,16 @@ def test_preview_names_the_inaccessible_site_folder(
     del values["requests"]
     refresh_config.write_text(yaml.safe_dump(values))
     folder = Path(values["storage"]["folder"])
-    original = Path.exists
+    original = Path.stat
 
-    def exists(path, **options):
-        if path == folder / "models/api":
+    def stat(path, **options):
+        if path == folder / "models/api" / preparation.manifest_path(
+            model_policy.ANSWER_MODEL
+        ):
             raise PermissionError(13, "Permission denied", str(path))
         return original(path, **options)
 
-    monkeypatch.setattr(Path, "exists", exists)
+    monkeypatch.setattr(Path, "stat", stat)
     code, _, err = invoke(refresh_config, "--check")
     assert code == 1
     assert f"Cannot open the site folder {folder}" in err
@@ -240,8 +237,8 @@ def test_check_renders_both_manifests_without_touching_the_site(
     assert "Nothing updates the catalog" in out
     assert "5504 MiB" in out and "60 GB" in out
     assert "12 GB" in out and "80%" in out
-    assert "Search steps" in out and "Lists:" not in out
-    assert "including unused flows" in out and "summary (built-in)" in out
+    assert "search steps" not in out and "Lists:" not in out
+    assert "On this machine: the embedding model on the CPU." in out
     assert "monitoring keeps no logs" in out
     assert "model-key" not in out and "models.example" not in out
     assert file.read_bytes() == before
@@ -262,28 +259,68 @@ def test_check_the_shipped_site(machine):
     assert "Open Data (開放資料) at https://ckan.example.org." in out
     assert "Example Ltd." in out and "asks for data" in out
     assert "Example Ltd.." not in out
-    assert "updated every night" in out and "every hour" in out
+    assert "updated every day at 19:30 UTC" in out and "every hour" in out
     assert "monitoring keeps no logs" in out
+
+
+@pytest.mark.parametrize("zone", ["Asia/Taipei", "UTC"])
+def test_check_says_when_the_night_is_on_this_machine(
+    machine, refresh_config, monkeypatch, zone
+):
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        out = invoke(refresh_config, "--check")[1]
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    here = {"Asia/Taipei": "03:30", "UTC": "19:30"}[zone]
+    assert f"every day at 19:30 UTC, which is {here} on this machine." in out
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_a_new_site_must_name_its_catalog(machine, file, folder, flags):
+    values = yaml.safe_load(file.read_text())
+    site = values.pop("site")
+    file.write_text(yaml.safe_dump(values))
+    status, _, err = invoke(file, *flags)
+    assert status == 1 and "site is missing. Write the address" in err
+    assert not machine.changes and not list(folder.iterdir())
+    values["site"] = site | {"fields": {"notes": ["a", "extras[0].notes"]}}
+    file.write_text(yaml.safe_dump(values))
+    status, _, err = invoke(file, *flags)
+    assert status == 1 and "site.fields.notes: leave out numbers" in err
+    assert not machine.changes and not list(folder.iterdir())
+
+
+def test_a_site_that_searches_depositar_goes_on(machine, file, folder):
+    (folder / "mark").write_text("new")
+    values = yaml.safe_load(file.read_text())
+    del values["site"]
+    file.write_text(yaml.safe_dump(values))
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert "searches depositar at https://data.depositar.io." in out
 
 
 @pytest.mark.parametrize("shared", [True, False])
 def test_check_who_receives_the_question(machine, file, shared):
     values = yaml.safe_load(file.read_text())
     values["monitoringKeepsLogs"] = True
-    values.pop("site")
     values["models"] = {
         "scope": {"use": "answer"} if shared else values["models"]["answer"]
     }
     file.write_text(yaml.safe_dump(values))
     status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
-    assert "searches depositar at https://data.depositar.io." in out
     assert "Each question goes in full to your answer model." in out
     assert ("Example Ltd." in out) is not shared
     check = (
         "checks whether it asks for data" if shared else "checks the subject"
     )
-    assert check in out and "reranker" not in out
+    assert check in out and "Without the reranker" not in out
+    place = "the answer model on 2 cards that Kubernetes chooses"
+    assert place in out and "reranker on a card that Kubernetes" in out
     assert "monitoring keeps logs" in out
     assert "The AI summary comes from your answer model." in out
 
@@ -314,7 +351,7 @@ def test_check_uses_the_final_web_and_api_settings(machine, file, monkeypatch):
 def test_check_needs_helm_even_without_a_cluster(machine, file, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _: None)
     status, _, err = invoke(file, "--check")
-    assert status == 1 and "k3s-release-tools.sh" in err
+    assert status == 1 and "helm isn't on your PATH" in err
     assert not machine.programs
 
 

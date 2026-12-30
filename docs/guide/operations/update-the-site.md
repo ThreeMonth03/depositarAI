@@ -8,15 +8,15 @@ before each change](../operations.md#before-you-change-the-site).
 
 Change `~/my-site/site.yaml`. What comes next depends on the setting:
 
-- **Your catalog**, which is everything below the key `site`, such as the address or the name of a
-  field: [make the catalog anew](#make-the-catalog-anew).
+- **`address`, `filter`, `types` or `fields` below `site`**: [make the catalog
+  anew](#make-the-catalog-anew).
 - **`storage`**: leave it as it is. The folder and the sizes can't change later, and the sizes don't
   limit the disk.
 - **`identity.embeddingManifest`**, the model that compares the meaning: [exchange the
   model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#use-r07-instead).
-- **Everything else**, such as the title below `page` or a language model: [start `install`
-  again](install.md#start-the-installation). It keeps the catalog, and the site may stop answering
-  for a minute.
+- **Everything else**, such as `name`, `country` and `timezone` below `site`, the title below `page`
+  or a language model: [start `install` again](install.md#start-the-installation). It keeps the
+  catalog, and the site may stop answering for a minute.
 
 ## See which release runs
 
@@ -72,6 +72,11 @@ python3 scripts/depositarai.py install ~/my-site/site.yaml
 **The site can stop answering for some minutes,** because a new version may restart every program,
 and the language models take the longest to load. If `install` stops, start it again, or the next
 night has no refresh. The commands also bring [the right Helm](../operations.md#the-version-of-helm).
+
+**A version with another image of the embedding needs a new catalog.** `install --check` warns you.
+Then `install` ends with `the timers of the refresh don't start`, and it doesn't help to start it
+again. The site runs, but the nightly refresh and the hourly check for withdrawn datasets stay off
+until you [make the catalog anew](#make-the-catalog-anew).
 
 If visitors use your site, then [write down the settings](visitor-data.md#what-was-in-force). If a
 [machine in front](machine-in-front.md) leads to it, `install` doesn't change that machine. [Make its
@@ -175,6 +180,8 @@ running=    # the commit of the line with "deployed"
 
 4. Copy the settings from before, and set `refresh: {enabled: false}` in the copy, without `start`,
    so that the timers stay off.
+   If you have renamed the catalog since, keep the present `site.name` in the copy, because the
+   version before compares it with the name of the first copy.
    If the listener stays open, look at the settings of the old version. This shows them in your
    checkout: `git show "$(cat "${backup:?}/commit"):deploy/k3s/chart/values.yaml"`
    Only if the `refresh` section there mentions `withdrawals: manual`, add that line
@@ -199,6 +206,9 @@ running=    # the commit of the line with "deployed"
     If it says `The catalog needs a newer version of the program`, the site still searches the new
     catalog. Switch back to the commit in `running`, restore the previous catalog as in step 3, and
     then repeat this step.
+
+    If `install` calls `country` or `timezone` unknown, the old version doesn't have these settings
+    yet. Take both out of the copy, and start `install` again.
 
 **It worked if** the last lines say `Site: reachable (web and web-nginx ready)`, and the search that
 was wrong gives good results.
@@ -264,7 +274,8 @@ their own.
 
 ## Make the catalog anew
 
-You need this after a change under `site`, if the index is damaged, and if
+You need this after a change to `site.address`, `site.filter`, `site.types`
+or `site.fields`, if the index is damaged, or if
 [the refresh asks for it](nightly-refresh.md#when-the-index-must-be-built-again). These commands
 stop the refresh, remove the programs and the index, copy the metadata, and compute all vectors
 again. Nobody can search until they have ended. [Set the names](install.md#set-the-names) first:

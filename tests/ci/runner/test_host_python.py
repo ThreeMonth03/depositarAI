@@ -99,7 +99,7 @@ def host_programs():
     # the environment of the tests.
     others = {LAUNCHER, f"{LAUNCHER} agents", f"{LAUNCHER} shared-searches"}
     others.add("depositarai.operations.shared.check_models")
-    for name in ("model_swap", "planner_trials"):
+    for name in ("model_swap", "planner_trials", "vectors"):
         others.add(f"depositarai.operations.evaluation.{name}")
     return sorted(programs - others)
 

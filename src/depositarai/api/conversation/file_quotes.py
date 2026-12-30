@@ -35,7 +35,12 @@ from depositarai.catalog.public_values import public_value
 from depositarai.catalog.search_terms import column_search_terms, search_terms
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.query_text import read_query
-from depositarai.reranker.contract import MAX_CANDIDATES, REQUEST_DEADLINE_S
+from depositarai.reranker.contract import (
+    DEVICE,
+    MAX_CANDIDATES,
+    REQUEST_DEADLINE_S,
+)
+from depositarai.site import SITE
 
 from . import catalog_records, cues
 from .context import TurnContext
@@ -59,7 +64,7 @@ TRANSLATION_S = 3
 MAX_PASSAGES = 12
 # A call of the reranker reads twenty and takes over a second. More than four
 # calls could miss its deadline, and then the shared words choose.
-MAX_RANKED = 4 * MAX_CANDIDATES
+MAX_RANKED = (1 if DEVICE == "cpu" else 4) * MAX_CANDIDATES
 # No cut runs through a word, a number, a date or a range.
 _LETTER = "[a-zA-ZÀ-ɏ]"
 _WHOLE = (
@@ -83,7 +88,8 @@ _PASSAGE = re.compile(
 )
 _COLUMN_WORDS = " 欄位 columns fields"
 
-PROMPT = """\
+PROMPT = SITE.for_country(
+    """\
 A user asks what is inside the files of public datasets. The input has the
 question and numbered passages from these files. Pick the passages that
 answer the question. Reply with JSON that fits the schema.
@@ -112,7 +118,9 @@ Is soil pH recorded? -> {"status":"found","passages":[1]}
 土壤是怎麼採樣的 -> {"status":"found","passages":[2]}
 有沒有記錄農藥 -> {"status":"not_found","passages":[]}
 哪一座茶園的土壤最酸 -> {"status":"needs_rows","passages":[]}
-"""
+""",
+    {" of Lugu": ""},
+)
 
 
 class Choice(StrictModel):
@@ -308,7 +316,9 @@ async def _translate(
     if not needed:
         return ()
     left = deadline - time.monotonic()
-    if left < TRANSLATION_S + REQUEST_DEADLINE_S + CHOICE_RESERVE_S:
+    # On the CPU, ranking gets what remains after reading and translating.
+    ranking = 0 if DEVICE == "cpu" else REQUEST_DEADLINE_S
+    if left < TRANSLATION_S + ranking + CHOICE_RESERVE_S:
         return ()
     try:
         return await topic_forms(turn, topic, TRANSLATION_S) or ()

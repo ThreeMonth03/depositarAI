@@ -134,13 +134,17 @@ def _model_path(model: str):
     return model.replace(":", "/")
 
 
-def _manifest_path(model: str):
+def pinned_manifest(model: str):
+    return PINNED_MANIFESTS / (_model_path(model) + ".json")
+
+
+def manifest_path(model: str):
     return f"manifests/{REGISTRY}/library/{_model_path(model)}"
 
 
 def embedding_manifest_paths(model: str):
     return (
-        _manifest_path(model),
+        manifest_path(model),
         f"manifests-v2/ollama.com/library/{_model_path(model)}",
     )
 
@@ -173,7 +177,7 @@ def plan(source: str | Path):
     source = directory(source)
     files = {}
     for model, expected in PINS.items():
-        relative = _manifest_path(model)
+        relative = manifest_path(model)
         raw = verified_bytes(source / relative, expected)
         files[relative] = {"sha256": expected, "bytes": len(raw)}
         for name, record in _blob_records(raw):
@@ -502,9 +506,9 @@ def fetch(
     pins = {ANSWER_MODEL: PINS[ANSWER_MODEL]} if answer_only else PINS
     manifests, blobs, blob_models, local_files = {}, {}, {}, {}
     for model, expected in pins.items():
-        path = PINNED_MANIFESTS / (_model_path(model) + ".json")
+        path = pinned_manifest(model)
         raw = verified_bytes(path, expected)
-        manifests[_manifest_path(model)] = (
+        manifests[manifest_path(model)] = (
             raw,
             {"sha256": expected, "bytes": len(raw)},
         )

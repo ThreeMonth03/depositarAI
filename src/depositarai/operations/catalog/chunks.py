@@ -53,7 +53,7 @@ def matches_build(
     return recorded == current
 
 
-def split(original_content: str):
+def split(original_content: str) -> list[str]:
     """Produce ordered chunks under the pinned UTF-16 length profile."""
     if (
         type(original_content) is not str

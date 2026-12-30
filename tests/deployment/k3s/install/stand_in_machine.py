@@ -6,11 +6,13 @@ Helm is real: it merges the settings, and renders what a release would install.
 import base64
 import io
 import json
+import os
 import re
 import subprocess
 import sys
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -38,9 +40,7 @@ from depositarai.operations.deployment.release import (
     settings,
     units,
 )
-from depositarai.operations.models.preparation import (
-    embedding_manifest_paths,
-)
+from depositarai.operations.models import preparation
 from depositarai.operations.shared import kubernetes_yaml
 from depositarai.serialization import compact_json
 from depositarai.transport.http import HTTPResponse
@@ -66,7 +66,8 @@ RECORD = {
     "chunks": 3,
 }
 DIGEST = "sha256:" + "4" * 64
-IMAGE = "ollama@" + DIGEST
+RECIPE = "5" * 64  # of the image of the embedding in this version
+IMAGE = f"ollama:{RECIPE}@{DIGEST}"
 FILES = "files: {per_night: 0}"
 # What a release adds to the values, as the release script does it
 RELEASE = {
@@ -83,15 +84,6 @@ OUTSIDE = (
     "hostport",
     "hostnetwork",
 )
-
-
-def model_folder(folder, pin="270m-q8-local"):
-    """Give a site the manifest of its embedding model, without the weights."""
-    source = DEPLOY / f"models/ollama/embeddinggemma-2/{pin}.json"
-    for path in embedding_manifest_paths(embedding.MODEL):
-        file = folder / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_bytes(source.read_bytes())
 
 
 def space(**labels):
@@ -134,6 +126,7 @@ class Machine:
         self.image_disks = {}  # the folder that each guard measures
         self.record = RECORD
         self.fails = False
+        self.cards = []  # the name of each card that the driver finds
         self.unpublished = False  # main has no images of this commit yet
         self.no_manager = False  # systemd doesn't run for this user
         self.image = IMAGE  # of the model for the vectors in this version
@@ -180,6 +173,13 @@ class Machine:
         self.questions.append(request)
         reply = self.reply or good_reply(json.loads(request.body))
         return HTTPResponse(reply.status, (), reply.body, request.url)
+
+    def nvidia_smi_(self, words, _options):
+        assert words == ["nvidia-smi", "-L"]
+        return "".join(
+            f"GPU {number}: NVIDIA Example (UUID: {name})\n"
+            for number, name in enumerate(self.cards)
+        )
 
     def htpasswd_(self, words, options):
         assert words[1:] == ["-niBC", "12", "admin"]
@@ -412,7 +412,7 @@ class Machine:
             return "\n".join(
                 f"{kind}/{name}"
                 for kind, name in self.objects
-                if kind != "namespace"
+                if kind not in {"namespace", "runtimeclass"}
             ).encode()
         row = self.objects.get(tuple(what))
         if row is None:
@@ -626,3 +626,60 @@ def visitor_settings(file, step):
         "frontMachineListener"
     ]
     return yaml.safe_load(file.read_text()) | visitors
+
+
+def download_reranker(machine, folder, home):
+    """Run the commands of the guide with a stand-in for each download."""
+    checkout = home / "depositarAI"
+    tool = checkout / "scripts/ci/install/install-common.sh"
+    tool.parent.mkdir(parents=True)
+    tool.write_text(
+        '[[ $1 == https://huggingface.co/*/resolve/*/"${3##*/}" ]] &&\n'
+        '[[ $2 =~ ^[0-9a-f]{64}$ ]] && echo weights > "$3"\n'
+    )
+    (checkout / "deploy").symlink_to(DEPLOY)
+    commands = commands_under("../../../deploy/models/README.md", "Reranker")
+    assert commands.count("/srv/depositarai/") == 1
+    machine.real(
+        ["bash", "-c", commands.replace("/srv/depositarai", str(folder))],
+        env={"HOME": str(home), "PATH": os.environ["PATH"]},
+        check=True,
+        timeout=30,
+    )
+    manifest = (DEPLOY / "models/serving-manifest.json").read_bytes()
+    rows = json.loads(manifest)
+    for row in rows:
+        for item in row.get("model_files", []):
+            item["sha256"] = sha256(b"weights\n").hexdigest()
+    fake = home / "deploy/models/serving-manifest.json"
+    fake.parent.mkdir(parents=True, exist_ok=True)
+    fake.write_text(json.dumps(rows))
+
+
+def reranker_on_a_card(machine, folder, home):
+    """Prepare the files and the card as the guide says."""
+    download_reranker(machine, folder, home)
+    machine.objects["runtimeclass", "nvidia"] = {"handler": "nvidia"}
+    machine.cards = ["GPU-0a"]
+    return {"enabled": True, "device": "0"}
+
+
+def _manifest(weights):
+    digest = "sha256:" + sha256(weights).hexdigest()
+    record = {"digest": digest, "size": len(weights)}
+    return json.dumps({"config": record, "layers": [record]}).encode()
+
+
+BASE_MANIFEST = sha256(_manifest(b"base")).hexdigest()
+R07_MANIFEST = sha256(_manifest(b"r07")).hexdigest()
+
+
+def model_folder(folder, weights=b"base"):
+    """Give a site a small embedding model with both of its manifests."""
+    for path in preparation.embedding_manifest_paths(embedding.MODEL):
+        file = folder / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(_manifest(weights))
+    blob = folder / "blobs" / f"sha256-{sha256(weights).hexdigest()}"
+    blob.parent.mkdir(exist_ok=True)
+    blob.write_bytes(weights)

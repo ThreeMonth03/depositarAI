@@ -73,7 +73,7 @@ export function newAttempt(
 export function newSubmission(
   { text, edit, searchAnyway, agent, topK, retry }: Attempt,
   version: number,
-  timezone: string,
+  timezone: string | undefined,
 ): TurnSubmission {
   return {
     ...(retry?.submission ?? {

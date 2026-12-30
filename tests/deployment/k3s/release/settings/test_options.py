@@ -55,6 +55,112 @@ def test_release_refuses_unknown_names_before_merging(tmp_path, capsys):
     assert "Wrong" not in err
 
 
+def test_each_wrong_key_of_the_catalog_has_its_line(tmp_path):
+    given = tmp_path / "site.yaml"
+    given.write_text(
+        "page: {title: Search}\n"
+        "site:\n"
+        "  name: {zh: 開放資料}\n"
+        "  fields:\n"
+        "    title: MARKER..MARKER\n"
+        "    tags: MARKER\n"
+        "  adress: MARKER\n"
+    )
+    with pytest.raises(ValueError) as caught:
+        settings.main("--check-site", "site", "-f", str(given))
+    lines = str(caught.value).splitlines()
+    assert [line.partition(". ")[0][:49] for line in lines] == [
+        "site (site.yaml: line 7): unknown key 'adress'",
+        "site.address is missing: expected https, a host n",
+        "site.name (site.yaml: line 3): expected zh and en",
+        "site.fields (site.yaml: line 6): unknown field 't",
+        "site.fields.title (site.yaml: line 5): expected o",
+    ]
+    assert "MARKER" not in str(caught.value)
+
+
+def test_a_wrong_value_has_its_path_and_line(tmp_path, capsys):
+    given = tmp_path / "site.yaml"
+    given.write_text(
+        "models:\n"
+        "  answer: {keySecret: a}\n"
+        "limits:\n"
+        "  reranker: {memory: MARKER}\n"
+        "refresh: {enabled: true, title: 1}\n"
+        "page:\n"
+        "  examples: MARKER\n"
+        "  title: 5\n"
+    )
+    with pytest.raises(ValueError):
+        settings.main("--check-site", "site", "-f", str(given))
+    err = capsys.readouterr().err
+    assert "page.title: invalid setting (site.yaml: line 8)." in err
+    assert "limits.reranker.memory: invalid setting (site.yaml: line 4)" in err
+    assert "refresh: Unknown setting title (site.yaml: line 5)" in err
+    assert "MARKER" not in err
+
+
+@pytest.mark.parametrize(
+    ("setting", "path", "advice"),
+    [
+        ("storage: {index: 32GB}", "storage.index", "whole Mi or Gi"),
+        ("storage: {sessions: lots}", "storage.sessions", "whole Mi or Gi"),
+        ("storage: {visitorCounters: 5}", "storage.visitorC", "whole Mi or"),
+        ("requests: {web: {memory: 1G}}", "requests.web.mem", "whole Mi or"),
+        ("requests: {web: {cpu: 1}}", "requests.web.cpu", 'such as "1"'),
+    ],
+)
+def test_an_amount_says_which_form_it_needs(
+    tmp_path, capsys, setting, path, advice
+):
+    given = tmp_path / "site.yaml"
+    given.write_text(setting)
+    with pytest.raises(ValueError):
+        settings.main("--check-site", "site", "-f", str(given))
+    err = capsys.readouterr().err
+    assert path in err and "(site.yaml: line 1)" in err and advice in err
+
+
+@pytest.mark.parametrize("name", ["~", "~/site", "~me/site"])
+def test_a_folder_needs_its_full_path_in_place_of_a_tilde(tmp_path, name):
+    given = tmp_path / "site.yaml"
+    given.write_text(f"storage: {{folder: {name!r}}}")
+    with pytest.raises(ValueError, match="storage.folder: write the full"):
+        settings.site_overrides("site", ["-f", given], install=True)
+
+
+def test_a_field_name_with_a_space_gets_the_reason(tmp_path):
+    given = tmp_path / "site.yaml"
+    given.write_text(
+        "site:\n"
+        "  address: https://ckan.example.org\n"
+        "  name: {zh: 開放資料, en: Open Data}\n"
+        "  fields: {keywords: extras.Data subject}\n"
+    )
+    with pytest.raises(ValueError) as caught:
+        settings.main("--check-site", "site", "-f", str(given))
+    assert str(caught.value).startswith(
+        "site.fields.keywords (site.yaml: line 4): expected one to five "
+        "names without spaces"
+    )
+
+
+def test_a_missing_program_is_named_and_not_called_a_wrong_setting(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    given = tmp_path / "site.yaml"
+    given.write_text("page: {title: Search}")
+    with pytest.raises(ValueError) as caught:
+        settings.main("--check-site", "site", "-f", str(given))
+    assert str(caught.value) == (
+        'helm isn\'t on your PATH. Follow "Set the names" in '
+        "docs/guide/operations/install.md. If make release made your site, "
+        'follow "Names in the commands" in docs/guide/operations.md.'
+    )
+    assert not capsys.readouterr().err
+
+
 def test_release_cannot_override_the_selector(tmp_path):
     given = tmp_path / "site.yaml"
     given.write_text("nameOverride: depositarai-shadow")
@@ -144,3 +250,31 @@ def test_a_merge_can_replace_a_blank_answer(tmp_path):
     given.write_text("models: {<<: {answer: }, answer: null}")
     values = settings.site_overrides("site", ["-f", given], install=True)
     assert "answer" not in values["models"]
+
+
+def test_a_list_entry_cannot_move_the_line_of_its_parent_key(tmp_path, capsys):
+    given = tmp_path / "site.yaml"
+    given.write_text("page:\n  title: 5\n  examples:\n    - title: Other\n")
+    locations = {}
+    settings.site_yaml.checked_yaml(given, locations=locations)
+    assert locations["page.examples[0].title"] == "site.yaml: line 4"
+    assert "page.examples.title" not in locations
+    with pytest.raises(ValueError):
+        settings.main("--check-site", "site", "-f", str(given))
+    assert "page.title: invalid setting (site.yaml: line 2)" in (
+        capsys.readouterr().err
+    )
+
+
+def test_helm_that_cannot_start_is_not_a_settings_error(
+    monkeypatch, tmp_path, capsys
+):
+    (tmp_path / "helm").touch(mode=0o600)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    given = tmp_path / "site.yaml"
+    given.write_text("page: {title: Search}\n")
+    with pytest.raises(ValueError, match="helm template failed"):
+        settings.main("--check-site", "site", "-f", str(given))
+    err = capsys.readouterr().err
+    assert "Cannot start helm" in err
+    assert "rejected the settings" not in err

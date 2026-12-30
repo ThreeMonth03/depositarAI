@@ -197,6 +197,50 @@ class ProductHealthReaderTests(unittest.TestCase):
             "/apis/apps/v1", "statefulsets", workload_name
         )
 
+    def test_each_copy_of_the_reranker_that_exists_is_watched(self):
+        def watched(ready):
+            client = Mock()
+            client.get.side_effect = lambda _, kind, *name: (
+                {
+                    "items": [
+                        {
+                            "metadata": {"name": copy},
+                            "spec": {},
+                            "status": {"readyReplicas": count},
+                        }
+                        for copy, count in ready.items()
+                    ]
+                }
+                if (kind, name) == ("deployments", ())
+                else None
+            )
+            snapshot = health.Snapshot()
+            nothing = {"namespace": "", "secretNames": [], "edgeTargets": []}
+            with (
+                patch.object(health, "Kubernetes", return_value=client),
+                patch.object(health.time, "sleep", side_effect=EOFError),
+                self.assertRaises(EOFError),
+            ):
+                snapshot.refresh(nothing)
+            return snapshot.current().decode()
+
+        samples = watched({"reranker": 1, "reranker-2": 0, "web": 0})
+        self.assertIn(f'{READY}{{workload="reranker"}} 1\n', samples)
+        self.assertIn(f'{READY}{{workload="reranker-2"}} 0\n', samples)
+        self.assertNotIn('workload="web"', samples)
+        self.assertNotIn("reranker", watched({"web": 1}))
+
+    def test_a_missing_deployment_list_has_no_reranker_samples(self):
+        client = Mock()
+        for result in (None, {}, {"items": []}):
+            client.get.return_value = result
+            self.assertEqual("", health.reranker_samples(client))
+        client.get.side_effect = OSError
+        self.assertEqual("", health.reranker_samples(client))
+        client.get.side_effect = RuntimeError
+        with self.assertRaises(RuntimeError):
+            health.reranker_samples(client)
+
     def test_api_readiness_follows_service_selector(self):
         api = "conversation-api"
         component = "app.kubernetes.io/component"

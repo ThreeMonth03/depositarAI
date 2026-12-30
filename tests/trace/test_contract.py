@@ -4,12 +4,12 @@ import copy
 import unittest
 
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.shared import rerank_replay
 from depositarai.api.shared.stage_contract import (
     OverviewCandidate,
     OverviewStage,
     PlanningTrace,
 )
-from depositarai.reranker import contract
 from depositarai.trace.contract import validate_event
 from tests.trace.fixtures import event, overview_update
 
@@ -211,13 +211,13 @@ class ReplayTests(unittest.TestCase):
                 self.subTest(changes=changes),
                 self.assertRaisesRegex(ValueError, error),
             ):
-                contract.validate_replay(
+                rerank_replay.validate_replay(
                     {**replay, **changes}, ids, revision, manifest
                 )
         with self.assertRaisesRegex(
             ValueError, "invalid reranker replay query"
         ):
-            contract.validate_replay(
+            rerank_replay.validate_replay(
                 {**replay, "queries": [{"sha256": "bad"}]},
                 ids,
                 revision,

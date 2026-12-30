@@ -22,7 +22,7 @@ from depositarai.api.shared.stages import capture_stages
 from depositarai.reranker import contract, model
 from depositarai.reranker.server import Server
 
-from .fixtures import CUDAOutOfMemoryError, batch_clock, cpu_ranker
+from .fixtures import CUDAOutOfMemoryError, batch_clock, batch_text, cpu_ranker
 
 
 class RerankingBackend(LocalBackend):
@@ -57,10 +57,10 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         return await RerankingBackend().call("rerank", self.payload, 5)
 
     async def test_ranker_receives_the_backend_deadline(self):
-        await RerankingBackend().call("rerank", self.payload, 1)
+        await self.rerank()
         deadline = self.ranker._score_batch.call_args.args[2]
         self.assertIsNotNone(deadline)
-        self.assertLessEqual(deadline, time.monotonic() + 1)
+        self.assertLessEqual(deadline, time.monotonic() + 5)
 
     async def test_a_reranker_elsewhere_has_another_clock(self):
         """Its machine started earlier, so our deadline would be over there."""
@@ -85,7 +85,7 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
                 contract.rank_scores([1, 2])
                 | {
                     "_reranker_digests": [
-                        contract.MODEL_SHA256,
+                        contract.MODEL_DIGESTS["float16"],
                         observed_prompt,
                     ]
                 },
@@ -96,7 +96,7 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         self.ranker.torch.inference_mode = nullcontext
         mask = Mock()
         mask.sum.return_value.item.return_value = 17
-        self.ranker.tokenizer = Mock(return_value={"attention_mask": mask})
+        self.ranker.tokenizer.pad.return_value = {"attention_mask": mask}
         self.ranker.model = Mock()
         logits = self.ranker.model.return_value.logits
         logits.view.return_value.cpu.return_value.tolist.return_value = [1, 2]
@@ -128,8 +128,9 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(overrun=overrun):
                 clock, batches = time.monotonic(), []
 
-                def score(_query, documents, _deadline):
+                def score(encoded, indices, _deadline):
                     nonlocal clock
+                    _, documents = batch_text(encoded, indices)
                     self.assertTrue(self.server.inference.locked())
                     batches.append(documents)
                     if overrun:
@@ -151,7 +152,7 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
                             contract.rank_scores(list(range(10)))
                             | {
                                 "_reranker_digests": [
-                                    contract.MODEL_SHA256,
+                                    contract.MODEL_DIGESTS["float16"],
                                     contract.PROMPT_SHA256,
                                 ]
                             },
@@ -230,7 +231,10 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*tasks, return_exceptions=True)
         self.assertEqual([item["order"] for item in results], [[1, 0]] * 2)
         self.assertEqual(
-            [call.args[0] for call in self.ranker._score_batch.call_args_list],
+            [
+                batch_text(*call.args[:2])[0]
+                for call in self.ranker._score_batch.call_args_list
+            ],
             ["first", "second"],
         )
         self.assertFalse(self.server.inference.locked())
@@ -241,7 +245,8 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         batches, tasks = [], []
         short_timeout = 2
 
-        def score(query, documents, _deadline):
+        def score(encoded, indices, _deadline):
+            query, documents = batch_text(encoded, indices)
             batches.append((query, documents))
             if query == "long" and documents[0] == "0":
                 first.set()
@@ -289,7 +294,8 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         entered, release, escaped = (threading.Event() for _ in range(3))
         batches = []
 
-        def score(query, documents, _deadline):
+        def score(encoded, indices, _deadline):
+            query, documents = batch_text(encoded, indices)
             batches.append(query)
             if query == "active":
                 entered.set()
@@ -329,7 +335,8 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         entered, release, escaped = (threading.Event() for _ in range(3))
         batches = []
 
-        def score(query, documents, _deadline):
+        def score(encoded, indices, _deadline):
+            query, documents = batch_text(encoded, indices)
             batches.append(query)
             if query == "active":
                 entered.set()

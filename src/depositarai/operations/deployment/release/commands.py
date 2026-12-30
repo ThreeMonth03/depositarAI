@@ -143,7 +143,7 @@ class MissingToolError(ReleaseError):
     """The shell doesn't find Helm or kubectl, whatever the site is like."""
 
 
-def missing(tool: str) -> MissingToolError:
+def missing_tool(tool: str) -> MissingToolError:
     return MissingToolError(
         f'{tool} isn\'t on your PATH. Follow "Set the names" in '
         "docs/guide/operations/install.md. If make release made your site, "
@@ -181,7 +181,9 @@ def _diagnostic(
     log_stderr: bool | Callable[[bytes], str],
 ):
     stderr = getattr(error, "stderr", None)
-    if tool == "helm":
+    if isinstance(error, OSError):
+        print(f"Cannot start {tool}: {error.strerror}", file=sys.stderr)
+    elif tool == "helm":
         if isinstance(error, subprocess.TimeoutExpired):
             stderr = b"timed out waiting"
         explain = log_stderr if callable(log_stderr) else helm_errors.explain
@@ -189,8 +191,6 @@ def _diagnostic(
     elif stderr:
         detail = stderr[-STDERR_LIMIT:].decode(errors="replace").rstrip()
         print(f"{tool} {action} stderr: {detail}", file=sys.stderr)
-    elif isinstance(error, OSError):
-        print(f"{tool} {action}: {error}", file=sys.stderr)
 
 
 def _run(
@@ -219,7 +219,7 @@ def _run(
             group=os.getegid(),
         ).stdout
     except FileNotFoundError:
-        raise missing(tool) from None
+        raise missing_tool(tool) from None
     except (OSError, subprocess.SubprocessError) as error:
         if log_stderr:
             _diagnostic(tool, action, error, log_stderr)

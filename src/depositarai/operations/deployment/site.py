@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
+from depositarai.api.shared.service_address import RERANKERS
 from depositarai.catalog import embedding
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
@@ -243,8 +244,23 @@ def _api(
         if enabled == "0":
             health["reranker"] = False
         elif not env.get("SEARCH_API_RERANKER_ADDRESS"):
-            health["reranker"] = _component(pods, "reranker")
+            _rerankers(pods, env, health)
     return commit, manifest
+
+
+def _rerankers(
+    pods: Sequence[Mapping[str, Any]],
+    env: Mapping[str, Any],
+    health: dict[str, Any],
+):
+    """One ready copy is enough, but say which other one isn't ready."""
+    names = RERANKERS[: int(env.get("SEARCH_API_RERANKER_COPIES") or 1)]
+    states = {name: _component(pods, name) for name in names}
+    if True in states.values():
+        health["reranker"] = True
+        health["copies_not_ready"] = [n for n in names if not states[n]]
+    else:
+        health["reranker"] = None if None in states.values() else False
 
 
 def _language_models(
@@ -276,6 +292,7 @@ def _health():
             "meaning",
             "enabled",
             "reranker",
+            "copies_not_ready",
             "literal_search",
             "not_ready",
         )
@@ -313,6 +330,7 @@ def _search(health: Mapping[str, Any]):
         "scope": "scope-model",
     }
     failed = [pod for key, pod in checks.items() if health.get(key) is False]
+    failed += health.get("copies_not_ready") or ()
     if failed:
         line = f"{line.rstrip('.')}. Check {', '.join(failed)}."
     return line

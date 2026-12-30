@@ -27,12 +27,12 @@ from depositarai.api.retrieval.schemas import (
     SearchStatus,
     TemporalCoverage,
 )
+from depositarai.api.shared.rerank_replay import validate_replay
 from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.catalog.policy import SHA256_RE, InferredLanguage
 from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.limits import LIMITS
-from depositarai.reranker.contract import validate_replay
 
 from .limits import MAXIMA
 

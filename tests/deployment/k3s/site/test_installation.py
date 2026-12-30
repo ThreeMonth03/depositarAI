@@ -190,6 +190,19 @@ def test_cluster_denied(site, capsys):
     assert "commit" not in result
 
 
+def test_a_shell_without_helm_needs_the_names_and_not_sudo(
+    site, capsys, monkeypatch
+):
+    def run(args: list[str], **kwargs: object):
+        if args[0] == "helm":
+            raise FileNotFoundError(2, "No such file or directory", "helm")
+        return site.run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    hint = report(capsys, code=1)["hint"]
+    assert "helm isn't on your PATH" in hint and "sudo" not in hint
+
+
 def test_disabled_install_has_no_unit_or_history(site, capsys):
     site.enabled = False
     data = json.loads(site.config.read_bytes())

@@ -22,6 +22,7 @@ WORKLOADS = {
     "opensearch-search": "statefulsets",
     "conversation-api": "deployments",
 }
+RERANKERS = {"reranker", "reranker-2"}
 PEM = re.compile(
     rb"-----BEGIN CERTIFICATE-----\s+([a-zA-Z0-9+/=\s]+?)"
     rb"-----END CERTIFICATE-----"
@@ -188,6 +189,23 @@ def workload_sample(client, name, resource):
         )
     except ERRORS:
         workload = None
+    return ready_sample(name, workload)
+
+
+def reranker_samples(client):
+    """Report each copy that the site has. A site may have none."""
+    try:
+        deployments = client.get("/apis/apps/v1", "deployments") or {}
+    except ERRORS:
+        return ""  # Then conversation-api has a sample with 0.
+    return "".join(
+        ready_sample(name, item)
+        for item in deployments.get("items", [])
+        if (name := item["metadata"]["name"]) in RERANKERS
+    )
+
+
+def ready_sample(name, workload):
     ready = False
     if workload is not None:
         status = workload.get("status", {})
@@ -208,6 +226,7 @@ class Snapshot:
             partial(workload_sample, client, name, resource)
             for name, resource in WORKLOADS.items()
         ]
+        readers.append(partial(reranker_samples, client))
         readers.extend(
             partial(
                 certificate_samples,

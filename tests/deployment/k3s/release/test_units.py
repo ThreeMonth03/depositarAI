@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from depositarai.catalog import embedding
 from depositarai.operations.deployment.refresh.record import (
     START,
     start_on,
@@ -430,24 +431,117 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             scope, ("--kubeconfig", "/own", "--namespace", "library")
         )
 
-    def test_a_new_embedding_image_needs_a_comparison_result(self):
-        result = self.root / "comparison.txt"
+    def comparison(self, **changes):
+        """Write what evaluation.vectors writes after a pass."""
+        report = {
+            "old": self.recorded(OLD_EMBEDDING),
+            "new": self.recorded(NEW_EMBEDDING),
+            "max_difference": 0.00001,
+            "text": "rain",
+            "alone": True,
+            "min_cosine": 0.99999999,
+            **changes,
+        }
+        path = self.root / "comparison.json"
+        path.write_text(json.dumps(report))
+        return path
+
+    @staticmethod
+    def recorded(image, model=embedding.MODEL_DIGEST):
+        return {
+            "version": "0.40.25",
+            "image_digest": image,
+            "model_digest": model,
+        }
+
+    def test_a_new_embedding_image_needs_a_passed_comparison(self):
         self.embedding = NEW_EMBEDDING
-        for text in ("", OLD_EMBEDDING, NEW_EMBEDDING):
-            with self.subTest(text=text):
-                result.write_text(text)
-                paths = [result] if text else []
-                code, out, err, _ = self.run_units("--refresh-units", *paths)
-                self.assertEqual((1, [], False), (code, out, self.active))
-                self.assertIn(f"{OLD_EMBEDDING} and {NEW_EMBEDDING}", err)
-        result.write_text(f"{OLD_EMBEDDING} equals {NEW_EMBEDDING}")
+        text = self.root / "names.txt"
+        text.write_text(f"{OLD_EMBEDDING} {NEW_EMBEDDING}")
+        self.assert_refused()
+        self.assert_refused(self.root / "missing.json")
+        self.assert_refused(text)
+        other_image = self.recorded("sha256:" + "9" * 64)
+        other_model = self.recorded(NEW_EMBEDDING, embedding.R07_MODEL_DIGEST)
+        for changes in (
+            {"max_difference": 0.0000101},
+            {"max_difference": 2},
+            {"max_difference": -1},
+            {"max_difference": None},
+            {"max_difference": False},
+            {"new": other_image},
+            {"new": self.recorded(OLD_EMBEDDING)},
+            {"new": other_model},
+            {
+                "old": self.recorded(
+                    OLD_EMBEDDING, embedding.R07_MODEL_DIGEST
+                ),
+                "new": other_model,
+            },
+            {"new": None},
+        ):
+            with self.subTest(changes=changes):
+                self.assert_refused(self.comparison(**changes))
+        result = self.comparison()
+        whole = json.loads(result.read_bytes())
+        for place, table in (("", whole), *whole.items()):
+            for key in table if type(table) is dict else ():
+                with self.subTest(place=place, missing=key):
+                    part = json.loads(json.dumps(whole))
+                    del (part[place] if place else part)[key]
+                    result.write_text(json.dumps(part))
+                    self.assert_refused(result)
+        result.write_text(json.dumps(whole))
         self.assertEqual(0, self.run_units("--refresh-units", result)[0])
+        self.assertEqual(NEW_EMBEDDING, self.compared.read_text())
         self.assertEqual(0, self.run_units()[0])
         # The way back needs a result too, and the service names the paths.
         self.embedding = OLD_EMBEDDING
         self.assertEqual(1, self.run_units(paths=())[0])
         run = self.run_units("--refresh-units", result, paths=())
         self.assertEqual(0, run[0])
+        self.assertEqual(OLD_EMBEDDING, self.compared.read_text())
+
+    def assert_refused(self, *paths):
+        self.active = False
+        code, out, err, _ = self.run_units("--refresh-units", *paths)
+        self.assertEqual((1, [], False), (code, out, self.active))
+        self.assertIn(f"{OLD_EMBEDDING} and {NEW_EMBEDDING}", err)
+        self.assertEqual(OLD_EMBEDDING, self.compared.read_text())
+
+    def test_the_comparison_must_be_about_the_model_of_the_refresh(self):
+        manifest = {embedding.CATALOG_MANIFEST: embedding.R07_MODEL_DIGEST}
+        self.settings["embedding"] = manifest
+        self.config.write_text(json.dumps(self.settings))
+        self.embedding = NEW_EMBEDDING
+        self.assert_refused(self.comparison())
+        result = self.comparison(
+            old=self.recorded(OLD_EMBEDDING, embedding.R07_MODEL_DIGEST),
+            new=self.recorded(NEW_EMBEDDING, embedding.R07_MODEL_DIGEST),
+        )
+        self.assertEqual(0, self.run_units("--refresh-units", result)[0])
+
+    def test_the_timer_starts_only_after_the_new_image_is_recorded(self):
+        self.embedding = NEW_EMBEDDING
+        self.active = False
+        paths = ("--refresh-units", self.comparison())
+        replace = units._replace_file
+
+        def full(path, data):
+            if path == self.compared:
+                raise OSError("disk full")
+            replace(path, data)
+
+        with patch.object(units, "_replace_file", full):
+            self.assertEqual(1, self.run_units(*paths)[0])
+            self.assertFalse(self.active)
+            self.assertEqual(OLD_EMBEDDING, self.compared.read_text())
+        self.assertEqual(0, self.run_units(*paths)[0])
+        self.assertTrue(self.active)
+        self.assertEqual(NEW_EMBEDDING, self.compared.read_text())
+        # Without a new image, nothing has to be written.
+        with patch.object(units, "_replace_file", full):
+            self.assertEqual(0, self.run_units()[0])
 
     def test_an_unknown_old_embedding_image_keeps_the_timer_off(self):
         self.compared.unlink()

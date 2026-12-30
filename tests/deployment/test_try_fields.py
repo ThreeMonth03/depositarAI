@@ -171,8 +171,8 @@ def test_it_lists_the_fields_that_nothing_reads(try_fields):
                 {"key": "area code", "value": "100"},
                 {"key": "from", "value": "2020"},
                 {"key": "to", "value": " "},
-                # A path can't tell these from the parts of each entry.
-                {"key": "state", "value": "Ohio"},
+                # The state of the entry itself isn't shown.
+                {"key": "state", "value": "Ohio", "state": "active"},
             ],
             resources=[file, {**file, "id": "b"}],
             # Nobody can write these as a path, or may read them here.
@@ -187,9 +187,20 @@ def test_it_lists_the_fields_that_nothing_reads(try_fields):
     _, found, text = text.partition("into site.fields: ")
     assert found
     # The site's own title counts here, because a path has replaced it.
-    all_have = "extras.from, f0, resources.language, title, "
+    all_have = "extras.from, extras.state, f0, resources.language, title, "
     assert text.startswith(f"14 {all_have}title_translated.fr 13 f1 12 f2 ")
     assert text.endswith(" 3 f11 2 f12, themes 1 f13")
+
+
+def test_it_finds_an_additional_field_only_by_its_key(try_fields):
+    entry = {"id": "a", "key": "state", "value": "Ohio", "state": "active"}
+    rows = [dataset(1, extras=[entry])]
+    _, text = try_fields(rows, SITE + "  fields: {remarks: extras.id}")
+    assert "remarks 0 from extras.id" in text
+    assert text.endswith(" 1 extras.state")
+    _, text = try_fields(rows, SITE + "  fields: {remarks: extras.state}")
+    assert "remarks 1 from extras.state" in text
+    assert "doesn't read" not in text
 
 
 def test_it_says_how_many_fields_the_list_leaves_out(try_fields):
@@ -267,7 +278,7 @@ def test_it_ends_with_an_error_if_the_copy_would_stop(
         ([dataset(notes="x" * 8 * 1024**2)], SITE, "larger than 8 MiB, "),
         ([{"title": "Trees"}], SITE, "datasets.json: expected the reply"),
         ("trees", SITE, "datasets.json: expected the reply"),
-        ([], SITE + "  fields: {titel: name}", "fields.'titel': expected"),
+        ([], SITE + "  fields: {titel: name}", "unknown field 'titel'"),
         ([], SITE + SITE, "site stands twice"),
         ([], "- site", "site.yaml: expected settings such as `site:`"),
     ],

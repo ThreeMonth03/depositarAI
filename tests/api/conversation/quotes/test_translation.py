@@ -1,5 +1,6 @@
 """Check how translations are chosen, cached and used in passage ranking."""
 
+import dataclasses
 from time import time
 from types import SimpleNamespace
 from typing import Any
@@ -16,7 +17,7 @@ from tests.api.conversation.fixtures.quotes import (
     NOTHING,
     PONDS,
     SAMPLING,
-    fails,
+    SAMPLING_CHOICE,
     operations,
     pick,
     ranked_for_two_languages,
@@ -82,15 +83,42 @@ def short_of_time(monkeypatch: pytest.MonkeyPatch):
     return leave
 
 
-@pytest.mark.parametrize(("seconds", "translates"), [(18, 0), (20, 1)])
+@pytest.mark.parametrize(
+    ("seconds", "ranking_budget", "translates"),
+    [(18, 8, 0), (20, 8, 1), (20, 60, 1)],
+)
 def test_a_late_translation_leaves_time_for_the_choice(
-    ask, ask_with, reports, short_of_time, monkeypatch, seconds, translates
+    ask,
+    reports,
+    short_of_time,
+    monkeypatch,
+    seconds,
+    ranking_budget,
+    translates,
 ):
+    device = "cpu" if ranking_budget == 60 else "cuda:0"
+    reading = 2 if device == "cpu" else 0
+    monkeypatch.setattr(file_quotes, "DEVICE", device)
+    monkeypatch.setattr(file_quotes, "REQUEST_DEADLINE_S", ranking_budget)
+    monkeypatch.setattr(
+        "depositarai.api.retrieval.rerank.REQUEST_DEADLINE_S", ranking_budget
+    )
     reports(FILLER * 100 + "水溫以溫度計測量。")
     clock = short_of_time(seconds)
+    read = file_quotes._read
+
+    def read_files(*args):
+        clock.now += reading
+        return read(*args)
+
+    monkeypatch.setattr(file_quotes, "_read", read_files)
+    ask.settings = dataclasses.replace(ask.settings, rerank_enabled=True)
     call = ask.backend.call
 
     async def late(operation: str, payload: dict[str, Any], timeout: float):
+        if operation == "rerank":
+            ask.backend.calls.append((operation, payload, timeout))
+            raise BackendBusy("PRIVATE")
         if operation != "conversation_translate":
             return await call(operation, payload, timeout)
         ask.backend.calls.append((operation, payload, timeout))
@@ -98,11 +126,13 @@ def test_a_late_translation_leaves_time_for_the_choice(
         raise BackendTimeout("PRIVATE")
 
     monkeypatch.setattr(ask.backend, "call", late)
-    _, offered = ask_with(fails(BackendBusy), datasets=[PONDS])
+    ask(SAMPLING, SAMPLING_CHOICE, datasets=[PONDS])
+    offered = [p["text"] for p in ask.backend.calls[-1][1]["passages"]]
     assert offered == [q.text for q in shown(ask.settings, SAMPLING, PONDS)]
     limits = {op: limit for op, _, limit in ask.backend.calls}
     assert limits.get("conversation_translate", 0) == 3 * translates
-    assert limits["rerank"] == 8
+    remaining = seconds - reading - 8 - 3 * translates
+    assert limits["rerank"] == min(ranking_budget, remaining)
     assert limits[file_quotes.OPERATION] >= file_quotes.CHOICE_RESERVE_S
 
 

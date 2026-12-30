@@ -4,7 +4,12 @@ Each note goes with the messages that need it. Its examples show more than
 a rule would.
 """
 
-PROMPT = """\
+from depositarai.site import SITE
+
+# The search filters only by places in Taiwan. Elsewhere, a year or a language
+# stands for one, because each condition in an example has to work.
+PROMPT = SITE.for_country(
+    """\
 You read one message sent to a search engine for public datasets. A program
 has already found and numbered the conditions written in the message. Say
 what the message asks for, what each numbered condition does, and what
@@ -91,8 +96,16 @@ And dams?
 {"topic":"dams","kind":"replace","record":null,"roles":{}}
 那風速呢
 {"topic":"風速","kind":"replace","record":null,"roles":{}}
-"""
-COUNTS = """
+""",
+    {
+        "Yilan": "2021",
+        "臺南2022年的": "英文的2022年",
+        "能高越嶺道": "古道",
+        "八煙": "山區",
+    },
+)
+COUNTS = SITE.for_country(
+    """
 - count: how many datasets fit, adding new conditions to the search in force
   when the user asks about it.
 - top_publisher: who publishes the most such datasets.
@@ -115,7 +128,9 @@ How many of these have KML files?
 {"topic":null,"kind":"count","record":null,"roles":{"1":"include"}}
 這些有幾筆涵蓋 2019 年？
 {"topic":null,"kind":"count","record":null,"roles":{"1":"include"}}
-"""
+""",
+    {"花蓮有幾筆": "2021 年有幾筆"},
+)
 # Sent only when the message has words that can be about a filter in force, or
 # about one of an earlier search.
 LIMITS = """

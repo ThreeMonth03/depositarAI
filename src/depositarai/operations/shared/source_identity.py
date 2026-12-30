@@ -68,6 +68,11 @@ def require_clean_revision(
     revision = _output(runner, prefix + ["rev-parse", "HEAD"])
     if re.fullmatch(r"[0-9a-f]{40}", revision) is None:
         raise ValueError("product_source_revision_invalid")
+    # Git searches parent directories. The paths below must be relative
+    # to the checkout that supplied this revision.
+    top = _output(runner, prefix + ["rev-parse", "--show-toplevel"])
+    if Path(top) != repo_root.resolve():
+        raise ValueError("product_source_unavailable")
     if _output(
         runner,
         prefix

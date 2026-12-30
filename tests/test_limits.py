@@ -126,18 +126,6 @@ def _run_changed_package(tmp_path: Path, arguments: list[str]):
     ("limit", "path", "pattern", "factor"),
     [
         (
-            "questionCharacters",
-            "src/depositarai/reranker/contract.py",
-            r"len\(query\) <= (\d+):",
-            1,
-        ),
-        (
-            "questionCharacters",
-            "src/depositarai/reranker/contract.py",
-            r"\(query, (\d+)\),",
-            1,
-        ),
-        (
             "passHours",
             "deploy/k3s/chart/workloads.yaml",
             r"COOKIE_EXPIRATION_TIME: (\d+)h",
@@ -301,10 +289,8 @@ def test_the_proxy_keeps_the_same_log_limits_as_k3s():
 
 def test_both_small_models_take_the_longest_question():
     longest = "水" * LIMITS["questionCharacters"]
-    # The image of the reranker doesn't have limits.json.
+    # The image of the reranker doesn't have limits.json, so it can't compare.
     validate_request({"query": longest, "passages": ["水"]})
-    with pytest.raises(ValueError):
-        validate_request({"query": longest + "水", "passages": ["水"]})
     # The scope model counts bytes, and refuses a text that is too long
     # before it asks the server.
     offline = Mock(send=Mock(side_effect=OSError))
@@ -608,11 +594,6 @@ REFERENCE = "reference/limits.md"
         (
             "reference/api.md",
             r"question, up to (\d+) characters",
-            LIMITS["questionCharacters"],
-        ),
-        (
-            REFERENCE,
-            r"reranker takes (\d+) characters",
             LIMITS["questionCharacters"],
         ),
         (

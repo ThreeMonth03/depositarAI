@@ -54,8 +54,6 @@ line-ending = "auto"
 docstring-code-format = false
 
 [lint.per-file-ignores]
-# Fix these exceptions with the next change of the reranker image.
-"scripts/ci/install/install_python_profile.py" = ["PTH100"]
 # Test doubles keep the signature of their caller, tests call a closure in the
 # loop turn that creates it, and nested contexts show the order of the steps.
 # A test's program for another interpreter chooses where it imports from.
@@ -75,11 +73,6 @@ docstring-code-format = false
 "src/depositarai/operations/documents/controller.py" = ["PLR0913"]
 "src/depositarai/operations/documents/derivation.py" = ["PLR0913"]
 "src/depositarai/website_backend/turn.py" = ["PLR0913"]
-# Existing files with untyped parameters. Remove ANN001 as each is typed.
-# Keep the reranker/server.py exceptions for the next image change.
-"src/depositarai/reranker/contract.py" = ["ANN001"]
-"src/depositarai/reranker/model.py" = ["ANN001"]
-"src/depositarai/reranker/server.py" = ["ANN001", "N818", "TRY300"]
 
 [lint.pyupgrade]
 # Deferred annotations can still be evaluated at runtime on Python 3.9.

@@ -153,6 +153,7 @@ examples in this table are read on 24 December 2026:
 | 「今年截至今天」 (this year until today) | 1 January to 24 December 2026 |
 
 "Today" comes from the clock of the website server and the time zone of the browser.
+If the browser names none, the [time zone of the site](../operations/another-ckan-site.md) counts.
 The search keeps the calculated dates, so a follow-up in the next year doesn't move
 them.
 
@@ -289,11 +290,11 @@ from the entry of the dataset, and [file_quotes.py] also looks into the
 
 1. A program cuts the texts into passages of up to 240 characters. The column names of a CSV
    file are one passage. Each word of the question that stands in a passage, or in the title or
-   the file name above it, counts, and a rare word counts more. Up to 80 go on: first the best
-   one of each dataset, then of each other file, then the rest. If there are more than 80, and
-   some are in the other language, the site also translates the question. Passages with a word of
-   the translation then take turns with the others. If there is no saved translation and no time
-   for one, only the original words count.
+   the file name above it, counts, and a rare word counts more. Up to 80 go on, or 20 if the
+   reranker runs on the CPU: first the best one of each dataset, then of each other file, then the
+   rest. If there are more, and some are in the other language, the site also translates the
+   question. Passages with a word of the translation then take turns with the others. If there is
+   no saved translation and no time for one, only the original words count.
 2. The reranker takes the 12 that fit the original question best. It reads both languages.
    Of a long list of columns, it gets those with a word of the question first, because it
    doesn't read to the end. If it is off, busy or too slow, the shared words decide.

@@ -5,12 +5,14 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.rerank_replay import (
+    PASSAGE_VERSION,
+    replay_release_id,
+)
 from depositarai.environment import is_commit
 from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
-    PASSAGE_VERSION,
-    replay_release_id,
     text_sha256,
 )
 

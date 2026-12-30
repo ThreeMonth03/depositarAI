@@ -133,7 +133,7 @@ serving slot in place.
 | `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
 | `refresh_unconfirmed_missing` | The refresh couldn't confirm that every missing dataset is gone, for example because the source still calls one public. | See whether the source works. The refresh tries again the next night. If the datasets may leave the search, [accept the difference](#accept-a-large-change). |
 | `refresh_count_anomaly` | There are more than twice as many datasets as before. | See whether the source is right. If so, [build the index again](#when-the-index-must-be-built-again). |
-| `catalog_embedding_identity_changed` | The vectors of the index come from another model. | [Build the index again](#when-the-index-must-be-built-again). |
+| `catalog_embedding_identity_changed` | The vectors of the index come from another model, or from another image of it. | If a release has just changed the image, [accept it first](release.md#after-a-change-of-the-embedding-image). Else [build the index again](#when-the-index-must-be-built-again). |
 
 With `refresh_recipe_changed`, you can take your time. The alarm `refresh_failed` comes each night
 until you decide, but the hourly check still takes withdrawn datasets out of both copies.
@@ -667,10 +667,11 @@ make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
 ```
 
 The refresh writes the file at its end, without the withdrawn datasets. If nothing has changed since
-the last night, the file stays as it is, and nobody has to download it again. With the refresh off,
-it stays too, and a command that [withdraws a dataset](withdraw-a-dataset.md) renews it. Before the
-site offers a new file, the refresh opens it with the previous version of the search program,
-because people may still use that one.
+the last night, the file stays as it is, and nobody has to download it again. A corrected English
+name counts as a change: after `install`, the next hourly check writes it into the file. With the
+refresh off, the file stays too, and a command that [withdraws a dataset](withdraw-a-dataset.md)
+renews it. Before the site offers a new file, the refresh opens it with the previous version of the
+search program, because people may still use that one.
 
 If writing or this test fails, the refresh still counts as done, and the log says
 `k3s_refresh_catalog_file_failed`. [Messages and codes](messages.md#a-line-in-a-log) says what to

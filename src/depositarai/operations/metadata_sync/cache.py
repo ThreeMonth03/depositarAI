@@ -11,6 +11,7 @@ from pathlib import Path
 
 from depositarai import private_io
 from depositarai.operations.shared import paths
+from depositarai.site import SiteError, catalog_source
 
 from . import storage
 
@@ -37,6 +38,22 @@ def verify_directories(run: CacheRun):
         ) from error
 
 
+def _same_source(marker: dict[str, object]) -> bool:
+    if marker == storage.MARKER:
+        return True
+    old, current = marker.copy(), storage.MARKER.copy()
+    saved = old.pop("site", None)
+    expected = current.pop("site", None)
+    if old != current:
+        return False
+    if "site" in marker and (not isinstance(saved, dict) or "title" in saved):
+        return False
+    try:
+        return catalog_source(saved) == catalog_source(expected)
+    except SiteError:
+        return False
+
+
 def _admit_cache_layout(root_fd: int, folders: dict[str, int]):
     """Admit cache contents; retain each opened FD in the caller-owned map."""
     try:
@@ -54,12 +71,16 @@ def _admit_cache_layout(root_fd: int, folders: dict[str, int]):
     else:
         if (
             type(marker) is not dict
-            or marker != storage.MARKER
             or type(marker.get("schema_version")) is not int
+            or not _same_source(marker)
         ):
             raise storage.SyncError("invalid public metadata cache marker")
         for name in ("snapshots", "bundles", "runs"):
             folders[name] = storage.private_directory(root_fd, name)
+        if marker != storage.MARKER:
+            storage.write_record(
+                root_fd, "cache.json", storage.MARKER, replace=True
+            )
 
 
 @contextmanager

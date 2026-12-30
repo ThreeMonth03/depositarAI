@@ -4,13 +4,8 @@
 !scripts/ci/install/install_python_profile.py
 # The build context and committed-source inventory.
 !src/depositarai/__init__.py
-!src/depositarai/ckan_ids.py
 !src/depositarai/serialization.py
-!src/depositarai/site.json
-!src/depositarai/site.py
 !src/depositarai/reranker/*.py
-!src/depositarai/catalog/__init__.py
-!src/depositarai/catalog/resources.py
 !scripts/ci/install/install-os-packages.sh
 !scripts/ci/install/os-packages/noble.packages
 

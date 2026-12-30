@@ -15,6 +15,7 @@ from depositarai.serialization import compact_json
 from depositarai.site import (
     _ADDRESS,
     BUILT_IN,
+    Site,
     SiteError,
     page_title,
     read_site,
@@ -260,11 +261,16 @@ def _scanlines(
             offset += stride + 1
 
 
-def read_page(values: Mapping[str, Any]) -> dict[str, Any]:
+def read_catalog(values: Mapping[str, Any]) -> Site:
+    """Read the CKAN site, which the values have as a table or as JSON text."""
     raw = values.get("site")
     if raw and not isinstance(raw, str):
         raw = compact_json(raw).decode()
-    site = read_site(raw.encode()) if raw else BUILT_IN
+    return read_site(raw.encode()) if raw else BUILT_IN
+
+
+def read_page(values: Mapping[str, Any]) -> dict[str, Any]:
+    site = read_catalog(values)
     page = values.get("page", {})
     if not isinstance(page, dict):
         raise SiteError("page: expected a table")

@@ -15,6 +15,7 @@ from depositarai.api.conversation.wire.turn_replies import (
 from depositarai.api.retrieval.relevance import CALIBRATED_RELEVANCE_FLOOR
 from depositarai.api.shared.admission import MAX_REPLAY_BYTES
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.rerank_replay import rebuild_replay
 from depositarai.api.shared.stages import MAX_STAGE_BYTES
 from depositarai.reranker.contract import (
     MODEL_ID,
@@ -22,7 +23,6 @@ from depositarai.reranker.contract import (
     MODEL_SHA256,
     PROMPT_SHA256,
     rank_scores,
-    rebuild_replay,
     validate_request,
 )
 from depositarai.serialization import canonical_json
@@ -119,6 +119,7 @@ class ConsentedWebsiteTests(TraceFixture):
             bundle_id="1" * 64,
             manifest_sha256="b" * 64,
             documents=documents,
+            condition_metadata={row["dataset_id"]: {} for row in documents},
         )
         self.assertEqual(MODEL_ID, replay["model_id"])
         self.assertEqual(MODEL_REVISION, replay["model_revision"])

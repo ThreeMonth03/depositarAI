@@ -171,6 +171,8 @@ export SEARCH_API_ANSWER_MODEL=the-name-at-the-service
 
 檢查每則訊息的模型也要以相同方式指定，但將 `ANSWER` 改為 `SCOPE`。若網站設定中有 `scope: {use: answer}`，只需設定 `SEARCH_API_SCOPE_USE=answer`。
 
+若網站搜尋的不是 depositar，也要[設定 `DEPOSITAR_SITE`](another-ckan-site.md#give-the-keys-to-another-command)。否則，模型讀到的例子來自臺灣，「今天」也以臺北的時間為準。
+
 若服務需要金鑰，指令會從只有你能讀取的檔案取得：`/run/secrets/answer_model_key`、`/run/secrets/scope_model_key`，或上述 `models` 服務的 `/run/secrets/models_service_key`：
 
 ```sh
@@ -238,4 +240,4 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由你的 `Agent` 子類別拒絕：若它的 `answer` 引發 `ValueError`，訊息會交給搜尋。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
 
-<!-- English: b8c045210e76 -->
+<!-- English: 495e7263b92b -->

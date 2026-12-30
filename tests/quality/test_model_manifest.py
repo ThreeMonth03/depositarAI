@@ -258,7 +258,7 @@ def test_the_page_puts_the_files_of_the_night_in_place(tmp_path):
         check=True,
     )
     _, name, digest = FOUND_FACTS
-    manifest = store / preparation._manifest_path(name)
+    manifest = store / preparation.manifest_path(name)
     raw = preparation.verified_bytes(manifest, digest)
     blobs = dict(preparation._blob_records(raw))
     kept = {f"blobs/{path.name}" for path in (store / "blobs").iterdir()}

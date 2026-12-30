@@ -260,11 +260,14 @@ one that isn't ready shows the reason. If all three are ready, read the log of P
 
 ### Search workload has unready or missing Pods
 
-**What it means.** OpenSearch or the search API hasn't been ready for two minutes. `workload` in the
-e-mail says which one.
+**What it means.** OpenSearch, the search API or a copy of the reranker hasn't been ready for two
+minutes. `workload` in the e-mail says which one.
 
 **Is it urgent?** Yes, if it lasts for more than some minutes. After a restart, it is normal for a
-short time.
+short time. The reranker can wait until the next working day: without it, the results keep the order
+of the index and there is no summary. If the other copy still works, visitors usually only wait
+longer. If its time runs out, the results are the same as without the reranker. A reranker whose
+Deployment somebody deleted gives no alarm.
 
 **First,** set the [names in the commands](../operations.md#names-in-the-commands) on the host, and
 find the Pod that isn't ready. Then ask why it waits, and how the one before ended:

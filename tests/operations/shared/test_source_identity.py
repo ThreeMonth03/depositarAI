@@ -59,6 +59,12 @@ def test_a_folder_without_a_repository_is_refused(tmp_path, monkeypatch):
         require_clean_revision(tmp_path)
 
 
+def test_a_subfolder_cannot_borrow_the_parent_revision(checkout):
+    subfolder = checkout.root / "src"
+    with pytest.raises(ValueError, match="^product_source_unavailable$"):
+        require_clean_revision(subfolder)
+
+
 @pytest.mark.parametrize(
     ("output", "code"),
     [

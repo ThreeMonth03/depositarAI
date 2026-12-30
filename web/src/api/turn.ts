@@ -63,7 +63,7 @@ export type TurnSubmission = (
   | { edit: ConditionEdit }
 ) & {
   top_k: number;
-  timezone: string;
+  timezone?: string;
   version: number;
   attempt: string;
   /** The website has no place left to protect it. */

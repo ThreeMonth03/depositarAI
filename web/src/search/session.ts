@@ -540,8 +540,10 @@ export function useSearchSession(
 
   function sendAttempt(turn: Turn, current: Session) {
     const { attempt, controller } = turn;
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    // Without a time zone, the website takes that of its settings.
     const timezone =
-      Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Taipei";
+      timeZone === "Etc/Unknown" ? undefined : timeZone || undefined;
     attempt.submission = newSubmission(attempt, current.version, timezone);
     const openedSession = history.current();
     if (!openedSession) return null;
