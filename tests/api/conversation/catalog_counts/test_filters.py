@@ -54,6 +54,7 @@ class CatalogQuestions(CatalogCase):
             row["licence"] = ["open", "pd"]
         for query in (
             "How many datasets are CC BY or for commercial use?",
+            "How many datasets are CC BY OR for commercial use?",
             "有幾筆可以商用或 CC BY 的資料集？",
         ):
             with self.subTest(query=query):

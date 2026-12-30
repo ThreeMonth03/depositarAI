@@ -511,3 +511,13 @@ def test_a_period_until_today_names_the_period_from_its_start(query):
     assert not applied.notices
     until = SearchState(topic="water", time={"start": None, "end": "2020"})
     assert run(query, ["remove"], state=until.model_dump()).state == until
+
+
+@pytest.mark.parametrize(
+    "period", [{"start": "2020", "end": None}, {"start": None, "end": "2020"}]
+)
+def test_a_year_names_the_open_period_that_it_bounds(period):
+    state = SearchState(topic="water", time=period)
+    applied = run("取消2020年", ["remove"], state=state.model_dump())
+    assert applied.state.time is None
+    assert not applied.notices

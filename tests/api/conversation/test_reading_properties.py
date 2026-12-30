@@ -457,6 +457,21 @@ def test_an_empty_licence_cannot_narrow_a_group(query):
     assert "open" in result.state.licence.include
 
 
+@pytest.mark.parametrize(
+    "query",
+    ["CC BY maps or reports for commercial use", "可商用的地圖或報告，CC BY"],
+)
+def test_or_between_two_subjects_does_not_join_the_licences(query):
+    """The narrower licence wins, as without the second subject."""
+    roles = {"1": "include", "2": "include"}
+    labels = {
+        "one": {"licence": ("open", "cc-by")},
+        "two": {"licence": ("open",)},
+    }
+    mentions = narrowed(read_mentions(query), roles, labels)
+    assert [item.values for item in mentions] == [("cc-by",), ("cc-by",)]
+
+
 def test_a_lunar_date_cannot_replace_half_of_a_mixed_request():
     result = _refine("農曆正月初一或2020年", {"1": "include", "2": "include"})
     assert result.state == SearchState(topic="tides")
