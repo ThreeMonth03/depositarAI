@@ -4,10 +4,6 @@ from typing import TYPE_CHECKING, Annotated, Literal, TypeVar, overload
 
 from pydantic import AfterValidator, Field
 
-# The turn wording still imports this name from the edit module.
-from depositarai.api.conversation.turn.file_words import (
-    REPLACEMENT as REPLACEMENT,
-)
 from depositarai.api.retrieval.schemas import (
     CatalogCondition,
     ExtensionCondition,

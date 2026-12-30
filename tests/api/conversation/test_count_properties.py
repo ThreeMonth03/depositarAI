@@ -369,6 +369,29 @@ def test_a_subject_without_filters_cannot_use_the_unfiltered_total():
         assert text.startswith("2 datasets match:")
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How many river datasets in CSV since 2024?",
+        "How many river datasets since 2024 in CSV?",
+    ],
+)
+def test_the_filters_of_a_count_have_one_order_in_any_wording(question: str):
+    catalog = _count_catalog(MIXED)
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    engine.search.facets.bundle = catalog[0]
+    backend.plan = {
+        "kind": "count",
+        "topic": "river",
+        "roles": {"1": "include", "2": "include"},
+    }
+    with _sealed(catalog), patch("asyncio.to_thread", in_memory):
+        reply = asyncio.run(engine.turn(TurnRequest(query=question), "test"))
+    assert reply.count_selection is not None, reply.message
+    assert reply.count_selection.added_fields == ["time", "formats"]
+
+
 def test_count_does_not_restore_an_old_filter_after_a_second_addition():
     catalog = _count_catalog(MIXED)
     backend = ConversationFixture()
