@@ -56,14 +56,32 @@
 }
 
 .condition-editor-actions {
-  position: sticky;
-  inset-block-end: 0;
   align-items: center;
   gap: var(--space-2) var(--space-4);
   /* The buttons don't touch the end of the view. */
   margin-block-end: calc(-1 * var(--space-2));
   padding-block-end: var(--space-2);
   background: var(--surface);
+}
+
+/* The buttons stay in view, except in a small window: it needs its full height
+ * for the fields, and the buttons can need two lines. They must not cover the
+ * field that the keyboard reaches next.
+ */
+@media (height > 30rem) and (width >= 20rem) {
+  .condition-editor-actions {
+    position: sticky;
+    inset-block-end: 0;
+  }
+
+  .condition-editor :not(.condition-editor-actions *) {
+    scroll-margin-block-end: calc(var(--target) + var(--space-4));
+  }
+
+  .condition-editor:has(.condition-editor-actions > p:not(.sr-only))
+    :not(.condition-editor-actions *) {
+    scroll-margin-block-end: calc(var(--target) + 4.5rem);
+  }
 }
 
 .condition-editor-actions > p {

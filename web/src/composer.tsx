@@ -31,9 +31,12 @@ export type Control = RefObject<Composer | null>;
 function SendButton({
   isReady,
   sending,
+  reason,
 }: {
   isReady: boolean;
   sending: Sending;
+  /** The id of the text that says why the question can't go out. */
+  reason?: string;
 }) {
   const m = useMessages();
   // A disabled button would lose the focus, so this one only does nothing.
@@ -44,6 +47,7 @@ function SendButton({
       className="primary-action"
       disabled={!isWaiting && !(isReady && canPress(sending))}
       aria-disabled={isWaiting || undefined}
+      aria-describedby={reason}
       onClick={(event) => {
         if (isWaiting) event.preventDefault();
       }}
@@ -181,7 +185,11 @@ function SearchComposer({
           aria-describedby={tooLong ? "query-length-error" : undefined}
           placeholder={placeholder}
         />
-        <SendButton isReady={status === "ready"} sending={sending} />
+        <SendButton
+          isReady={status === "ready"}
+          sending={sending}
+          reason={tooLong ? "query-length-error" : search.reason}
+        />
       </form>
     </>
   );

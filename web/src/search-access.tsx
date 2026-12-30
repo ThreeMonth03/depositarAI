@@ -1,17 +1,24 @@
+import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import type { SiteNotice } from "./api/endpoints";
 import { useClipped } from "./clipped";
 import { Caret } from "./foldout-label";
-import { joinSentences, localize, useLocale, useMessages } from "./locale";
+import {
+  joinSentences,
+  localize,
+  sentenceAfter,
+  useLocale,
+  useMessages,
+} from "./locale";
 import type { Messages } from "./locale-zh-tw";
-import { saysInAccess } from "./search/sending";
+import { reasons, saysInAccess } from "./search/sending";
 import type { SearchSession } from "./search/session";
-import { BusyNotice } from "./search-progress";
+import { StopWaiting } from "./search-progress";
 
 type AccessSearch = Pick<
   SearchSession,
-  "access" | "pressed" | "sending" | "setPressed"
+  "access" | "announced" | "pressed" | "sending" | "setPressed"
 >;
 
 /** What happens to a question that the visitor sent too early. */
@@ -25,10 +32,42 @@ function pressedLines(search: AccessSearch, m: Messages) {
   };
 }
 
-/** What the page says about the check before a visitor can search. */
+/** The text of a notice, and the sentence that Enter adds. As an element of its
+ * own, the sentence can go without having the rest read again.
+ */
+export function NoticeText({ said, added }: { said: string; added?: string }) {
+  return (
+    <>
+      {said}
+      {added && <span>{sentenceAfter(said, added)}</span>}
+    </>
+  );
+}
+
+function AccessAlert({
+  tone = "error",
+  children,
+  ...text
+}: ComponentProps<typeof NoticeText> & {
+  tone?: "error" | "info";
+  children: ReactNode;
+}) {
+  return (
+    <div className={`state-notice ${tone} access-unavailable`} role="alert">
+      <span id={reasons.access}>
+        <NoticeText {...text} />
+      </span>
+      {children}
+    </div>
+  );
+}
+
+/** What the page says about the check before a visitor can search. Each Enter
+ * brings a new element, which is read again.
+ */
 export function SearchAccess({ search }: { search: AccessSearch }) {
   const messages = useMessages();
-  const { access, pressed, setPressed } = search;
+  const { access, announced, pressed, setPressed } = search;
   const { status, stop, verification } = access;
   const phase = verification?.phase;
   const { unsent, outcome, verified } = pressedLines(search, messages);
@@ -38,75 +77,76 @@ export function SearchAccess({ search }: { search: AccessSearch }) {
       : messages.accessChecking;
     return (
       <p className="access-status" role="status">
-        {stop ? (
-          <BusyNotice
+        <span id={reasons.access} key={announced}>
+          {stop ? messages.progressBusy : checking}
+        </span>{" "}
+        {stop && (
+          <StopWaiting
             stop={() => {
               setPressed(undefined);
               stop();
             }}
           />
-        ) : (
-          checking
         )}
       </p>
     );
   }
-  if (status === "unavailable" || status === "maintenance")
+  if (status === "maintenance" || status === "unavailable")
     return (
-      <div
-        className={`state-notice ${status === "maintenance" ? "info" : "error"} access-unavailable`}
-        role="alert"
+      <AccessAlert
+        key={announced}
+        {...(status === "maintenance"
+          ? { tone: "info", said: localize(access.maintenance, messages) }
+          : { said: messages.accessUnavailable })}
+        added={unsent}
       >
-        <span>
-          {joinSentences(
-            status === "maintenance"
-              ? localize(access.maintenance, messages)
-              : messages.accessUnavailable,
-            unsent,
-          )}
-        </span>
         <button className="pill" onClick={access.recheck}>
           {messages.accessRecheck}
         </button>
-      </div>
+      </AccessAlert>
     );
   if (phase === "automatic" || phase === "leaving")
     return (
       <p className="access-status" role="status">
-        {joinSentences(messages.verifying, outcome)}
+        <span id={reasons.access} key={announced}>
+          <NoticeText said={messages.verifying} added={outcome} />
+        </span>
       </p>
     );
   if (phase === "storage-unavailable")
     return (
-      <div className="state-notice error access-unavailable" role="alert">
-        <span>
-          {joinSentences(messages.verificationDraftUnavailable, unsent)}
-        </span>
+      <AccessAlert
+        key={announced}
+        said={messages.verificationDraftUnavailable}
+        added={unsent}
+      >
         <button className="pill" onClick={access.confirmVerification}>
           {messages.verificationContinue}
         </button>
         <button className="pill" onClick={access.cancelVerification}>
           {messages.cancel}
         </button>
-      </div>
+      </AccessAlert>
     );
-  if (status === "verify" || phase === "required")
+  if (status === "verify" || phase === "required") {
+    const failed = verification?.interrupted
+      ? messages.verificationInterrupted
+      : messages.verificationFailed;
+    const kept = verification?.condition
+      ? messages.verificationConditionsUnchanged
+      : "";
     return (
-      <div className="state-notice error access-unavailable" role="alert">
-        <span>
-          {verification?.condition && messages.verificationConditionsUnchanged}
-          {joinSentences(
-            verification?.interrupted
-              ? messages.verificationInterrupted
-              : messages.verificationFailed,
-            verified,
-          )}
-        </span>
+      <AccessAlert
+        key={announced}
+        said={joinSentences(kept, failed)}
+        added={verified}
+      >
         <button className="pill" onClick={access.retryVerification}>
           {messages.verificationRetry}
         </button>
-      </div>
+      </AccessAlert>
     );
+  }
   return null;
 }
 

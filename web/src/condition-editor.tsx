@@ -1,5 +1,5 @@
 import type { ChangeEvent, ReactNode, RefObject } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type {
   CatalogField,
@@ -20,6 +20,8 @@ import {
   valueLabel,
   wholeUnits,
 } from "./result-conditions";
+import { reasons } from "./search/sending";
+import { SearchButton } from "./search-button";
 import { RetryCountdown, useRetryCountdown } from "./search-progress";
 
 // A list shows this many values of one line without scrolling. Only a longer
@@ -123,7 +125,13 @@ type FormProps = {
 /** A refusal of one filter holds back every other change as well. */
 export function FilterWait({ left }: { left: number }) {
   const m = useMessages();
-  return left > 0 && <p className="retry-countdown">{m.filterWait(left)}</p>;
+  return (
+    left > 0 && (
+      <p id={reasons.filter} className="retry-countdown">
+        {m.filterWait(left)}
+      </p>
+    )
+  );
 }
 
 function EditorForm({
@@ -136,12 +144,15 @@ function EditorForm({
   close,
   draft,
   missing,
+  refusal,
   area,
   children,
 }: FormProps & {
   draft: Draft;
   /** What the visitor has to choose before there is a value. */
   missing?: string;
+  /** The id of another text that says why there is no value. */
+  refusal?: string;
   area?: boolean;
   children: ReactNode;
 }) {
@@ -156,6 +167,7 @@ function EditorForm({
   const [changed, setChanged] = useState(false);
   const [held, setHeld] = useState(false);
   const alert = useRef<HTMLParagraphElement>(null);
+  const prompt = useId();
 
   useLayoutEffect(() => {
     if (error && form.current?.contains(document.activeElement))
@@ -193,15 +205,14 @@ function EditorForm({
     if (!error?.until) return <FilterWait left={filterWait} />;
     return (
       <>
-        <RetryCountdown left={left} />
-        <button
+        <RetryCountdown left={left} id={reasons.filter} />
+        <SearchButton
           className="pill"
-          type="button"
           disabled={blocked || sending}
           onClick={() => void send(error.edit)}
         >
           {m.retrySearch}
-        </button>
+        </SearchButton>
       </>
     );
   }
@@ -214,6 +225,7 @@ function EditorForm({
     return (
       text && (
         <p
+          id={prompt}
           className={[pending && "condition-pending", quiet && "sr-only"]
             .filter(Boolean)
             .join(" ")}
@@ -232,14 +244,16 @@ function EditorForm({
     return (
       <div className="condition-editor-actions">
         {nextStep()}
-        <button
+        <SearchButton
           className="primary-action"
           type="submit"
           disabled={!sending && !canSubmit}
           aria-disabled={sending || undefined}
+          {...(!blocked &&
+            !draft && { "aria-describedby": missing ? prompt : refusal })}
         >
           {m.applyFilters}
-        </button>
+        </SearchButton>
         <button className="pill" type="button" onClick={close}>
           {m.cancel}
         </button>
@@ -516,11 +530,13 @@ function ValueEditor({ state, tools, group, facets, props }: PickerProps) {
   const edit = values.length ? editFor(condition(), id) : emptied(id);
 
   // Without anything to choose, or with too much, the list says so itself.
+  const refusal = useId();
   const missing = () =>
     !values.length && options.length > 0 ? m.chooseValue : undefined;
 
   const limitStatus = () => (
     <p
+      id={overBudget ? refusal : undefined}
       className={
         overBudget ? "condition-limit condition-pending" : "condition-limit"
       }
@@ -634,7 +650,9 @@ function ValueEditor({ state, tools, group, facets, props }: PickerProps) {
             {m.conditionOptions(name, exclude)}
           </legend>
           {options.length === 0 ? (
-            <span>{m.noFacetOptions}</span>
+            <span id={overBudget ? undefined : refusal}>
+              {m.noFacetOptions}
+            </span>
           ) : (
             options.map(({ value, count }) => checkbox(value, count))
           )}
@@ -645,7 +663,12 @@ function ValueEditor({ state, tools, group, facets, props }: PickerProps) {
   }
 
   return (
-    <EditorForm {...props} draft={overBudget ? null : edit} missing={missing()}>
+    <EditorForm
+      {...props}
+      draft={overBudget ? null : edit}
+      missing={missing()}
+      refusal={refusal}
+    >
       {fields()}
       {choices()}
     </EditorForm>

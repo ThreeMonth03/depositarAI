@@ -55,6 +55,7 @@ import type { Pressed, Sending } from "./sending";
 import {
   goesOutLater,
   isOnItsWay,
+  lockReason,
   queuedQuestion,
   sendingState,
 } from "./sending";
@@ -74,6 +75,7 @@ export function useSearchSession(
   readBox: () => string | undefined,
 ) {
   const [pressed, setPressed] = useState<Pressed>();
+  const [announced, setAnnounced] = useState(0);
   const sendWhenReady = queuedQuestion(pressed);
   const boxText = () => readBox() ?? "";
   const history = useConversation();
@@ -311,11 +313,12 @@ export function useSearchSession(
     },
   });
 
-  const sending = sendingState({
+  const { sending, reason } = sendingState({
     isTurn: work.isTurn,
     isLoading: isRunning,
     isLookingUp: stopped.checking,
     isConfirming: deadline.isHolding,
+    pressed,
     access,
     reload,
     reset: requiredReset,
@@ -343,6 +346,8 @@ export function useSearchSession(
       !!query &&
       isSameQuestion({ text: query, agent: asked }, { text: question, agent });
     setPressed({ question, goesOut: goesOutLater(sending) || waits });
+    // Beside an answer, the notice gets the focus, and that reads it already.
+    if (sending !== "choose") setAnnounced((count) => count + 1);
   }
 
   function loadAgain() {
@@ -754,6 +759,10 @@ export function useSearchSession(
 
   return {
     sending,
+    reason,
+    lockReason: lockReason(reason, filterWait),
+    /** How often Enter had the notice read. A new element is read again. */
+    announced,
     canSubmit,
     pressed,
     setPressed,

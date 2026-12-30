@@ -53,9 +53,18 @@ summary {
   cursor: pointer;
 }
 
+input {
+  accent-color: var(--action);
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: var(--space-1);
+}
+
+/* The frame around a text without corners of its own is round as well. */
+:where([tabindex="-1"]:focus-visible) {
+  border-radius: var(--radius-sm);
 }
 
 /* The page itself moves the focus to a heading, which is no control. */

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useId } from "react";
 
 import { CopyText } from "./copy-text";
 import {
@@ -6,11 +7,14 @@ import {
   getSiteAddress,
   joinSentences,
   localize,
+  sentenceAfter,
   useMessages,
 } from "./locale";
 import { besideSearch, OutsideLink } from "./new-tab";
-import { saysInAccess } from "./search/sending";
+import { reasons, saysInAccess } from "./search/sending";
 import type { SearchSession } from "./search/session";
+import { NoticeText } from "./search-access";
+import { SearchButton } from "./search-button";
 import type { useSearchFocus } from "./search-focus";
 import { RetryCountdown, useRetryCountdown } from "./search-progress";
 import { siteFeaturesOf } from "./site-features";
@@ -55,20 +59,38 @@ function unsentText(search: SearchSession) {
   return sending === "running" ? "" : m.accessNotSent;
 }
 
+function NoticeLine({
+  search,
+  focus,
+  said,
+  unsent,
+}: NoticeProps & { said: string; unsent: string }) {
+  const { announced, sending } = search;
+  const { line } = focus;
+  // Beside an answer, Enter moves the focus to the line, and that reads it.
+  const isFocused = sending === "choose";
+  return (
+    <p id={reasons.notice} ref={line} tabIndex={-1}>
+      <span role="alert" key={announced}>
+        <NoticeText said={said} added={isFocused ? "" : unsent} />
+      </span>
+      {isFocused && sentenceAfter(said, unsent)}
+    </p>
+  );
+}
+
 export function SearchNotice(props: NoticeProps) {
   const m = useMessages();
   const { search } = props;
-  const { line } = props.focus;
   const { notice, deletionWarning, sending } = search;
   const warning = deletionWarning ? m.resetUnconfirmed : "";
-  const text = joinSentences(warning, noticeText(search), unsentText(search));
+  const said = joinSentences(warning, noticeText(search));
+  const unsent = unsentText(search);
   const isError = !!warning || sending === "withdraw";
   const tone = notice?.tone ?? (isError ? "error" : "info");
   return (
-    <div className={text ? `state-notice ${tone}` : "sr-only"}>
-      <p role="alert" ref={line} tabIndex={-1}>
-        {text}
-      </p>
+    <div className={said || unsent ? `state-notice ${tone}` : "sr-only"}>
+      <NoticeLine {...props} said={said} unsent={unsent} />
       <BusyCatalogLink search={search} />
       {notice && (
         <NoticeActions {...props} notice={notice} key={notice.retry?.until} />
@@ -83,13 +105,13 @@ function ResetActions({ search, focus, resetButton }: NoticeProps) {
   return (
     <>
       {search.notice?.reset?.lookup && (
-        <button
+        <SearchButton
           className="pill"
           onClick={search.checkReply}
           disabled={search.checkingReply}
         >
           {m.checkReply}
-        </button>
+        </SearchButton>
       )}
       {search.canKeepText ? (
         <button
@@ -109,6 +131,25 @@ function ResetActions({ search, focus, resetButton }: NoticeProps) {
   );
 }
 
+/** What the visitor can do while the site can't search. */
+function Alternatives({ question }: { question?: string }) {
+  const m = useMessages();
+  return (
+    <>
+      {question && (
+        <CopyText
+          text={question}
+          label={m.copyQuestion}
+          labelByHand={m.copyQuestionByHand}
+        />
+      )}
+      <OutsideLink className="pill" href={getSiteAddress()}>
+        {m.openSourceCatalog}
+      </OutsideLink>
+    </>
+  );
+}
+
 function NoticeActions(
   props: NoticeProps & { notice: NonNullable<SearchSession["notice"]> },
 ) {
@@ -116,12 +157,12 @@ function NoticeActions(
   const { retry } = props.focus;
   const m = useMessages();
   const until = notice.retry?.until;
-  const alternatives = notice.retry?.alternatives;
   const left = useRetryCountdown(until);
   const waiting = left > 0;
+  const countdown = useId();
   return (
     <>
-      {until != null && <RetryCountdown left={left} />}
+      {until != null && <RetryCountdown left={left} id={countdown} />}
       <div className="notice-actions">
         {notice.resume && (
           <button className="pill" ref={retry} onClick={search.retry}>
@@ -129,29 +170,19 @@ function NoticeActions(
           </button>
         )}
         {notice.retry && (
-          <button
+          <SearchButton
             className="pill"
             ref={retry}
             onClick={search.retry}
             disabled={search.sending !== "now" || waiting}
+            {...(waiting && { "aria-describedby": countdown })}
           >
             {m.retrySearch}
-          </button>
+          </SearchButton>
         )}
         {notice.reset && <ResetActions {...props} />}
-        {alternatives && (
-          <>
-            {alternatives.question && (
-              <CopyText
-                text={alternatives.question}
-                label={m.copyQuestion}
-                labelByHand={m.copyQuestionByHand}
-              />
-            )}
-            <OutsideLink className="pill" href={getSiteAddress()}>
-              {m.openSourceCatalog}
-            </OutsideLink>
-          </>
+        {notice.retry?.alternatives && (
+          <Alternatives {...notice.retry.alternatives} />
         )}
       </div>
     </>

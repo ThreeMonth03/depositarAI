@@ -88,6 +88,10 @@ export async function composerReady(page: Page, timeout?: number) {
   await expect(page.locator(".access-status")).toHaveCount(0, { timeout });
 }
 
+/** The text of a notice below the answers. */
+export const noticeLine = (page: Page) =>
+  page.locator(".state-notice > p[tabindex]");
+
 /** Only a new search can take the next question, and that takes the list away.
  * So Enter leads to the notice with this choice, and sends nothing.
  */
@@ -100,7 +104,7 @@ export async function expectDecision(page: Page) {
   const box = page.getByRole("search").getByRole("textbox");
   await box.fill("Another question");
   await box.press("Enter");
-  await expect(page.locator(".state-notice > [role=alert]")).toBeFocused();
+  await expect(noticeLine(page)).toBeFocused();
   await expect(box).toHaveValue("Another question");
   page.off("request", note);
   expect(posts).toEqual([]);

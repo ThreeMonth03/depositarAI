@@ -7,6 +7,7 @@ import { FoldoutLabel } from "./foldout-label";
 import { useMessages } from "./locale";
 import { conditionChips } from "./result-conditions";
 import { type SearchMessage, searchState } from "./search/messages";
+import { SearchButton } from "./search-button";
 
 export function describeSearch(state: SearchState, separator = " · ") {
   return [
@@ -34,9 +35,8 @@ function RestoreButton({
   const version = source.searchVersion;
   if (!state || !version) return null;
   return (
-    <button
+    <SearchButton
       {...button}
-      type="button"
       aria-disabled={disabled}
       onClick={(event) => {
         if (disabled) return;

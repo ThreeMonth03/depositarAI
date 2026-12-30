@@ -241,6 +241,11 @@ export function joinSentences(...sentences: (string | undefined)[]) {
   return sentences.filter(Boolean).join(getLocale() === "en" ? " " : "");
 }
 
+/** A sentence, with the space that it needs after another one. */
+export function sentenceAfter(said: string, added = "") {
+  return joinSentences(said, added).slice(said.length);
+}
+
 export function traceRetentionPeriod(
   numberLocale: string,
   days: number,

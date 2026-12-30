@@ -422,11 +422,13 @@ test("an entry limit on a summary leaves the cards usable", async ({
   const retry = panel.getByRole("button", { name: "再試一次" });
   const live = panel.locator('.overview-status [aria-live="polite"]');
   await expect(retry).toBeDisabled();
+  await expect(retry).toHaveAccessibleDescription(/請約 1 分鐘後再試。$/);
   await expect(live).toBeEmpty();
   await page.clock.fastForward(59_000);
   await expect(live).toBeEmpty();
   await page.clock.fastForward(1_000);
   await expect(retry).toBeEnabled();
+  await expect(retry).toHaveAccessibleDescription("");
   await expect(live).toHaveText("現在可以重新產生 AI 摘要了。");
   await requests.expectStarted(1);
   expect(calls).toBe(1);
@@ -435,7 +437,7 @@ test("an entry limit on a summary leaves the cards usable", async ({
   await expect(live).toHaveCount(0);
 });
 
-test("an unavailable requested summary keeps the focused heading", async ({
+test("an unavailable requested summary leads to the heading of the list", async ({
   page,
 }) => {
   await fixture(page, (route) =>
@@ -455,7 +457,8 @@ test("an unavailable requested summary keeps the focused heading", async ({
   await expect(panel.locator(".overview-status")).toHaveText(
     "這次沒有 AI 摘要。",
   );
-  await expect(panel.getByRole("heading")).toBeFocused();
+  // The heading of the summary is only visible above a summary.
+  await expect(page.locator(".result-total")).toBeFocused();
   await expect(panel.getByRole("button")).toHaveCount(0);
 });
 

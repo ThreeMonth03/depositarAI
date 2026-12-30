@@ -9,6 +9,7 @@ import {
 import type { TurnWait } from "./api/turn";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import { reasons } from "./search/sending";
 
 export function progressPhase(waiting: TurnWait | null, m: Messages): string {
   if (waiting?.kind === "recover") return m.reconnectHint;
@@ -20,15 +21,12 @@ export function progressPhase(waiting: TurnWait | null, m: Messages): string {
   return m.progressSearching;
 }
 
-export function BusyNotice({ stop }: { stop: () => void }) {
+export function StopWaiting({ stop }: { stop: () => void }) {
   const m = useMessages();
   return (
-    <>
-      {m.progressBusy}{" "}
-      <button type="button" className="pill" onClick={stop}>
-        {m.progressStop}
-      </button>
-    </>
+    <button type="button" className="pill" onClick={stop}>
+      {m.progressStop}
+    </button>
   );
 }
 
@@ -79,7 +77,7 @@ export function SearchProgress({
     <div className="search-progress" ref={panel}>
       <div className="progress">
         <span className="pulse" aria-hidden="true" />
-        <span aria-hidden="true">
+        <span id={reasons.progress} aria-hidden="true">
           {waiting?.kind === "busy" ? messages.progressBusy : phase}
         </span>
         <span className="elapsed" role="timer" aria-live="off">
@@ -126,11 +124,11 @@ export function RetryAnnouncement({
   );
 }
 
-export function RetryCountdown({ left }: { left: number }) {
+export function RetryCountdown({ left, id }: { left: number; id: string }) {
   const m = useMessages();
   return (
     <>
-      <p className="retry-countdown" aria-hidden="true">
+      <p id={id} className="retry-countdown" aria-hidden="true">
         {left > 0 ? m.retryLater(left) : m.retryNow}
       </p>
       <RetryAnnouncement left={left} message={m.retryNow} />

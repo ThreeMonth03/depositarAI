@@ -25,11 +25,27 @@ export type Sending =
   | "recheck"
   | "restart";
 
+/** The ids of the texts that say why the visitor has to wait. */
+export const reasons = {
+  progress: "progress-text",
+  access: "access-text",
+  notice: "notice-text",
+  filter: "filter-wait",
+} as const;
+
+/** After a refused filter, only the next filter has to wait. */
+export const lockReason = (reason: string | undefined, filterWait: number) =>
+  reason ?? (filterWait > 0 ? reasons.filter : undefined);
+
 /** The question that the visitor sent while it couldn't go out. */
 export type Pressed = { question: string; goesOut: boolean };
 
 export const queuedQuestion = (pressed?: Pressed) =>
   pressed?.goesOut ? pressed.question : undefined;
+
+/** Below the answers, some states only have a text about an unsent question. */
+const unsentReason = (pressed?: Pressed) =>
+  pressed && !pressed.goesOut ? reasons.notice : undefined;
 
 export const goesOutLater = (sending: Sending) =>
   ["queued", "recheck", "restart"].includes(sending);
@@ -56,6 +72,7 @@ export function sendingState({
   isLoading,
   isLookingUp,
   isConfirming,
+  pressed,
   access: { status, verification },
   reload,
   reset,
@@ -67,6 +84,7 @@ export function sendingState({
   isLookingUp: boolean;
   /** The site says first if the search is still open. */
   isConfirming: boolean;
+  pressed?: Pressed;
   access: Pick<
     ReturnType<typeof useAccess>["access"],
     "status" | "verification"
@@ -75,26 +93,30 @@ export function sendingState({
   reset: Notice["reset"];
   messages: readonly SearchMessage[];
   trace: { isWithdrawing: boolean; isBlocked: boolean };
-}): Sending {
+}): { sending: Sending; reason?: string } {
   const isChecking = status === "checking";
   const phase = verification?.phase;
   const hasAnswer = messages.some(
     ({ result, savedSearch }) => !!savedSearch || !!result,
   );
-  const states: [Sending, unknown][] = [
-    ["running", isTurn],
-    ["busy", isLoading || isLookingUp || isConfirming],
-    ["busy", trace.isWithdrawing],
-    ["busy", reload && isChecking],
-    ["busy", phase === "automatic" || phase === "leaving"],
-    ["verify", status === "verify"],
-    ["load", reload],
-    ["look up", reset?.lookup],
-    ["choose", reset && hasAnswer],
-    ["restart", reset],
-    ["queued", isChecking],
-    ["recheck", status !== "ready"],
-    ["withdraw", trace.isBlocked],
+  const { progress, access, notice } = reasons;
+  const unsent = unsentReason(pressed);
+  const states: [Sending, string | undefined, unknown][] = [
+    ["running", progress, isTurn],
+    ["busy", progress, isLoading],
+    ["busy", notice, isLookingUp],
+    ["busy", unsent, isConfirming || trace.isWithdrawing],
+    ["busy", access, reload && isChecking],
+    ["busy", access, phase === "automatic" || phase === "leaving"],
+    ["verify", access, status === "verify"],
+    ["load", status === "ready" ? notice : access, reload],
+    ["look up", notice, reset?.lookup],
+    ["choose", notice, reset && hasAnswer],
+    ["restart", notice, reset],
+    ["queued", access, isChecking],
+    ["recheck", access, status !== "ready"],
+    ["withdraw", unsent, trace.isBlocked],
   ];
-  return states.find(([, applies]) => applies)?.[0] ?? "now";
+  const state = states.find(([, , applies]) => applies);
+  return state ? { sending: state[0], reason: state[1] } : { sending: "now" };
 }

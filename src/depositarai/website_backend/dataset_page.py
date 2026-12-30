@@ -130,8 +130,8 @@ class _Page:
 <nav class="header-actions">
 <a class="pill" href="/?lang={lang}">
 {self.say("搜尋資料集", "Search datasets")}</a>
-<a class="pill" href="{self.path}?lang={other}" hreflang="{other}">
-{self.say("English", "中文")}</a>
+<a class="pill" href="{self.path}?lang={other}" hreflang="{other}"
+ lang="{self.say("en", "zh-Hant-TW")}">{self.say("English", "中文")}</a>
 </nav>
 </header>
 <main>
@@ -249,7 +249,7 @@ class _Page:
 <span class="value">{value}</span></li>"""
             )
         return f"""<section class="group"><h2>{self.of(name)}</h2>
-<ul class="items">{"".join(rows)}</ul></section>"""
+<ul class="items" role="list">{"".join(rows)}</ul></section>"""
 
     def _value(self, key: str, item: CheckedItem):
         words = self.say(item.words.zh, item.words.en)

@@ -12,6 +12,7 @@ import { useMessages } from "./locale";
 import { DatasetLink } from "./result-cards";
 import { coverageLabel, valueLabel } from "./result-conditions";
 import type { ResultSections } from "./search/result-sections";
+import { SearchButton } from "./search-button";
 
 function RemovalExample({
   example,
@@ -68,9 +69,8 @@ function RemovalChoice({
   const counted = empty ? m.matchingWithout : m.withoutFilter;
   return (
     <div className="removal-choice">
-      <button
+      <SearchButton
         className="pill"
-        type="button"
         disabled={disabled}
         onClick={() => {
           void onEdit?.({ op: "remove", id }, (messages) =>
@@ -79,7 +79,7 @@ function RemovalChoice({
         }}
       >
         {count ? counted(label(), count) : m.removeRelaxedCondition(label())}
-      </button>
+      </SearchButton>
       {example && <RemovalExample {...{ example, group }} label={label()} />}
     </div>
   );
@@ -104,16 +104,15 @@ function Rephrase({
         <p>{m.linkOmissions(editOmissions.join(m.listSeparator))}</p>
       )}
       {children}
-      <button
+      <SearchButton
         className="pill"
-        type="button"
         disabled={editLocked}
         onClick={() => {
           onRelax();
         }}
       >
         {m.editQuery}
-      </button>
+      </SearchButton>
     </div>
   );
 }
@@ -130,16 +129,15 @@ function RemoveQuotes({
   const m = useMessages();
   if (!question || !onRelax) return null;
   return (
-    <button
+    <SearchButton
       className="pill"
-      type="button"
       disabled={editLocked}
       onClick={() => {
         onRelax(question);
       }}
     >
       {m.removeQuotes}
-    </button>
+    </SearchButton>
   );
 }
 
@@ -183,9 +181,8 @@ export function RelaxConditions({
       {showHint && <p>{m.relaxHint}</p>}
       {topicOnly && (
         <div className="removal-choice">
-          <button
+          <SearchButton
             className="pill"
-            type="button"
             disabled={disabled}
             onClick={() => {
               void onEdit({ op: "topic_only" }, (messages) =>
@@ -194,7 +191,7 @@ export function RelaxConditions({
             }}
           >
             {m.topicOnlyCount(topic, topicOnlyOffer.count)}
-          </button>
+          </SearchButton>
           {topicOnlyOffer.example && (
             <RemovalExample example={topicOnlyOffer.example} />
           )}

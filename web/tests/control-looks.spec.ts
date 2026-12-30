@@ -349,3 +349,19 @@ test("a control with a look of its own is found", async ({ page }) => {
   }
   expect(strange(await controls(page))).toEqual([]);
 });
+
+test("a ticked box has the colour of the main buttons", async ({ page }) => {
+  await fixture(page, (route) =>
+    reply(route, results({ cards: sampleCards(2), relevant_count: 2 })),
+  );
+  await page.goto("/?lang=en");
+  await ask(page, "River water quality");
+  const tools = page.locator(".condition-tools");
+  await tools.getByRole("button", { name: "Edit filter: CSV" }).click();
+  await tools.getByRole("checkbox", { name: "PDF" }).check();
+  const color = await tools
+    .getByRole("button", { name: "Apply and search" })
+    .evaluate((button) => getComputedStyle(button).backgroundColor);
+  for (const box of await page.locator("input[type=checkbox]").all())
+    await expect(box).toHaveCSS("accent-color", color);
+});

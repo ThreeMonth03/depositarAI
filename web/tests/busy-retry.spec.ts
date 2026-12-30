@@ -675,6 +675,7 @@ test("the entry holds manual retry without announcing each tick", async ({
   await expect(alert.locator('a[href="/catalog"]')).toHaveCount(0);
   const countdown = alert.locator(".retry-countdown");
   const live = alert.locator('[aria-live="polite"]');
+  await expect(button).toHaveAccessibleDescription(/再按「重試這次搜尋」/);
   await expect(live).toBeEmpty();
   await expect(countdown).toHaveAttribute("aria-hidden", "true");
   await expect(region).not.toBeEmpty();
@@ -690,6 +691,7 @@ test("the entry holds manual retry without announcing each tick", async ({
   await page.clock.runFor(500);
   await expect(live).toHaveText("現在可以按「重試這次搜尋」。");
   await expect(button).toBeEnabled();
+  await expect(button).toHaveAccessibleDescription("");
   await button.press("Enter");
   await expect(page.locator(".results")).toHaveCount(1);
   expect(bodies).toHaveLength(5);
@@ -923,8 +925,13 @@ test("a stopped summary can be generated and stopped again", async () => {
   }
 });
 
-for (const stop of [true, false]) {
-  test(`a rate-limited summary waits beside the cards, stop=${stop}`, async ({
+for (const [name, end] of Object.entries({
+  "until the visitor stops it": "stop",
+  "until it arrives": "arrive",
+  "until it fails": "fail",
+  "while the visitor types": "type",
+})) {
+  test(`a rate-limited summary waits beside the cards ${name}`, async ({
     page,
   }) => {
     await pauseClock(page);
@@ -932,33 +939,47 @@ for (const stop of [true, false]) {
       Math.random = () => 0;
     });
     let calls = 0;
-    await page.route("**/api/overview", (route) =>
-      ++calls === 1
-        ? route.fulfill({
-            status: 429,
-            headers: { "Retry-After": "1" },
-            json: { error: { code: "rate_limited" } },
-          })
-        : route.fulfill({ json: summaryReply }),
-    );
+    await page.route("**/api/overview", (route) => {
+      if (++calls === 1)
+        return route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "1" },
+          json: { error: { code: "rate_limited" } },
+        });
+      return end === "fail"
+        ? route.fulfill({ status: 500, json: { error: { code: "internal" } } })
+        : route.fulfill({ json: summaryReply });
+    });
     await page.goto("/");
     await ask(page, "颱風路徑");
     const panel = page.getByRole("region", { name: "AI 摘要" });
     await expect(panel).toContainText("搜尋服務忙碌");
     await expect(page.locator(".result-card").first()).toBeVisible();
-    if (stop) await panel.getByRole("button", { name: "停止等待" }).click();
+    const button = panel.getByRole("button", { name: "停止等待" });
+    const box = page.getByRole("search").getByRole("textbox");
+    if (end === "type") await box.pressSequentially("河川");
+    else await button.focus();
+    if (end === "stop") await page.keyboard.press("Enter");
     await page.clock.runFor(1000);
-    if (stop) {
-      await expect(
-        panel.getByRole("button", { name: "產生 AI 摘要" }),
-      ).toBeVisible();
-      expect(calls).toBe(1);
-      await panel.getByRole("button", { name: "產生 AI 摘要" }).click();
-      await expect(panel.locator(".overview-cite")).toHaveCount(1);
-      expect(calls).toBe(2);
-    } else {
-      await expect(panel.locator(".overview-cite")).toHaveCount(1);
-      expect(calls).toBe(2);
+    await expect(button).toHaveCount(0);
+    expect(calls).toBe(end === "stop" ? 1 : 2);
+    if (end === "type") {
+      await box.pressSequentially("水");
+      await expect(box).toHaveValue("河川水");
+      await expect(box).toBeFocused();
+      return;
     }
+    if (end === "arrive") {
+      await expect(panel.locator(".overview-cite")).toHaveCount(1);
+      await expect(panel.getByRole("heading")).toBeFocused();
+      return;
+    }
+    // One line takes the place of the summary, and has no visible heading.
+    await expect(panel).toHaveClass("overview-line");
+    await expect(page.locator(".result-total")).toBeFocused();
+    if (end === "fail") return;
+    await panel.getByRole("button", { name: "產生 AI 摘要" }).click();
+    await expect(panel.locator(".overview-cite")).toHaveCount(1);
+    expect(calls).toBe(2);
   });
 }

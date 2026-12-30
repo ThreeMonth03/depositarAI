@@ -504,7 +504,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   verificationDraftUnavailable:
     "We couldn’t save your search. Please enter it again after verification.",
   verificationContinue: "Continue to verification",
-  verificationConditionsUnchanged: "Your filters stayed the same. ",
+  verificationConditionsUnchanged: "Your filters stayed the same.",
   verificationInterrupted: "Verify your browser again to start a new search.",
   verificationFailed:
     "We couldn’t verify your browser. Enable cookies and JavaScript, then try again.",
