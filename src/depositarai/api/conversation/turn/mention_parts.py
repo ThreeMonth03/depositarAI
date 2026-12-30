@@ -238,12 +238,18 @@ def _without_values(
 
 
 def _direction(
-    text: str, item: Operand | Found, end: int, *, ends: bool
+    text: str,
+    item: Operand | Found,
+    end: int,
+    *,
+    ends: bool,
+    first: bool = False,
 ) -> Cue:
-    """Say whether the value replaces the formats in force or joins them."""
+    """Say whether the value replaces those in force or joins them."""
     before = text[end : item.span[0]]
     # After another value, as in 把 PDF 換成 CSV, 換成 replaces only that one.
-    first = not end or DATE_CLAUSE.search(before)
+    # With "first", the message has no other value of this field before it.
+    first = first or not end or bool(DATE_CLAUSE.search(before))
     if first and replaces_others(before):
         return "whole"
     after = same_clause("", text[item.span[1] :])[1] if ends else ""

@@ -217,7 +217,7 @@ def _chinese_publisher(
         for known in (*names, *conditions)
     ):
         return Found((begin, match.end()), "other")
-    lead = _chinese_lead(phrase) if item else None
+    lead = _chinese_lead(phrase, begin, conditions) if item else None
     if item and lead is not None:
         return item._replace(
             span=(first - len(lead), match.end()),
@@ -232,16 +232,22 @@ def _chinese_publisher(
     return notice if match["zh"] and unread([notice], conditions) else None
 
 
-def _chinese_lead(phrase: str):
+def _chinese_lead(phrase: str, begin: int, conditions: Sequence[Found]):
     """Find the words before a name that belong to it, as in 潮位 由海星研究所.
 
-    A space can separate a place or a format from the publisher.
+    A space can separate a place or a format from the publisher. The last word
+    of CC BY is no "by" before the name.
     """
     for gap in (0, *(match.end() for match in re.finditer(r"\s+", phrase))):
         if re.search(r"(?:或|\bor)\s+$", phrase[:gap], re.I):
             return None
         if _publisher_lead(phrase[gap:].rstrip().removesuffix("由")):
-            return phrase[gap:]
+            ends = [
+                item.span[1] - begin
+                for item in conditions
+                if item.span[0] < begin + gap < item.span[1]
+            ]
+            return phrase[max([gap, *ends]) :].lstrip()
     return None
 
 

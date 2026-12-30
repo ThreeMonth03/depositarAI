@@ -264,7 +264,8 @@ def _with_directions(text: str, found: Sequence[Found]):
     """
     ends = [0, *(item.span[1] for item in found)]
     starts = [*(item.span[0] for item in found[1:]), None]
-    for item, end, start in zip(found, ends, starts):
+    fields = [item.field for item in found]
+    for index, (item, end, start) in enumerate(zip(found, ends, starts)):
         if item.field in CATALOG_FIELDS and item.values:
             between = text[item.span[1] : start]
             last = start is None or bool(DATE_CLAUSE.search(between))
@@ -273,7 +274,13 @@ def _with_directions(text: str, found: Sequence[Found]):
             cue = (
                 item.cue
                 or choice_refusal(before, after)
-                or _direction(text, item, end, ends=last)
+                or _direction(
+                    text,
+                    item,
+                    end,
+                    ends=last,
+                    first=item.field not in fields[:index],
+                )
             )
             yield item._replace(cue=cue)
         else:

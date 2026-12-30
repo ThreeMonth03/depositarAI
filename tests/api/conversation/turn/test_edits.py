@@ -133,6 +133,26 @@ def test_a_follow_up_changes_the_licence(query, role, expected):
 
 
 @pytest.mark.parametrize(
+    "query",
+    [
+        "英文版 授權改成 CC BY",
+        "English version change the licence to CC BY",
+        "CSV 授權換成 CC BY",
+    ],
+)
+def test_a_change_of_the_licence_can_follow_another_condition(query):
+    state = {"topic": "朱鷺", "licence": {"include": ["open"]}}
+    applied = run(query, ["include", "also"], state=state)
+    assert conditions(applied.state)["licence"] == "cc-by"
+
+
+def test_a_language_replaces_only_the_one_that_the_message_names():
+    state = {"topic": "朱鷺", "language": {"include": ["eng", "jpn"]}}
+    applied = run("把英文換成中文", ["remove", "also"], state=state)
+    assert conditions(applied.state) == {"language": "jpn|zho"}
+
+
+@pytest.mark.parametrize(
     ("query", "count", "period"),
     [
         ("2024 年 8 月 1 日前一週", 1, "2004/2009"),

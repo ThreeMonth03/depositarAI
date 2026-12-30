@@ -350,6 +350,14 @@ def test_a_space_can_stand_before_a_publisher_phrase(query, field, text):
     assert item.cue == ("undecided" if "不要" in query else "")
 
 
+@pytest.mark.parametrize("space", ["", " "])
+def test_a_licence_ends_before_a_publisher_phrase(space):
+    """The last word of CC BY can also introduce a publisher."""
+    query = f"CC BY{space}由海星研究所提供"
+    found = read_mentions(query, publisher_labels=PUBLISHERS)
+    assert [item.text for item in found] == ["CC BY", "由海星研究所提供"]
+
+
 def test_words_of_publishing_without_a_publisher_give_no_notice():
     assert read_mentions("paintings not by hand") == ()
     # The verb says when, or its publisher starts with a place.
