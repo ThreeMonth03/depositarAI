@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -260,6 +261,30 @@ def test_refusal_and_result_belong_to_different_attempts(site):
     assert site.status_file.with_name("last-refusal.json").exists()
     assert refresh_status.last_refresh(journal)["status"] == "unchanged"
     assert site.check() == "ok"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        *(b"{", b"[]", b'{"ended_at":null}'),
+        b'{"ended_at":"2026-12-25T20:40:00+00:00"}',
+    ],
+)
+def test_a_good_night_ends_the_alarm_of_a_damaged_refusal(site, bad):
+    result = {
+        "status": "unchanged",
+        "kubeconfig": {"code": "ok", "days_left": 40},
+    }
+    site.refresh(result)
+    refusal = site.status_file.with_name("last-refusal.json")
+    refusal.write_bytes(bad)
+    os.utime(site.status_file, (1, 1))
+    os.utime(refusal, (2, 2))
+    assert site.check() == "refresh_unavailable"
+    site.refresh(result, night=1)
+    assert site.check(night=1) == "ok"
+    assert refresh_status.check_certificate() == "ok"
+    assert refresh_status.last_refresh()["status"] == "unchanged"
 
 
 def test_a_later_refusal_supersedes_an_interrupted_night(site):
