@@ -42,7 +42,7 @@ from .overview import overview_query, overview_request
 from .session_status import (
     add_turn_metadata,
     admission_keys,
-    has_catalog_total,
+    needs_same_catalog,
     read_attempt,
     session_token,
 )
@@ -388,7 +388,7 @@ async def _turn(
                 count_snapshot = None
                 if (
                     before is not None
-                    and has_catalog_total(response.data.get("result", {}))
+                    and needs_same_catalog(response.data.get("result", {}))
                     and before == await upstream.catalog_snapshot()
                 ):
                     count_snapshot = before

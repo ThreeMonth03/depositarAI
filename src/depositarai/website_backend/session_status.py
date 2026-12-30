@@ -97,19 +97,27 @@ def _lookup_attempts(header: str):
     return version, (first, *(attempt for _, attempt, _ in candidates))
 
 
-def has_catalog_total(result: Mapping[str, object]):
-    """A count page can include matches beyond the visible cards."""
+def needs_same_catalog(result: Mapping[str, object]):
+    """Whether a saved reply is true only for the catalog that it is from.
+
+    A count page can include matches beyond the visible cards. An agent can
+    have searched the catalog, and its reply doesn't say so.
+    """
     search = result.get("search")
-    return result.get("catalog_count") is True or (
-        isinstance(search, dict)
-        and search.get("ranking") == "catalog-selection"
-        and bool(result.get("followup_notice"))
+    return (
+        result.get("catalog_count") is True
+        or result.get("reason") == "agent_answer"
+        or (
+            isinstance(search, dict)
+            and search.get("ranking") == "catalog-selection"
+            and bool(result.get("followup_notice"))
+        )
     )
 
 
 async def _can_replay(reply: SavedReply, upstream: Upstream):
     try:
-        if has_catalog_total(reply.result):
+        if needs_same_catalog(reply.result):
             if reply.count_snapshot is None:
                 return False
             if (snapshot := await upstream.catalog_snapshot()) is None:

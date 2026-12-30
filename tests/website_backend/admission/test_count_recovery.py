@@ -1,6 +1,7 @@
-"""Check the time budget and withdrawal checks for recovered counts."""
+"""Check the time budget and withdrawal checks for recovered replies."""
 
 import asyncio
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -171,28 +172,53 @@ class WebAdmissionTests(AdmissionFixture):
                 saved.count_snapshot = None
                 self.assertFalse(await _can_replay(saved, self.upstream))
 
-    async def test_count_recovery_checks_both_sides_of_the_turn(self):
+    async def test_recovery_checks_the_catalog_on_both_sides(self):
         initial = ("b" * 64, "c" * 64)
         changed = (initial[0], "d" * 64)
-        result = TurnResponse(
+        count = TurnResponse(
             status="ok",
             reason="catalog_count",
             message="1 dataset matches: format CSV.",
             state=SearchState(),
             revision="b" * 40,
         )
-        for after in (initial, changed, None):
-            token = self.store.create()
-            attempt = {"X-Search-Turn": "0:" + "a" * 32}
-            # The API is away for the first lookup.
-            snapshots = iter([initial, after, None, initial])
+        # The reply of an agent doesn't name the datasets that it has seen.
+        found = {
+            "agent": "helper",
+            "title": {"zh": "幫手", "en": "Helper"},
+            "displays": [{"kind": "list", "items": [{"text": "Rain"}]}],
+        }
+        agent = TurnResponse(
+            status="ok",
+            reason="agent_answer",
+            message="Look at this one.",
+            state=SearchState(),
+            revision="b" * 40,
+            answer=found,
+        )
+        states = (
+            (initial, initial, True),
+            (initial, changed, False),
+            (changed, initial, False),
+            (None, initial, False),
+        )
+        for result, (after, later, kept) in product((count, agent), states):
+            with self.subTest(reason=result.reason, after=after, later=later):
+                # The API is away for the first lookup.
+                snapshots = (initial, after, None, later)
+                waits = after == initial
+                await self.recover(result, snapshots, waits, kept)
 
-            async def snapshot():
-                return next(snapshots)
-
-            self.upstream.catalog_snapshot = snapshot
-            with patch.object(self.upstream, "turn", return_value=result):
-                saved = await self.turn(token, **attempt)
+    async def recover(self, result, snapshots, waits, kept):
+        token = self.store.create()
+        attempt = {"X-Search-Turn": "0:" + "a" * 32}
+        with (
+            patch.object(
+                self.upstream, "catalog_snapshot", side_effect=snapshots
+            ),
+            patch.object(self.upstream, "turn", return_value=result),
+        ):
+            saved = await self.turn(token, **attempt)
             self.assertEqual(200, saved.status_code, saved.text)
             headers = {
                 "Origin": ORIGIN,
@@ -200,13 +226,9 @@ class WebAdmissionTests(AdmissionFixture):
                 **attempt,
             }
             waiting = await self.client.get("/api/session", headers=headers)
-            self.assertEqual(
-                429 if after == initial else 200, waiting.status_code
-            )
+            self.assertEqual(429 if waits else 200, waiting.status_code)
             recovered = await self.client.get("/api/session", headers=headers)
-            self.assertEqual(
-                saved.json()
-                if after == initial
-                else {"status": "committed", "version": 1},
-                recovered.json(),
-            )
+        self.assertEqual(
+            saved.json() if kept else {"status": "committed", "version": 1},
+            recovered.json(),
+        )

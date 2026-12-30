@@ -502,7 +502,7 @@ class Upstream:
         return old
 
     async def catalog_snapshot(self) -> tuple[str, str] | None:
-        """Name the catalog and the withdrawals that a count was made from."""
+        """Name the catalog and the withdrawals that a reply was made from."""
         try:
             version = await self._version()
             if (budget := _budget.get()) is not None:
