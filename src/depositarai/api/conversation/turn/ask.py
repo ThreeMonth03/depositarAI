@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from itertools import islice, pairwise
 from os.path import commonprefix
@@ -31,6 +31,7 @@ from depositarai.api.shared.json_schema import matches_schema
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CHOICES, Choice
 from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.search_terms import count_subject
 from depositarai.ollama import AnswerModelClient
 from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
@@ -63,6 +64,7 @@ from .topic_text import (
     own_words,
     switched_words,
     times_named,
+    without_conditions,
     words_beside,
 )
 from .wording import (
@@ -415,6 +417,34 @@ def _role_beside(
     others = ", ".join(item.text for item in mentions if item is not name)
     left = times_named(name.text, name.source) - times_named(name.text, others)
     return "topic" if found >= left else "unsure"
+
+
+def with_last_subject(
+    reply: Reply, state: SearchState, titles: Collection[str]
+) -> Reply:
+    """Keep a title as the subject of a search that has no other one.
+
+    This title is also a subject of other publishers. Any word beside it, such
+    as "from" or "only", can ask for the publisher.
+    """
+    if reply.kind != "new_search" or "topic" in reply.roles.values():
+        return reply
+    rest = [i for i in reply.mentions if not i.bare or i.field != "publisher"]
+    query = next((item.source for item in reply.mentions), "")
+    left = count_subject(without_conditions(query, rest, (), ""))
+    names = {
+        key: "topic"
+        for key, item in numbered(reply.mentions).items()
+        if item not in rest
+        and item.text == left
+        and {*item.values} <= {*titles}
+        and reply.roles.get(key) == "include"
+    }
+    # A plan without a topic edits the search in force.
+    if not names or not reply.topic and (reply.base or state).has_search:
+        return reply
+    mentions, roles = conditions_of(reply.mentions, reply.roles | names)
+    return replace(reply, topic=left, roles=roles, mentions=mentions)
 
 
 def _decided(

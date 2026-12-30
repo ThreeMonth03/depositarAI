@@ -33,6 +33,8 @@ class PublisherNames:
     by_name: Mapping[str, tuple[str, ...]]
     with_second_spelling: int
     collisions: int
+    # The full titles that are also a subject of other publishers.
+    subjects: frozenset[str] = frozenset()
 
 
 def publisher_key(name: str):
@@ -71,23 +73,29 @@ def _spellings(title: str):
             yield short
 
 
-def _topics(records: Iterable[Mapping[str, Any]]):
+def _topics(records: Iterable[Mapping[str, Any]], titles: Mapping[str, str]):
+    """Find the subjects, and each title that is one of another publisher."""
     # A standalone word used as a subject is unsafe even after a verb.
     # Use the catalog's own keywords and title tokens, plus function words.
     words: set[str] = set(ENGLISH_WORDS)
+    shared: set[str] = set()
     for forms in (*_FORMAT_NAMES.values(), *_LANGUAGES.values()):
         words.update(publisher_key(form) for form in forms)
     for record in records:
+        subjects: set[str] = set()
+        for text in (record.get("title", ""), *record.get("keywords", ())):
+            topic = publisher_key(text)
+            subjects.add(topic)
+            subjects.update(search_terms(topic))
+            subjects.update(column_words(topic))
+        named = {titles[word] for word in titles.keys() & subjects}
+        shared.update(named.difference(record.get("publisher", ())))
+        words.update(subjects)
         words.update(
             publisher_key(w) for w in record.get("resource_formats", ())
         )
         words.update(publisher_key(w) for w in record.get("licence", ()))
-        for text in (record.get("title", ""), *record.get("keywords", ())):
-            topic = publisher_key(text)
-            words.add(topic)
-            words.update(search_terms(topic))
-            words.update(column_words(topic))
-    return words
+    return words, frozenset(shared)
 
 
 def _usable(name: str, topics: set[str]):
@@ -129,7 +137,8 @@ def publisher_names(
     owners, titles = _owners(documents, records)
     if not titles:
         return PublisherNames(MappingProxyType({}), 0, 0)
-    topics = _topics(records.values())
+    full = {publisher_key(title): title for title in owners if title}
+    topics, subjects = _topics(records.values(), full)
     names = {}
     additional = set()
     collisions = 0
@@ -146,7 +155,9 @@ def publisher_names(
             names[name] = (label,)
             if not is_title:
                 additional.update(ids)
-    return PublisherNames(MappingProxyType(names), len(additional), collisions)
+    return PublisherNames(
+        MappingProxyType(names), len(additional), collisions, subjects
+    )
 
 
 def names_from_labels(labels: Iterable[str]):

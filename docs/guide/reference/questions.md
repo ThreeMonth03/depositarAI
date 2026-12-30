@@ -227,7 +227,9 @@ Every change of the code must keep these rules:
    names it. The same happens if the planner writes the name in its topic but calls it a
    condition, unless the message has nothing but conditions. A notice says that a name is no
    filter if the planner is unsure and its topic doesn't have the name, if the message has the
-   name more often than the topic, or if no number was left. An exclusion stays one.
+   name more often than the topic, or if no number was left. An exclusion stays one. A publisher
+   can be called “Water Quality”, and others write about water quality, too. A search for this
+   alone, or for “water quality 2020”, keeps it as the subject.
 
 ## A question about a dataset
 

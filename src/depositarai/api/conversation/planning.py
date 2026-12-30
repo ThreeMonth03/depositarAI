@@ -45,6 +45,7 @@ from .turn.ask import (
     planner_request,
     read_list,
     read_reply,
+    with_last_subject,
 )
 from .turn.mention_parts import MAX_MENTIONS, Mention
 from .turn.roles import (
@@ -296,6 +297,9 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
             known = read.condition_mentions[:MAX_MENTIONS]
             roles = plain_roles(turn.request.query, known, read.state)
             return read, Reply("refine", roles=roles, mentions=known)
+        if bundle := turn.retrieval.facets.bundle:
+            titles = bundle.publishers.subjects
+            reply = with_last_subject(reply, read.state, titles)
         read = read.with_mentions(turn.request.query, reply.mentions)
         return read, _as_edit(reply, read.state, read.edits_only)
 
