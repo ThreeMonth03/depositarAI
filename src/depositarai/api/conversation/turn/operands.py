@@ -130,11 +130,9 @@ def _format_mentions(query: str, suffix_spans: Sequence[tuple[int, int]]):
         if len(words) > MAX_FORMAT_CANDIDATES:
             yield words[0].span(), ()
         return
-    masked = re.sub(
-        EXTENSION_LIST.pattern,
+    masked = EXTENSION_LIST.sub(
         lambda match: " " * len(match[0]),
         query,
-        flags=re.I,
     )
     for start, end in reversed(suffix_spans):
         masked = masked[:start] + " " * (end - start) + masked[end:]
@@ -171,7 +169,7 @@ def _extension_mentions(query: str, dates: Sequence[Operand]):
         # .5 is a number.
         if not match[0].strip(". ").isdigit()
     }
-    for listed in re.finditer(EXTENSION_LIST.pattern, query, re.I):
+    for listed in EXTENSION_LIST.finditer(query):
         values = listed["values"]
         offset = listed.start("values")
         for start, end in _extension_members(values):
