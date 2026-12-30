@@ -56,7 +56,7 @@ address of the site.
 
 `/api/overview` takes this number too, as in `{"version": 1}`. It gives the summary of a search
 once. A second request, or one after a newer search, gets 409 `overview_unavailable`. So does a
-search without a relevant dataset. After 429 `busy`, ask again.
+search without a relevant dataset. After 429 `busy` or 503 `unavailable`, ask again.
 
 If `/api/turn` returns `X-Search-Summary: manual`, wait for the visitor to choose
 **Generate AI summary**. Then send `{"version": 1, "locale": "en", "manual": true}`

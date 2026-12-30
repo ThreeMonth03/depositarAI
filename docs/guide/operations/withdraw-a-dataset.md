@@ -5,9 +5,10 @@ for one that must go now, or that you don't want to show. It also works when the
 refresh](nightly-refresh.md) is off, and it needs neither the site lease nor the maintenance page.
 
 **If every minute counts,** first [shut visitors
-out](open-to-visitors.md#shut-visitors-out-at-once), because you may have to wait for up to 21
-minutes when another program has the lock. Without a machine in front, [close the way
-in](../operations.md#on-a-site-from-install).
+out](open-to-visitors.md#shut-visitors-out-at-once). Without a machine in front, [close the way
+in](../operations.md#on-a-site-from-install). While another program has the lock, the command below
+answers `skipped` and withdraws nothing, so you must start it again. This can take 21 minutes, and
+longer during the nightly refresh.
 
 1. [Set the names in the commands](../operations.md#names-in-the-commands). `REFRESH_CONFIG` is the
    [settings file of the refresh](nightly-refresh.md#check-it-without-running-it). The command takes
@@ -86,7 +87,7 @@ data:
 | Open conversations | Up to three hours for a search, plus about an hour on disk |
 | The catalog in use, and its index | After the next night with `refreshed`, but only if the source no longer shows the dataset. Otherwise each night copies it again. |
 | The slot of the night before, and its index | One more night with `refreshed` later |
-| Sentences that [AI found](nightly-refresh.md#let-ai-look-for-missing-entries), in `cache/found-facts` | After the next night in which the program runs. Visitors no longer see them. |
+| Sentences that [AI found](nightly-refresh.md#let-ai-look-for-missing-entries), in `cache/found-facts` | After the next night in which the program runs. If you have turned it off, [delete the file](nightly-refresh.md#let-ai-look-for-missing-entries). Visitors no longer see them. |
 | Old catalogs in `cache` | Never by itself |
 | The first catalog, `first` (`seed` on older sites), and its index | Never by itself |
 

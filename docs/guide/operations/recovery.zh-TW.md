@@ -251,7 +251,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
-    如果出現 `Permission denied`，表示映像有專用的磁碟，而且上層的資料夾只有 root 能進入。請允許你的帳號通過這個資料夾，但不允許讀取內容，然後再試一次：`sudo setfacl -m "u:$USER:x" /var/lib/rancher/k3s/agent`。
+    如果出現 `Permission denied`，表示你的帳號無法進入映像上層的某個資料夾，通常是 k3s 的 `agent`。請允許你的帳號通過這個資料夾，但不允許讀取內容，然後再試一次：`sudo setfacl -m "u:$USER:x" /var/lib/rancher/k3s/agent`。如果結果相同，可以用 `sudo namei -l "$K3S_IMAGE_STORE"` 查看每一層資料夾的權限。
 
 2. 這個指令列出可能可以刪除的映像，也就是沒有 Pod 使用，目前版本和前一個版本也都不需要的映像。沒有名稱的映像不會列出。這兩個版本的 revision 可以依照[退回舊版的第 3 步](release.md#go-back)（英文）查詢。如果沒有前一個版本，請填入相同的數字：
 
@@ -381,4 +381,4 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 1e0b92c2681d -->
+<!-- English: 9862b9269773 -->

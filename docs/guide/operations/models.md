@@ -202,7 +202,7 @@ Anthropic and Azure says. The addresses are those of the documentation. If the l
 Some models think before they answer, also about a short question. You pay for these tokens too.
 A reply can have 4,096 tokens together with the thinking. If a model needs more, its reply is cut
 off. The search can use this only if the whole plan is already there. Otherwise it asks for the plan
-once more. After that, visitors get the same as [without an answer
+once more, if there is time. After that, visitors get the same as [without an answer
 model](#a-graphics-card-fails-or-is-replaced). A translation or a summary is left out.
 
 ## Replace the key of a model service
@@ -420,8 +420,8 @@ each change of its settings or its key. Some services count the 4,096 tokens tha
 advance, so each of these calls can take up to 6,000 tokens of a limit per minute. If the service
 then says to wait for up to a minute, `install` does so, once for each question.
 
-A call that failed isn't repeated. If the service says how long to wait, the search doesn't call it
-again before that, or for one hour at most.
+A search doesn't repeat a call that failed. If the service says how long to wait, no search calls it
+before that, or for one hour at most.
 
 ## Choose the card or the CPU
 

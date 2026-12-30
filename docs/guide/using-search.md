@@ -108,9 +108,9 @@ These are the ten entries:
 | --- | --- |
 | Description | Without it, readers can only guess the content from the title. |
 | Keywords | They help people who search in other words to find the dataset. |
-| Period | Without it, a search for certain years can't confirm that the dataset fits. |
-| Place | Without it, a search for a certain place can't confirm that the dataset fits. |
-| Language | Without it, a search for one language can't confirm that the dataset fits. |
+| Period | Without it, a search for certain years can't always confirm that the dataset fits. |
+| Place | Without it, a search for a certain place can't always confirm that the dataset fits. |
+| Language | Without it, a search for one language can't always confirm that the dataset fits. |
 | Data type | It says whether the data is a table, a document or an image, for example. |
 | Method | It says how the data was made, so readers can judge whether to rely on it. |
 | Organization or author | It says whom to ask about the data. |

@@ -223,7 +223,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 | `site` 的代碼 | 處理方式 |
 | --- | --- |
-| `catalog_embedding_mismatch` | 索引與向量模型或程式版本不相符。**請先檢查設定 `identity.embeddingManifest`。** 再執行一次 `install` 或發布，錯誤訊息會列出索引使用的模型和設定指定的模型。設定有誤就改正。設定無誤時，才[重新建立資料集目錄](update-the-site.md#make-the-catalog-anew)（英文），因為完成之前無法搜尋。 |
+| `catalog_embedding_mismatch` | 索引與向量模型或程式版本不相符。再執行一次 `install` 或發布，錯誤訊息會說明是哪一種情形。**如果列出兩個模型，** 請檢查設定 `identity.embeddingManifest`，有誤就改正。**如果索引是由其他版本的程式建立，** 請[改回該版本](../operations.zh-TW.md#go-back)。以上方法都無法解決時，才[重新建立資料集目錄](update-the-site.md#make-the-catalog-anew)（英文），因為完成之前無法搜尋。 |
 
 第二個指令的結尾會說明原因，例如資源不足、缺少映像或磁碟區，或健康檢查失敗。
 
@@ -487,4 +487,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 306119b23006 -->
+<!-- English: cc51e8ded714 -->

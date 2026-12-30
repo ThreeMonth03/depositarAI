@@ -339,10 +339,12 @@ IDs are the names of the folders in `trace_root`.
 `replay` prints a table with the first step that failed, for each message. It says where
 something broke, not whether the result was good.
 
+The other commands need `--root "$trace_root"`, too:
+
 | Other commands | What they do |
 | --- | --- |
 | `export --shared-search-id ID --output DIRECTORY` | Copies one record into a new folder. Give its absolute path, in a folder that only you can read, outside `trace_root` and outside every Git checkout. |
-| `quality` | Compares a record with [what you expect](quality.md#check-replies), and ends with 1 if something is wrong |
+| `quality` | Compares a record with what you expect. [Check replies](quality.md#check-replies) shows the whole command. It ends with 1 if something is wrong, but with 0 if something couldn't be checked. |
 | `delete --shared-search-id ID` | Deletes one record, also an expired or damaged one. If there is none with this ID, it prints `not_found` and ends with 1. |
 | `prune` | Deletes all records whose time is over. The website server and a timer on the host do this by themselves. |
 

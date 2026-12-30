@@ -148,6 +148,9 @@ write its path into site.fields:
   88            extras.abstract, themes
   62            title_translated.en
   53            extras.valid_from
+
+The copy would stop with these settings. Too many invalid CKAN records. Check
+site.types, site.fields and the refusal counts.
 ```
 
 So this site needs one more type and three paths in the part `site` of its settings:
@@ -171,8 +174,9 @@ With these lines, the same command takes all 100 datasets and says:
   start_time    55 from extras.valid_from. 5 others can't be read.
 ```
 
-The five are dates such as `1/1/2010`. Go on until the last lines name no field that you need. A `0`
-is right if your site has no such field. Only you can see whether the meaning fits:
+The five are dates such as `1/1/2010`. Go on until the copy would no longer stop, and the list at
+the end names no field that you need. It shows the 60 most common fields, and counts the others. A
+`0` is right if your site has no such field. Only you can see whether the meaning fits:
 
 | Our field | What it holds |
 | --- | --- |

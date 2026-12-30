@@ -76,7 +76,7 @@ A description often doesn't say what is in the files. So a catalog can also hold
 column names of CSV files and the first text of PDF files. These words can be found,
 and the card shows a part of them. A question about a dataset can be
 [answered with quotes](questions.md#a-question-about-a-dataset) from them. The values in a
-table are never stored.
+table are never stored, unless a file has no column names and its first row is taken for them.
 
 The nightly refresh reads [some new files each
 night](../operations/nightly-refresh.md#files-of-new-datasets). It keeps the contents that
@@ -203,12 +203,12 @@ and how you add a field of your own or let visitors choose by it.
 | `sync_invalid`, `evidence_invalid` | An option or an earlier result in the folder is wrong. Start again with a new folder. |
 | `unexpected_failure` | We didn't expect this. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) about it. |
 
-`stage-catalog` doesn't try again by itself, but `install` and the refresh do, up to two more times. The
-file `sync-failure-….json` in the folder keeps the details. For `install`, the file is
-`failure.json`, and the message says where it is. If the file has
-`candidate_publish_started: true`, the fault happened while the result was written, for
-example because the disk was full. Repair that, and run `stage-catalog` again before you use a
-bundle.
+If the fault can pass, `install` and the refresh try again by themselves, up to two more times.
+`stage-catalog` does so only if your settings have a `filter`. The file `sync-failure-….json` in the
+folder keeps the details. For `install`, the file is `failure.json`, and the message says where it
+is. If the file has `candidate_publish_started: true`, the fault happened while the result was
+written, for example because the disk was full. Repair that, and run `stage-catalog` again before
+you use a bundle.
 
 ### If a file can't be read
 

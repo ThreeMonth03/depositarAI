@@ -314,9 +314,10 @@ disk.
     python3 -I -B scripts/operations/image-filesystem.py reserve "$K3S_IMAGE_STORE"
     ```
 
-    If it answers `Permission denied`, the images have a disk of their own below a folder that only
-    root may enter. Let your account pass through this folder, without reading it, and try again:
-    `sudo setfacl -m "u:$USER:x" /var/lib/rancher/k3s/agent`.
+    If it answers `Permission denied`, your account may not enter a folder on the way to the images.
+    Usually this is the folder `agent` of k3s. Let your account pass through it, without reading it,
+    and try again: `sudo setfacl -m "u:$USER:x" /var/lib/rancher/k3s/agent`. If the answer stays the
+    same, `sudo namei -l "$K3S_IMAGE_STORE"` shows the rights of each folder on the way.
 
 2. This lists candidates: images that no Pod uses, and that neither the version that runs nor the one
     before needs. It leaves out images without a name. [Step 3 of Go back](release.md#go-back) shows
