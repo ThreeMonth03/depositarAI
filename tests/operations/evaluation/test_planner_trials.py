@@ -5,7 +5,9 @@ from datetime import date
 
 import pytest
 
+from depositarai.api.conversation.turn import ask
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.ollama import OPTIONS
 from depositarai.operations.evaluation import model_swap, planner_trials
 from depositarai.operations.evaluation.planner_cases import Expected, groups
 from depositarai.operations.evaluation.turn_roles import RecordedTurn, replay
@@ -168,11 +170,18 @@ def test_all_groups_and_resume(tmp_path, capsys, monkeypatch):
         assert date.fromisoformat(json.loads(line)["capture_date"])
     planner_trials.main([str(path)], Planner([]))
     assert report(capsys) == rows
-    with pytest.raises(ValueError):
+    with pytest.raises(SystemExit, match="Use a new file"):
         planner_trials.main([str(path), "--format-hints"], Planner([]))
-    monkeypatch.setattr(planner_trials, "PROMPT", "Other instructions.")
-    with pytest.raises(ValueError, match="same run"):
-        planner_trials.main([str(path)], Planner([]))
+    for sent, key in (
+        (OPTIONS, "seed"),
+        (ask.SECOND_TRY, "no_topic"),
+        (ask.FIELD_MEANINGS, "time"),
+        (vars(ask), "PROMPT"),
+    ):
+        with monkeypatch.context() as changed:
+            changed.setitem(sent, key, "other")
+            with pytest.raises(SystemExit, match="Use a new file"):
+                planner_trials.main([str(path)], Planner([]))
 
 
 def test_bad_planner_loses_winter_and_guesses_a_record(tmp_path, capsys):

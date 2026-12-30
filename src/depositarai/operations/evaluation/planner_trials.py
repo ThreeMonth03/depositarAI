@@ -24,7 +24,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
-from depositarai.api.conversation.turn.prompts import COUNTS, PROMPT
+from depositarai.api.conversation.turn.prompts import SECOND_TRY
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.conditions.query import is_area_preference
@@ -33,6 +33,7 @@ from depositarai.ollama import AnswerModelClient
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.quality.topic import matches_concepts
 from depositarai.serialization import canonical_json, strict_json
+from depositarai.transport.http import HTTPRequest, HTTPResponse
 
 from .model_swap import Case, Reply, Start
 from .planner_cases import Expected, Group, Trial, groups
@@ -116,8 +117,10 @@ def _read(stream: BinaryIO, identity: str):
             stream.truncate()
             break
         row = strict_json(line)
-        if row["run"] != identity or row["index"] != len(results):
-            raise ValueError("expected the same run in turn order")
+        if row.get("run") != identity:
+            sys.exit("The file has scores of other requests. Use a new file.")
+        if row["index"] != len(results):
+            raise ValueError("expected the scores in turn order")
         results.append(Score(**row["score"]))
     return results
 
@@ -189,6 +192,33 @@ def _trial_input(trial: Trial):
             ),
         },
     ]
+
+
+class _AskedError(Exception):
+    """Stop a trial at its first request, which it carries."""
+
+
+class _NoModel:
+    pinned = False
+
+    def send(self, request: HTTPRequest, **_limits: float) -> HTTPResponse:
+        raise _AskedError(request.body)
+
+
+def _identity(service: str, trials: list[Trial], hints: bool):
+    """Digest what a run asks and expects, so that no other scores mix."""
+    model = AnswerModelClient(_NoModel())
+    requests: list[str] = []
+    for trial in trials:
+        try:
+            replay(model, trial.turn, production=True, hints=hints)
+        except _AskedError as asked:
+            requests.append(asked.args[0].decode())
+    # A second try sends the same request with one of these notes.
+    expected = [_trial_input(trial) for trial in trials]
+    return canonical_json_sha256(
+        [service, ANSWER_MODEL_DIGEST, requests, SECOND_TRY, expected]
+    )
 
 
 class Recording:
@@ -311,10 +341,7 @@ def main(
         planner = AnswerModelClient(transport)
     elif recording:
         parser.error("expected a pinned model")
-    inputs = [_trial_input(t) for t in trials]
-    # Other instructions make another run, so its scores never mix.
-    key = [service, PROMPT + COUNTS, args.format_hints, inputs]
-    identity = canonical_json_sha256(key)
+    identity = _identity(service, trials, args.format_hints)
     with args.output.open("xb" if recording else "a+b") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         stream.seek(0)
