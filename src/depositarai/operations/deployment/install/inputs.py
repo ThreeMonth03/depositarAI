@@ -7,6 +7,7 @@ this machine gets the same ones.
 import os
 import secrets
 import shutil
+import ssl
 import subprocess
 from base64 import b64encode
 from collections.abc import Callable, Mapping
@@ -92,6 +93,12 @@ PASSWORDS = (
     *SECRETS["sessionsCredentials"],
 )
 PASSWORDS += (*SECRETS["entryCredentials"],)
+# The certificates in each folder of `private`
+PEERS = {
+    "index": {"node": "peer"},
+    "site": tls.NATIVE_PEERS,
+    "hop": tls.ENTRY_HOP_PEERS,
+}
 
 
 def write(path: Path, text: str):
@@ -156,8 +163,14 @@ def _make(folder: Path, fill: Callable[..., None], *source: Path):
     new = folder.with_name(f".{folder.name}.new")
     shutil.rmtree(new, ignore_errors=True)
     fill(*source, new)
-    shutil.rmtree(folder, ignore_errors=True)
-    new.rename(folder)
+    if not folder.exists():
+        new.rename(folder)
+        return
+    # Keep what others put there. The key of a CA comes before its
+    # certificate, so after a stop in between, the next run makes both again.
+    for file in sorted(new.iterdir()):
+        file.replace(folder / file.name)
+    new.rmdir()
 
 
 def _index_users(password: str):
@@ -200,56 +213,79 @@ def replace_key(private: Path, name: str):
     if name in PASSWORDS:
         write(file, secrets.token_hex(32))
         return
-    group = file.parent.name
-    peers = tls.ENTRY_HOP_PEERS if group == "hop" else tls.NATIVE_PEERS
-    with TemporaryDirectory(dir=private) as tmp:
+    _replace_pair(file.parent, name)
+
+
+def _pair(folder: Path, peer: str):
+    """Return the files of a key and of its certificate."""
+    index = folder.name == "index"
+    key = opensearch_tls.NODE_KEY if index else f"{peer}.key"
+    return folder / key, folder / f"{peer}.pem"
+
+
+def _issue(group: str, peers: Mapping[str, str], ca: Path, folder: Path):
+    if group == "index":
+        opensearch_tls.issue_node(
+            ca, folder, dns_name="opensearch-search", loopback_ip="127.0.0.1"
+        )
+    else:
+        tls.issue_generation(ca, folder, peers, days=365)
+
+
+def _replace_pair(folder: Path, peer: str):
+    """Write a new key together with its certificate, and nothing else."""
+    group = folder.name
+    key, pem = _pair(folder, peer)
+    with TemporaryDirectory(dir=folder.parent) as tmp:
         new = Path(tmp) / "new"
-        ca = private / f"{group}-ca"
-        tls.issue_generation(ca, new, {name: peers[name]}, days=365)
+        ca = folder.with_name(f"{group}-ca")
+        _issue(group, {peer: PEERS[group][peer]}, ca, new)
+        if group != "index":
+            write(folder / tls.CA_CERT, (new / tls.CA_CERT).read_text())
         # Two writes could leave a key with the certificate of another one.
         # So one file takes both, and _leaf separates them.
-        pair = (new / file.name).read_text() + (
-            new / f"{name}.pem"
-        ).read_text()
-        write(file, pair)
+        write(key, (new / key.name).read_text() + (new / pem.name).read_text())
 
 
 def _leaf(folder: Path, peer: str):
-    """Finish the change of a key, and tell whether its certificate ends."""
-    key = folder / f"{peer}.key"
-    pem = folder / f"{peer}.pem"
-    if key.exists():
-        body, marker, cert = key.read_bytes().partition(CERT_BEGIN)
-        if marker:
-            write(pem, (marker + cert).decode("ascii"))
-            write(key, body.decode("ascii"))
-    return _missing(pem, RENEW)
+    """Finish the change of a key, and tell whether it needs a new one."""
+    key, pem = _pair(folder, peer)
+    if not key.exists():
+        return True
+    body, marker, cert = key.read_bytes().partition(CERT_BEGIN)
+    if marker:
+        write(pem, (marker + cert).decode("ascii"))
+        write(key, body.decode("ascii"))
+    if _missing(pem, RENEW):
+        return True
+    try:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(pem, key, password="")
+    except ssl.SSLError:
+        raise ValueError(f"{key} and {pem} don't belong together") from None
+    return False
 
 
 def _certificates(private: Path):
     """Issue the certificates that are missing or end soon."""
-    index = partial(
-        opensearch_tls.issue_node,
-        dns_name="opensearch-search",
-        loopback_ip="127.0.0.1",
-    )
     authority = partial(tls.create_ca, days=opensearch_tls.CA_DAYS)
-    issue = partial(tls.issue_generation, days=365)
-    site = partial(issue, peers=tls.NATIVE_PEERS)
-    hop = partial(issue, peers=tls.ENTRY_HOP_PEERS)
-    for name, root, create, issue, peers in (
-        ("index", INDEX_CA, opensearch_tls.create_ca, index, ("node",)),
-        ("site", "site-ca/ca.pem", authority, site, tls.NATIVE_PEERS),
-        ("hop", "hop-ca/ca.pem", authority, hop, tls.ENTRY_HOP_PEERS),
+    for group, root, create in (
+        ("index", INDEX_CA, opensearch_tls.create_ca),
+        ("site", "site-ca/ca.pem", authority),
+        ("hop", "hop-ca/ca.pem", authority),
     ):
-        ca, folder = private / root, private / name
+        ca, folder, peers = private / root, private / group, PEERS[group]
         if _missing(ca, RENEW_CA):
             # Nobody trusts the certificates of the old CA after this.
-            if folder.exists():
-                shutil.rmtree(folder)
+            for peer in peers:
+                _pair(folder, peer)[0].unlink(missing_ok=True)
             _make(ca.parent, create)
-        if any(_leaf(folder, peer) for peer in peers):
-            _make(folder, issue, ca.parent)
+        if not folder.exists():
+            _make(folder, partial(_issue, group, peers), ca.parent)
+        for peer in peers:
+            if _leaf(folder, peer):
+                _replace_pair(folder, peer)
+                _leaf(folder, peer)
 
 
 def _download_embedding(file: Path, folder: Path):
