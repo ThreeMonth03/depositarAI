@@ -329,7 +329,8 @@ kubectl --namespace "$SITE_NAMESPACE" get pod "$pod" \
 
 If the model is in another container, use its index in place of `0`. Use the 64 hexadecimal
 digits after `sha256:` as `image_digest`. For `model_digest`, use the SHA-256 of the weights file.
-Ignore the reranker header for this field. Its digest can depend on the precision.
+Ignore the reranker header for this field. Its digest can depend on the precision. `planner_trials`
+fills in this field by itself, with the digest of the model's manifest.
 
 The two programs below need Python 3.13 and the packages of the search API. Install the packages
 once, into a new folder:

@@ -160,9 +160,9 @@ and read the page of a dataset before you cite it.
 ## Ask what is inside a dataset
 
 You can ask about a dataset in the list, for example: "Does number 2 record water temperature,
-and how was it measured?" The page then shows what the catalog says about it, and quotes up to
-three passages from its files, word for word, with links to the files. If your question isn't quite
-right, select **Edit** next to it.
+and how was it measured?" The page then shows what the catalog says about it. If the files say more,
+it also quotes up to three passages from them, word for word, with links to the files. If your
+question isn't quite right, select **Edit** next to it.
 
 You can also ask about the dataset itself, for example: "Who published number 2, and when was it
 updated?" The answer comes from the catalog. If an entry is empty, the answer usually says so.

@@ -202,7 +202,7 @@ Look at `status` first:
 
 | `status` | Meaning | What to do |
 | --- | --- | --- |
-| `ok` | The search ran, or the site answered a question about the catalog or a dataset. | Show `search.cards`. An answer about one dataset has no `search`, but `message`, and below it `quotes`, `catalog_sources` or both. A number such as `[1]` in the message means an entry of `catalog_sources`. |
+| `ok` | The search ran, or the site answered a question about the catalog or a dataset. | Show `search.cards`. An answer about one dataset has no `search`, but `message`, and below it `quotes` and `catalog_sources`, if there are any. A number such as `[1]` in the message means an entry of `catalog_sources`. |
 | `clarification_required` | The message doesn't say what data is meant. | Show `message`. The next message goes on from the same `state`. |
 | `rejected` | This is no search for data, or the files of a dataset don't have the answer. `reason` says why. | Show `message`. With the reason `distress`, somebody may want to die or to hurt themselves, so show where to get help. |
 | `degraded` | Only a [plain search](limits.md#when-many-people-search) ran. | Show the cards, and say that the conditions weren't used. |

@@ -131,8 +131,8 @@ export const contents = {
       <p>
         When you see the results, you can ask what a dataset contains, for
         example “Does number 2 record water temperature, and how was it
-        measured?” The site answers with quotes from the files and links to each
-        file.
+        measured?” The site shows what the catalog says about it. If the files
+        say more, it also quotes them and links to each file.
       </p>
       <p>
         You can also ask about the dataset itself, for example “Who published

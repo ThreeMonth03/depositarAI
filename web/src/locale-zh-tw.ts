@@ -268,7 +268,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   rateLimit: "短時間內的搜尋太多。",
   searchBusy: "搜尋服務忙碌，這次的要求沒有處理。",
   busyCatalog: "也可以下載資料集目錄，在自己的電腦上搜尋",
-  searchAnywayExpired: "「仍要搜尋」已失效，請重新輸入問題。",
+  searchAnywayExpired: "這個按鈕已失效，請重新輸入問題。",
   conditionExpired: "條件已變更或失效。",
   invalidCondition: "無法套用這項條件。請檢查剛才修改的內容，再試一次。",
   invalidTimezone: "網站無法辨識瀏覽器的時區。請檢查裝置的時區設定，再試一次。",
