@@ -12,10 +12,17 @@ of each one. It also finds datasets that say the same in other words or in the o
 and it marks what it couldn't confirm. All its models can run on the site's own machine. Then no
 question goes to an AI service of another company.
 
-![The page in Chinese after a search for historical maps and old photos of Tainan, with a summary, filters and the first dataset](docs/guide/images/results.png)
+For each dataset, [a page of its own](docs/guide/using-search.md#see-how-complete-a-description-is)
+shows which details are given, which ones the site found elsewhere, and which are missing. If you
+prefer your own AI assistant, such as Claude Code or Codex, a site can offer
+[the whole catalog as one file](docs/guide/using-search.md#get-the-whole-catalog) for it.
 
-**There is no public site yet.** The one that we run is a private test. One person maintains the
+**There is no public site yet.** The one that we run is a private test. You can
+[open the page with invented datasets](#try-it-on-your-machine) in a few minutes, or
+[set up a site for your own catalog](docs/guide/operations/install.md). One person maintains the
 project with the help of AI agents, so nobody can promise you support.
+
+![The page in Chinese after a search for historical maps and old photos of Tainan, with a summary, filters and the first dataset](docs/guide/images/results.png)
 
 ## Try it on your machine
 
@@ -39,24 +46,28 @@ This shows the pages, but no real search. These are the ways to run it:
 
 | | On your machine, as above | [With your own catalog](docs/guide/operations/install.md) | Our own site |
 | --- | --- | --- | --- |
-| Datasets | A few invented ones | Yours, from a CKAN site | Those of [depositar](https://data.depositar.io) |
+| Datasets | A few invented ones | Yours, from a CKAN site with at most 10,000 public datasets [after filtering](docs/guide/operations/another-ckan-site.md#the-size-of-your-site) | Those of [depositar](https://data.depositar.io) |
 | Who reads the questions | Nobody. The answers are prepared. | The AI service that you choose, or a model that you run yourself | Models on our own machine |
 | AI summary | Prepared | With the reranker [on a card](docs/guide/operations/models.md#use-your-own-card-for-the-reranker) or [on the CPU](docs/guide/operations/models.md#the-reranker-on-the-cpu) | Yes |
 | What it takes | A few minutes | About an hour of your time, then some hours of computing | Four graphics cards |
 
 ## Where to go on
 
-The [handbook](https://www.threemonth03.com/depositarAI/) is in English and Chinese.
+The handbook is in [English](https://www.threemonth03.com/depositarAI/) and
+[Chinese](https://www.threemonth03.com/depositarAI/zh-TW/).
 
 | You want to | Page |
 | --- | --- |
 | Find data, and know how far to trust the results | [Search for data](docs/guide/using-search.md) |
 | Decide whether your data catalog should try this | [Is it for you?](docs/guide/is-it-for-you.md) |
+| See how good the results are, also next to CKAN's own search, and what we haven't measured | [How good the results are](docs/guide/is-it-for-you.md#how-good-the-results-are) |
 | Try it with your own CKAN catalog | [Install the site](docs/guide/operations/install.md) |
 | Know what happens to a question, and which models read it | [How it works](docs/guide/architecture.md) |
 | Look after a site | [The work of an operator](docs/guide/operations.md) |
 | Let your site answer other questions, or add a step to its search | [Your own agents, tools and search steps](docs/guide/operations/your-own-agents.md) |
 | Change the code | [Make your first change](docs/guide/development.md), [contributing](CONTRIBUTING.md) |
+| Ask a question, or report something that doesn't work | [This form](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml), in English or Chinese |
+| Report a security problem | [The private form](SECURITY.md#report-a-problem) |
 | Look up an interface, a rule or a setting | [The API](docs/guide/reference/api.md) and the pages beside it, [settings](docs/REFERENCE.md) |
 
 ## Data source and licence

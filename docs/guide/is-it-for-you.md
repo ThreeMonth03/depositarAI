@@ -74,8 +74,16 @@ of them, one of the first five results fitted. For 8 more, one fitted in part. [
 country](https://github.com/ThreeMonth03/depositarAI/issues/1449#issuecomment-8201830497) are on
 GitHub, too. Your visitors still see a page in Chinese or English.
 
-AI models wrote these questions and judged the results of the four catalogs, not people. We don't
-know yet how often real visitors find what they need.
+**With other language models.** Our site reads questions and writes summaries with gpt-oss 20B, but a
+service on the internet can do this, too. On December 30 and 31, we asked 30 invented questions with
+gpt-oss 20B, with Gemini 3.5 Flash-Lite at Google and with gpt-oss 120B at Groq. Both services ran
+with free accounts. Two AI judges agreed that each model understood at least 28 of the questions.
+This shows that a site can work with other models, but 30 questions are too few to say which one is
+better. [The numbers of each model](operations/models.md#how-good-the-models-of-two-services-were)
+also show where they made mistakes.
+
+AI models wrote all these questions, not people. They also judged the results of the four catalogs
+and of the three models. We don't know yet how often real visitors find what they need.
 
 ## What it needs
 
