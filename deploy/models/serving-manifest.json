@@ -10,7 +10,7 @@
     "upstream_release": "Ministral 3 8B Instruct 2512, merged with our LoRA adapter of rank 16, Q4_K_M",
     "license": "Apache-2.0",
     "digest": "2bd1edd5e3312f8f7de0bba1ab4ddf5ca60e90b8e9c5122c45f31f1f82fd252d",
-    "model_card": "https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md"
+    "model_card": "https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b"
   },
   {
     "name": "gpt-oss:20b",
@@ -54,9 +54,9 @@
     "base_developer_country": "US",
     "upstream_source": "https://huggingface.co/google/embeddinggemma-2",
     "upstream_release": "r07: EmbeddingGemma 2 after our own training (seed 1, epoch 2, Q8_0), not used by our own site",
-    "license": "unverified",
+    "license": "Apache-2.0",
     "digest": "4069ae9b7c907a15b61f04f33491804583c546d81fd829720114b02ae2a2ad20",
-    "model_card": "https://github.com/ThreeMonth03/depositarAI/blob/main/docs/models/r07-model-card.md"
+    "model_card": "https://huggingface.co/threemonth03/Llama-depositarai-dataset-search-embeddinggemma-2"
   },
   {
     "name": "nvidia/llama-nemotron-rerank-1b-v2",
