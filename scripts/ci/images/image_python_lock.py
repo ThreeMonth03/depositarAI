@@ -30,6 +30,25 @@ PROFILES = {
 }
 # The chart pins the observability image. Bake builds the others.
 BUILD_PROFILES = PROFILES.keys() - {"observability-python"}
+# Our programs can load packages under these licences, the last ones by the
+# names that older packages use.
+LICENCES = {
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "MIT",
+    "MPL-2.0",
+    "PSF-2.0",
+    "Zlib",
+    "Apache 2.0 License",
+    "Apache Software License",
+    "BSD License",
+    "ISC License (ISCL)",
+    "MIT License",
+    "Mozilla Public License 2.0 (MPL 2.0)",
+}
 DIST_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 FIXED_VERSION = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.!+_-]*")
 
@@ -202,7 +221,14 @@ def verify(name: str, image: str) -> bool:
     without = observed["without_licence"]
     # We choose the packages of the images that our lock names.
     if groups:
+        # Transformers needs regex, which has a part of Python 1.6.
+        old = {"CNRI-Python"} if name == "reranker" else set()
         errors += [f"no licence text of {package}" for package in without]
+        errors += [
+            f"check whether we may load {package}: {', '.join(names)}"
+            for package, names in sorted(observed["licences"].items())
+            if package in expected and not {*names} <= LICENCES | old
+        ]
     print(
         json.dumps(
             {

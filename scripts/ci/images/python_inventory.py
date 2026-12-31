@@ -1,6 +1,6 @@
 """Print the packages of the Python that runs this, and its marker values.
 
-It names each package again that comes without the text of its licence.
+It gives the name of each licence, and each package without the text of one.
 """
 
 import json
@@ -40,6 +40,19 @@ def has_licence(dist) -> bool:
     return any(map(has_text, paths))
 
 
+def licence_names(dist) -> list:
+    """Read the names that the package itself gives, in one of three places."""
+    meta = dist.metadata
+    if expression := meta.get("License-Expression"):
+        return re.split(" AND | OR ", expression)
+    names = [
+        classifier.split(" :: ")[-1]
+        for classifier in meta.get_all("Classifier") or []
+        if classifier.startswith("License :: ")
+    ]
+    return names or re.split(" AND | OR ", meta.get("License", ""))
+
+
 def python_inventory() -> dict:
     implementation = sys.implementation.version
     implementation_version = ".".join(map(str, implementation[:3]))
@@ -64,6 +77,10 @@ def python_inventory() -> dict:
         "packages": [
             (dist.metadata["Name"], dist.version) for dist in distributions()
         ],
+        "licences": {
+            canonical_name(dist.metadata["Name"]): licence_names(dist)
+            for dist in distributions()
+        },
         "without_licence": sorted(
             dist.metadata["Name"]
             for dist in distributions()
