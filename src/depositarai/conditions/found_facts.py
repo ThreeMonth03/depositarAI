@@ -31,6 +31,9 @@ ANSWERS_FILE = "answers.json"
 MAX_ANSWERS_BYTES = 4_000_000
 # The longest record on which we have measured the answers.
 MAX_RECORD_CHARS = 6600
+# The measured question asks for every missing item. But of the passages about
+# how the data were made, too many were wrong (#1475), so nobody sees them.
+SHOWN = "time", "place"
 _HAN = r"[\u3400-\u9fff]"
 _LETTER = rf"(?!{_HAN})[^\W\d_]"
 _SIGN = rf"(?:\d|{_LETTER})"
@@ -44,8 +47,11 @@ _WITHIN = (
     r"|(?<!\w[-−])(?<=[-−])(?=\d))"
 )
 _END = re.compile(r"[。;!?；！？\n\r]|\.\s")
-# A date alone doesn't say what happened then.
-_DATE = re.compile(r"[\d\s年月日度至到民國中華西元上下()/.~,:。–—-]*")
+# A date alone doesn't say what happened then, and the schedule of building
+# works says nothing about the data.
+_DATE = re.compile(
+    r"(?:施工(?:期間為)?)?[\d\s年月日度至到民國中華西元上下期間()/.~,:。–—-]*"
+)
 
 
 class Found(NamedTuple):
@@ -103,7 +109,7 @@ class Question(NamedTuple):
         return {
             item: passage
             for item, passage in passages.items()
-            if checked.get(item) == good and item != "contents"
+            if checked.get(item) == good and item in SHOWN
         }
 
     def _passages(self, reply: Mapping[str, Mapping[str, str]]):
@@ -181,8 +187,7 @@ def question(bundle: CatalogBundle, dataset: str, result: Mapping[str, Any]):
     """
     document, display = bundle.by_id[dataset], bundle.display[dataset]
     items = tuple(i for i in ITEMS if i in result["missing"])
-    if items and not result["tables"]:
-        # The measured question has this item, but nobody sees its answer.
+    if not result["tables"]:
         items += ("contents",)
     contexts = {
         row["resource_id"]: row for row in document["resource_context"]
@@ -207,7 +212,7 @@ def question(bundle: CatalogBundle, dataset: str, result: Mapping[str, Any]):
         ],
     }
     size = len(json.dumps(record, ensure_ascii=False))
-    if not items or size > MAX_RECORD_CHARS:
+    if not set(SHOWN) & set(items) or size > MAX_RECORD_CHARS:
         return None
     return Question(items, record)
 

@@ -967,7 +967,8 @@ for (const [name, end] of Object.entries({
     if (end === "stop") await page.keyboard.press("Enter");
     await page.clock.runFor(1000);
     await expect(button).toHaveCount(0);
-    expect(calls).toBe(end === "stop" ? 1 : 2);
+    // The button goes before the request arrives here.
+    await expect.poll(() => calls).toBe(end === "stop" ? 1 : 2);
     if (end === "type") {
       await box.pressSequentially("水");
       await expect(box).toHaveValue("河川水");

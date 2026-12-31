@@ -21,6 +21,7 @@ from depositarai.catalog.licences import LICENCE, card_licence, licence_name
 from depositarai.catalog.public_values import (
     citation_text,
     link_labels,
+    with_gaps,
     without_contacts,
 )
 from depositarai.catalog.regions import ENGLISH_COUNTY_NAMES
@@ -229,7 +230,8 @@ def _coordinates(contexts: Sequence[Mapping[str, Any]]):
             and not any(axis.search(column) for axis in _AXES)
         ][:2] or [next(filter(axis.search, columns), "") for axis in _AXES]
         if all(names):
-            return _listed(Text(name, name) for name in dict.fromkeys(names))
+            names = dict.fromkeys(map(with_gaps, names))
+            return _listed(Text(name, name) for name in names)
         for pair in zip(columns, columns[1:]):
             text = ", ".join(pair)
             if all(map(_DECIMAL.fullmatch, pair)) and next(points(text), None):

@@ -32,7 +32,13 @@ from depositarai.catalog.query import normalize_query
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.public_models import PublicCard
 from tests.api.retrieval.fixtures.search import validated_report
-from tests.support.dataset_fixtures import IDS, formats, report, result
+from tests.support.dataset_fixtures import (
+    IDS,
+    csv_context,
+    formats,
+    report,
+    result,
+)
 
 
 class RetrievalResultTests(unittest.TestCase):
@@ -436,6 +442,20 @@ class RetrievalResultTests(unittest.TestCase):
         )
         Card.model_validate({**card, "condition_status": "not_checked"})
         self.assertEqual(row["resource_context"][0]["excerpt"], text[:320])
+
+    def test_a_column_name_has_a_gap_where_a_contact_was(self):
+        source = report("水溫", count=1)
+        row = source["results"][0]
+        names = ["Ann Lin 02-2345-6789", "水溫"]
+        row["resource_context"] = [
+            csv_context(row["url"], IDS[1], "survey.csv", names)
+        ]
+        [card] = validated_report("水溫", source).cards()
+        [preview] = card["resource_context"]
+        # Each name keeps its place in the file.
+        self.assertEqual(["Ann Lin ...", "水溫"], preview["columns"])
+        Card.model_validate({**card, "condition_status": "not_checked"})
+        self.assertEqual(names, row["resource_context"][0]["columns"])
 
     def test_resource_context_is_required_grounded_bounded_and_copied(self):
         source = report("水質", count=1)

@@ -302,6 +302,13 @@ CASES = {
         "X座標, Y座標",
         "coordinates",
     ),
+    "grid with a contact": (
+        ("X座標 02-2345-6789", "Y座標"),
+        "place",
+        "read",
+        "X座標 ..., Y座標",
+        "coordinates",
+    ),
     "grid with height": (
         ("X座標", "Y座標", "Z座標"),
         "place",

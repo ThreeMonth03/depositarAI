@@ -204,8 +204,10 @@ def _is_without_effect(
     left = words_left(query, previous.topic, mentions)
     if not is_connecting(left):
         return True
-    # 不要鳥類 says more than 鳥類, and 鳥類不變 asks for what happened.
     subject = cues.literal_text(previous.topic)
+    if not subject:
+        return refuses(left)
+    # 不要鳥類 says more than 鳥類, and 鳥類不變 asks for what happened.
     before, _, after = cues.literal_text(query).partition(subject)
     return refuses(left) and not keeps_value(before, after)
 

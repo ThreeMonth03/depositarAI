@@ -101,9 +101,9 @@ program counts the points by fixed rules, without an AI model:
 | 0.5 | The entry is empty, but the site found it in the title, the description or the files. |
 | 0 | The entry is missing, and the program found nothing. |
 
-If AI found a sentence about a missing entry elsewhere in the record, the page shows it, but the
-score stays the same. Not every site has this. The sentence stands in the record word for word, but AI
-may have misunderstood it.
+If the period or the place is missing, but AI found it elsewhere in the record, the page shows the
+sentence. The score stays the same. Not every site has this. The sentence stands in the record word for
+word, but AI may have misunderstood it.
 
 These are the ten entries:
 

@@ -691,8 +691,8 @@ def test_an_unreadable_period_says_so(site):
 
 FOUND = {
     LONG: {
-        "process": "the stations measure every ten minutes",
-        "place": "The northern station stands on Example Peak",
+        "place": "The Northern Pass and the Southern Valley",
+        "process": "The northern station stands on Example Peak",
     }
 }
 
@@ -702,15 +702,15 @@ FOUND = {
     [
         (
             "en",
-            "Not given\nAI found this in the description: “The stations "
-            "measure every ten minutes”",
+            "Not given\nAI found this in the title: “the northern pass and "
+            "the southern valley”",
             "Sentences that AI found don't count towards the score, and AI "
             "can be wrong.",
         ),
         (
             "zh-TW",
-            "未填寫\nAI 於描述中找到：「The stations measure every ten "
-            "minutes」",
+            "未填寫\nAI 於標題中找到：「the northern pass and the southern "
+            "valley」",
             "AI 找到的句子不計分，且可能有誤。",
         ),
     ],
@@ -721,7 +721,7 @@ def test_ai_found_a_missing_entry_in_the_record(site, language, row, note):
     assert note not in before
     site.answer(FOUND)
     html = site.get(path).text
-    name = {"en": "Method", "zh-TW": "製作過程"}[language]
+    name = {"en": "Place", "zh-TW": "地區"}[language]
     old, new = entries(before), entries(html)
     # The model invented the other sentence, so its row stays as it was.
     assert {key for key in new if new[key] != old[key]} == {name}
@@ -881,7 +881,7 @@ def test_an_older_website_gets_no_new_field(site, version, monkeypatch):
     # The website of contract 40 refuses every other field.
     known = {"state", "words", "source"}
     more = {key for key, item in items.items() if item.keys() - known}
-    assert more == ({"process"} if version == "41" else set())
+    assert more == ({"place"} if version == "41" else set())
     assert read.called == (version == "41")
     _validate(41, "DatasetReply", reply.json())
 
