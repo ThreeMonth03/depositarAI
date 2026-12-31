@@ -110,6 +110,12 @@ function validCards(
   );
 }
 
+function increasing(values: number[], maximum = Infinity) {
+  return values.every(
+    (value, i) => value <= maximum && (i === 0 || value > values[i - 1]),
+  );
+}
+
 function validLayout(resource: ResourceContext) {
   if (resource.format !== "CSV" || !resource.csv_layout) return true;
   const layout = resource.csv_layout;
@@ -122,19 +128,13 @@ function validLayout(resource: ResourceContext) {
         encoding !== "cp950" &&
         encoding !== "utf-32")) &&
     positions.length === resource.columns.length &&
-    positions.every(
-      (n, i) => n <= column_count && (i === 0 || n > positions[i - 1]),
-    )
+    increasing(positions, column_count)
   );
 }
 
 function validColumnMatches(resource: ResourceContext) {
   if (resource.format !== "CSV" || !resource.matching_columns) return true;
-  return resource.matching_columns.every(
-    (index, position, indices) =>
-      index < resource.columns.length &&
-      (position === 0 || indices[position - 1] < index),
-  );
+  return increasing(resource.matching_columns, resource.columns.length - 1);
 }
 
 function validCardMetadata(
@@ -150,8 +150,7 @@ function validCardMetadata(
   return (
     validCoverage &&
     (source !== "title" || status === "complete") &&
-    (!years ||
-      years.every((year, index) => index === 0 || year > years[index - 1])) &&
+    (!years || increasing(years)) &&
     card.resource_context.every(
       (resource, index, all) =>
         validLayout(resource) &&
@@ -191,10 +190,7 @@ export function decodeOverview(
           field === "filename" ||
           field === "column" ||
           field === "excerpt") &&
-        sources.every(
-          (source, index) =>
-            source <= cited && (index === 0 || source > sources[index - 1]),
-        ),
+        increasing(sources, cited),
     )
   )
     throw new Error("invalid_overview_response");

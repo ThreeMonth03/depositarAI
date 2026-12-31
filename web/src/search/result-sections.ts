@@ -1,7 +1,7 @@
 import type { Card, TurnResult } from "../api/endpoints";
-import { catalogFields } from "../api/endpoints";
 import { getMessages } from "../locale";
-import { areaLabel, isAreaPreference, isMapArea } from "../map-area";
+import { areaLabel, isMapArea } from "../map-area";
+import { appliedFields } from "../result-conditions";
 import { hasNoticeCode } from "./notices";
 
 type Search = NonNullable<TurnResult["search"]>;
@@ -43,23 +43,6 @@ function shortcomings(search: Search, result?: TurnResult) {
 /** Whether a dataset stands below those that surely fit the question. */
 export const isWeakMatch = (index: number, relevant: number | null) =>
   relevant !== null && index >= relevant;
-
-function filtersByArea(search: Search) {
-  const place = search.applied_conditions?.place;
-  return !!place && !isAreaPreference(place);
-}
-
-// Whether this search applied any committed condition.
-function conditionsApplied(search: Search, areaFilter: boolean): boolean {
-  const applied = search.applied_conditions;
-  return Boolean(
-    areaFilter ||
-    applied?.time ||
-    applied?.formats ||
-    applied?.extensions ||
-    catalogFields.some((field) => applied?.[field]),
-  );
-}
 
 function resultLabel(
   shown: number[],
@@ -125,8 +108,9 @@ export function resultSections(
 ) {
   const { cards, relevant_count: relevant } = search;
   const mapArea = isMapArea(search.applied_conditions?.place);
-  const areaFilter = filtersByArea(search);
-  const conditioned = conditionsApplied(search, areaFilter);
+  const fields = appliedFields(search.applied_conditions);
+  const areaFilter = fields.includes("place");
+  const conditioned = fields.length > 0;
   const visibleCount = Math.max(
     relevant ?? cards.length,
     comparisonVisibleCount,
@@ -145,6 +129,7 @@ export function resultSections(
   const pending = representatives(parts.pending);
   const noLocation = representatives(parts.noLocation);
   const weaker = representatives(parts.weaker);
+  const moreCount = duplicates.size - shown.length;
   const overlap = conditioned
     ? weaker.filter((index) => cards[index].condition_status !== "match").length
     : 0;
@@ -172,8 +157,7 @@ export function resultSections(
       relevant,
       conditioned,
       unconfirmed,
-      weaker.length,
-      overlap,
+      moreCount,
       Boolean(search.more_relevant),
     ),
     mapArea,
@@ -188,8 +172,7 @@ function resultCounts(
   relevant: number | null,
   conditioned: boolean,
   unconfirmed: number,
-  weaker: number,
-  overlap: number,
+  moreCount: number,
   hasMore: boolean,
 ) {
   const m = getMessages();
@@ -198,9 +181,9 @@ function resultCounts(
     hasMore && relevant === null
       ? m.resultCountGeneral(shown.length)
       : resultLabel(shown, relevant, conditioned, unconfirmed);
-  const moreCount = unconfirmed + weaker - overlap;
   const counts = {
     // What the reply also has, behind a button at the end of the list.
+    moreCount,
     folds: shown.length > 0 && moreCount > 0,
     nothingClose: false,
     farLabel: "",

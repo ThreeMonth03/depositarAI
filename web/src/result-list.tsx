@@ -217,7 +217,7 @@ export function ResultList({
         ),
       );
     });
-  const { folds, nothingClose, pending, noLocation, weaker } = sections;
+  const { folds, nothingClose, moreCount } = sections;
   const others = (folds || nothingClose) && (
     <OtherResults sections={sections} render={renderSection} />
   );
@@ -226,7 +226,7 @@ export function ResultList({
       {renderSection(sections.primary, "h3")}
       {folds ? (
         <MoreResults
-          count={pending.length + noLocation.length + weaker.length}
+          count={moreCount}
           open={moreOpen}
           setOpen={setMoreOpen}
           after={children}

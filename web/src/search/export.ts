@@ -20,6 +20,7 @@ import limits from "../generated/limits";
 import { PUBLIC_WARNINGS } from "../generated/public-types";
 import { getMessages } from "../locale";
 import { isAreaPreference } from "../map-area";
+import { appliedFields } from "../result-conditions";
 import { EXPANDED_RESULT_LIMIT } from "./result-limits";
 import { isWeakMatch } from "./result-sections";
 
@@ -218,13 +219,7 @@ function conditions(value: unknown): SearchConditions {
 function appliedConditions(value: unknown): SearchConditions | null {
   if (value === null) return null;
   const filters = conditions(value);
-  if (
-    isAreaPreference(record(value).place) &&
-    !filters.time &&
-    !filters.formats &&
-    !filters.extensions &&
-    !catalogFields.some((field) => filters[field])
-  )
+  if (isAreaPreference(record(value).place) && !appliedFields(filters).length)
     return null;
   return filters;
 }

@@ -116,35 +116,6 @@ function resultFilters(
   };
 }
 
-function resultDetails(
-  result: ResultView["result"],
-  current: boolean,
-  latestReply?: SearchMessage,
-  question?: string,
-  typed?: string,
-) {
-  const filters = resultFilters(
-    result,
-    current ? latestReply : undefined,
-    typed,
-  );
-  const sections = resultSections(
-    result.search,
-    result.comparison_visible_count,
-    result,
-  );
-  // Without a condition no result can be "confirmed".
-  filters.unconfirmed &&= sections.conditioned;
-  return {
-    sections,
-    filters,
-    unquotedQuestion: questionWithoutQuotes(
-      current ? question : undefined,
-      sections.missingPhrase,
-    ),
-  };
-}
-
 function editWording(message: SearchMessage, result: ResultView["result"]) {
   if (!message.editedFilters && message.question !== undefined)
     return { editQuestion: message.question };
@@ -164,15 +135,23 @@ function resultView(
   const { search, status } = result;
   const isLatestReply = message === latestReply;
   const { editQuestion, editOmissions } = editWording(message, result);
+  const editor = current ? latestReply : undefined;
+  const filters = resultFilters(result, editor, message.question);
+  const sections = resultSections(
+    search,
+    result.comparison_visible_count,
+    result,
+  );
+  // Without a condition no result can be "confirmed".
+  filters.unconfirmed &&= sections.conditioned;
   return {
     result,
     requestId: message.requestId,
-    ...resultDetails(
-      result,
-      current,
-      latestReply,
-      editQuestion,
-      message.question,
+    sections,
+    filters,
+    unquotedQuestion: questionWithoutQuotes(
+      current ? editQuestion : undefined,
+      sections.missingPhrase,
     ),
     editQuestion,
     editOmissions,
@@ -223,7 +202,7 @@ export function selectTurns(
   const latest = messages.at(-1);
   const announcing = latest?.superseded ? undefined : latest;
   const newestFirst = [...messages].reverse();
-  const latestResult = newestFirst.find((item) => item.result?.search);
+  const latestResult = lastSearchReply(messages);
   // Only its filters can change. It can also be a text without a list.
   const latestReply = newestFirst.find((item) => item.role === "assistant");
   const latestQuestion = editableQuestion(newestFirst);
