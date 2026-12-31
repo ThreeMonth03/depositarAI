@@ -128,6 +128,8 @@ def words_beside(
             before = query[start:at]
             if mention.field == "formats":
                 before = FORMAT_LABEL.sub("", before)
+            elif mention.field == "time":
+                before = _without_period_lead(before, query[cursor:])
             parts.append(before)
             start = cursor
     return [*parts, query[start:]]
@@ -370,6 +372,13 @@ def copied_in(
             yield match
 
 
+def _without_period_lead(before: str, after: str):
+    """Keep the article in "maps of the 2019 flood" with the flood."""
+    if is_connecting(next(iter(after.split()), "")):
+        return _TO_PERIOD.sub("", before)
+    return before
+
+
 def _around(topic: str, match: re.Match[str], field: str):
     """Return the topic on both sides of a condition and its bound words."""
     before, after = topic[: match.start()], topic[match.end() :]
@@ -378,9 +387,7 @@ def _around(topic: str, match: re.Match[str], field: str):
         before = before[: prefix.start()] if prefix else before
         after = after[suffix.end() :] if suffix else after
         after = _ONLY.sub("", after.removeprefix("的"))
-        # "The" belongs to the flood in "maps of the 2019 flood".
-        if is_connecting(next(iter(after.split()), "")):
-            before = _TO_PERIOD.sub("", before)
+        before = _without_period_lead(before, after)
     elif field == "place":
         located = cues.without_distance(before + match[0])
         before = _EXCEPT.sub("", located.removesuffix(match[0]))
