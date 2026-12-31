@@ -254,11 +254,11 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 ### Many searches show only plain results
 
-**意思。** 回答模型負責理解訪客的條件，例如年份或格式。最近 30 分鐘內，至少有三次搜尋未能使用這個模型，而且占需要這個模型的搜尋一半以上。這些搜尋只得到[簡易搜尋](../architecture.zh-TW.md#from-a-question-to-a-list)的結果，也就是依文字和語意搜尋，但沒有套用條件。
+**意思。** 回答模型負責理解訪客的條件，例如年份或格式。如果網站另外設定了[理解問題的模型](models.md#let-a-small-model-read-the-questions)（英文），則由該模型負責。最近 30 分鐘內，至少有三次搜尋未能使用這個模型，而且占需要這個模型的搜尋一半以上。這些搜尋只得到[簡易搜尋](../architecture.zh-TW.md#from-a-question-to-a-list)的結果，也就是依文字和語意搜尋，但沒有套用條件。
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
-**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示回答模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再依原因統計簡易搜尋的次數：
+**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示這個模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再依原因統計簡易搜尋的次數：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
@@ -275,7 +275,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 | `unreadable reply`、`refinement without a change`、`topic from elsewhere`、`refused beside titles` | 模型有回應，但搜尋無法使用它的計畫。如果剛更換模型或修改它的設定，請改回原本的設定。 |
 | 其他原因 | 請閱讀完整的紀錄，先不要重新啟動任何程式。 |
 
-**重新啟動模型之前，請先確認它是否仍能完成呼叫。** 自己搜尋一次，再列出最近使用回答模型的搜尋，最新的一筆在最後。每一行依序是搜尋的結果、等候模型的時間和模型處理的時間，時間的單位是毫秒。中途停止的搜尋可能缺少其中一項時間：
+**重新啟動模型之前，請先確認它是否仍能完成呼叫。** 自己搜尋一次，再列出最近使用這個模型的搜尋，最新的一筆在最後。每一行依序是搜尋的結果、等候模型的時間和模型處理的時間，時間的單位是毫秒。中途停止的搜尋可能缺少其中一項時間：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 10m --tail=-1 \
@@ -286,13 +286,15 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 10m --tail=-1 \
 
 如果最後幾行中有以 `ok` 開頭的搜尋，代表模型仍有回應，只是同時搜尋的人數過多，請不要重新啟動。如果每一行都以 `degraded` 開頭，包括你自己的那次搜尋，才代表模型沒有回應。
 
-**只有在這種情形，而且模型在你的叢集中執行時，** 才刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有簡易搜尋的結果，因此模型正常時不要這麼做：
+這些搜尋使用設定中 `models.question` 的模型。沒有這一行時，使用的是 `models.answer` 的模型。**如果這個模型有 `address`**，它就不在這裡執行，請到它所在的地方查看是否正常運作。如果是外部服務，也請確認金鑰是否仍然有效，以及使用額度是否已經用完。
+
+**只有在模型沒有回應，而且在你的叢集中執行時，** 才刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有簡易搜尋的結果，因此模型正常時不要這麼做：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
 ```
 
-**如果使用外部服務的模型**（`models.answer.address`），叢集中沒有這個 Pod。請查看該服務是否正常運作、金鑰是否仍然有效，以及使用額度是否已經用完。
+如果是 `models.question` 的模型，請將 `answer-model` 改成 `question-model`。
 
 ### Model call overdue or completion uncertain
 
@@ -304,9 +306,9 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 ### Model missing from GPU
 
-**意思。** 連續兩次檢查都無法確認本機的回答模型或主題模型已完整載入 GPU，且使用預期的上下文長度。檢查逾時也算失敗。API 應該回報卻缺少資料時，也會觸發告警。首次使用前，清單是空的很正常。
+**意思。** 連續兩次檢查都無法確認本機的回答模型、理解問題的模型或主題模型已完整載入 GPU，且使用預期的上下文長度。檢查逾時也算失敗。API 應該回報卻缺少資料時，也會觸發告警。首次使用前，清單是空的很正常。
 
-**首先，** 在 `/api/ps` 中比較該模型的 `size_vram` 和 `size`，並檢查 `context_length`。回答模型應為 16384，主題模型應為 4096。
+**首先，** 在 `/api/ps` 中比較該模型的 `size_vram` 和 `size`，並檢查 `context_length`。回答模型和理解問題的模型應為 16384，主題模型應為 4096。
 
 **如果仍未解決，** 請[檢查 GPU 和記憶體](models.md#choose-the-card-or-the-cpu)（英文）。釋出 GPU 記憶體或調整模型使用的 GPU，再檢查一次。
 
@@ -471,8 +473,8 @@ python3 scripts/depositarai.py request "$request_id" \
 | 輸出的欄位 | 意思 |
 | --- | --- |
 | `timing_ms.queue` | 其他人正在搜尋，這次搜尋排隊等待的時間。 |
-| `model_calls.planner.queue_ms` | 等待回答模型的時間。 |
-| `model_calls.planner.service_ms` | 回答模型處理的時間。如果 `attempts` 是 2，代表模型[規劃了兩次](../reference/logs.md#one-plan-or-two)（英文）。 |
+| `model_calls.planner.queue_ms` | 等待規劃模型的時間。 |
+| `model_calls.planner.service_ms` | 該模型處理的時間。如果 `attempts` 是 2，代表模型[規劃了兩次](../reference/logs.md#one-plan-or-two)（英文）。 |
 | `timing_ms` 的其他數字 | [搜尋的各個步驟](../reference/limits.md#where-the-time-goes)（英文）。 |
 
 AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄有[結果 `outcome`](../reference/logs.md#other-lines)（英文）和 `duration_ms`，但沒有各個步驟的時間。
@@ -487,4 +489,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 7bd5e41b914a -->
+<!-- English: ede4d0028d66 -->

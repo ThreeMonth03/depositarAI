@@ -32,7 +32,10 @@ from depositarai.api.conversation.catalog_counts import count_scope
 from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.commit import PlannedSearch
 from depositarai.api.conversation.context import TurnContext
-from depositarai.api.conversation.conversation_backend import plan_reply
+from depositarai.api.conversation.conversation_backend import (
+    plan_reply,
+    planner_client,
+)
 from depositarai.api.conversation.message import (
     Judged,
     MessageReading,
@@ -77,7 +80,6 @@ from depositarai.api.shared.model_slots import (
     current_model_slots,
     model_caller,
 )
-from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.publishers import names_from_labels
 from depositarai.catalog.query import MAX_QUERY_CHARS
@@ -424,9 +426,7 @@ def main(
     )
     args = parser.parse_args(argv)
     turns = list(read_turns(args.turns.read_text("utf-8").split("\n")))
-    planner = planner or AnswerModelClient(
-        ModelTransport("question", keep_alive=-1)
-    )
+    planner = planner or planner_client()
     order = partial(rotated, args.rotate_enums)
     failed = fields = roles = 0
     # Without a clock, 去年 and other relative periods only reach a notice.

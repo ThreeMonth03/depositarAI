@@ -12,6 +12,7 @@ import yaml
 from depositarai.api.shared import model_service
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.setup_errors import SetupError
+from depositarai.model_policy import QUESTION_MODEL, QUESTION_MODEL_DIGEST
 from depositarai.operations.deployment import site as site_report
 from depositarai.operations.shared import kubernetes_yaml
 
@@ -239,7 +240,7 @@ class PlaceTests(ModelsCase):
 
     def test_our_rule_for_the_cards_accepts_named_ones(self):
         rule = (DEPLOY / "k3s/gpu/admission.yaml").read_text()
-        [allowed] = re.findall(r"containers\[0\]\.name in \[(.+?)\]", rule)
+        [allowed] = re.findall(r"containers\[0\]\.name in\s+\[(.+?)\]", rule)
         self.assertIn("runtimeClassName.orValue('') == 'depositarai-", rule)
         text = render(
             *setting("answer", device="0\\,1"),
@@ -413,7 +414,61 @@ class PlaceTests(ModelsCase):
 
 
 class QuestionTests(ModelsCase):
-    """A service of its own that plans each search."""
+    """A second model that plans each search."""
+
+    def test_our_model_can_share_the_card_of_the_reranker(self):
+        before = render(*on_cards())
+        text = render(
+            *on_cards(), *setting("question", api="ollama", device="2")
+        )
+        old, new = containers(before), containers(text)
+        self.assertEqual({"question-model"}, new.keys() - old.keys())
+        pod, scope = new["question-model"], new["scope-model"]
+        self.assertEqual(scope["image"], pod["image"])
+        # A missing or wrong file keeps the Pod, and a release, from ready.
+        probe = pod["readinessProbe"]["exec"]["command"]
+        check = scope["readinessProbe"]["exec"]["command"]
+        self.assertEqual(check[:3], probe[:3])
+        self.assertEqual([QUESTION_MODEL, QUESTION_MODEL_DIGEST], probe[-2:])
+        self.assertEqual("2", environment(pod)["NVIDIA_VISIBLE_DEVICES"])
+        given = {
+            name: value
+            for name, value in environment(new["conversation-api"]).items()
+            if "QUESTION" in name
+        }
+        self.assertEqual({"SEARCH_API_QUESTION_API": "ollama"}, given)
+        self.assertEqual(
+            {"conversation-api-to-question-model"},
+            objects(text, "NetworkPolicy").keys()
+            - objects(before, "NetworkPolicy").keys(),
+        )
+        result = validate(text)
+        self.assertEqual(0, result.returncode, result.stdout)
+        # Kubernetes can't choose a card for one model and not for another.
+        self.assert_refused(
+            "models.question.device can't be empty",
+            *on_cards(),
+            *setting("question", api="ollama"),
+        )
+
+    def test_null_takes_the_model_out_again(self):
+        # A release can keep the settings of the one before.
+        before = 'models.question={"api": "ollama", "device": "2"}'
+        on = *on_cards(), "--set-json", before
+        self.assertIn("question-model", containers(render(*on)))
+        off = render(*on, "--set", "models.question=null")
+        self.assertEqual(render(*on_cards()), off)
+
+    def test_as_many_questions_are_read_at_once_as_the_api_sends(self):
+        slots = "aiConcurrency.answer_slots=2"
+        parallel = "aiConcurrency.answer_ollama_parallel=2"
+        text = render(
+            *setting("question", api="ollama"),
+            "--set",
+            f"{slots},{parallel}",
+        )
+        pod = environment(containers(text)["question-model"])
+        self.assertEqual("2", pod["OLLAMA_NUM_PARALLEL"])
 
     def reader(self, **options):
         address = "http://reader.models.svc/v1"
@@ -438,10 +493,10 @@ class QuestionTests(ModelsCase):
         result = validate(text)
         self.assertEqual(0, result.returncode, result.stdout)
 
-    def test_only_a_service_of_your_own_can_plan(self):
+    def test_another_model_must_be_a_service_of_your_own(self):
         for reason, options in (
-            ("at '/models/question/api'", self.reader(api="ollama")),
-            ("at '/models/question/device'", self.reader(device="0")),
+            ("works only with api: openai", self.reader(api="ollama")),
+            ("has an address and a device", self.reader(device="0")),
             ("at '/models/question/use'", self.reader(use="answer")),
             # The privacy page doesn't name this model.
             ("at '/models/question/provider'", self.reader(provider="Else")),

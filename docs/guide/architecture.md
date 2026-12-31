@@ -123,7 +123,7 @@ the old copy until its operator has checked the reason.
 | Entry | Checks that the browser has solved the puzzle, and limits the questions of each visitor and network |
 | Website server | Keeps your search until it expires and gives the page only what is public |
 | Search API | Does the steps above |
-| Models | Up to four, each in a program of its own |
+| Models | Up to six, each in a program of its own |
 | Search index | OpenSearch, an open-source search engine. It finds descriptions by their words and meaning. |
 | Nightly refresh | Makes the new copy of the catalog |
 

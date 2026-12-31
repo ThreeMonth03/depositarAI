@@ -1,11 +1,13 @@
 # Choose the models
 
-This page is for operators. A search uses four models, and under `models` in the settings of the
-site, you say where each of them runs. This is what you can use today:
+This page is for operators. A search uses up to six models, and under `models` in the settings of
+the site, you say where each of them runs. This is what you can use today:
 
 | Model | What it does | What you can use |
 |---|---|---|
-| Answer model | Reads each question, and writes the AI summary | [Two cards in this machine](#use-two-cards-in-one-machine), [a service on the internet](#use-a-service-on-the-internet), or [an Ollama you already run](#use-a-model-on-your-own-ollama) |
+| Answer model | Reads each question, translates it, and writes the AI summary | [Two cards in this machine](#use-two-cards-in-one-machine), [a service on the internet](#use-a-service-on-the-internet), or [an Ollama you already run](#use-a-model-on-your-own-ollama) |
+| Question model, only if you set one | Plans each search instead of the answer model | A small one of ours, [on your own card](#let-a-small-model-read-the-questions), or another one on your own machines |
+| Summary model, only if you set one | Writes the AI summary instead of the answer model | [A larger one of a service](#take-another-model-for-the-summary), for example |
 | Subject check | Says whether a message asks for data | Ours, [on your own card](#use-our-model-for-the-subject-check), [the answer model](#let-the-answer-model-do-the-subject-check), or another model of the same two kinds |
 | Reranker | Sorts the results again, and chooses the datasets for the summary | Ours, [on your own card](#use-your-own-card-for-the-reranker), [on the CPU](#the-reranker-on-the-cpu), or [none](#do-without-the-reranker) |
 | Embedding | Finds texts with the same meaning | Ours, on the CPU. `install` downloads it. You can also [choose r07](#choose-r07-for-the-embedding). |
@@ -163,10 +165,10 @@ the site is closed.
 
 Before it changes the site, `install` asks each service samples of what a search asks. The answer
 model gets six: a search, a follow-up, the purpose of a message, a translation, a quote and the
-choice of a file. If it also writes the summary, that is the seventh. The model for the subject
-check gets two, and a separate model for the summary gets one. If the service refuses a sample,
-`install` stops and says which. A search has other forms too, and a service can still refuse one
-of those.
+choice of a file. If it also writes the summary, that is the seventh. A question model gets the
+first two instead. The model for the subject check gets two of its own, and a separate model for the
+summary gets one. If the service refuses a sample, `install` stops and says which. A search has
+other forms too, and a service can still refuse one of those.
 
 `install` doesn't try the tools of [your own agents](your-own-agents.md). All tools of one agent
 stand in one form. Azure takes at most 100 fields in a form, so give these tools fewer than 80
@@ -353,8 +355,83 @@ models](#test-the-models) gives a first impression.
 ## Let a small model read the questions
 
 Before each search, a model finds the topic of the question, and says what each year, place and
-format in it is for. Usually the answer model does this. A smaller model of your own can do it
-faster, if it is trained for this step:
+format in it is for. Usually the answer model does this. We trained a small model for only this
+step, so that the results come sooner:
+
+| In one test of our own | Answer model, `gpt-oss:20b` | Small model |
+|---|---|---|
+| Right plans for 204 messages | 142 | 143 |
+| Half of the plans took less than | 3.1 seconds | 0.57 seconds |
+
+The plans are about as good. But the two models fail on different messages, so some searches will
+give other results than before. In [a second
+test](https://github.com/ThreeMonth03/depositarAI-research/blob/main/reports/question-reader.md#decision),
+later messages that ask for another search got a helpful reply a little less often, perhaps by
+chance.
+
+**Don't use it**
+
+- **to keep questions from a service.** The answer model still gets each question in full, because
+  it also judges, translates and answers.
+- **without a graphics card.** We haven't tried it on the CPU.
+- **on a card that is nearly full.** The small model needs 4.1 GB of free memory.
+- **with another [`country`](another-ckan-site.md) than Taiwan.** The request then has other
+  examples, and we haven't tested the model with them.
+
+**It can share the card of the reranker, but check the memory first.** The reranker needs 2.7 GB
+beside it, and no check before the release says whether both fit. If they don't, a part of the small
+model runs on the CPU, or the reranker can't start. We haven't measured both at work on one card.
+
+**We haven't tried these steps on a machine that was set up with `install`,** because our own site
+hands out its cards in another way.
+
+1. Prepare the card with [steps 1 and 2 for the reranker](#use-your-own-card-for-the-reranker), and
+   look at its free memory with `nvidia-smi`. For a first `install`, leave 7 GB more free in the
+   folder of the site than without this model. That is 67 GB if a service does the rest, and 86 GB
+   with all our models. If you use `make release`, [get the file of the
+   model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#question-model),
+   too.
+2. Add one line to the part `models` of `site.yaml` and one to `requests`. Every other model that
+   uses a card also needs its `device` there, because Kubernetes doesn't count cards that you name:
+
+    ```yaml
+    models:
+      question: {api: ollama, device: "1"}
+      # The other lines stay as they are.
+
+    requests:
+      question-model: {cpu: 500m, memory: 4Gi}
+      # The other lines stay as they are.
+    ```
+
+    Without the second line, Kubernetes keeps 16 GB of the machine's memory free for this model.
+
+3. [Start `install` again](install.md#start-the-installation). With `--check`, it names the models
+   that share a card. Without it, it downloads 6.2 GB into `models/api`, checks the SHA-256 of the
+   file, and keeps the catalog. After the release, it asks the model one question. **It worked if**
+   you see `"status": "ready"` and `"processor": "GPU"`. With `CPU+GPU`, the memory isn't enough.
+   The site already uses the small model then, so go back as shown below.
+4. [Test the models](#test-the-models).
+
+**If the small model is slow, away or writes nonsense,** the answer model doesn't step in. A first
+question usually gets a plain search, and a follow-up works if it changes nothing but the filters.
+But the site keeps a decision that it has already made about the message, and other follow-ups can
+end with a request to try again.
+
+**To go back,** delete both lines, and start `install` again. With `make release`, set
+`models.question` to `null` instead, because the site [keeps its
+settings](release.md#change-a-setting). The catalog stays as it is, and so does the file of the
+model. An older version refuses both lines. With `make release`, the one under `requests` stays, so
+[go back by hand](release-by-hand.md#go-back-by-hand) to such a version.
+
+**On an Ollama that you already run,** [add our
+model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#question-model)
+there, and give its `address` without `/v1` instead of `device`. You don't need the line under
+`requests`. `install` then asks the model for two plans before it changes the site.
+
+**Another model** can do this step too, if it runs on your own machines and speaks the format of
+OpenAI. It takes the settings [from above](#use-a-service-on-the-internet), but `provider` must be
+`own`, because the page **Data and privacy** doesn't name this model:
 
 ```yaml
 models:
@@ -364,15 +441,6 @@ models:
     model: the-name-there
     provider: own
 ```
-
-It takes the settings [from above](#use-a-service-on-the-internet), but `provider` must be `own`,
-because the page **Data and privacy** doesn't name this model. The answer model still gets each
-question in full, because it also judges, translates and answers.
-
-If this model is slow, away or writes nonsense, a first question usually gets a plain search, and a
-follow-up works if it changes nothing but the filters. But the site keeps a decision that it has
-already made about the message, and other follow-ups can end with a request to try again. An older
-version doesn't know this setting, so take it out before you go back to one.
 
 ## Take another model for the summary
 
@@ -568,7 +636,7 @@ calls, and `--pause 60` waits a minute between two questions.
 |---|---|
 | Answer model | 4. One more if the search quotes files, or two if it also translates the question for them. One more if the site asks [for a second plan](../reference/questions.md#without-a-usable-answer) |
 | Subject check | 1, or 2 before it refuses a question. None with `use: answer`. |
-| Question model, if you set one | 1, or 2 with a second plan. The answer model then makes no plans. |
+| Question model, if you set one | 1, or 2 with a second plan. The answer model then needs one less, and none for a second plan. |
 | Model for the summary, if you set one | 1. The answer model then needs one less. |
 
 A free account often allows about a hundred calls a day and a few thousand tokens a minute, for
@@ -601,11 +669,11 @@ before that, or for one hour at most.
 
 ## Choose the card or the CPU
 
-`device` says where a model runs that the chart starts itself. You can use it for all four:
+`device` says where a model runs that the chart starts itself:
 
 | `device` | Meaning |
 |---|---|
-| empty | For the embedding, the CPU. For the others, the [GPU plug-in](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#hand-out-the-graphics-cards) chooses two cards for the answer model and one for each of the others. This works only with four cards, so name them on any other machine. It also needs the `depositarai-nvidia` RuntimeClass and both node labels `depositarai-gpu-handoff` and `depositarai-gpu-product` set to `approved`. |
+| empty | For the embedding, the CPU. For the others, the [GPU plug-in](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#hand-out-the-graphics-cards) chooses two cards for the answer model and one for each of the others. With all our models, that takes four cards, or five with the question model. With fewer, name them. It also needs the `depositarai-nvidia` RuntimeClass and both node labels `depositarai-gpu-handoff` and `depositarai-gpu-product` set to `approved`. |
 | `"0"`, `"1,2"`, `GPU-…` | The cards with these numbers or names, as `nvidia-smi -L` lists them. Several models can share one. |
 | `"2,3"` for the reranker | [One copy on each of the two cards](#use-a-second-copy-of-the-reranker). |
 | `all` | All cards. For the reranker, this works only on a machine with one card. |
@@ -620,6 +688,7 @@ has one, the release doesn't start. You learn that only after `install` has made
 | Subject check | 5.8 GB | About 6 GB, a guess. With four cores of a Xeon E5-2620 v4, half of the messages took more than 52 seconds, but a search waits only 30. |
 | Answer model | Up to 7.2 GB on each of two cards. On one card about 14 GB, a guess. | 14.7 GB. On four cores of a Core i7-7700K, a search with a summary took over 100 seconds, so it is too slow. |
 | Reranker | 2.7 GB, in 16 bits | 5.6 GB, in 32 bits. On the same processor, 20 datasets took 33 seconds. With very long descriptions, the results keep the order of the index. |
+| Question model | 4.1 GB | We haven't tried it. |
 | Embedding | Its file has 0.3 GB. We haven't tried a card, and don't know whether its vectors are the same there. | The normal place |
 
 What isn't called a guess was measured, on GTX 1080 Ti cards. Together the first three need about
@@ -701,6 +770,7 @@ Pods that use it don't get ready. What visitors notice depends on the model:
 |---|---|---|
 | Reranker | The results in the order of the index, and no summary. With [a second copy](#use-a-second-copy-of-the-reranker), usually only a longer wait | [Do without it](#do-without-the-reranker) |
 | Answer model | A plain search for a first question. A follow-up works only if it changes nothing but the filters. With `scope: {use: answer}`, no results at all | [Use a service](#use-a-service-on-the-internet), or [search without a language model](#search-without-a-language-model) |
+| Question model | The same as when it is [slow or away](#let-a-small-model-read-the-questions) | [Go back to the answer model](#let-a-small-model-read-the-questions) |
 | Subject check | No results, only a message that the search doesn't work | [Let the answer model do it](#let-the-answer-model-do-the-subject-check) |
 
 When you change the card:
@@ -715,7 +785,7 @@ When you change the card:
 
 ## What the licences ask
 
-These are the models that our commands download, and the two that this project trained further:
+These are the models that our commands download, and the three that this project trained further:
 
 | Model | Made by | Licence | What you must show |
 |---|---|---|---|
@@ -724,6 +794,7 @@ These are the models that our commands download, and the two that this project t
 | EmbeddingGemma 2, 270M, the embedding | Google. The file is from ggml-org. | [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Nothing. Google asks you to keep to its [list of prohibited uses](https://ai.google.dev/gemma/prohibited_use_policy). |
 | Gemma 4 26B, for missing entries | Google | [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Nothing |
 | [Our subject check](https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b) | depositarAI, from Ministral 3 8B by Mistral AI | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) | Nothing |
+| [Our question model](https://huggingface.co/threemonth03/depositarai-question-reader-nemotron-3.5-bolt-e4b) | depositarAI, from [Nemotron 3.5 Bolt E4B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16) by NVIDIA, which comes from Gemma 4 by Google | [OpenMDW 1.1](https://openmdw.ai/license/1-1/) and [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Nothing |
 | [r07](https://huggingface.co/threemonth03/Llama-depositarai-dataset-search-embeddinggemma-2), another embedding | depositarAI, from EmbeddingGemma 2 by Google | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) | Nothing |
 
 If you give one of these files to somebody else, add the text of its licence and its notices. If you

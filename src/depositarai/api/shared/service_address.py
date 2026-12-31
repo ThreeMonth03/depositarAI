@@ -14,6 +14,7 @@ reranker_service = ContextVar("reranker_service", default=RERANKERS[0])
 def service_address(host: str, port: int) -> str:
     if (host, port) not in {
         ("scope-model", 11434),
+        ("question-model", 11434),
         ("answer-model", 11434),
         *((name, 8001) for name in RERANKERS),
         ("opensearch-search", 9200),

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from depositarai.api.conversation import conversation_backend
 from depositarai.api.conversation.actions import apply_plan
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.message import Judged, ReadMessage
@@ -15,7 +16,12 @@ from depositarai.api.conversation.planning import PlanSearch, catalog_kinds
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import FacetLabels
-from depositarai.model_policy import ANSWER_MODEL, ANSWER_MODEL_DIGEST
+from depositarai.model_policy import (
+    ANSWER_MODEL,
+    ANSWER_MODEL_DIGEST,
+    QUESTION_MODEL,
+    QUESTION_MODEL_DIGEST,
+)
 from depositarai.operations.evaluation import turn_roles
 from tests.support.dataset_fixtures import ConversationFixture
 
@@ -527,13 +533,22 @@ def test_reports_turns_without_a_clock(tmp_path, capsys):
     assert "without_clock=1" in capsys.readouterr().err
 
 
-def test_default_planner_sends_one_constrained_request(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("api", "name", "digest", "think"),
+    [
+        ("", ANSWER_MODEL, ANSWER_MODEL_DIGEST, "low"),
+        ("ollama", QUESTION_MODEL, QUESTION_MODEL_DIGEST, False),
+    ],
+)
+def test_default_planner_sends_one_constrained_request(
+    tmp_path, monkeypatch, api, name, digest, think
+):
+    monkeypatch.setenv("SEARCH_API_QUESTION_API", api)
     requests = []
 
     def send(request, **_):
         if request.method == "GET":
-            model = {"name": ANSWER_MODEL, "digest": ANSWER_MODEL_DIGEST}
-            body = {"models": [model]}
+            body = {"models": [{"name": name, "digest": digest}]}
         else:
             requests.append(json.loads(request.body))
             content = json.dumps(REPLIES[0], ensure_ascii=False)
@@ -545,12 +560,15 @@ def test_default_planner_sends_one_constrained_request(tmp_path, monkeypatch):
         return SimpleNamespace(status=200, body=json.dumps(body).encode())
 
     monkeypatch.setattr(
-        turn_roles,
+        conversation_backend,
         "ModelTransport",
-        lambda *_, **__: SimpleNamespace(send=send),
+        lambda role, **_: SimpleNamespace(
+            send=send, role=role if api else "answer", pinned=True
+        ),
     )
     (row,) = run(tmp_path, TURNS[:1], None)
     (request,) = requests
+    assert (request["model"], request["think"]) == (name, think)
     assert request["format"]["properties"]["kind"]["enum"][0] == "clarify"
     assert row["error"] is None
     assert row["state"]["time"]["start"] == "2016"

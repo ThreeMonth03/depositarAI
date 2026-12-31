@@ -333,13 +333,13 @@ The name and the digests of a model stand in several places. Change them togethe
 
 | Model | In the code | Manifest |
 | --- | --- | --- |
-| Subject check (`scope`), answer model | [model_policy.py](../../src/depositarai/model_policy.py) | [models/ollama/](../../deploy/models/ollama/) |
+| Subject check (`scope`), answer model, question model | [model_policy.py](../../src/depositarai/model_policy.py) | [models/ollama/](../../deploy/models/ollama/) |
 | Embedding model | [catalog/embedding.py](../../src/depositarai/catalog/embedding.py) | [models/ollama/](../../deploy/models/ollama/) |
 | Reranker | [reranker/contract.py](../../src/depositarai/reranker/contract.py), [reranker/model.py](../../src/depositarai/reranker/model.py) | – |
 
 1. Add the model to the [list of all models](../../deploy/models/serving-manifest.json), with
    its source, its licence and the country of its developer. Tests compare it with the code.
-2. For the subject check, change the health check in
+2. For the subject check and the question model, change the health check in
    [workloads.yaml](../../deploy/k3s/chart/workloads.yaml) too. A site chooses its embedding model
    with `identity.embeddingManifest`.
 3. A new embedding model needs a [new index](../guide/operations/recovery.md#rebuild-from-empty-storage),
@@ -347,6 +347,12 @@ The name and the digests of a model stand in several places. Change them togethe
 4. A new reranker needs new
    [limits for relevance](../guide/reference/results.md#what-counts-as-relevant).
 5. [Measure the quality](../guide/reference/quality.md) before and after.
+
+**The question model fits only the request that it was trained for.** So before you change
+[turn/prompts.py](../../src/depositarai/api/conversation/turn/prompts.py) or
+[turn/ask.py](../../src/depositarai/api/conversation/turn/ask.py), test it with the new request. If it
+fails, train it again and give the new file a new name, or tell the operators to take
+`models.question` out before the update.
 
 ## Look at the design
 

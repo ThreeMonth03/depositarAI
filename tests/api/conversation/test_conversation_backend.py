@@ -33,6 +33,7 @@ from depositarai.api.shared.backend_contract import (
 from depositarai.api.shared.model_slots import ModelSlots, current_model_slots
 from depositarai.api.shared.stage_contract import TurnStages
 from depositarai.api.shared.stages import ModelStage, capture_stages
+from depositarai.model_policy import QUESTION_MODEL, QUESTION_MODEL_DIGEST
 from depositarai.ollama import AnswerModelClient
 from depositarai.transport.http import HTTPResponse
 from tests.support.model_requests import (
@@ -198,6 +199,32 @@ def test_a_planner_reply_needs_a_finished_envelope(done):
     assert dispatch("conversation_plan", request.model_dump(), model) == {
         "error": "planner_incomplete"
     }
+
+
+def test_our_question_model_replies_without_thinking(monkeypatch):
+    monkeypatch.setenv("SEARCH_API_QUESTION_API", "ollama")
+    monkeypatch.setattr(
+        model_transport, "service_address", lambda host, _: f"http://{host}"
+    )
+    request = planner_request("氣候", SearchState(), (), {}).model_dump()
+    model = OurModel(PLAN_TEXT)
+    with pytest.raises(ValueError, match="model digest mismatch"):
+        dispatch("conversation_plan", request, model)
+    row = {"name": QUESTION_MODEL, "digest": QUESTION_MODEL_DIGEST}
+    model.models.append(row)
+    reply = dispatch("conversation_plan", request, model)
+    assert json.loads(reply["reply"]) == json.loads(PLAN_TEXT)
+    [(url, body)] = model.requests
+    monkeypatch.delenv("SEARCH_API_QUESTION_API")
+    dispatch("conversation_plan", request, model)
+    old_url, old_body = model.requests[1]
+    assert (url, old_url) == (
+        "http://question-model/api/chat",
+        ADDRESS + "/api/chat",
+    )
+    # Our training and our test sent exactly this request.
+    small = {"model": QUESTION_MODEL, "think": False}
+    assert json.loads(body) == json.loads(old_body) | small
 
 
 def test_only_the_plan_of_a_search_uses_the_question_model(monkeypatch):

@@ -26,4 +26,20 @@ ANSWER_MODEL = "gpt-oss:20b"
 ANSWER_MODEL_DIGEST = (
     "17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7"
 )
+# With models.question, this small model plans the searches instead. We trained
+# it for the prompt in turn/prompts.py, so test it again before that changes.
+# Another file needs another name, because a site keeps the files of this one.
+QUESTION_MODEL = "bolt-e4b:question-v1-q4-k-m"
+QUESTION_MODEL_DIGEST = (
+    "68c5417779275cdefca5de9a4b87c6bada9214a4fe0fc4a182736d75a9bf36e8"
+)
+QUESTION_WEIGHTS_DIGEST = (
+    "1efd259690589bb2ec0c90e7916d624698ec5f04dfd1e8b39d8385c34e88619f"
+)
+QUESTION_WEIGHTS_URL = (
+    "https://huggingface.co/threemonth03/"
+    "depositarai-question-reader-nemotron-3.5-bolt-e4b/resolve/"
+    "b156517304cf88b35fd245d953468554120d0dbb/"
+    "depositarai-question-reader-nemotron-3.5-bolt-e4b-Q4_K_M.gguf"
+)
 MAX_REQUEST_BYTES = 96 * 1024

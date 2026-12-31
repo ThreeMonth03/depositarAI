@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import unittest
 from hashlib import sha256
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -11,11 +13,14 @@ import yaml
 from depositarai import model_policy
 from depositarai.operations.deployment.install import inputs, models
 from depositarai.operations.models import preparation
+from tests.support.handbook import commands_under
 
 from .stand_in_machine import (
     installed,
     invoke,
+    pods,
     refused,
+    render,
 )
 
 
@@ -113,6 +118,61 @@ def test_install_gets_each_answer_model_that_runs_here(
     fetch.assert_called_once()
     assert fetch.call_args.kwargs["names"] == [model_policy.ANSWER_MODEL]
     assert probe.called is (answer["device"] != "cpu")
+
+
+@pytest.mark.parametrize(
+    ("role", "heading", "room"),
+    [
+        ("scope", "Use our model for the subject check", 66),
+        ("question", "Let a small model read the questions", 67),
+    ],
+)
+def test_one_card_installs_our_small_model_beside_a_service(
+    monkeypatch, tmp_path, machine, file, role, heading, room
+):
+    example = yaml.safe_load(commands_under("models.md", heading, "yaml"))
+    site = yaml.safe_load(file.read_text())
+    site["models"] |= example["models"]
+    site["requests"] |= example["requests"]
+    file.write_text(yaml.safe_dump(site))
+    machine.objects["runtimeclass", "nvidia"] = {"handler": "nvidia"}
+    machine.cards = ["GPU-0a", "GPU-0b"]
+    preview = invoke(file, "--check")[1]
+    assert f"The first install needs {room} GB" in preview
+    assert "Each question goes in full to Example Ltd." in preview
+    assert "bytes more for install" in refused(file, machine)
+    shutil.disk_usage.return_value.free = room * 10**9
+    fetch = Mock()
+    monkeypatch.setattr(preparation, "fetch", fetch)
+    probe = Mock(return_value=b'{"status":"ready"}')
+    monkeypatch.setattr(machine, "exec", probe, raising=False)
+    name, manifest, digest, url = (
+        getattr(model_policy, f"{role.upper()}_{pin}")
+        for pin in ("MODEL", "MODEL_DIGEST", "WEIGHTS_DIGEST", "WEIGHTS_URL")
+    )
+    store = Path(site["storage"]["folder"]) / "models/api"
+    weights = store / f"blobs/sha256-{digest}"
+
+    def whole(path, size):
+        return path == weights and path.exists()
+
+    monkeypatch.setattr(models, "_has_size", whole)
+    for _ in range(2):
+        assert manifest in installed(file)
+        fetch.assert_called_once_with(store, source=weights, names=[name])
+        assert f"--role={role}" in probe.call_args.args[0]
+        fetch.reset_mock()
+    # The second start reuses the file.
+    [download] = [
+        words[-3:] for words in machine.programs if str(weights) in words
+    ]
+    assert download == [url, digest, str(weights)]
+    workloads = pods(render(tmp_path, machine.values, file))
+    [container] = workloads[f"{role}-model"]["containers"]
+    env = {row["name"]: row.get("value") for row in container["env"]}
+    device = example["models"][role]["device"]
+    assert env["NVIDIA_VISIBLE_DEVICES"] == device
+    assert not {"answer-model", "reranker"} & workloads.keys()
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])

@@ -133,6 +133,7 @@ def _models(rows: Sequence[Mapping[str, Any]]):
     names = {
         "answer": "the answer model",
         "scope": "the subject check",
+        "question": "the question model",
         "reranker": "the reranker",
         "embedding": "the embedding model",
     }

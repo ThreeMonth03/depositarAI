@@ -326,7 +326,8 @@ it](#follow-one-request) to the part that failed.
 
 ### Many searches show only plain results
 
-**What it means.** The answer model reads what a visitor wants, for example a year or a format. In
+**What it means.** The answer model reads what a visitor wants, for example a year or a format, or
+[the question model](models.md#let-a-small-model-read-the-questions) does if the site has one. In
 the last 30 minutes, at least three searches, and at least half of those that need the model, had to
 do without it. The fallback uses words and meaning without planned filters.
 
@@ -334,7 +335,7 @@ do without it. The fallback uses words and meaning without planned filters.
 itself if the model hangs.
 
 **First,** read the reason in the e-mail. With `queue`, too many people searched at once: the line
-was full, or the wait too long. With `planner`, the answer model gave no plan for the search. Then
+was full, or the wait too long. With `planner`, this model gave no plan for the search. Then
 count the plain results by cause. Run this on the host, with the [names in the
 commands](../operations.md#names-in-the-commands):
 
@@ -354,7 +355,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 | Any other | Read the whole lines, and don't restart anything yet. |
 
 **Before you restart a model, see whether its calls still end.** Search for something yourself. Then
-list the last searches that asked the answer model, the newest one at the bottom. Each line has the
+list the last searches that asked this model, the newest one at the bottom. Each line has the
 result, the wait for the model, and the time that it worked, both in milliseconds. A search that was
 cut off can lack a time:
 
@@ -369,6 +370,11 @@ If one of the last lines begins with `ok`, the model still answers, and too many
 once. Don't restart it. If all of them begin with `degraded`, also the one of your own search, the
 model doesn't answer.
 
+These searches ask the model under `models.question` in your settings, or the one under
+`models.answer` if there is no such line. **If it has an `address`,** it runs elsewhere, so look there
+whether it works. If that is a service, see also whether your key is still valid, and whether your
+quota is used up.
+
 **Only then, and only if the model runs in your cluster,** delete its Pod. The cluster starts
 a new one. Until the model is in the GPU again, all searches show plain results for some minutes, so
 this does harm if the model is well:
@@ -377,9 +383,7 @@ this does harm if the model is well:
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
 ```
 
-**If you use the model of a service** (`models.answer.address`), there is no such Pod. See on the
-page of the service whether it works, whether your key is still valid, and whether your quota there
-is used up.
+For the model under `models.question`, type `question-model` instead of `answer-model`.
 
 ### Model call overdue or completion uncertain
 
@@ -401,12 +405,12 @@ restart it only if it has stopped answering.
 
 ### Model missing from GPU
 
-**What it means.** Two checks in a row failed to confirm that the local answer or scope model
+**What it means.** Two checks in a row failed to confirm that a local answer, question or scope model
 was entirely on the card with the expected context. A timeout counts as a failed check. A missing
 sample when the API expects one also raises the alarm. An empty inventory is normal before use.
 
 **First,** compare `size_vram` with `size` in `/api/ps` for that role.
-Check `context_length` too. It should be 16384 for answer and 4096 for scope.
+Check `context_length` too. It should be 16384 for answer and question, and 4096 for scope.
 
 **If it persists,** [check the card and its memory](models.md#choose-the-card-or-the-cpu).
 Free space on the card or correct the placement, then check again.
@@ -619,8 +623,8 @@ python3 scripts/depositarai.py request "$request_id" \
 | In the output | What it means |
 | --- | --- |
 | `timing_ms.queue` | The search waited for its turn, because others were searching. |
-| `model_calls.planner.queue_ms` | It waited for the answer model. |
-| `model_calls.planner.service_ms` | The answer model worked on it. If `attempts` is 2, it had to [plan twice](../reference/logs.md#one-plan-or-two). |
+| `model_calls.planner.queue_ms` | It waited for the model that plans. |
+| `model_calls.planner.service_ms` | This model worked on it. If `attempts` is 2, it had to [plan twice](../reference/logs.md#one-plan-or-two). |
 | The other numbers in `timing_ms` | They are the [steps of a search](../reference/limits.md#where-the-time-goes). |
 
 The AI summary comes with a request of its own, `POST /api/overview`. Its line `overview` has the

@@ -74,10 +74,11 @@ placement:
   gpuRuntimeClass: nvidia
   nodeName: ""  # Set by install. The node that holds the site's data.
 
-# The chart starts four models here. To use a service elsewhere, give its
+# The chart starts these four models. To use a service elsewhere, give its
 # address and leave device empty. For search without a language model,
 # set answer to null and omit question, summary and scope.address.
-# With question, another model of yours plans each search.
+# With question: {api: ollama, device: "1"}, a small model of ours plans
+# each search instead of the answer model. It needs a card.
 # To use a separate summary service, keep the reranker on. Set api to
 # openai and give address, model and provider as for answer. Use effort,
 # temperature and keySecret only if needed. See
@@ -345,8 +346,9 @@ sharedSearches:
 requests: {}
 
 # The most CPU and memory a local model may use. Use the same units
-# as for requests. Only answer-model, scope-model, reranker and
-# filtered-embedding, the embedding model, can change. For a larger model, try
+# as for requests. Only answer-model, question-model, scope-model,
+# reranker and filtered-embedding, the embedding model, can change. For a
+# larger model, try
 # {answer-model: {cpu: "16", memory: 32Gi}}. Kubernetes then reserves the
 # memory too, but not the CPU, unless requests says otherwise.
 limits: {}

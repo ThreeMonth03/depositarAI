@@ -40,7 +40,7 @@ from tests.api.shared.test_model_service import (
 )
 from tests.deployment.k3s.chart.render import validate
 from tests.support.handbook import commands_under
-from tests.support.service_forms import good_reply, strict_reply
+from tests.support.service_forms import fitting, good_reply, strict_reply
 
 from .stand_in_machine import (
     FORMS,
@@ -439,6 +439,36 @@ def test_the_message_says_what_is_wrong(service, answer, fault):
     assert SECRET not in str(stopped.value)
 
 
+def test_install_tests_our_question_model_on_another_machine(monkeypatch):
+    address = "http://reader.models.svc"
+    reader = {"api": "ollama", "address": address}
+    roles = {"answer": {"api": "ollama"}, "question": reader}
+    sent, listed = [], []
+
+    def reply(_, request, **limits):
+        sent.append(request.url)
+        value = {"models": listed}
+        if request.method == "POST":
+            body = json.loads(request.body)
+            assert body["model"] == model_policy.QUESTION_MODEL
+            assert body["think"] is False
+            message = {"content": json.dumps(fitting(body["format"]))}
+            value = {"done": True, "done_reason": "stop", "message": message}
+        return HTTPResponse(200, (), json.dumps(value).encode(), request.url)
+
+    monkeypatch.setattr(UrllibTransport, "send", reply)
+    with pytest.raises(ValueError, match="doesn't have our bolt-e4b"):
+        models.check(roles, {}, Pod())
+    name, digest = (
+        model_policy.QUESTION_MODEL,
+        model_policy.QUESTION_MODEL_DIGEST,
+    )
+    listed.append({"name": name, "digest": digest})
+    sent.clear()
+    models.check(roles, {}, Pod())
+    assert sent == [address + "/api/tags", address + "/api/chat"] * 2
+
+
 def test_only_the_question_service_gets_the_two_plans(service):
     reader = role(service, model="reader", effort="none")
     check(service, answer=role(service), question=reader)
@@ -706,9 +736,11 @@ def test_two_cards_install_and_warm_only_the_answer(
     assert rule["ports"] == [{"port": 11434}]
     assert "conversation-api-to-answer-address" not in text
 
-    probe.side_effect = subprocess.CalledProcessError(1, "exec")
+    report = b'{"processor": "CPU+GPU"}'
+    probe.side_effect = subprocess.CalledProcessError(1, "exec", b"", report)
     status, out, err = invoke(file)
-    assert status == 1 and "kubectl exec failed" in err
+    assert status == 1 and report.decode() in err
+    assert "but a model failed the check above" in err
     assert "The site runs" not in out
 
 
@@ -736,55 +768,6 @@ def test_check_says_that_two_models_share_a_card(
         f"{place}, the answer model and the reranker share the memory. "
         "Check that it is enough."
     ) in out.splitlines()
-
-
-def test_one_card_installs_the_scope_model_beside_a_service(
-    machine, folder, file, tmp_path, monkeypatch
-):
-    example = commands_under(
-        "models.md", "Use our model for the subject check", "yaml"
-    )
-    card = yaml.safe_load(example)
-    site = yaml.safe_load(file.read_text())
-    site["models"] = card["models"]
-    site["requests"].update(card["requests"])
-    file.write_text(yaml.safe_dump(site))
-    machine.objects["runtimeclass", "nvidia"] = {"handler": "nvidia"}
-    machine.cards = ["GPU-0a"]
-    assert "The first install needs 66 GB" in invoke(file, "--check")[1]
-    assert "bytes more for install" in refused(file, machine)
-    shutil.disk_usage.return_value.free = 66_000_000_000
-    fetch = Mock()
-    monkeypatch.setattr(preparation, "fetch", fetch)
-    probe = Mock(return_value=b'{"status":"ready"}')
-    monkeypatch.setattr(machine, "exec", probe, raising=False)
-    digest = model_policy.SCOPE_WEIGHTS_DIGEST
-    weights = folder / f"models/api/blobs/sha256-{digest}"
-
-    def whole(path, size):
-        return path == weights and path.exists()
-
-    monkeypatch.setattr(models, "_has_size", whole)
-    for _ in range(2):
-        assert model_policy.SCOPE_MODEL_DIGEST in installed(file)
-        fetch.assert_called_once_with(
-            folder / "models/api",
-            source=weights,
-            names=[model_policy.SCOPE_MODEL],
-        )
-        [role] = [w for w in probe.call_args.args[0] if "--role" in w]
-        assert role == "--role=scope"
-        fetch.reset_mock()
-    # The second start reuses the file.
-    [download] = [
-        words[-3:] for words in machine.programs if str(weights) in words
-    ]
-    assert download == [model_policy.SCOPE_WEIGHTS_URL, digest, str(weights)]
-    workloads = pods(render(tmp_path, machine.values, file))
-    [container] = workloads["scope-model"]["containers"]
-    env = {row["name"]: row.get("value") for row in container["env"]}
-    assert env["NVIDIA_VISIBLE_DEVICES"] == "0"
-    assert not {"answer-model", "reranker"} & workloads.keys()
 
 
 def test_no_key_goes_over_http_to_the_internet(machine, file):

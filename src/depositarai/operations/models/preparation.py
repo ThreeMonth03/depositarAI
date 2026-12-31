@@ -33,6 +33,9 @@ from depositarai.catalog import embedding
 from depositarai.model_policy import (
     ANSWER_MODEL,
     ANSWER_MODEL_DIGEST,
+    QUESTION_MODEL,
+    QUESTION_MODEL_DIGEST,
+    QUESTION_WEIGHTS_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
     SCOPE_WEIGHTS_DIGEST,
@@ -48,6 +51,7 @@ PINS = {SCOPE_MODEL: SCOPE_MODEL_DIGEST, ANSWER_MODEL: ANSWER_MODEL_DIGEST}
 RECEIPT = "verified-models.json"
 PINNED_MANIFESTS = ROOT / "deploy/models/ollama"
 SCOPE_BASE_REGISTRY_MODEL = "ministral-3:8b-instruct-2512-q4_K_M"
+QUESTION_BASE_REGISTRY_MODEL = "gemma4:e4b"
 REGISTRY = "registry.ollama.ai"
 BLOB_HOSTS = {
     REGISTRY,
@@ -136,6 +140,11 @@ def _model_path(model: str):
 
 def pinned_manifest(model: str):
     return PINNED_MANIFESTS / (_model_path(model) + ".json")
+
+
+def pinned_digest(model: str):
+    # Only a site with models.question has this one, so PINS lacks it.
+    return (PINS | {QUESTION_MODEL: QUESTION_MODEL_DIGEST})[model]
 
 
 def manifest_path(model: str):
@@ -483,15 +492,16 @@ def import_embedding(
     return {"models": {model: expected}, "files": blobs | manifests}
 
 
-def _scope_blob_sources(
-    path: Path, records: Mapping[str, Any], source: Path | None
+def _trained_blob_sources(
+    path: Path, records: Mapping[str, Any], source: Path | None, digest: str
 ):
+    """Return the local files of a model that we trained."""
     if source is None:
         raise ValueError("API model fetch requires --source LOCAL_SCOPE_GGUF")
     config = next(iter(records))
-    weights = "blobs/sha256-" + SCOPE_WEIGHTS_DIGEST
+    weights = "blobs/sha256-" + digest
     if weights not in records:
-        raise ValueError("scope weights pin mismatch")
+        raise ValueError("weights pin mismatch")
     return {config: path.with_suffix(".config.json"), weights: source}
 
 
@@ -502,8 +512,18 @@ def fetch(
     open_blob: _OpenBlob = _registry_blob,
     names: Collection[str] = (),
 ):
-    """Stage both API models, or only those that a site runs itself."""
-    pins = {model: PINS[model] for model in names or PINS}
+    """Stage both API models, or only those that a site runs itself.
+
+    :param source: the weights of the one model among them that we trained
+    """
+    trained = {
+        SCOPE_MODEL: (SCOPE_WEIGHTS_DIGEST, SCOPE_BASE_REGISTRY_MODEL),
+        QUESTION_MODEL: (
+            QUESTION_WEIGHTS_DIGEST,
+            QUESTION_BASE_REGISTRY_MODEL,
+        ),
+    }
+    pins = {model: pinned_digest(model) for model in names or PINS}
     manifests, blobs, blob_models, local_files = {}, {}, {}, {}
     for model, expected in pins.items():
         path = pinned_manifest(model)
@@ -514,9 +534,11 @@ def fetch(
         )
         records = dict(_blob_records(raw))
         registry_model = model
-        if model == SCOPE_MODEL:
-            local_files.update(_scope_blob_sources(path, records, source))
-            registry_model = SCOPE_BASE_REGISTRY_MODEL
+        if model in trained:
+            weights, registry_model = trained[model]
+            local_files |= _trained_blob_sources(
+                path, records, source, weights
+            )
         for name, record in records.items():
             _add_blob(blobs, name, record)
             blob_models.setdefault(name, registry_model)

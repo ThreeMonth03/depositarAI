@@ -336,6 +336,12 @@ class WorkerReadinessTests(unittest.TestCase):
                 failed = scrape()
                 for role in ("scope", "answer"):
                     self.assertIn(f'off_gpu{{role="{role}"}} 1', failed)
+                self.assertNotIn('off_gpu{role="question"}', failed)
+            with (
+                patch.dict("os.environ", SEARCH_API_QUESTION_API="ollama"),
+                patch.object(asyncio, "to_thread", side_effect=TimeoutError),
+            ):
+                self.assertIn('off_gpu{role="question"} 1', scrape())
             for changes, off in [
                 ({}, 1),
                 ({"size_vram": 10}, 0),

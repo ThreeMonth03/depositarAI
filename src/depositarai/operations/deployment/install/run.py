@@ -644,7 +644,12 @@ def _warm(roles: Mapping[str, Mapping[str, Any]], support: Support):
         "depositarai.operations.shared.runtime_probe",
         *(f"--role={models.PROBES[role]}" for role in warm),
     )
-    result = _run("kubectl", SCOPE, "exec", args, timeout=330)
+    try:
+        result = _run("kubectl", SCOPE, "exec", args, timeout=330)
+    except ReleaseError:
+        raise ReleaseError(
+            "the new version runs, but a model failed the check above"
+        ) from None
     print(result.decode().strip())
 
 

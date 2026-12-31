@@ -331,6 +331,7 @@ def _search(health: Mapping[str, Any]):
         "meaning": "filtered-embedding",
         "answer": "answer-model",
         "scope": "scope-model",
+        "question": "question-model",
     }
     failed = [pod for key, pod in checks.items() if health.get(key) is False]
     failed += health.get("copies_not_ready") or ()

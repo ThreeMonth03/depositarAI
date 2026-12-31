@@ -28,6 +28,11 @@ ANSWER = (
     model_policy.ANSWER_MODEL,
     model_policy.ANSWER_MODEL_DIGEST,
 )
+QUESTION = (
+    "question",
+    model_policy.QUESTION_MODEL,
+    model_policy.QUESTION_MODEL_DIGEST,
+)
 FOUND_FACTS = ("found-facts", fact_question.MODEL, fact_question.MODEL_SHA)
 RERANKER = ("reranker", contract.MODEL_ID, contract.MODEL_SHA256)
 EMBEDDING_DIGESTS = (embedding.MODEL_DIGEST, embedding.R07_MODEL_DIGEST)
@@ -114,6 +119,7 @@ def test_runtime_serving_profile(records, embedding_digest):
         [
             SCOPE,
             ANSWER,
+            QUESTION,
             FOUND_FACTS,
             RERANKER,
             _embedding_pin(embedding_digest),
@@ -132,9 +138,12 @@ def _chart_embedding(workloads, values, workload):
 
 def _chart_profile(workloads, values):
     # Answer and reranking select their identities in the product runtime.
-    scope_name, scope_digest = workloads["scope-model"]["exec"][-2:]
+    checked = [
+        (role, *workloads[f"{role}-model"]["exec"][-2:])
+        for role in ("scope", "question")
+    ]
     return [
-        ("scope", scope_name, scope_digest),
+        *checked,
         ANSWER,
         RERANKER,
         _chart_embedding(workloads, values, "filtered-embedding"),
@@ -174,6 +183,7 @@ def test_k3s_model_workloads_use_local_artifacts(workloads):
     ollama = {
         "scope-model",
         "answer-model",
+        "question-model",
         "filtered-embedding",
     }
     assert {
@@ -189,7 +199,7 @@ def test_manifest_inventory(records):
     assert {
         name: digest for _, name, digest in (SCOPE, ANSWER)
     } == preparation.PINS
-    pins = {SCOPE, ANSWER, FOUND_FACTS, RERANKER}
+    pins = {SCOPE, ANSWER, QUESTION, FOUND_FACTS, RERANKER}
     pins.update(_embedding_pin(digest) for digest in EMBEDDING_DIGESTS)
     assert len(records) == len(pins)
     assert {
@@ -218,6 +228,7 @@ def test_manifest_inventory(records):
     [
         (SCOPE, model_policy.SCOPE_WEIGHTS_DIGEST, None),
         (ANSWER, None, None),
+        (QUESTION, model_policy.QUESTION_WEIGHTS_DIGEST, None),
         (FOUND_FACTS, None, None),
         (
             _embedding_pin(embedding.MODEL_DIGEST),
@@ -245,14 +256,29 @@ def test_ollama_manifest_files_match_runtime_pins(
         assert manifest["layers"][0]["digest"] == f"sha256:{weights}"
 
 
-def test_the_page_puts_the_files_of_the_night_in_place(tmp_path):
-    """The operator pastes these commands, because `install` has none."""
+def _commands(page, title):
+    section = page.partition(f"\n## {title}\n")[2].split("\n## ")[0]
+    [commands] = re.findall(r"```bash\n(.+?)```", section, re.S)
+    return commands
+
+
+@pytest.mark.parametrize(
+    ("pin", "page_of_the_model"),
+    [(FOUND_FACTS, "upstream_source"), (QUESTION, "model_card")],
+)
+def test_the_page_puts_the_files_in_place(tmp_path, pin, page_of_the_model):
+    """The operator pastes these commands."""
     folder = preparation.PINNED_MANIFESTS.parent
     page = (folder / "README.md").read_text(encoding="utf-8")
-    section = page.partition("\n## Model for missing entries\n")[2]
-    [script] = re.findall(
-        r"```bash\n(.+?)```", section.split("\n## ")[0], re.S
-    )
+    script = _commands(page, "Model for missing entries")
+    if pin is QUESTION:
+        # These lines replace those with the same names.
+        for line in _commands(page, "Question model").splitlines():
+            name, _, _ = line.partition("=")
+            script, count = re.subn(
+                rf"^ *{name}=.*$", lambda _, new=line: new, script, flags=re.M
+            )
+            assert count == 1
     download = "bash scripts/ci/install/install-common.sh"
     assert script.count(download) == 1
     store = tmp_path / "api"
@@ -266,7 +292,7 @@ def test_the_page_puts_the_files_of_the_night_in_place(tmp_path):
         env={"PATH": os.environ["PATH"], "api_model_root": str(store)},
         check=True,
     )
-    _, name, digest = FOUND_FACTS
+    _, name, digest = pin
     manifest = store / preparation.manifest_path(name)
     raw = preparation.verified_bytes(manifest, digest)
     blobs = dict(preparation._blob_records(raw))
@@ -282,8 +308,10 @@ def test_the_page_puts_the_files_of_the_night_in_place(tmp_path):
     assert asked == blobs[weights]["sha256"]
     records = strict_json((folder / "serving-manifest.json").read_bytes())
     [record] = [row for row in records if row["name"] == name]
-    source = record["upstream_source"].replace("/tree/", "/resolve/")
+    source = record[page_of_the_model].replace("/tree/", "/resolve/")
     assert url.startswith(source + "/")
+    if pin is QUESTION:
+        assert url == model_policy.QUESTION_WEIGHTS_URL
     # Ollama's container reads them, and nobody else may.
     for path in manifest.parents[:4]:
         assert path.stat().st_mode & 0o777 == 0o700
