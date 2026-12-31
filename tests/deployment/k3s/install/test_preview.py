@@ -75,7 +75,7 @@ def test_preview_names_both_disks(machine, file, folder, monkeypatch):
     assert "same disk" not in out
 
     # The missing models come to this disk before the images.
-    missing = models.missing_answer_bytes(folder)
+    missing = models.missing_bytes(folder, values["models"])
     store.mkdir()
     _, out, _ = invoke(file, "--check")
     assert "The images come to the same disk." in out

@@ -39,7 +39,7 @@ EMBEDDING = (
     "6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf"
 )
 # What the first installation needs on the disk of the site, with the
-# embedding model and the images. A local answer model comes on top.
+# embedding model and the images. Local language models come on top.
 SITE_BYTES = 60_000_000_000
 EMBEDDING_BYTES = 400_000_000
 LISTS = {
@@ -265,16 +265,21 @@ def _certificates(private: Path):
                 _leaf(folder, peer)
 
 
+def download(url: str, digest: str, file: Path):
+    """Download the weights of a model. The file only stays if it is whole."""
+    program = ROOT / "scripts/ci/install/install-common.sh"
+    subprocess.run(
+        ["bash", program, url, digest, file],
+        env={**os.environ, "DOWNLOAD_MAX_SECONDS": "7200"},
+        check=True,
+    )
+
+
 def _download_embedding(file: Path, folder: Path):
     """Download the one model that every site runs itself."""
-    download = ROOT / "scripts/ci/install/install-common.sh"
     if not file.exists():
         print("Downloading the embedding model, 0.3 GB.", flush=True)
-        subprocess.run(
-            ["bash", download, EMBEDDING, embedding.WEIGHTS_DIGEST, file],
-            env={**os.environ, "DOWNLOAD_MAX_SECONDS": "7200"},
-            check=True,
-        )
+        download(EMBEDDING, embedding.WEIGHTS_DIGEST, file)
     folder.mkdir(mode=0o700)
     import_embedding(file, folder)
 
@@ -378,12 +383,10 @@ def lists(namespace: str, installed: Mapping[str, Any]):
     return names, missing
 
 
-def _answer_bytes(folder: Path, roles: Mapping[str, Mapping[str, Any]]):
+def _language_bytes(folder: Path, roles: Mapping[str, Mapping[str, Any]]):
     from . import models
 
-    if models.local_answer(roles):
-        return models.missing_answer_bytes(folder)
-    return 0
+    return models.missing_bytes(folder, roles)
 
 
 def required_install_bytes(
@@ -391,13 +394,13 @@ def required_install_bytes(
 ):
     """Count all for a new site, and else only the models that it lacks."""
     if first:
-        return SITE_BYTES + _answer_bytes(folder, roles)
+        return SITE_BYTES + _language_bytes(folder, roles)
     return bytes_before_images(folder, roles)
 
 
 def bytes_before_images(folder: Path, roles: Mapping[str, Mapping[str, Any]]):
     """Count the models that the installation downloads before the images."""
-    size = _answer_bytes(folder, roles)
+    size = _language_bytes(folder, roles)
     if not (folder / MODEL_FOLDER).exists():
         size += EMBEDDING_BYTES
     return size

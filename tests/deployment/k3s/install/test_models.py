@@ -640,7 +640,7 @@ def test_two_cards_install_and_warm_only_the_answer(
             "python",
             "-m",
             "depositarai.operations.shared.runtime_probe",
-            "--answer-only",
+            "--role=planner",
         ]
         assert "onlyIndex" not in machine.values
         return b'{"status":"ready"}'
@@ -650,7 +650,9 @@ def test_two_cards_install_and_warm_only_the_answer(
     out = installed(file)
     probe.assert_called_once()
     assert model_policy.ANSWER_MODEL_DIGEST in out
-    fetch.assert_called_once_with(folder / "models/api", answer_only=True)
+    fetch.assert_called_once()
+    assert fetch.call_args.args == (folder / "models/api",)
+    assert fetch.call_args.kwargs["names"] == [model_policy.ANSWER_MODEL]
     assert not machine.asked
     text = render(tmp_path, machine.values, file)
     assert validate(text).returncode == 0
@@ -720,6 +722,55 @@ def test_check_says_that_two_models_share_a_card(
         f"{place}, the answer model and the reranker share the memory. "
         "Check that it is enough."
     ) in out.splitlines()
+
+
+def test_one_card_installs_the_scope_model_beside_a_service(
+    machine, folder, file, tmp_path, monkeypatch
+):
+    example = commands_under(
+        "models.md", "Use our model for the subject check", "yaml"
+    )
+    card = yaml.safe_load(example)
+    site = yaml.safe_load(file.read_text())
+    site["models"] = card["models"]
+    site["requests"].update(card["requests"])
+    file.write_text(yaml.safe_dump(site))
+    machine.objects["runtimeclass", "nvidia"] = {"handler": "nvidia"}
+    machine.cards = ["GPU-0a"]
+    assert "The first install needs 66 GB" in invoke(file, "--check")[1]
+    assert "bytes more for install" in refused(file, machine)
+    shutil.disk_usage.return_value.free = 66_000_000_000
+    fetch = Mock()
+    monkeypatch.setattr(preparation, "fetch", fetch)
+    probe = Mock(return_value=b'{"status":"ready"}')
+    monkeypatch.setattr(machine, "exec", probe, raising=False)
+    digest = model_policy.SCOPE_WEIGHTS_DIGEST
+    weights = folder / f"models/api/blobs/sha256-{digest}"
+
+    def whole(path, size):
+        return path == weights and path.exists()
+
+    monkeypatch.setattr(models, "_has_size", whole)
+    for _ in range(2):
+        assert model_policy.SCOPE_MODEL_DIGEST in installed(file)
+        fetch.assert_called_once_with(
+            folder / "models/api",
+            source=weights,
+            names=[model_policy.SCOPE_MODEL],
+        )
+        [role] = [w for w in probe.call_args.args[0] if "--role" in w]
+        assert role == "--role=scope"
+        fetch.reset_mock()
+    # The second start reuses the file.
+    [download] = [
+        words[-3:] for words in machine.programs if str(weights) in words
+    ]
+    assert download == [model_policy.SCOPE_WEIGHTS_URL, digest, str(weights)]
+    workloads = pods(render(tmp_path, machine.values, file))
+    [container] = workloads["scope-model"]["containers"]
+    env = {row["name"]: row.get("value") for row in container["env"]}
+    assert env["NVIDIA_VISIBLE_DEVICES"] == "0"
+    assert not {"answer-model", "reranker"} & workloads.keys()
 
 
 def test_no_key_goes_over_http_to_the_internet(machine, file):

@@ -13,8 +13,9 @@ from depositarai.api.shared.model_service import ModelService
 from depositarai.catalog import embedding
 from depositarai.model_policy import (
     ANSWER_MODEL,
-    ANSWER_MODEL_DIGEST,
     SCOPE_MODEL,
+    SCOPE_WEIGHTS_DIGEST,
+    SCOPE_WEIGHTS_URL,
 )
 from depositarai.operations.deployment.release.commands import (
     _deployments,
@@ -24,10 +25,13 @@ from depositarai.operations.models import model_source, preparation
 from depositarai.operations.shared.source_identity import run_captured_command
 from depositarai.serialization import strict_json
 
-from .inputs import MODEL_FOLDER, ROOT
+from .inputs import MODEL_FOLDER, ROOT, download
 from .network import ModelCheck
 
 ROLES = ("answer", "scope", "summary")
+# The models that we chose, and the name of each role in the probe
+OURS = {"scope": SCOPE_MODEL, "answer": ANSWER_MODEL}
+PROBES = {"scope": "scope", "answer": "planner"}
 
 
 def has_summary(roles: Mapping[str, Mapping[str, Any]]):
@@ -81,31 +85,25 @@ def active(roles: Mapping[str, Mapping[str, Any]]):
     return used
 
 
-def answer_on_card(models: Mapping[str, Mapping[str, Any]]):
-    """The chart starts the pinned answer on a card of this machine."""
-    answer = models.get("answer")
-    return bool(
-        answer and not answer.get("address") and answer.get("device") != "cpu"
-    )
+def local(models: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Return the roles for which the chart starts our model here."""
+    if not models.get("answer"):
+        return []
+    chosen = {role: models.get(role) or {} for role in OURS}
+    return [
+        role
+        for role, model in chosen.items()
+        if not (model.get("address") or model.get("use"))
+    ]
 
 
-def _local_scope(models: Mapping[str, Mapping[str, Any]]) -> bool:
-    scope = models.get("scope") or {}
-    return bool(models.get("answer")) and not (
-        scope.get("address") or scope.get("use")
-    )
-
-
-def local_answer(models: Mapping[str, Mapping[str, Any]]) -> bool:
-    """Tell whether the chart starts the answer model with a public file.
-
-    Our own model for the subject check isn't public. Whoever has it puts both
-    files into the folder.
-    """
-    answer = models.get("answer")
-    return bool(
-        answer and not answer.get("address") and not _local_scope(models)
-    )
+def on_card(models: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Return those of the local roles that run on a card."""
+    return [
+        role
+        for role in local(models)
+        if (models.get(role) or {}).get("device") != "cpu"
+    ]
 
 
 def _has_size(path: Path, size: int) -> bool:
@@ -115,33 +113,36 @@ def _has_size(path: Path, size: int) -> bool:
         return False
 
 
-def _answer_files(folder: Path) -> Iterator[tuple[Path, int]]:
-    """List each file of the public answer download with its size."""
+def _files(
+    folder: Path, models: Mapping[str, Mapping[str, Any]]
+) -> dict[Path, int]:
+    """Return the size of each file that the local language models need."""
     store = folder / "models/api"
-    raw = preparation.verified_bytes(
-        preparation.pinned_manifest(ANSWER_MODEL), ANSWER_MODEL_DIGEST
-    )
-    yield store / preparation.manifest_path(ANSWER_MODEL), len(raw)
-    for name, record in preparation._blob_records(raw):
-        yield store / name, record["bytes"]
+    sizes = {}
+    for role in local(models):
+        model = OURS[role]
+        raw = preparation.verified_bytes(
+            preparation.pinned_manifest(model), preparation.PINS[model]
+        )
+        sizes[store / preparation.manifest_path(model)] = len(raw)
+        for name, record in preparation._blob_records(raw):
+            sizes[store / name] = record["bytes"]
+    return sizes
 
 
-def missing_answer_bytes(folder: Path) -> int:
-    """Allow for every file the public answer download still has to write."""
+def missing_bytes(
+    folder: Path, models: Mapping[str, Mapping[str, Any]]
+) -> int:
+    """Allow for every file that the downloads still have to write."""
     return sum(
         size
-        for path, size in _answer_files(folder)
+        for path, size in _files(folder, models).items()
         if not _has_size(path, size)
     )
 
 
-def _wrong_files(
-    store: Path, model: str, expected: str, *, read: bool = False
-) -> list[str]:
-    """Name each file of a model that is missing or has the wrong size.
-
-    :param read: read the weights too, to find a damaged file
-    """
+def _wrong_files(store: Path, model: str, expected: str) -> list[str]:
+    """Name each file of a model that is missing or damaged."""
     manifest = preparation.manifest_path(model)
     if not _matches(store / manifest, expected):
         return [manifest]
@@ -149,11 +150,7 @@ def _wrong_files(
     return [
         name
         for name, record in preparation._blob_records(raw)
-        if not (
-            _matches(store / name, record["sha256"])
-            if read
-            else _has_size(store / name, record["bytes"])
-        )
+        if not _matches(store / name, record["sha256"])
     ]
 
 
@@ -163,7 +160,7 @@ def _check_embedding(folder: Path, digest: str):
     if digest == embedding.MODEL_DIGEST and not store.exists():
         # The installation downloads this one.
         return
-    wrong = _wrong_files(store, embedding.MODEL, digest, read=True)
+    wrong = _wrong_files(store, embedding.MODEL, digest)
     _, second = preparation.embedding_manifest_paths(embedding.MODEL)
     if not _matches(store / second, digest):
         wrong.append(second)
@@ -179,38 +176,18 @@ def _check_embedding(folder: Path, digest: str):
 def check_stores(
     folder: Path, models: Mapping[str, Mapping[str, Any]], digest: str
 ):
-    """Check the stores that install can't fill by itself, and their folder.
+    """Check the model files that are there, and the folder for the others.
 
     :param digest: the SHA-256 of the manifest of the embedding model.
     """
-    downloads = local_answer(models) or not (folder / MODEL_FOLDER).exists()
+    downloads = local(models) or not (folder / MODEL_FOLDER).exists()
     if downloads and (folder / "models").is_dir():
         # The downloads refuse a folder that others can change, but only later.
         with model_source.open_source_root(folder / "models"):
             pass
     _check_embedding(folder, digest)
-    if local_answer(models):
-        _refuse_wrong_sizes(folder)
-    if not _local_scope(models):
-        return
-    store = folder / "models/api"
-    wrong = _wrong_files(store, SCOPE_MODEL, preparation.PINS[SCOPE_MODEL])
-    if wrong == [preparation.manifest_path(SCOPE_MODEL)]:
-        raise ValueError(
-            "Under models, write scope: {use: answer}. Our own model for the "
-            "subject check isn't published."
-        )
-    if not models["answer"].get("address"):
-        wrong += _wrong_files(store, ANSWER_MODEL, ANSWER_MODEL_DIGEST)
-    if wrong:
-        raise ValueError(
-            f"Missing in {store}, or of the wrong size: {', '.join(wrong)}"
-        )
-
-
-def _refuse_wrong_sizes(folder: Path):
-    """The download keeps a file under its name, and then finds it wrong."""
-    for path, size in _answer_files(folder):
+    # The download keeps a file under its name, and then finds it wrong.
+    for path, size in _files(folder, models).items():
         if path.exists() and not _has_size(path, size):
             raise ValueError(
                 f"Delete {path}, because its size isn't {size} bytes."
@@ -314,12 +291,22 @@ def check_cards(
         )
 
 
-def prepare_answer(folder: Path):
-    """Resume the verified download into the read-only mount of Ollama."""
+def prepare(folder: Path, roles: Sequence[str]):
+    """Fill the read-only mount of Ollama, and keep each complete file."""
     store = folder / "models/api"
-    store.mkdir(mode=0o700, exist_ok=True)
-    print(f"{ANSWER_MODEL} SHA-256 {ANSWER_MODEL_DIGEST}", flush=True)
-    preparation.fetch(store, answer_only=True)
+    blobs = store / "blobs"
+    for place in (store, blobs):
+        place.mkdir(mode=0o700, exist_ok=True)
+    names = [OURS[role] for role in roles]
+    for name in names:
+        print(f"{name} SHA-256 {preparation.PINS[name]}", flush=True)
+    weights = blobs / f"sha256-{SCOPE_WEIGHTS_DIGEST}"
+    if "scope" in roles and not weights.exists():
+        print(
+            "Downloading the model for the subject check, 5.2 GB.", flush=True
+        )
+        download(SCOPE_WEIGHTS_URL, SCOPE_WEIGHTS_DIGEST, weights)
+    preparation.fetch(store, source=weights, names=names)
 
 
 def all_roles(role: str, roles: Mapping[str, Mapping[str, Any]]):

@@ -5,8 +5,9 @@ runs on [your own card](../../docs/guide/operations/models.md#use-your-own-card-
 [the CPU](../../docs/guide/operations/models.md#the-reranker-on-the-cpu). The command
 [`install`](../../docs/guide/operations/install.md) gets the embedding model by itself. With
 [two cards](../../docs/guide/operations/models.md#use-two-cards-in-one-machine), it also gets the
-answer model. We haven't published the file for the subject check. If AI should look for missing
-entries at night, get [one more model](#model-for-missing-entries).
+answer model. With one card, it can get
+[the model for the subject check](../../docs/guide/operations/models.md#use-our-model-for-the-subject-check).
+If AI should look for missing entries at night, get [one more model](#model-for-missing-entries).
 
 The page says where our models come from, and how you put them into the folder `models` of
 `storage.folder`. The commands check every file against a digest in the source code. You need no GPU
@@ -14,7 +15,7 @@ and no Ollama for them.
 
 | Folder | Model | Source |
 | --- | --- | --- |
-| `api` | Subject check (`scope`), `ministral-3:ac8-r16-q4-k-m` | [Our training](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) of Ministral 3 8B |
+| `api` | Subject check (`scope`), `ministral-3:ac8-r16-q4-k-m` | [Our training](https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b) of Ministral 3 8B |
 | `api` | Answer model, `gpt-oss:20b` | [OpenAI](https://huggingface.co/openai/gpt-oss-20b) |
 | `api` | Model for missing entries, `gemma4:26b-a4b-it-qat` | [Google](https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf) |
 | `embedding` | Embedding model, `embeddinggemma-2:270m-q8-local` | [Google](https://huggingface.co/google/embeddinggemma-2), in [this text-only file](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/blob/6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf) |
@@ -28,13 +29,14 @@ ask](../../docs/guide/operations/models.md#what-the-licences-ask) says what that
 
 ## Subject check and answer model
 
-This needs the file of the model for the subject check, which only the maintainers have.
+1. Set `scope_gguf` to an absolute path, and download the file of the model for the subject check
+   from [its page](https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b).
+   It has 5,198,393,184 bytes:
 
-1. Set `scope_gguf` to the absolute path of `ministral-r16-q4_k_m.gguf`. The file has
-   5,198,393,184 bytes and this SHA-256:
-
-    ```text
-    d98cbb86f1f4de79201085a29dbd1ffd80d3eeb8e455dbc6d29c8a6098c01c5e
+    ```sh
+    DOWNLOAD_MAX_SECONDS=7200 bash scripts/ci/install/install-common.sh \
+      https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b/resolve/v1/depositarai-request-filter-ministral-3-8b-Q4_K_M.gguf \
+      d98cbb86f1f4de79201085a29dbd1ffd80d3eeb8e455dbc6d29c8a6098c01c5e "$scope_gguf"
     ```
 
 2. Choose two absolute paths. `ollama_download_root` is for the download, and
@@ -119,9 +121,9 @@ before you add this one.
 ### Use r07 instead
 
 [r07](../../docs/models/r07-model-card.md) is this model after our own training. **Our own site
-doesn't use it, and we haven't published its file yet.** Alone, r07 finds datasets better. Together
-with the search by words and the reranker, it brought no gain on depositar, and two of 75 known
-datasets fell out of the first ten.
+doesn't use it.** Alone, r07 found datasets better in our test, but not with questions in English.
+Together with the search by words and the reranker, it was slightly worse on depositar, perhaps by
+chance: two of 75 known datasets fell out of the first ten.
 
 So before you choose it, [compare both
 models](../../docs/development/OUR_SITE.md#compare-two-embedding-models) with questions about your
@@ -131,8 +133,18 @@ own datasets. The settings of the site name the model:
 identity: {embeddingManifest: 4069ae9b7c907a15b61f04f33491804583c546d81fd829720114b02ae2a2ad20}
 ```
 
-**For a new site,** do step 2 from above with the file of r07 and `--model-set embedding-r07`. Add
-the line to `site.yaml`, and start `install`.
+The file is on [the page of the
+model](https://huggingface.co/threemonth03/Llama-depositarai-dataset-search-embeddinggemma-2). Download it
+instead of the one in step 1 above:
+
+```sh
+DOWNLOAD_MAX_SECONDS=7200 bash scripts/ci/install/install-common.sh \
+  https://huggingface.co/threemonth03/Llama-depositarai-dataset-search-embeddinggemma-2/resolve/v1/Llama-depositarai-dataset-search-embeddinggemma-2-Q8_0.gguf \
+  2751717b7c04c22bc7f67c16aaec05388d71aa3b43f08398e8cf5cb9755c9d6f "$embedding_gguf"
+```
+
+**For a new site,** do step 2 from above with this file and `--model-set embedding-r07`. Add the line
+to `site.yaml`, and start `install`.
 
 **A site that already runs** has an index with the vectors of the other model. It must be made anew,
 and nobody can search until that has ended, often for hours. Put the model there first:

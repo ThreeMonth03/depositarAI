@@ -15,7 +15,7 @@ import json
 import math
 import time
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from typing import Any
@@ -46,6 +46,11 @@ TOTAL_BUDGET_SECONDS = 300
 SCOPE_BUDGET_SECONDS = 120
 PLANNER_BUDGET_SECONDS = 180
 KEEP_ALIVE = -1
+MODELS = (
+    ("scope", SCOPE_MODEL, SCOPE_MODEL_DIGEST, SCOPE_BUDGET_SECONDS),
+    ("planner", ANSWER_MODEL, ANSWER_MODEL_DIGEST, PLANNER_BUDGET_SECONDS),
+)
+ROLES = tuple(role for role, *_ in MODELS)
 
 
 class ProbeTransport:
@@ -54,7 +59,7 @@ class ProbeTransport:
     """
 
     def __init__(self, role: str):
-        if role not in {"scope", "planner"}:
+        if role not in ROLES:
             raise ValueError("probe_role_invalid")
         host = "scope-model" if role == "scope" else "answer-model"
         self.origin = service_address(host, 11434)
@@ -274,28 +279,15 @@ def _warm_role(
     )
 
 
-def _roles(answer_only: bool):
-    planner = (
-        "planner",
-        ANSWER_MODEL,
-        ANSWER_MODEL_DIGEST,
-        PLANNER_BUDGET_SECONDS,
-    )
-    if answer_only:
-        return (planner,)
-    scope = ("scope", SCOPE_MODEL, SCOPE_MODEL_DIGEST, SCOPE_BUDGET_SECONDS)
-    return scope, planner
-
-
 def probe_models(
     *,
-    answer_only: bool = False,
+    roles: Collection[str] = ROLES,
     transports: Mapping[str, HTTPTransport] | None = None,
     clock: Callable[[], float] = time.monotonic,
     budget_seconds: float = TOTAL_BUDGET_SECONDS,
     parallel: bool = False,
 ):
-    """Warm both models once, or only the planner, and report the result.
+    """Warm the models of these roles once, and report the result.
 
     The caller runs this privately before opening ingress. This is deliberately
     not an HTTP endpoint or a periodic request-time warmup, and never retries a
@@ -312,7 +304,7 @@ def probe_models(
     started = clock()
     if not math.isfinite(started):
         raise ValueError("probe_clock_invalid")
-    models = _roles(answer_only)
+    models = [row for row in MODELS if row[0] in roles]
 
     def warm(spec: tuple[str, str, str, int]):
         role, model, digest, role_budget = spec
@@ -365,12 +357,12 @@ def probe_models(
     }
 
 
-def main(*, answer_only: bool = False):
+def main(roles: Collection[str] = ROLES):
     """Private one-shot entry; output never contains generated
     text/thinking.
     """
     try:
-        result = probe_models(answer_only=answer_only)
+        result = probe_models(roles=roles)
     except (OSError, ValueError, RuntimeError):
         result = {
             "schema_version": 1,
@@ -383,5 +375,5 @@ def main(*, answer_only: bool = False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--answer-only", action="store_true")
-    raise SystemExit(main(answer_only=parser.parse_args().answer_only))
+    parser.add_argument("--role", action="append", choices=ROLES)
+    raise SystemExit(main(parser.parse_args().role or ROLES))

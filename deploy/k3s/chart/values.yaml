@@ -111,8 +111,8 @@ models:
     # With depositarai-gpu-product: approved, the models of this site may
     # take them. docs/development/OUR_SITE.md has the steps.
     device: ""
-  # Checks whether the visitor asks for data. Our model isn't available
-  # for download yet, so choose a service or reuse the answer model.
+  # Checks whether the visitor asks for data. Our own model needs a card.
+  # Without one, choose a service or reuse the answer model.
   scope:
     use: ""  # Set to answer to skip the separate model and its settings.
     api: ollama  # Use openai for the same kind of service as for answer.
