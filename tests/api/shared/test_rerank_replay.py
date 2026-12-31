@@ -271,6 +271,7 @@ class ReplayTests(unittest.TestCase):
         for changes in (
             {"queries": [first, {"sha256": second["sha256"]}]},
             {"queries": [first, {**second, "text": "other"}]},
+            {"queries": [first, first]},
             {"release_id": "other"},
             {"model_sha256": "z" * 64},
             {"prompt_sha256": "z" * 64},

@@ -11,10 +11,12 @@ from depositarai.api.conversation.turn.ask import (
     generate,
     planner_request,
 )
+from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.prompts import EARLIER, LIMITS, PROMPT
 from depositarai.api.conversation.turn.reply import Reading
 from depositarai.api.conversation.turn.roles import KINDS
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.ollama import AnswerModelClient
 
 from .fixtures import IBIS, SHOWN, replied
@@ -127,6 +129,19 @@ def test_a_return_brings_back_every_limit(query, removed, kind):
     assert (reply.base, reply.limits) == (WETLANDS, {})
 
 
+def test_a_format_kept_only_in_the_current_search_still_has_a_role():
+    query = "回到水獺，保留 KML"
+    request = planner_request(
+        query,
+        IBIS,
+        read_mentions(query),
+        {},
+        before=Before(searches=[OTTERS]),
+    )
+    roles = request.reply_schema["properties"]["roles"]
+    assert roles["required"] == ["1"]
+
+
 def test_no_answer_ends_a_limit_that_only_an_earlier_search_has():
     birds = SearchState(topic="夜鷺", formats=OTTERS.formats)
     limits = {"file format": "keep", "period": "remove"}
@@ -138,6 +153,25 @@ def test_a_message_without_a_return_stays_in_the_current_search():
     reply = went_back("那夜鷺呢", back_to=None, topic="夜鷺")
     assert (reply.kind, reply.topic) == ("refine", "朱鷺 夜鷺")
     assert reply.base is None
+
+
+def test_a_return_names_only_the_extra_words_that_did_not_fit():
+    base = SearchState(topic="濕" * (MAX_QUERY_CHARS - 3))
+    reading = Reading(earlier=[base])
+    for words in ("泥沙", "泥沙量"):
+        reply = replied(
+            f"回到濕地，加上{words}",
+            IBIS,
+            reading=reading,
+            kind="refine",
+            topic=words,
+            back_to=1,
+            roles={},
+        )
+        if words == "泥沙":
+            assert reply.topic == f"{base.topic} {words}"
+        else:
+            assert (reply.topic, reply.left_out) == (None, words)
 
 
 def test_a_return_with_a_format_keeps_only_the_added_subject():

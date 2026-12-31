@@ -110,7 +110,11 @@ class BusyOverviewTests(PendingOverviewFixture):
             )
 
     async def test_missing_or_unrelated_card_ranks_fail_closed(self):
-        for query, ids in (("Coastal surveys", ()), ("沿岸調查", (IDS[1],))):
+        for query, ids in (
+            ("Coastal surveys", ()),
+            ("沿岸調查", (IDS[1],)),
+            ("Water", (IDS[0], IDS[0])),
+        ):
             with self.subTest(query=query):
                 request = OverviewRequest(
                     query=query,
