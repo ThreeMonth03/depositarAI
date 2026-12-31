@@ -290,16 +290,31 @@ _LISTED = re.compile(
 )
 
 
+# More words that lead to a condition: "at the end of" 2018, "under" CC BY.
+_LEADS = frozenset({"start", "beginning", "end", "under", "licensed"})
+
+
 def listed_end(text: str, end: int, conditions: Sequence[int]):
     """Return where the birds end in "without frogs and birds".
 
     In "without frogs and show birds" or "without frogs and CSV", the refusal
-    ends at the frogs. Conditions are the places where a condition begins.
+    ends at the frogs. In "without frogs and birds in Taipei", the place
+    ends the list after the birds. Conditions give the start of each field.
     """
     masked = with_breaks(text)
     while listed := _LISTED.match(masked, end):
-        if any(end <= start < listed.end() for start in conditions):
-            break
+        stop = min(
+            (start for start in conditions if end <= start < listed.end()),
+            default=listed.end(),
+        )
+        if stop < listed.end():
+            # Leave the words that introduce the condition out of the list.
+            tail = masked[end:stop].rstrip()
+            for word in reversed(tail.split()):
+                if not is_connecting(word) and word.lower() not in _LEADS:
+                    return end + len(tail)
+                tail = tail.removesuffix(word).rstrip()
+            return end
         end = listed.end()
     return end
 

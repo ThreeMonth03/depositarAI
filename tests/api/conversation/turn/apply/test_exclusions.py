@@ -253,6 +253,43 @@ def test_only_a_refusal_that_left_the_subject_needs_no_notice(
     assert omitted_labels(notices) == rejected
 
 
+@pytest.mark.parametrize(
+    ("query", "role", "expected"),
+    [
+        ("without gulls and terns in Taipei", "include", ["gulls and terns"]),
+        ("without gulls and terns as CSV", "exclude", ["gulls and terns"]),
+        (
+            "without gulls and terns in 2020",
+            "exclude",
+            ["2020", "gulls and terns"],
+        ),
+        ("without gulls and terns near Tainan", "near", ["gulls and terns"]),
+        (
+            "without gulls and terns at the end of 2018",
+            "exclude",
+            ["2018", "gulls and terns"],
+        ),
+        (
+            "without gulls and terns under CC BY",
+            "exclude",
+            ["licence CC BY", "gulls and terns"],
+        ),
+        ("without gulls and terns and CSV", "exclude", ["gulls and terns"]),
+        ("without gulls and CSV", "exclude", []),
+        ("without gulls and show terns in Taipei", "include", []),
+    ],
+)
+def test_a_condition_after_a_refusal_keeps_the_whole_list(
+    query, role, expected
+):
+    state = SearchState(topic="gulls and terns")
+    mentions = read_mentions(query, CLOCK)
+    applied = apply_roles(state, mentions, {"1": role}, "terns", "refine")
+    assert applied.state.topic == "terns"
+    notices = turn_notices(query, state, mentions, applied)
+    assert omitted_labels(notices) == expected
+
+
 def test_a_refusal_before_a_location_keeps_the_location():
     applied = run(
         "rainfall without PDF in Taipei",
