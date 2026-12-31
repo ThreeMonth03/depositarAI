@@ -1,8 +1,12 @@
 """How many files, bytes and seconds one night has."""
 
+import gzip
+import json
+from collections import Counter
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -116,6 +120,29 @@ class RoomTests(PendingExtractionFixture):
         result, _ = self.night()
         self.assert_nothing_happened(result, expected, "many_changes")
         self.assertEqual([], self.requests)
+
+    def test_places_from_file_texts_are_no_changes_at_the_source(self):
+        # Tonight's catalog gets the texts of earlier nights after this count.
+        for number in range(1, 10):
+            self.add_files(file_entry(number))
+        self.answer = lambda raw: report_of(raw, "Site: 23.971, 121.601")
+        with patch.object(pending_extraction, "LEAST", 40):
+            self.night()
+        self.assertEqual(9, self.areas()["file_coordinates"])
+
+        self.add_files(file_entry(10))
+        result, _ = self.night(16)
+
+        self.assertEqual(1, result["files"]["read"], result["files"])
+        self.assertEqual(10, self.areas()["file_coordinates"])
+
+    def areas(self):
+        """Count the areas in the catalog of the site by their origin."""
+        path = Path(self.state()["active"]["bundle_path"])
+        with gzip.open(path / pending_extraction.CORPUS) as lines:
+            return Counter(
+                json.loads(line)["extent"]["provenance"] for line in lines
+            )
 
 
 class SmallCatalogTests(PendingExtractionFixture):
