@@ -458,9 +458,9 @@ gets the status 409. The program ends with 1 if a request failed.
 
 ## Keep a copy of the subject check
 
-We haven't published [our model for the subject
-check](../../deploy/models/README.md#subject-check-and-answer-model), so nobody can download its
-file. **Without a copy, we can't build our site again as it was.** So keep one on another machine.
+[Our model for the subject check](../../deploy/models/README.md#subject-check-and-answer-model)
+is public in one place. If it disappears there, **we can't build our site again as it was without a
+copy.** So keep one on another machine.
 [What can't come back](../guide/operations/recovery.md#what-cant-come-back) has the rest of the
 list.
 

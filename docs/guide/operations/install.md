@@ -312,8 +312,8 @@ questions, which are samples of what a search asks. A service that only checks t
 two, and one that only writes the summary gets one.
 
 If the test fails, a site that already runs keeps its settings. [Messages and
-codes](messages.md#the-installation-stops) says what to do. With [two cards](models.md#use-two-cards-in-one-machine), it checks the local
-answer model after each release.
+codes](messages.md#the-installation-stops) says what to do. If a language model runs on [your own
+card](models.md), `install` asks it one question after each release.
 
 Then it makes the passwords and certificates, downloads the programs, copies the metadata of your
 catalog, computes the vectors and starts the site. If it stopped while it was changing a site that

@@ -81,8 +81,7 @@ models:
     # Use up to 120 characters. Use own only for your own private service.
     provider: Example Ltd.
   # Use the answer model to check whether a message asks for data.
-  # Without this choice, install stops, because our own model for this
-  # isn't published. You can also give scope a service of its own.
+  # With a card, {device: "0"} here starts our separate model instead.
   scope: {use: answer}
   # The reranker sorts the results again and chooses datasets for the
   # AI summary. With false, the site skips both steps and needs no card.

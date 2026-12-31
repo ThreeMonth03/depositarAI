@@ -137,7 +137,8 @@ def check_site(file: Path, *, preview: bool):
         )
     if values["inputs"]["foundFacts"]:
         _require(
-            refresh["enabled"] and models.answer_on_card(values["models"]),
+            refresh["enabled"]
+            and "answer" in models.on_card(values["models"]),
             "For inputs.foundFacts, set refresh.enabled to true, and let "
             "models.answer run on a card of this machine.",
         )
@@ -308,7 +309,7 @@ def install(file: Path, support: Support, *, rotate: str = ""):
         }
         embedding = _builders(manifest)[1] if enabled else None
         nightly.configure(folder, NAMESPACE, first, embedding, refresh)
-        _warm_answer(values["models"], support)
+        _warm(values["models"], support)
     site.installed(SCOPE)
     print(f"To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
@@ -517,8 +518,8 @@ def _prepare(
     if rotate:
         inputs.replace_key(folder / "private", rotate)
     inputs.make_files(folder)
-    if models.local_answer(values["models"]):
-        models.prepare_answer(folder)
+    if local := models.local(values["models"]):
+        models.prepare(folder, local)
     objects = inputs.objects(folder) | missing | own
     names = _store_inputs(
         folder, objects, versions or inputs.service_keys(folder, keys)
@@ -623,20 +624,21 @@ def _release(
     )
 
 
-def _warm_answer(roles: Mapping[str, Mapping[str, Any]], support: Support):
+def _warm(roles: Mapping[str, Mapping[str, Any]], support: Support):
     """Use the routed API, also after the refresh has replaced its Pod."""
     # This check wants the whole model on a card.
-    if not (models.local_answer(roles) and models.answer_on_card(roles)):
+    warm = models.on_card(roles)
+    if not warm:
         return
     support.step = "install.warm"
-    print("Asking the answer model a question on the GPU.", flush=True)
+    print("Asking each language model a question on the GPU.", flush=True)
     args = (
         f"service/{API}",
         "--",
         "python",
         "-m",
         "depositarai.operations.shared.runtime_probe",
-        "--answer-only",
+        *(f"--role={models.PROBES[role]}" for role in warm),
     )
     result = _run("kubectl", SCOPE, "exec", args, timeout=330)
     print(result.decode().strip())

@@ -6,12 +6,12 @@ site, you say where each of them runs. This is what you can use today:
 | Model | What it does | What you can use |
 |---|---|---|
 | Answer model | Reads each question, and writes the AI summary | [Two cards in this machine](#use-two-cards-in-one-machine), [a service on the internet](#use-a-service-on-the-internet), or [an Ollama you already run](#use-a-model-on-your-own-ollama) |
-| Subject check | Says whether a message asks for data | [The answer model](#let-the-answer-model-do-the-subject-check), or another model of the same two kinds |
+| Subject check | Says whether a message asks for data | Ours, [on your own card](#use-our-model-for-the-subject-check), [the answer model](#let-the-answer-model-do-the-subject-check), or another model of the same two kinds |
 | Reranker | Sorts the results again, and chooses the datasets for the summary | Ours, [on your own card](#use-your-own-card-for-the-reranker), [on the CPU](#the-reranker-on-the-cpu), or [none](#do-without-the-reranker) |
-| Embedding | Finds texts with the same meaning | Ours, on the CPU. `install` downloads it. |
+| Embedding | Finds texts with the same meaning | Ours, on the CPU. `install` downloads it. You can also [choose r07](#choose-r07-for-the-embedding). |
 
-The chart starts our own models by default. We haven't published the file for the subject check,
-so set `scope: {use: answer}` or give it a service of its own.
+The chart starts our own models by default. `install` downloads their files, except those of the
+[reranker](#use-your-own-card-for-the-reranker).
 
 If you use our reranker, its licence asks you to [show three words](#what-the-licences-ask).
 
@@ -261,6 +261,56 @@ Otherwise only the search API restarts.
 Then revoke the old key at the service, because the site keeps copies of earlier keys in Secrets of
 its namespace. If somebody else may have the old key, revoke it before you begin.
 
+## Use our model for the subject check
+
+We trained [a small model][scope-model] for this check, and our own site uses it. One setting starts
+it on your card: `scope: {device: "0"}`. It needs one card from NVIDIA with 5.8 GB of free memory.
+On a GTX 1080 Ti, half of the checks took less than 0.22 seconds.
+
+| What it did | 317 messages | 708 harder messages |
+|---|---|---|
+| Asks for data, but was refused | 0 of 168 | 17 of 530 |
+| About something else, but passed | 3 of 72 | 10 of 138 |
+| Unsafe, but passed | 2 of 77 | 3 of 40 |
+
+No person checked the labels of the harder messages, and we have no record of who labelled the
+others. The training had only two kinds of unsafe messages: requests for private data, and tricks to
+get a secret. So this is no general safety filter. [Its page][scope-model] says what else it gets
+wrong.
+
+**We haven't tried these steps on a machine that was set up with `install`,** because our own site
+hands out its cards in another way.
+
+1. Prepare the card with [steps 1 and 2 for the reranker](#use-your-own-card-for-the-reranker).
+   For a first `install`, leave 66 GB free in the folder of the site.
+2. Change the settings of your site. This is the whole part `models` with a service for the
+   questions, and one new line at the end of the part `requests`:
+
+    ```yaml
+    models:
+      answer:
+        api: openai
+        address: https://models.example/v1
+        model: name-of-the-model
+        keySecret: model-key
+        provider: Example Ltd.
+      scope: {device: "0"}
+      reranker: {enabled: false}
+
+    requests:
+      scope-model: {cpu: 500m, memory: 4Gi}
+      # The other lines stay as they are.
+    ```
+
+3. [Start `install` again](install.md#start-the-installation). It downloads 5.2 GB into
+   `models/api`, and checks the SHA-256 of the file. After the release, it asks the model one
+   question. **It worked if** you see `"status": "ready"` and `"processor": "GPU"`.
+
+If the answer model runs on your own cards too, `install` gets both. To go back, write
+`scope: {use: answer}` again.
+
+[scope-model]: https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b
+
 ## Let the answer model do the subject check
 
 A model of its own checks whether a message asks for data. Without a card for it, the answer model
@@ -304,6 +354,25 @@ it gets.
 If your site runs an older version, bring it to this one first, and add `summary` in a second
 release. A page that is still open from the older version doesn't know this entry, and can say that
 no question goes to an outside service.
+
+## Choose r07 for the embedding
+
+[r07](https://huggingface.co/threemonth03/Llama-depositarai-dataset-search-embeddinggemma-2)
+is the embedding after our own training. **We don't use it ourselves:** in our whole search, it was
+slightly worse, perhaps by chance. Alone, it found datasets better in our test, but not with
+questions in English. So [compare both
+models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#compare-two-embedding-models)
+with questions about your own datasets first.
+
+It runs on the CPU like the other one, and one setting chooses it:
+
+```yaml
+identity: {embeddingManifest: 4069ae9b7c907a15b61f04f33491804583c546d81fd829720114b02ae2a2ad20}
+```
+
+`install` doesn't download this file, and a site that already runs must make its index anew. [Use
+r07 instead](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#use-r07-instead)
+has the steps.
 
 ## Models at the same address
 
@@ -605,8 +674,8 @@ These are the models that our commands download, and the two that this project t
 | Llama Nemotron Rerank 1B v2, the reranker | NVIDIA, from Llama 3.2 by Meta | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE) and the [Llama 3.2 Community License](https://www.llama.com/llama3_2/license/) | [Built with Llama](#built-with-llama) |
 | EmbeddingGemma 2, 270M, the embedding | Google. The file is from ggml-org. | [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Nothing. Google asks you to keep to its [list of prohibited uses](https://ai.google.dev/gemma/prohibited_use_policy). |
 | Gemma 4 26B, for missing entries | Google | [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Nothing |
-| [Our subject check](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) | depositarAI, from Ministral 3 8B by Mistral AI | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) | Nothing |
-| [r07](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/models/r07-model-card.md), another embedding | depositarAI, from EmbeddingGemma 2 by Google | Not decided yet | The file isn't published yet. |
+| [Our subject check](https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b) | depositarAI, from Ministral 3 8B by Mistral AI | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) | Nothing |
+| [r07](https://huggingface.co/threemonth03/Llama-depositarai-dataset-search-embeddinggemma-2), another embedding | depositarAI, from EmbeddingGemma 2 by Google | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) | Nothing |
 
 If you give one of these files to somebody else, add the text of its licence and its notices. If you
 have changed the file, Apache 2.0 also asks you to say so.

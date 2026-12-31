@@ -1,5 +1,9 @@
 # The model r07
 
+**r07 is for a search through descriptions of datasets by vectors alone.** Compare it with the model
+without our training on your own questions first. If most of them are in English, start with the other
+model.
+
 r07 finds datasets by their meaning. It turns a question, or a part of a record, into 768 numbers,
 its vector. A question and a record that fit together get similar vectors, also if they share no
 word:
@@ -13,14 +17,19 @@ It is EmbeddingGemma 2 after our own training on [public data](r07-data-card.md)
 doesn't use it:**
 
 - **Alone, r07 finds better** than the model without our training: 72.50 against 67.82 for 299 test
-  questions (nDCG@10, 100 is the best).
-- **In the whole search, it brought no gain on depositar.** That also has a search by words and a
-  model that puts the results in order. Two of 75 known datasets fell out of the first ten.
+  questions (nDCG@10, 100 is the best). For the 48 English ones, it was worse, 76.92 against 79.22. For
+  43 other English questions, which are public, it was better, 49.81 against 40.49.
+- **In the whole search on depositar, it was slightly worse, perhaps by chance.** That also has a
+  search by words and a model that puts the results in order. Two of 75 known datasets fell out of
+  the first ten.
 
 A site uses the model without our training, unless it [chooses
 r07](../../deploy/models/README.md#use-r07-instead). Choose it only after a [comparison of your
-own](../development/OUR_SITE.md#compare-two-embedding-models). We haven't published the file of r07
-yet.
+own](../development/OUR_SITE.md#compare-two-embedding-models). [Its public page](https://huggingface.co/threemonth03/Llama-depositarai-dataset-search-embeddinggemma-2)
+has the files. The name begins with "Llama" because the
+[Llama 3.2 Community License](https://www.llama.com/llama3_2/license/) asks for it:
+a reranker made from Llama 3.2 [filtered the training pairs](r07-data-card.md#how-the-pairs-were-chosen).
+r07 contains no weights of Llama.
 
 ## How to use it
 
@@ -64,11 +73,12 @@ the next section. [Issue #698][decision] has the comparison.
 ## The vectors alone
 
 Here nothing but the vectors orders the records. Scores go from 0 to 100, and higher is better.
-nDCG@10 is high if the best records are near the top of the first ten. The column "r07" is the mean
-of three trainings that differ only in their random start. "First training" is the one whose weights
-are in the file for the product. All files have 8-bit weights.
+nDCG@10 is high if the best records are near the top of the first ten. The column "Mean of three" is
+the mean of three trainings that differ only in their random start. The study had planned its comparison
+for this mean. "The file" is the first training alone, whose weights are in the file for the product. All
+files have 8-bit weights.
 
-| Questions | Language | Number | Without our training | r07 | First training |
+| Questions | Language | Number | Without our training | Mean of three | The file |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Test | All | 299 | 67.82 | 71.96 | 72.50 |
 | Test | Traditional Chinese | 199 | 63.91 | 68.20 | 69.57 |
@@ -80,12 +90,12 @@ are in the file for the product. All files have 8-bit weights.
 | Public | English | 43 | 40.49 | 48.14 | 49.81 |
 | Public | Japanese | 61 | 43.53 | 52.21 | 52.44 |
 
-**On the test, r07 gained 4.14 points (1.84 to 6.38, p = 0.0008).** This was the comparison that
-the study had chosen before. On the public questions, it gained 8.25 (4.20 to 12.20). On the
-development questions, the lead of 6.11 (0.62 to 11.61) isn't certain after the correction for many
+**On the test, the mean of three gained 4.14 points (1.84 to 6.38, p = 0.0008).** This was the
+comparison that the study had chosen before. On the public questions, it gained 8.25 (4.20 to 12.20). On
+the development questions, the lead of 6.11 (0.62 to 11.61) isn't certain after the correction for many
 comparisons (p = 0.09). No comparison was planned for single languages.
 
-| Vectors alone, test | Number | Without our training | r07 | First training |
+| Vectors alone, test | Number | Without our training | Mean of three | The file |
 | --- | ---: | ---: | ---: | ---: |
 | MRR@10: how near the top the first good record is | 299 | 69.60 | 72.82 | 73.32 |
 | Success@10: the record for which the question was written is among the first ten, and has the best grade | 300 | 79.00 | 80.22 | 80.67 |
@@ -94,7 +104,7 @@ comparisons (p = 0.09). No comparison was planned for single languages.
 | That record in first place | – | not measured, because the study didn't plan it | – | – |
 
 **Other models.** Nemotron-3-Embed-1B, a ready-made model with four times as many weights, scored
-85.68 on the development questions and r07 82.00, both in full precision. The difference can be
+85.68 on the development questions and r07 82.00 as the mean of three, both in full precision. The difference can be
 chance (−9.09 to 1.98). A search by words alone (BM25) scored 34.09 on the test. The [report of the
 study][report] has all comparisons, and [its tables][tables] each training and language.
 
@@ -115,8 +125,10 @@ covers other questions, but not another training.
 
 ## What it does worse
 
-- **English questions gained almost nothing:** +0.25 points on the 48 of the test, and the first
-  training is below the model without our training. Success@10 fell from 91.67 to 88.19 in English
+The numbers of this list are means of the three trainings, unless it says something else.
+
+- **English questions gained almost nothing:** +0.25 points on the 48 of the test. The file alone lost
+  2.30 points there, and won 9.32 on the 43 public ones. Success@10 fell from 91.67 to 88.19 in English
   (48 questions) and from 93.33 to 92.22 in Japanese (30).
 - **So did records with a single part:** −0.25 points for the 124 questions that ask for one. If the
   record has several parts, r07 won 7.25 (175 questions).
@@ -165,9 +177,10 @@ The last two have the same weights, but not the same bytes. The file for the pro
 bytes, also has the languages, the tags and the chat template of Google's file. The study didn't
 score it, but the whole search above ran with it. Its [manifest][file] is in this repository.
 
-Google's model has the [Apache License 2.0][apache]. **The licence of r07 isn't decided**, so the
-[list of our models][manifest] says `unverified`. The [training data](r07-data-card.md) has terms of
-its own.
+Google's model and r07 have the [Apache License 2.0][apache]. If you pass r07 on, keep its files `LICENSE`
+and `NOTICE`. The [training data](r07-data-card.md) has terms of its own, and we [explain][weights]
+what they ask from the weights. The [list of our models][manifest] has all models that a site can
+run.
 
 ## Do it again
 
@@ -183,6 +196,7 @@ learn them.
 [query]: ../../src/depositarai/catalog/query.py
 [base]: https://huggingface.co/google/embeddinggemma-2/blob/f9972ac22e696a105c482202646979e33e4b5a1e/README.md
 [apache]: https://www.apache.org/licenses/LICENSE-2.0
+[weights]: https://github.com/ThreeMonth03/depositarAI-research/blob/main/docs/WEIGHTS.md
 [manifest]: ../../deploy/models/serving-manifest.json
 [file]: ../../deploy/models/ollama/embeddinggemma-2/270m-q8-r07.json
 [final]: https://github.com/ThreeMonth03/depositarAI-research/blob/c82a009f3a07b3c0accce424c608ed6b374241ca/embedding/final.toml

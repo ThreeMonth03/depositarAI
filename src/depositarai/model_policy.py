@@ -11,6 +11,13 @@ SCOPE_MODEL_DIGEST = (
 SCOPE_WEIGHTS_DIGEST = (
     "d98cbb86f1f4de79201085a29dbd1ffd80d3eeb8e455dbc6d29c8a6098c01c5e"
 )
+# The public file, at the commit of its version 1
+SCOPE_WEIGHTS_URL = (
+    "https://huggingface.co/threemonth03/"
+    "depositarai-request-filter-ministral-3-8b/resolve/"
+    "d7d96cf70a76c1312cebf9da6042371898a5d677/"
+    "depositarai-request-filter-ministral-3-8b-Q4_K_M.gguf"
+)
 SCOPE_NUM_CTX = 4_096
 SCOPE_NUM_PREDICT = 64
 SCOPE_DEADLINE_SECONDS = 90.0

@@ -19,7 +19,7 @@ import socket
 import ssl
 import stat
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import Future
 from contextlib import AbstractContextManager, contextmanager, suppress
 from operator import methodcaller
@@ -500,10 +500,10 @@ def fetch(
     *,
     source: Path | None = None,
     open_blob: _OpenBlob = _registry_blob,
-    answer_only: bool = False,
+    names: Collection[str] = (),
 ):
-    """Stage both API models, or just the public answer model for install."""
-    pins = {ANSWER_MODEL: PINS[ANSWER_MODEL]} if answer_only else PINS
+    """Stage both API models, or only those that a site runs itself."""
+    pins = {model: PINS[model] for model in names or PINS}
     manifests, blobs, blob_models, local_files = {}, {}, {}, {}
     for model, expected in pins.items():
         path = pinned_manifest(model)

@@ -128,16 +128,16 @@ class RuntimeProbeTests(unittest.TestCase):
             transports=self.transports, clock=self.clock, **kwargs
         )
 
-    def test_answer_only_checks_residency_without_a_scope_server(self):
+    def test_one_role_checks_residency_without_the_other_server(self):
         del self.transports["scope"]
-        report = self.run_probe(answer_only=True)
+        report = self.run_probe(roles=["planner"])
         self.assertEqual(report["status"], "ready")
         [row] = report["models"]
         self.assertEqual(row["digest"], ANSWER_MODEL_DIGEST)
         self.assertEqual(row["num_ctx"], 16384)
         self.assertEqual(row["processor"], "GPU")
         self.planner.vram = 500
-        report = self.run_probe(answer_only=True)
+        report = self.run_probe(roles=["planner"])
         self.assertEqual(report["status"], "blocked")
         self.assertEqual(report["models"][0]["processor"], "CPU+GPU")
 

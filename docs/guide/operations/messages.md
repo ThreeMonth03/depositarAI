@@ -150,15 +150,13 @@ it goes on where it was. If it stops with the same message, look here:
 | `Check refresh-settings.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `site.… (…): expected …`, `site.… is missing: …`, `site (…): unknown key …`, `site.fields (…): unknown field …`, `site.fields.…: leave out numbers` | [Use another CKAN site](another-ckan-site.md) explains the keys. |
 | `site is missing` | Write [the part `site`](another-ckan-site.md) into your settings. An older site can go on without it, and then searches depositar. |
-| `Under models, write scope: {use: answer}` | [Let the answer model do the subject check](models.md#let-the-answer-model-do-the-subject-check), or give `scope` a service of its own. |
 | `The reranker's files are missing or damaged in …` | [Download them](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#reranker), and start again. |
-| `Missing in …, or of the wrong size: …` | Put the named files back. `install` compares only their sizes. [Get the models](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md) and start again. |
-| `Delete …, because its size isn't … bytes` | The file belongs to the answer model but isn't whole. Delete it, and `install` downloads it again. |
+| `Delete …, because its size isn't … bytes` | The file belongs to a language model but isn't whole. Delete it, and `install` downloads it again. |
 | `Kubernetes has no RuntimeClass …` | For `nvidia`, [install the NVIDIA container toolkit and restart k3s](models.md#use-your-own-card-for-the-reranker). Otherwise, check the name in `placement.gpuRuntimeClass`. |
 | `The node has no runtime handler …` | For `nvidia`, [install the NVIDIA container toolkit and restart k3s](models.md#use-your-own-card-for-the-reranker). |
 | `Kubernetes must choose … but has …` | [Name the cards yourself](models.md#choose-the-card-or-the-cpu). |
 | `models.reranker.device must name one card, or two different cards, both by number or both by UUID` | [Choose one card](models.md#choose-the-card-or-the-cpu), or [two for two copies](models.md#use-a-second-copy-of-the-reranker). |
-| `… is empty, and nothing here chooses a card` | [Write the number of the card](models.md#choose-the-card-or-the-cpu) into this setting. |
+| `… is empty, and nothing here chooses a card` | [Write the number of the card](models.md#choose-the-card-or-the-cpu) into this setting. Without a card for the subject check, [let the answer model do it](models.md#let-the-answer-model-do-the-subject-check). |
 | `nvidia-smi doesn't list the card in …` | Compare the number with `nvidia-smi -L`. If this command shows nothing, repair the driver first. |
 | `site.fields.title removed the title of more than half the datasets` | Add the original title as the last path, for example `title: [title_translated.en, title]`. [Check the fields](another-ckan-site.md#the-fields-of-your-site) and start again. |
 | `storage.folder must name a folder of this machine`, `write the full path in place of ~` | Write the folder for the data into your settings, for example `/srv/depositarai`. |
@@ -185,7 +183,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `… isn't on your PATH` | [Set the names](install.md#set-the-names) in this shell. If that doesn't help, [get the tools](install.md#get-the-code-and-the-tools). |
 | `No such file or directory` | If the message names a program, such as `htpasswd`, [install the programs](install.md#install-the-programs). If it names the folder of the site, [create it](install.md#install-kubernetes). |
 | `Permission denied`, `private_io_…`, `model_source_…`, `model_destination_…`, `Cannot open the site folder …` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
-| `Need … bytes more for install` | The first start needs 60 GB free on the disk of `storage.folder`, and 74 GB if it [downloads the answer model](models.md#use-two-cards-in-one-machine) too. A site that is already there needs only the room for this model. [Make room](recovery.md#the-data-of-the-site) there, or name a folder on another disk. |
+| `Need … bytes more for install` | The first start needs 60 GB free on the disk of `storage.folder`, and 74 GB if it [downloads the answer model](models.md#use-two-cards-in-one-machine) too. [Our model for the subject check](models.md#use-our-model-for-the-subject-check) needs 6 GB more. A site that is already there needs only the room for these models. [Make room](recovery.md#the-data-of-the-site) there, or name a folder on another disk. |
 | `No space left on device` | [Make room](recovery.md#full-storage). |
 | `start this as yourself, not as root` | Start it without `sudo`, because your account must own the files. |
 | `Another install or the nightly refresh works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Or [the refresh or its hourly check](install.md#the-refresh-at-night) runs. The check needs up to 21 minutes, and the refresh ends by 20:48 UTC [by default](../operations.md#what-runs-when). Wait for it. |

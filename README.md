@@ -84,3 +84,12 @@ the texts with AI tools.
 own program code and NVIDIA's CUDA libraries, and pass on the combination. Those five parts stay
 under their own terms, and our files stay under the AGPL. If you change our files, you may take this
 permission out.
+
+**Two models that we trained further are public, too,** under the Apache License 2.0:
+
+- The [request filter](https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b)
+  says whether a message asks for data. Our own site uses it, and [so can
+  yours](docs/guide/operations/models.md#use-our-model-for-the-subject-check).
+- The [search model](https://huggingface.co/threemonth03/Llama-depositarai-dataset-search-embeddinggemma-2)
+  finds descriptions of datasets by their meaning. In our whole search, it was slightly worse than
+  the model without our training, perhaps by chance. So we don't use it.

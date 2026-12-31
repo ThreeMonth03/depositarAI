@@ -20,7 +20,7 @@ from .stand_in_machine import (
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])
-def test_the_unpublished_model_is_refused_without_its_file(
+def test_files_that_came_by_hand_need_no_download(
     machine, file, folder, flags
 ):
     values = yaml.safe_load(file.read_text())
@@ -30,20 +30,10 @@ def test_the_unpublished_model_is_refused_without_its_file(
         "reranker": {"enabled": False},
     }
     file.write_text(yaml.safe_dump(values))
-    status, _, err = invoke(file, *flags)
-    assert status == 1 and "write scope: {use: answer}" in err
-    assert not machine.changes and not list(folder.iterdir())
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert "The first install needs 79 GB" in out
     (folder / "models").mkdir(mode=0o700)
-    manifest = (
-        folder
-        / "models/api"
-        / preparation.manifest_path(model_policy.SCOPE_MODEL)
-    )
-    manifest.parent.mkdir(parents=True)
-    manifest.touch()
-    status, _, err = invoke(file, "--check")
-    assert status == 1 and "write scope: {use: answer}" in err
-
     store = folder / "models/api"
     for model in (model_policy.SCOPE_MODEL, model_policy.ANSWER_MODEL):
         raw = preparation.pinned_manifest(model).read_bytes()
@@ -56,11 +46,10 @@ def test_the_unpublished_model_is_refused_without_its_file(
             blob.parent.mkdir(exist_ok=True)
             with blob.open("wb") as stream:
                 stream.truncate(record["bytes"])
-    for change in (blob.unlink, blob.touch):
-        change()
-        status, _, err = invoke(file, *flags)
-        assert status == 1 and not machine.changes
-        assert err.count("blobs/") == 1 and relative in err
+    blob.write_bytes(b"")
+    status, _, err = invoke(file, *flags)
+    assert status == 1 and not machine.changes
+    assert f"Delete {blob}" in err
     with blob.open("wb") as stream:
         stream.truncate(record["bytes"])
     status, out, err = invoke(file, "--check")
@@ -121,7 +110,8 @@ def test_install_gets_each_answer_model_that_runs_here(
     probe = unittest.mock.Mock(return_value=b"")
     monkeypatch.setattr(machine, "exec", probe, raising=False)
     installed(file)
-    fetch.assert_called_once_with(folder / "models/api", answer_only=True)
+    fetch.assert_called_once()
+    assert fetch.call_args.kwargs["names"] == [model_policy.ANSWER_MODEL]
     assert probe.called is (answer["device"] != "cpu")
 
 
@@ -151,7 +141,10 @@ def test_a_damaged_embedding_file_of_the_right_size_is_refused(
 
 
 def test_a_missing_embedding_needs_room_on_an_existing_site(folder):
-    roles = {"answer": {"address": "https://example.org"}}
+    roles = {
+        "answer": {"address": "https://example.org"},
+        "scope": {"use": "answer"},
+    }
     assert inputs.required_install_bytes(folder, roles, first=False) == (
         inputs.EMBEDDING_BYTES
     )
@@ -210,7 +203,7 @@ def test_a_site_needs_room_for_an_answer_model_that_it_gets_later(
     blob.unlink()
     fetch = unittest.mock.Mock(side_effect=ValueError("the download starts"))
     monkeypatch.setattr(preparation, "fetch", fetch)
-    needed = models.missing_answer_bytes(folder)
+    needed = models.missing_bytes(folder, values["models"])
     shutil.disk_usage.return_value.free = needed - 1
     code, _, error = invoke(file)
     assert code == 1 and "Need 1 bytes more for install" in error

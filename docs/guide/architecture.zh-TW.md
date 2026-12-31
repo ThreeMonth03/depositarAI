@@ -83,7 +83,7 @@
 
 | 工作 | 模型 | 開發者 | 授權條款 |
 | --- | --- | --- | --- |
-| 判斷是否在找資料 | Ministral 3 8B，並由我們針對這個問題進一步訓練 | Mistral AI | [Apache 2.0](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) |
+| 判斷是否在找資料 | Ministral 3 8B，並由我們針對這個問題進一步訓練 | Mistral AI | [Apache 2.0](https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b) |
 | 回答模型：理解、翻譯和摘要 | gpt-oss-20b | OpenAI | [Apache 2.0](https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE) |
 | 比較意思 | EmbeddingGemma 2，270M | Google | [Apache 2.0](https://huggingface.co/google/embeddinggemma-2) |
 | 重排模型 | Llama Nemotron Rerank 1B v2 | NVIDIA | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE) 和 [Llama 條款](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md#licenseterms-of-use)。Built with Llama。 |
@@ -108,4 +108,4 @@
 - [各個部分持有的密碼，以及可以互相連線的部分](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#passwords-and-network-rules)（英文）
 - [網站的日常維運](operations.zh-TW.md)
 
-<!-- English: d815c510c9d6 -->
+<!-- English: c7ce38c1bb04 -->

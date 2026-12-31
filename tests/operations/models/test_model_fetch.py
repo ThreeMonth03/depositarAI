@@ -158,6 +158,7 @@ class ModelFetchTests(unittest.TestCase):
 
     def test_answer_alone_resumes_and_rejects_changed_weights(self):
         self.pins[models.SCOPE_MODEL] = "0" * 64
+        names = [self.model]
         opener = Mock(
             side_effect=[
                 blob_response(BlobResponse(self.config)),
@@ -167,11 +168,9 @@ class ModelFetchTests(unittest.TestCase):
         )
         with patch.object(models, "ANSWER_MODEL", self.model):
             with self.assertRaises(KeyboardInterrupt):
-                models.fetch(self.stage, open_blob=opener, answer_only=True)
+                models.fetch(self.stage, open_blob=opener, names=names)
             self.assertFalse((self.stage / "manifests").exists())
-            result = models.fetch(
-                self.stage, open_blob=opener, answer_only=True
-            )
+            result = models.fetch(self.stage, open_blob=opener, names=names)
             self.assertEqual(
                 result["models"], {self.model: self.pins[self.model]}
             )
@@ -179,7 +178,7 @@ class ModelFetchTests(unittest.TestCase):
             self.blob_path(self.weights).chmod(0o600)
             self.blob_path(self.weights).write_bytes(b"x" * len(self.weights))
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
-                models.fetch(self.stage, open_blob=opener, answer_only=True)
+                models.fetch(self.stage, open_blob=opener, names=names)
             self.assertEqual(opener.call_count, 3)
 
     def test_checks_all_pins_before_download_or_write(self):
@@ -216,7 +215,15 @@ class ModelFetchTests(unittest.TestCase):
             source.write_bytes(self.weights)
             opener.return_value = blob_response(BlobResponse(shared_layer))
             staged = models.fetch(self.stage, source=source, open_blob=opener)
+            # An installation downloads the weights to their final place.
+            weights = self.blob_path(self.weights)
+            before = weights.stat()
+            again = models.fetch(
+                self.stage, source=weights, open_blob=opener, names=[scope]
+            )
 
+        self.assertEqual(again, staged)
+        self.assertEqual(weights.stat().st_ino, before.st_ino)
         opener.assert_called_once_with(
             models.SCOPE_BASE_REGISTRY_MODEL, self.digest(shared_layer), ANY
         )

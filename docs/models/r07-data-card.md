@@ -56,7 +56,9 @@ set.**
   That [check][screen] can miss other words for the same thing, translations and short texts.
 - Questions that a model had written were dropped. 31 of 200 failed a blind check, and only 11
   failures were allowed. After stricter filters, 4 of 37 failed, which is above the limit of 5.5%.
-- 13,956 pairs also name documents that don't fit. In the last check, 6 of 200 of them did fit.
+- 13,956 pairs also name documents that don't fit. NVIDIA's reranker
+  [`llama-nemotron-rerank-1b-v2`](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/tree/828765652b05bd439c9789d2a6d093db1caa1443)
+  (OpenMDW-1.1 and the Llama 3.2 Community License) took out those that may fit. In the last check, 6 of 200 of them did fit.
   r07 didn't use them.
 
 ## Personal data
