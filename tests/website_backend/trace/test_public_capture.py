@@ -119,6 +119,24 @@ class ConsentedWebsiteTests(TraceFixture):
         accepted, _ = self.session(client, headers=public_headers())
         self.assertTrue(accepted["trace"]["enabled"])
 
+    def test_a_refused_recording_counts_among_the_searches_of_a_network(self):
+        store = AllowanceStoreFixture()
+        store.network_capacity = 1
+        client, _ = self.public_client(store=store, configured=False)
+        refused, _ = self.session(client, headers=public_headers())
+        self.assertFalse(refused["trace"]["enabled"])
+        second = client.post(
+            "/api/session", json={}, headers=public_headers(subject=BOB)
+        )
+        self.assertEqual(429, second.status_code, second.text)
+
+    def test_a_record_has_time_for_the_last_question_of_a_search(self):
+        client, _ = self.public_client(sink=self.sink)
+        with patch.object(self.sink, "reserve", return_value="ready") as call:
+            value, _ = self.session(client, headers=public_headers())
+        _, expires = call.call_args.args
+        self.assertGreater(expires - time.monotonic(), value["expires_in"])
+
     def test_consent_stays_when_the_writer_is_unavailable(self):
         client = self.start()
         with patch.object(self.sink, "status", side_effect=OSError):

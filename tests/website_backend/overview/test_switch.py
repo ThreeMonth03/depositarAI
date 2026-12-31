@@ -34,6 +34,10 @@ def test_only_an_explicit_request_passes_the_live_switch(tmp_path):
         }
         assert automatic.suppressed(request) == suppressed
         assert not clicked.suppressed(request)
+    # A switch that can't be read must not start work on the cards.
+    mode.unlink()
+    mode.mkdir()
+    assert settings.summary_on_request()
 
 
 def test_live_switch_preserves_the_offer_for_a_click(tmp_path):

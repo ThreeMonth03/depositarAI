@@ -21,8 +21,9 @@ from rest_framework.request import Request
 from depositarai import site
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.website_backend import app, catalog_page
+from tests.support.asgi_client import ASGITestClient
 from tests.support.catalog_export import package, rows, write
-from tests.support.web_support import SETTINGS
+from tests.support.web_support import SETTINGS, FakeUpstream
 
 ROOT = Path(__file__).resolve().parents[2]
 NGINX = ROOT / "deploy/config/web-nginx"
@@ -136,7 +137,7 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
 
 def test_disabled_even_with_a_leftover_file(tmp_path, monkeypatch):
     archive = tmp_path / ARCHIVE[1:]
-    archive.touch()
+    archive.write_bytes(gzip.compress(b"data", mtime=1))
     monkeypatch.setattr(catalog_page, "FILE", archive)
     settings = replace(
         SETTINGS, features={"features": {"catalog_file": False}}
@@ -145,9 +146,15 @@ def test_disabled_even_with_a_leftover_file(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "data", [b"", b"\x1f\x8b", gzip.compress(b"data", mtime=0)]
+    "data",
+    [
+        b"",
+        b"\x1f\x8b",
+        gzip.compress(b"data", mtime=0),
+        gzip.compress(b"data", mtime=1)[:10] + b"\xff",
+    ],
 )
-def test_a_catalog_needs_a_readable_header_with_a_date(
+def test_a_catalog_needs_a_readable_file_with_a_date(
     tmp_path, monkeypatch, data
 ):
     archive = tmp_path / ARCHIVE[1:]
@@ -175,7 +182,8 @@ def test_site_and_hash(tmp_path, monkeypatch):
         title="Library",
     )
     monkeypatch.setattr(site, "SITE", source)
-    response = request(SETTINGS, "/catalog")
+    with ASGITestClient(app.create_app(SETTINGS, FakeUpstream())) as client:
+        response = client.get("/catalog")
     html = response.content.decode()
     page = Links(html)
     assert page.canonical == [SETTINGS.origin + "/catalog"]

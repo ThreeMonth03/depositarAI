@@ -7,11 +7,12 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.trace.store import TraceStore
 from depositarai.website_backend.app import create_app
 from tests.support.asgi_client import ASGITestClient
-from tests.support.dataset_fixtures import ConversationHTTPFixture
+from tests.support.dataset_fixtures import IDS, ConversationHTTPFixture
 from tests.support.web_support import FakeUpstream
 from tests.website_backend.overview.fixtures import (
     OverviewUpstream,
@@ -65,13 +66,22 @@ class ConsentedWebsiteTests(TraceFixture):
 
     def test_a_private_message_leaves_no_trace(self):
         client = self.start()
-        _, headers = self.session(client)
+        value, headers = self.session(client)
         self.turn(client, headers, query="河川水質")
+        session = self.sessions.get(value["token"])
+        session.overview = OverviewRequest(
+            query="河川水質",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:1],
+        )
+        link = session.overview_trace = (1, 0, "a" * 32)
         self.upstream.status, self.upstream.reason = "rejected", "distress"
         self.upstream.log_without_question = True
         reply = self.turn(client, headers, version=1, query="測試私人訊息")
         self.assertEqual(200, reply.status_code)
         self.assertNotIn("log_without_question", reply.json()["result"])
+        # The summary on offer still belongs to the record of its search.
+        self.assertEqual(link, session.overview_trace)
         self.upstream.status, self.upstream.reason = "ok", "none"
         self.upstream.log_without_question = False
         self.turn(client, headers, version=1, query="地下水位")
