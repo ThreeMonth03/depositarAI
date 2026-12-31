@@ -34,17 +34,24 @@
   }
 }
 
-/* The links stay on one line. On the smallest phones, the logo makes room: the
-   link beside it leads to the same page. */
+/* The links stay on one line. The logo first gives the free space at its end.
+   Then it makes room, because the link beside it leads to the same page. */
 @media (max-width: 24rem) {
-  .header-actions:has(.to-search) {
-    gap: var(--space-1);
+  .site-header:has(.to-search) .wordmark:has(img, .site-symbol) {
+    margin-inline-end: calc(-1 * var(--space-1));
   }
 }
 
 @media (max-width: 23rem) {
   .site-header:has(.to-search) .wordmark:has(img, .site-symbol) {
     display: none;
+  }
+}
+
+/* The longest row, three links in Chinese, needs this from here on. */
+@media (max-width: 20.25rem) {
+  .header-actions {
+    column-gap: var(--space-1);
   }
 }
 

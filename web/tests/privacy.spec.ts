@@ -98,7 +98,9 @@ async function checkHeaderLinks(
     await expect(link).toHaveCSS("outline-style", "solid");
     await expect(link).toHaveCSS("outline-width", "2px");
     await link.hover();
-    await expect(link).not.toHaveCSS("background-color", background);
+    // The link to the page itself has this fill already.
+    if ((await link.getAttribute("aria-current")) === null)
+      await expect(link).not.toHaveCSS("background-color", background);
     await page.keyboard.press("Tab");
   }
 }

@@ -9,7 +9,7 @@ import {
   searchEnded,
   submitWithEnter,
 } from "./ask";
-import { contrast } from "./color-contrast";
+import { contrast, paletteColor } from "./color-contrast";
 import { serveAccess } from "./fixture-replies";
 
 test.describe.configure({ mode: "parallel" });
@@ -759,6 +759,44 @@ const places = {
 };
 const dataset = "/dataset/00000000-0000-0000-0000-000000000001";
 
+/** The link to the page itself looks like every other chosen control. */
+async function checkCurrent(page: Page, link: Locator, isCurrent: boolean) {
+  if (isCurrent) await expect(link).toHaveAttribute("aria-current", "page");
+  else await expect(link).not.toHaveAttribute("aria-current");
+  const [fill, line] = isCurrent
+    ? ["--tint", "--accent"]
+    : ["--surface", "--line-strong"];
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const background = await paletteColor(page, fill);
+    await expect(link).toHaveCSS("background-color", background);
+    const border = await paletteColor(page, line);
+    await expect(link).toHaveCSS("border-color", border);
+    await expect(link).toHaveCSS("border-width", "1px");
+  }
+}
+
+/** Where the parts of the header stand, and the gaps between its links. */
+const headerRow = (page: Page) =>
+  page.evaluate(() => {
+    const shown = (selector: string) =>
+      [...document.querySelectorAll(selector)]
+        .map((part) => part.getBoundingClientRect())
+        .filter(({ height }) => height);
+    const links = shown(".header-actions > :not(.sr-only)");
+    const root = document.documentElement;
+    return {
+      extra: root.scrollWidth - root.clientWidth,
+      middles: shown(".site-header :is(a, summary, button.locale-toggle)").map(
+        ({ top, height }) => Math.round(top + height / 2),
+      ),
+      gaps: links
+        .slice(1)
+        .map(({ left }, i) => Math.round(left - links[i].right))
+        .filter((gap) => gap >= 0),
+    };
+  });
+
 for (const [locale, names] of Object.entries(places))
   test(`Help and the other links have the same places on every page (${locale})`, async ({
     page,
@@ -777,8 +815,7 @@ for (const [locale, names] of Object.entries(places))
         "href",
         `/help?lang=${locale}${isHelp ? "#usage" : ""}`,
       );
-      if (isHelp) await expect(link).toHaveAttribute("aria-current", "page");
-      else await expect(link).not.toHaveAttribute("aria-current");
+      await checkCurrent(page, link, isHelp);
       const items = menu.locator(":scope > :is(a, button)");
       await expect(items.nth(-2)).toHaveAccessibleName(help);
       await expect(items.last()).toHaveAccessibleName(language);
@@ -790,22 +827,14 @@ for (const [locale, names] of Object.entries(places))
           .getByRole("navigation", { name: about, exact: true })
           .getByRole("link"),
       ).toHaveCount(3);
-      for (const width of [320, 375, 768, 1280]) {
+      for (const width of [320, 360, 375, 768, 1280]) {
         await page.setViewportSize({ width, height: 800 });
-        const { extra, middles } = await page.evaluate(() => {
-          const root = document.documentElement;
-          const parts = document.querySelectorAll(
-            ".site-header :is(a, summary, button.locale-toggle)",
-          );
-          const boxes = [...parts].map((part) => part.getBoundingClientRect());
-          return {
-            extra: root.scrollWidth - root.clientWidth,
-            middles: boxes
-              .filter(({ height }) => height)
-              .map(({ top, height }) => Math.round(top + height / 2)),
-          };
-        });
+        const { extra, middles, gaps } = await headerRow(page);
         expect(extra, `${path} on ${width} pixels`).toBe(0);
+        expect(
+          [...new Set(gaps)],
+          `${path} on ${width} pixels: ${gaps.join()}`,
+        ).toEqual([width > 320 ? 8 : 4]);
         // The home page also has the choice about records there.
         if (path !== "/" || width > 320)
           expect(
