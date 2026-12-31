@@ -74,12 +74,16 @@ class RegistryTests(unittest.TestCase):
         self.docker_run.side_effect = [
             (1, "received unexpected HTTP status: 503\n"),
             (1, "unknown blob\n"),
+            (
+                1,
+                "errors:\nmanifest blob unknown: blob unknown to registry\n",
+            ),
             (0, ""),
         ]
-        self.assertEqual(registry.push_image(IMAGE, timeout=60), 0)
+        self.assertEqual(registry.push_image(IMAGE, timeout=90), 0)
         self.assertEqual(
             [attempt.args[0] for attempt in self.docker_run.call_args_list],
-            [["docker", "push", IMAGE]] * 3,
+            [["docker", "push", IMAGE]] * 4,
         )
 
     def test_exhaustion_preserves_final_exit_status(self):

@@ -293,8 +293,8 @@ before, you can [go back to its folder](#go-back-to-the-old-folder). Otherwise:
 
 1. [Search like a visitor](#search-like-a-visitor). Each cookie in the browser must be `Secure`.
 2. If the list has only networks for tests, try the site from a computer in each of them, and from
-   one outside. **Put the maintenance page back if** the last one gets an answer. A router in front
-   of the machine then hides the real addresses.
+   one outside. **Put the maintenance page back if** the last one gets a page, not a closed
+   connection or a timeout. A router in front of the machine then hides the real addresses.
 3. Search from one network, from another one, and from the first one again, and run this on the
     machine of the site after each search. It prints a name for the network of the newest search.
     Nobody else may search meanwhile:
