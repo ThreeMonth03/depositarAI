@@ -19,11 +19,13 @@ Some things don't work yet, so this site is for trying and not for visitors:
   can [run it on the CPU](models.md#the-reranker-on-the-cpu), but 20 datasets took it half a minute.
 - **Places only in Taiwan.** The search doesn't know the towns and regions of other countries, so it
   looks for their names only as text.
-- **Unknown quality.** We have measured the search only with our own models and with depositar. We
-  don't know how well it works with other models or without the reranker. Nobody has measured how
-  well one model alone recognizes messages that don't ask for data.
-  [The test of the models](models.md#test-the-models)
-  gives a first impression.
+- **Quality that we know only in part.** Most of [our numbers](../is-it-for-you.md#how-good-the-results-are)
+  are from our own site, with our own models and the datasets of depositar. There are also small
+  trials with four other catalogs, of 300 datasets each, and
+  [30 questions to the models of two services](models.md#how-good-the-models-of-two-services-were).
+  They say little about your catalog, and nothing about a search without the reranker. Nobody has
+  measured how well one model alone recognizes messages that don't ask for data. [The test of the
+  models](models.md#test-the-models) gives a first impression.
 
 ## What you need
 
@@ -34,7 +36,7 @@ Some things don't work yet, so this site is for trying and not for visitors:
 | Disk | 60 GB free for the folder of the site at the first `install`, which refuses less. The images of the programs take 12 GB on the disk of k3s, which must stay less than 80% full with them. If this is the same disk, they are part of the 60 GB. |
 | Rights | An ordinary account that may use `sudo` |
 | Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends the full text of every question there, without masking anything. You can also run [models of your own](models.md), or [do without a language model](models.md#search-without-a-language-model). |
-| Catalog | A CKAN site with at most 10,000 public datasets after filtering, reachable over `https` |
+| Catalog | A CKAN site with at most 10,000 public datasets after filtering, reachable over `https`. [One command](another-ckan-site.md#the-fields-of-your-site) shows before you install what the search would take from a sample of it. |
 
 For [two cards](models.md#use-two-cards-in-one-machine), 4 cores and 16 GB of memory are too few,
 because the site alone reserves 3.45 cores and 15,232 MiB. We guess that 8 cores and 32 GB are enough,

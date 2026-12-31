@@ -237,6 +237,7 @@ After a change of `tools.env`, `prepare-ci-image` is red in every pull request f
 | You want to change | Look in | Test |
 | --- | --- | --- |
 | How the page looks or reacts | `web/src/` | `make test TESTS=web/tests/NAME.spec.ts` |
+| Which model reads a question or writes a summary | [Choose the models](operations/models.md). This is a setting, without a change in our code. | [Eight questions to your models](operations/models.md#test-the-models) |
 | How a question is read | [How a question is read](reference/questions.md#change-something) | `make test TESTS=tests/api/conversation` |
 | Which results come first | [How results are ordered](reference/results.md#change-something) | `make test TESTS=tests/api/retrieval` |
 | Which fields a card has | [When the format changes](reference/api.md#when-the-format-changes) | `make test TESTS="tests/api/retrieval tests/website_backend"` |

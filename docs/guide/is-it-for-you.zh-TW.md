@@ -16,6 +16,8 @@
 
 網頁有中文和英文版。它不會取代你的資料集目錄，因為每筆結果都會連回資料集原本的頁面。如果訪客也會詢問其他事情，例如開放時間，你可以[加入自己的代理與工具](operations/your-own-agents.zh-TW.md)。
 
+<a id="how-good-the-results-are"></a>
+
 ## 搜尋品質
 
 下列測試的每個問題，都事先指定一個正確的資料集。我們計算它出現在前十筆結果，以及排在第一筆的次數：
@@ -42,7 +44,9 @@
 
 **其他資料集目錄。** 12 月 29 日，我們從加拿大、澳洲、德國和日本的公開資料集目錄各取 300 筆，以英文、法文、德文和日文提出 48 個問題。其中 38 題的前五筆結果裡有符合的資料集，另外 8 題有部分符合的資料集。[各國的數字](https://github.com/ThreeMonth03/depositarAI/issues/1449#issuecomment-8201830497)也公開在 GitHub（英文）。網頁介面目前仍只有中文和英文。
 
-問題由 AI 模型撰寫，四個國外目錄的結果也由 AI 模型評判，都不是由人進行。我們還不知道實際的訪客有多常找到需要的資料。
+**其他語言模型。** 我們的網站使用 gpt-oss 20B 理解提問並撰寫摘要，這些工作也可以交給網際網路上的服務。12 月 30 日和 31 日，我們用相同的 30 個自編問題，測試 gpt-oss 20B、Google 的 Gemini 3.5 Flash-Lite，以及 Groq 上的 gpt-oss 120B，後兩者使用免費帳號。兩個 AI 評審一致認為，每個模型都至少正確理解 28 題。這表示網站可以改用其他模型，但 30 題太少，無法判斷哪個模型比較好。[各模型的數字](operations/models.md#how-good-the-models-of-two-services-were)（英文）也列出它們出錯的地方。
+
+以上問題都由 AI 模型撰寫，四個國外目錄和三個語言模型的結果也由 AI 模型評判，都不是由人進行。我們還不知道實際的訪客有多常找到需要的資料。
 
 <a id="what-it-needs"></a>
 
@@ -76,4 +80,4 @@
 3. 為自己的資料集目錄[安裝網站](operations/install.md)（英文），並試著搜尋。程式碼是自由軟體，不需要先徵求我們同意。如果你修改了程式碼，必須讓訪客能取得[你的原始碼](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#data-source-and-licence)（英文）。
 4. 如果你的資料集目錄還缺少什麼功能，請[在 GitHub 上告訴我們](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)，中文、英文都可以。
 
-<!-- English: 76f0b933de5f -->
+<!-- English: f8dd05df1fd2 -->

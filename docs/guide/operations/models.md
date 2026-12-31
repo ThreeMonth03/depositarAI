@@ -209,11 +209,34 @@ address either.
 | [Azure OpenAI](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/structured-outputs) | `https://NAME.openai.azure.com/openai/v1` | It takes no limits for texts, numbers and lists in a form, so we send none. A form can have 100 fields and five levels. A model that thinks first can [refuse the temperature 0](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/reasoning). | Nothing |
 | [Anthropic](https://platform.claude.com/docs/en/api/openai-sdk) | `https://api.anthropic.com/v1` | It takes a form only with `strict: true`, as we send it. From Claude 4.7 on, a model refuses a temperature below 1, so write `temperature: none`. It ignores `effort`. From Claude 5 on, it normally thinks first, but the reply doesn't show that. A form can have [no ranges and almost no limits for lists](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules), so we send none. | Nothing |
 | [Google](https://aistudio.google.com/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` | It takes `effort`. It [ignores some limits](https://aistudio.google.com/docs/structured-output) in a form, so we send none. | 30 invented questions with `gemini-3.5-flash-lite` and a free account. 5 of 97 calls failed because the service was busy (HTTP 503). |
-| [Groq](https://console.groq.com/docs/structured-outputs) | `https://api.groq.com/openai/v1` | `gpt-oss` takes a strict form like ours, the temperature 0 and `effort: low`. | 30 invented questions with `openai/gpt-oss-120b` and a free account. It refused a form that has an object without fields, so we leave such an object out now. With that, it read 29 of them. |
+| [Groq](https://console.groq.com/docs/structured-outputs) | `https://api.groq.com/openai/v1` | `gpt-oss` takes a strict form like ours, the temperature 0 and `effort: low`. | 30 invented questions with `openai/gpt-oss-120b` and a free account. It first refused 12 of them, because a form had an object without fields. We leave such an object out now, and then no call failed. |
 | [Mistral](https://docs.mistral.ai/capabilities/completion/) | `https://api.mistral.ai/openai/v1` | It gives this address for the OpenAI format, as a public preview. A model that thinks can [put its thoughts into the reply](https://docs.mistral.ai/inference/conversations/reasoning) in a way that the search can't read. | Nothing |
 | [OpenRouter](https://openrouter.ai/docs/guides/features/structured-outputs) | `https://openrouter.ai/api/v1` | It passes the request on, so the rules of the service behind it count too. | Nothing |
 | [LiteLLM](https://docs.litellm.ai/docs/completion/drop_params) | [In the cluster](#several-services-behind-one-address), for example `http://litellm.models.svc:4000/v1` | It passes the request on, too. | Nothing |
 | [Ollama](https://docs.ollama.com/api/openai-compatibility) | [On your own machine](#use-a-model-on-your-own-ollama), for example `http://ollama.models.svc:11434/v1` | It takes our form and the temperature 0. | A subject check |
+
+### How good the models of two services were
+
+On 30 and 31 December 2026, we asked the search of depositar the same 30 invented questions with
+three models. Those of Google and Groq ran with free accounts. Two AI judges, who didn't know which
+model wrote a reply, then compared the replies:
+
+| | `gpt-oss:20b` on our own machine | `gemini-3.5-flash-lite` at Google | `openai/gpt-oss-120b` at Groq |
+|---|---|---|---|
+| Question understood | 28 of 30 | 28 of 30 | 29 of 30 |
+| Reply among the best | 15 of 30 | 18 of 30 | 16 of 30 |
+| Sentences of the summaries that say more than the record | 7 of 30 | 0 of 24 | 3 of 22 |
+| Results after, median | 8.9 s | 10.0 s | 9.3 s |
+
+The first two rows count where both judges agree. An AI agent counted the sentences afterwards, and it
+knew the models. Most of these sentences put a word of the question on a dataset that doesn't
+have it.
+
+This was one run, except that we asked Groq 12 questions again after the repair. A difference of two or
+three can be chance. The search behind the models is the same. For 18 of the 27 questions with
+results, all three models led to the same first dataset. So the test shows that both services can do
+the work, and not which model is the best for your catalog.
+[All numbers](https://github.com/ThreeMonth03/depositarAI/issues/1552) are on GitHub.
 
 ### What a service may do with the questions
 
@@ -529,14 +552,14 @@ takes 4 or 5 calls, so that is enough for this test, but only for about 20 searc
 site needs a paid account, with a limit for the cost that you set at the service. The
 [quotas of the public entry](../reference/limits.md#quotas) keep single visitors from using it up.
 
-On 30 and 31 December 2026, we asked three models the same 30 invented questions. All calls for one
-question together took this many tokens:
+In [the test with 30 questions](#how-good-the-models-of-two-services-were), all calls for one question
+together took this many tokens:
 
 | Model | Median | Largest |
 |---|---|---|
 | `gpt-oss:20b` on our own machine | 4,115 | 6,195 |
-| `gemini-3.5-flash-lite` at Google | 3,211 | 5,293 |
-| `openai/gpt-oss-120b` at Groq, for 29 of them | 4,406 | 6,726 |
+| `gemini-3.5-flash-lite` at Google, for the 25 questions without a failed call | 3,604 | 5,293 |
+| `openai/gpt-oss-120b` at Groq | 4,375 | 6,726 |
 
 More than 90 percent of them are for what the search sends, because the replies are short. The
 summaries got no passages from files in this test, so a search with passages takes more. Another
