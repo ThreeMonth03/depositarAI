@@ -41,6 +41,7 @@ nav:
       - Search for Data: using-search.md
   - About depositar AI:
       - Is It for You?: is-it-for-you.md
+      - Improve CKAN's Own Search: better-ckan-search.md
       - How It Works: architecture.md
       - Try It on Your Machine: try-it.md
   - Run the Site:
