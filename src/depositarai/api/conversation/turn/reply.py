@@ -21,7 +21,12 @@ from depositarai.api.conversation.translation import MAX_TOPIC_CHARS
 from depositarai.api.conversation.wire.types import EVERY_DATASET, SearchState
 from depositarai.api.shared.json_schema import matches_schema
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.catalog.search_terms import count_subject
+from depositarai.catalog.search_terms import (
+    _number,
+    count_subject,
+    search_terms,
+    specific_terms,
+)
 from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
@@ -53,6 +58,7 @@ from .wording import (
     is_connecting,
     points_back,
     replaces_others,
+    without_edits,
 )
 
 # What stands behind these words names the search to go back to.
@@ -523,6 +529,23 @@ def _unmatched_words(topic: Sequence[str], given: Sequence[str]):
     return [
         word for word in topic if not any(_same_word(word, w) for w in given)
     ]
+
+
+def subject_lost(refused: str, before: str, after: str):
+    """Whether everything that the message refuses has left the subject.
+
+    It hasn't for "not lakes or reservoirs" if only the lakes are gone, nor
+    if the refusal is in another language, because nothing tells what it means.
+    """
+    terms = specific_terms(without_edits(refused))
+    # Longer Han words are there as pairs of characters, too.
+    words = {_number(t) for t in terms if t.isascii() or len(t) < 3}
+    return bool(words) and words <= _nouns(before) - _nouns(after)
+
+
+def _nouns(text: str):
+    """Return words without their number, and each Han character and pair."""
+    return {*map(_number, (*_words(text), *search_terms(text)))}
 
 
 def _same_word(word: str, other: str):

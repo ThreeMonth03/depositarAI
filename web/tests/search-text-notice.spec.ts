@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { ask } from "./ask";
@@ -12,8 +12,12 @@ const copy = {
       "「日本」只用於文字搜尋，沒有用來篩選。如需篩選，請使用結果上方的篩選條件。",
     place: "地區",
     overlooked: "改找沙丘，格式照舊",
-    unchanged: "這則訊息沒有改變搜尋。如要尋找其他主題，請按「新搜尋」。",
+    unchanged: "你的搜尋沒有變。想換個主題，請按「新搜尋」。",
     button: "新搜尋",
+    narrower: "只要 2024 年",
+    withHistory:
+      "你的搜尋沒有變。想回到先前的搜尋，請按那則問題下方的「回到這個搜尋」。",
+    back: "回到這個搜尋",
     refused: "找氣候資料，不要 CC BY-SA",
     unset: "未套用：「CC BY-SA」（要依授權篩選，請用結果上方的「授權」按鈕）",
     licence: "授權",
@@ -30,8 +34,12 @@ const copy = {
     place: "Place",
     overlooked: "Look for sand dunes instead, keep the format",
     unchanged:
-      "This message didn’t change the search. To look for something else, select “New search”.",
+      "Your search stayed the same. To change topics, select “New search”.",
     button: "New search",
+    narrower: "only 2024",
+    withHistory:
+      "Your search stayed the same. To return to an earlier search, select “Go back to this search” below it.",
+    back: "Go back to this search",
     refused: "Find noise measurements, no CC BY-SA",
     unset:
       "Not applied: “CC BY-SA” (to filter by licence, use the Licence button above the results)",
@@ -48,9 +56,11 @@ for (const [locale, words] of Object.entries(copy)) {
   test(`says what a message did not do to the search (${locale})`, async ({
     page,
   }) => {
-    const picture = async (name: string) => {
+    const picture = async (name: string, button?: Locator) => {
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
+        // The notice sends the reader to this button.
+        if (button) await expect(button).toBeVisible();
         const notice = latest(page).locator(".result-notices .turn-notice");
         await notice.scrollIntoViewIfNeeded();
         await page.screenshot({
@@ -77,10 +87,17 @@ for (const [locale, words] of Object.entries(copy)) {
 
     await ask(page, words.overlooked);
     await expect(notices).toHaveText([words.unchanged]);
-    await expect(
-      page.getByRole("button", { name: words.button }).first(),
-    ).toBeVisible();
-    await picture("search-unchanged");
+    const reset = page.getByRole("button").getByText(words.button);
+    await picture("search-unchanged", reset);
+
+    // Now there is an earlier search to go back to.
+    await ask(page, words.narrower);
+    await ask(page, words.overlooked);
+    await expect(notices).toHaveText([words.withHistory]);
+    const back = page
+      .getByRole("button")
+      .getByText(words.back, { exact: true });
+    await picture("search-unchanged-with-history", back.first());
   });
 
   test(`points to the button that can exclude a licence (${locale})`, async ({

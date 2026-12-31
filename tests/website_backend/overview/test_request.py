@@ -5,12 +5,42 @@ from pathlib import Path
 
 from depositarai.api.retrieval.schemas import Conditions
 from depositarai.api.shared.config import Settings
-from depositarai.website_backend.overview import overview_request
+from depositarai.website_backend.overview import (
+    overview_query,
+    overview_request,
+)
 from depositarai.website_backend.sessions import Session
 from depositarai.website_backend.turn import _commit_results
+from tests.support.dataset_fixtures import IDS
 from tests.website_backend.search_replies import full_search_reply
 
 from .fixtures import ScoredFixture
+
+
+def test_a_notice_alone_sends_the_words_that_ranked_the_cards():
+    result = full_search_reply()
+    assert overview_query(result, "CSV") == "climate"
+
+
+def test_a_summary_groups_publisher_spellings_before_filling_its_limit():
+    search = full_search_reply().search
+    assert search is not None
+    first = search.cards[0]
+    names = ["Bay", "Ｂａｙ", "BAY", "Lake", "Hill"]
+    search.cards = [
+        first.model_copy(
+            update={
+                "dataset_id": IDS[i],
+                "organization_id": None,
+                "organization_title": name,
+            }
+        )
+        for i, name in enumerate(names)
+    ]
+    search.relevant_count = 4
+    request = overview_request(search, "water", "water")
+    assert request.dataset_ids == [IDS[0], IDS[1], IDS[3]]
+    assert request.confirmed_sources == [1, 2, 3]
 
 
 def test_a_follow_up_sends_the_applied_area_with_the_topic():

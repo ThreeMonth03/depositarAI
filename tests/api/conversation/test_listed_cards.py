@@ -34,6 +34,19 @@ def test_browse_offers_more_only_for_another_visible_candidate():
     assert _page(_catalog([*rows, unknown]), state, 10).more_relevant is True
 
 
+def test_a_newer_unknown_does_not_displace_a_confirmed_match():
+    catalog = _catalog(
+        [(["CSV"], None, None, False), ([""], None, None, False)]
+    )
+    first, newer = catalog[0].documents
+    first["metadata_modified"] = "2025-01-01T00:00:00Z"
+    newer["metadata_modified"] = "2026-01-01T00:00:00Z"
+    state = SearchState(browse=True, formats=formats(["CSV"]))
+    page = _page(catalog, state, 1)
+    assert _ids(page) == [first["dataset_id"]]
+    assert page.more_relevant
+
+
 def test_a_failed_place_lookup_cannot_show_the_whole_catalog():
     catalog = _catalog([(["CSV"], None, None, False)])
     with (

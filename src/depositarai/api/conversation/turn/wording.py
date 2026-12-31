@@ -1,6 +1,7 @@
 """Read how the words around a condition connect, change or refuse it."""
 
 import re
+from collections.abc import Sequence
 from typing import Literal, NamedTuple
 
 from depositarai.api.conversation import cues
@@ -282,6 +283,25 @@ _SUBJECT_REFUSAL = re.compile(
     rf"(?(between)(?:以外|之外)|(?=$|{_CLAUSE_START}|的|{cues._REJECT})))",
     re.I,
 )
+
+
+_LISTED = re.compile(
+    rf"\s*\band\s+(?!{_CONNECTING.pattern})(?:(?!{_CLAUSE_START})[^()])+", re.I
+)
+
+
+def listed_end(text: str, end: int, conditions: Sequence[int]):
+    """Return where the birds end in "without frogs and birds".
+
+    In "without frogs and show birds" or "without frogs and CSV", the refusal
+    ends at the frogs. Conditions are the places where a condition begins.
+    """
+    masked = with_breaks(text)
+    while listed := _LISTED.match(masked, end):
+        if any(end <= start < listed.end() for start in conditions):
+            break
+        end = listed.end()
+    return end
 
 
 def subject_refusals(text: str):

@@ -191,9 +191,7 @@ _MESSAGE_TEXT = {
     "missing_topic": "想找哪一類資料集？例如河川水質或氣候觀測。",
     "preference_unapplied": "你的偏好沒有當成篩選條件，請在資料集頁面確認。",
     "no_preferred_area_match": "目前的結果都無法確認涵蓋你提到的地區。",
-    "search_unchanged": (
-        "這則訊息沒有改變搜尋。如要尋找其他主題，請按「新搜尋」。"
-    ),
+    "search_unchanged": "你的搜尋沒有變。想換個主題，請按「新搜尋」。",
     "value_not_answered": (
         "相關資料集可能含有你要的數據，可開啟資料集頁面查閱原始數值。"
     ),

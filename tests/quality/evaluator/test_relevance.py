@@ -163,6 +163,26 @@ class RelevanceQualityTests(ReviewFixture):
         self.assertIn("relevance_first_card_mismatch", last["issues"])
         self.assertIn("relevance_top_five_below_minimum", last["issues"])
 
+    def test_the_fifth_hit_counts_but_the_sixth_does_not(self):
+        case = "forest-survey-pdf-top-five"
+        for position, hits in ((4, 1), (5, 0)):
+            verdicts = ["irrelevant"] * 6
+            verdicts[position] = "relevant"
+            value, _ = self.assessed_turn(case, verdicts, 5)
+            _, row = self.evaluate_turn(value)
+            self.assertEqual(
+                hits, row["relevance"]["top5"]["relevant_hit_count"]
+            )
+
+    def test_an_unjudged_fifth_card_can_still_meet_the_minimum(self):
+        verdicts = ["irrelevant"] * 4 + ["timeout"]
+        value, _ = self.assessed_turn(
+            "forest-survey-pdf-top-five", verdicts, 5
+        )
+        _, row = self.evaluate_turn(value)
+        self.assertIn("relevance_top_five_not_measured", row["issues"])
+        self.assertNotIn("relevance_top_five_below_minimum", row["issues"])
+
     def test_a_relevant_card_stands_for_its_relevant_copy(self):
         for verdict, missed in (("relevant", 0), ("irrelevant", 1)):
             value, search = self.assessed_turn(

@@ -87,7 +87,7 @@ const notices: NoticeCatalog = {
   recency_order: () =>
     "Among equally relevant datasets, newer data comes first. Without a data date, the last update counts.",
   search_unchanged: () =>
-    "This message didn’t change the search. To look for something else, select “New search”.",
+    "Your search stayed the same. To change topics, select “New search”.",
   value_not_answered: () =>
     "Relevant datasets may contain the values you need. Open a dataset to check its original values.",
   lunar_time_unapplied: () =>
@@ -410,7 +410,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "This is the answer from before you reloaded. The page can’t show your question again.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
-  unchangedWithHistory: `This message didn’t change the search. To use earlier filters, select “${restoreSearch}” below an earlier question.`,
+  unchangedWithHistory: `Your search stayed the same. To return to an earlier search, select “${restoreSearch}” below it.`,
   previousResults: (label) =>
     label ? `Earlier results (${label})` : "Earlier results",
   fillExample: (label: string) => `${label}: use this example`,

@@ -136,6 +136,8 @@ class SearchQualityTests(SearchFixture):
     def test_older_captures_without_a_coverage_source_show_metadata(self):
         value = turn({"start": "2024", "end": "2024"})
         card = value["response"]["result"]["search"]["cards"][0]
+        card["temporal_coverage"]["source"] = None
+        self.assertIn("coverage_source_mismatch", self.check(value)["issues"])
         del card["temporal_coverage"]["source"]
         self.assertNotIn(
             "coverage_source_mismatch", self.check(value)["issues"]
@@ -163,13 +165,24 @@ class SearchQualityTests(SearchFixture):
         ):
             self.assertIn(issue, issues)
 
+    def test_a_rank_cannot_skip_a_position(self):
+        value = turn(None)
+        value["response"]["result"]["search"]["cards"][0]["rank"] = 2
+        self.assertIn("card_rank_invalid", self.check(value)["issues"])
+
     def test_malformed_source_format_container_is_not_valid_metadata(self):
         value = turn({"start": "2024", "end": "2024"})
-        for formats_ in ("CSV", ["CSV"] * 257):
-            value["source_metadata"][IDS[0]]["resource_formats"] = formats_
-            self.assertIn(
-                "source_metadata_invalid", self.check(value)["issues"]
-            )
+        for field, formats_ in (
+            ("resource_formats", "CSV"),
+            ("resource_formats", ["CSV"] * 257),
+            ("resource_declared_formats", ["CSV"] * 257),
+        ):
+            with self.subTest(field=field):
+                sample = copy.deepcopy(value)
+                sample["source_metadata"][IDS[0]][field] = formats_
+                self.assertIn(
+                    "source_metadata_invalid", self.check(sample)["issues"]
+                )
 
 
 class QualityBoundaryTests(unittest.TestCase):

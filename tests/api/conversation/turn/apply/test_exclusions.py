@@ -192,6 +192,67 @@ def test_a_correction_replaces_the_refused_topic():
     assert not turn_notices(query, state, (), applied)
 
 
+@pytest.mark.parametrize(
+    ("before", "query", "after", "rejected"),
+    [
+        ("birds, frogs, owls", "without the frog list", "birds, owls", []),
+        # Both places end in 地, and only one of them is gone.
+        ("候鳥的停棲地和繁殖地", "不要繁殖地的", "候鳥的停棲地", []),
+        ("河川、湖泊和水庫", "不要湖泊或水庫", "河川", []),
+        ("珊瑚和海龜", "不要珊瑚，不要海豚", "海龜", ["海豚"]),
+        # Nobody ever looked for reservoirs.
+        (
+            "river and lake water",
+            "only rivers, not lakes or reservoirs",
+            "river water",
+            ["lakes or reservoirs"],
+        ),
+        ("河川和湖泊水質", "不要湖泊或水庫", "河川水質", ["湖泊或水庫"]),
+        # Frost is no other form of frogs.
+        (
+            "frogs and birds",
+            "without frogs or frost",
+            "birds",
+            ["frogs or frost"],
+        ),
+        ("frogs and birds", "without the frog", "birds", []),
+        (
+            "frogs, birds, owls",
+            "without frogs and birds",
+            "birds, owls",
+            ["frogs and birds"],
+        ),
+        ("frogs, birds, owls", "without frogs and birds", "owls", []),
+        ("珊瑚、魚和海龜", "不要珊瑚或魚", "魚和海龜", ["珊瑚或魚"]),
+        ("珊瑚、魚類和海龜", "不要珊瑚或魚", "海龜", []),
+        # The words of two languages can't be compared.
+        (
+            "river and lake water",
+            "only rivers, 不要預估的",
+            "river water",
+            ["預估"],
+        ),
+        (
+            "河川和湖泊水質",
+            "只看河川，without estimates",
+            "河川水質",
+            ["estimates"],
+        ),
+        # The planner keeps the wrong part, or everything.
+        ("珊瑚和海龜", "不要珊瑚的", "珊瑚", ["珊瑚"]),
+        ("珊瑚和海龜", "不要珊瑚的", "珊瑚和海龜", ["珊瑚"]),
+    ],
+)
+def test_only_a_refusal_that_left_the_subject_needs_no_notice(
+    before, query, after, rejected
+):
+    state = SearchState(topic=before)
+    applied = apply_roles(state, (), {}, after, "refine")
+    assert applied.state.topic == after
+    notices = turn_notices(query, state, (), applied)
+    assert omitted_labels(notices) == rejected
+
+
 def test_a_refusal_before_a_location_keeps_the_location():
     applied = run(
         "rainfall without PDF in Taipei",

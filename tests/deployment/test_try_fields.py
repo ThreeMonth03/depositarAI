@@ -214,6 +214,13 @@ def test_it_says_how_many_fields_the_list_leaves_out(try_fields):
     )
 
 
+def test_a_refused_uppercase_id_does_not_supply_fields(try_fields):
+    upper = "ABCDEF12-0000-4000-8000-000000000001"
+    refused = dataset(1, type="info", id=upper)
+    _, text = try_fields([refused, dataset(2)])
+    assert text.startswith("The search would take 1 of 2 datasets.")
+
+
 def test_it_says_why_datasets_are_refused_and_what_helps(try_fields):
     kinds = ["jo@example", *["info"] * 2]
     rows = [dataset(n, type=kind) for n, kind in enumerate(kinds)]

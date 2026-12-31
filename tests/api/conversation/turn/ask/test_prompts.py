@@ -152,6 +152,15 @@ def test_a_second_try_says_what_was_wrong(wrong, state, searches):
     assert message == request.message
 
 
+def test_count_options_also_explain_counts_among_other_actions():
+    request = planner_request(
+        "How many of these?", IBIS, (), {}, allowed=catalog_kinds(IBIS, SHOWN)
+    )
+    planner = Mock(spec_set=AnswerModelClient)
+    generate(planner, request)
+    assert COUNTS in planner.generate.call_args.args[0]
+
+
 @pytest.mark.parametrize("allowed", [KINDS, OVERRULED_KINDS])
 def test_only_a_doubted_message_gets_the_note_about_unsafe(allowed):
     planner = Mock(spec_set=AnswerModelClient)
