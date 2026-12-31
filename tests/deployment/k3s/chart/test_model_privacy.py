@@ -254,6 +254,11 @@ def conversation(settings: Settings, models: Models):
     count = asyncio.run(engine.turn(total, "test"))
     assert (count.status, count.reason) == ("ok", "catalog_count"), count
 
+    models.opinion = {"asks_for": "this_site"}
+    about = asyncio.run(engine.turn(initial, "test"))
+    assert about.about_site == "help#usage"
+    models.opinion = {"asks_for": "nothing"}
+
     # Only a verified public key adds a catalog match to the subject check.
     named = TurnRequest(query=f"Look up {WORDS['identifier']}")
     models.agent = "helper"

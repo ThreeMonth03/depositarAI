@@ -1,6 +1,6 @@
 """Rewrite a reply for a website that still runs an older version.
 
-Remove the rules for contracts 32 to 40 after 2027-03-31, with their numbers
+Remove the rules for contracts 32 to 41 after 2027-03-31, with their numbers
 in transport/version.py. The contract header and reader_version stay, because
 the next change needs them. The app also asks reader_version, to leave out
 work that an older website has no use for.
@@ -12,6 +12,7 @@ from typing import Any
 from depositarai.api.shared.catalog_limits import MAX_TOP_K
 from depositarai.conditions.predicates import combine
 from depositarai.transport.version import (
+    ABOUT_SITE_VERSION,
     ALTERNATIVES_VERSION,
     CITATION_VERSION,
     COUNT_PAGE_VERSION,
@@ -92,6 +93,14 @@ def downgrade_overview(data: dict[str, Any], headers: Mapping[str, str]):
             sentence.pop("resource_id", None)
 
 
+# The fields of a turn that a website before this version refuses.
+_NEWER_FIELDS = (
+    ("about_site", ABOUT_SITE_VERSION),
+    ("result_note", RESULT_NOTE_VERSION),
+    ("search_words", SEARCH_WORDS_VERSION),
+)
+
+
 def downgrade_turn(data: dict[str, Any], headers: Mapping[str, str]):
     version = reader_version(headers)
     search = data.get("search") or {}
@@ -99,10 +108,9 @@ def downgrade_turn(data: dict[str, Any], headers: Mapping[str, str]):
         _without_publishers(search)
     _downgrade_selection(data, version)
     _downgrade_offers(search, version)
-    if version < RESULT_NOTE_VERSION:
-        data.pop("result_note", None)
-    if version < SEARCH_WORDS_VERSION:
-        data.pop("search_words", None)
+    for field, since in _NEWER_FIELDS:
+        if version < since:
+            data.pop(field, None)
     if version >= TURN_LOCALE_VERSION:
         return
     if data["reason"] == "catalog_count":

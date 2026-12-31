@@ -25,7 +25,10 @@ CANADA = {
 # measure again before you write its new digest here.
 OURS = {
     "second opinion": (
-        "a303136f64d25360d418e48e0737a961e96b2f0d9945ff2d796fd25fb041812f"
+        "be511d78ce1e7b743337c7084e8f7be16da1cef9658502bcc70f3ecabcd0f0e4"
+    ),
+    "section about the site": (
+        "3140b513ad7142c990023632cc53fd772ef60e8114f93f4ad61f802c2d0ae330"
     ),
     "plan": "d6f2a07158ff92f7f4b0f9cc9dc00916722c459db7d56d04dc3f573720ed6f33",
     "plan with every note": (

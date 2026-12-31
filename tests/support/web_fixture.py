@@ -107,6 +107,7 @@ _FILE_QUESTIONS = {
 _LANGUAGE_WORD = "颱風路徑 2020–2025 CSV 英文"
 # Neutral words: only this fixture takes them for a person in distress.
 DISTRESS_QUERY = "求助測試"
+_ABOUT_SITE = {"這裡查資料要付費嗎", "Is searching here free?"}
 _OFF_TOPIC = {
     "請用目前的主題幫我想一個咖啡店名",
     "Name a café after the current topic.",
@@ -557,11 +558,14 @@ class Backend(ConversationFixture):
             return catalog
         if operation == "conversation_overview":
             return _overview(payload)
-        if (
-            operation == "conversation_second_opinion"
-            and DISTRESS_QUERY in payload["message"]
-        ):
-            return {"asks_for": "distress"}
+        if operation == "conversation_second_opinion":
+            message = payload["message"]
+            if DISTRESS_QUERY in message:
+                return {"asks_for": "distress"}
+            if message in _ABOUT_SITE:
+                return {"asks_for": "this_site"}
+        if operation == "conversation_site_section":
+            return {"about": "cost_or_licence"}
         return await super().call(operation, payload, timeout)
 
     async def _scope(self, payload):

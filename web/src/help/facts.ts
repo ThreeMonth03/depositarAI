@@ -30,6 +30,7 @@ export const helpPage = (texts: typeof zhTW, facts: HelpFacts): PageGroup[] => {
         ...(literal ? [] : [texts.contents]),
         texts.summary,
         texts.results(literal),
+        texts.terms(literal),
         texts.searchLimits(allowance),
       ],
     },

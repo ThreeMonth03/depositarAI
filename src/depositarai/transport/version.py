@@ -99,6 +99,7 @@ CHANGES = (
     "message can return to one.",
     "The check of a description can show where else the record states a "
     "missing entry.",
+    "A refusal can name the page that answers a question about the site.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 # Remove after 2027-03-31: a site can go back to these versions, or update
@@ -119,6 +120,7 @@ FORMAT_MATCH_VERSION = 40
 COUNT_PAGE_VERSION = 40
 EARLIER_SEARCHES_VERSION = 40
 FOUND_FACTS_VERSION = 41
+ABOUT_SITE_VERSION = 42
 SUPPORTED_CONTRACTS = (
     OLDEST_VERSION,
     CITATION_VERSION,

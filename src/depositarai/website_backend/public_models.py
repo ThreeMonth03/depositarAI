@@ -22,6 +22,7 @@ from depositarai.api.conversation.wire.turn_replies import (
     AgentAnswer,
     ResultNote,
     SearchWords,
+    SitePart,
 )
 from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
 from depositarai.api.retrieval.card_fields import (
@@ -455,6 +456,8 @@ class PublicTurnResult(PublicModel):
         "ok", "rejected", "clarification_required", "unavailable", "degraded"
     ]
     message: PublicNotice
+    # Beside an off_topic message, which a page that lacks this field shows.
+    about_site: SitePart | MISSING = MISSING
     catalog_count: Literal[True] | MISSING = MISSING
     count_version: Annotated[int, Field(ge=1, le=MAX_QUESTIONS)] | MISSING = (
         MISSING

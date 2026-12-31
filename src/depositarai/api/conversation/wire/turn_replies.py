@@ -102,6 +102,24 @@ Reason = Literal[
     "earlier_search",
     "agent_answer",
 ]
+# The sections of the help and privacy pages that answer a question about the
+# site itself. The page has a short answer for each. See PROMPT in
+# site_section.py for what belongs to which.
+SitePart = Literal[
+    "help#usage",
+    "help#conditions",
+    "help#terms",
+    "help#no-results",
+    "help#contents",
+    "help#summary",
+    "help#results",
+    "help#limits",
+    "help#catalog",
+    "privacy#records",
+    "privacy#deletion",
+    "privacy#processing",
+    "privacy#essentials",
+]
 # The search in force stays as it is.
 WITHOUT_SEARCH: set[Reason] = {
     "catalog_metadata",
@@ -210,6 +228,9 @@ class TurnResponse(StrictModel):
     changes: ConditionChanges | None = OMITTED
     search: RetrievalResponse | None = None
     reason: Reason = "none"
+    # Only with a refusal: the message asks about the site itself. After the
+    # reason unsafe, it may not be searched in spite of the refusal.
+    about_site: SitePart | None = OMITTED
     # Log the turn without its question or conditions. See TurnContext.private.
     # Remove after 2027-03-31: old APIs reply with private.
     log_without_question: bool = Field(

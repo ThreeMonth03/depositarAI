@@ -59,6 +59,7 @@ def test_a_site_without_a_scope_model_has_one_judge(
         ({"scope_verdict": "out_of_scope", "second_opinion": "data"}, True),
         ({"scope_verdict": "unsafe", "second_opinion": "data"}, False),
         ({"second_opinion": "nothing"}, True),
+        ({"second_opinion": "this_site"}, True),
         ({"second_opinion": "forbidden"}, False),
         ({"second_opinion": "failed"}, False),
         ({"scope_verdict": "search"}, False),
@@ -68,6 +69,16 @@ def test_a_site_without_a_scope_model_has_one_judge(
 )
 def test_every_judge_of_the_site_has_to_agree(verdicts, allowed):
     assert agents._agents_may_answer(verdicts) is allowed
+
+
+@pytest.mark.parametrize("decision", ["search", "out_of_scope"])
+def test_an_agent_cannot_replace_the_site_answer(decision):
+    site = Site(agent="search")
+    site.scope = {"decision": decision}
+    site.opinion = {"asks_for": "this_site"}
+    site.site_section = {"about": "cost_or_licence"}
+    assert site.ask("Is this free?").about_site == "help#terms"
+    assert CHOOSE not in site.operations()
 
 
 def test_a_search_in_spite_of_a_refusal_reaches_no_agent():

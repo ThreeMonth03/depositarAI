@@ -194,6 +194,7 @@ function SearchApp() {
       <Transcript
         literal={words.literal}
         operatorEmail={accessInfo?.trace_policy?.operator?.email}
+        sitePages={{ policy: accessInfo?.trace_policy, openHelp }}
         turns={turns}
         setOpenResults={setOpenResults}
         versions={search.versions}

@@ -8,10 +8,14 @@ from unittest.mock import patch
 
 from depositarai.api.conversation.app import create_app
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.wire.older_websites import (
+    TURN_CONTRACT_HEADER,
+)
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import FormatCondition
 from depositarai.api.shared.config import Settings
 from depositarai.conditions.query import validate_conditions
+from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     KEY,
@@ -80,7 +84,10 @@ class ConversationHTTPCase(unittest.TestCase):
         self.backend.planner_choices.clear()
         return self.client.post(
             "/v1/turn",
-            headers={"Authorization": "Bearer " + KEY},
+            headers={
+                "Authorization": "Bearer " + KEY,
+                TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION),
+            },
             json={"query": "找氣候資料", "context": CLOCK, **kwargs},
         )
 

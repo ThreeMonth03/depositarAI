@@ -5,6 +5,7 @@ import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from pydantic import ValidationError
 
 from depositarai.api.conversation.wire.notice_codes import notice_details
 from depositarai.api.conversation.wire.public_replies import (
@@ -28,7 +29,7 @@ from depositarai.website_backend.user_turn import upstream_turn, user_turn
 from scripts.ci.source.freeze_contract import SCHEMAS, reader_schema
 from tests.support.web_support import SETTINGS
 
-from .fixtures import _read, _replies, _sent, _validate
+from .fixtures import _page, _read, _replies, _sent, _validate
 
 
 def _changes(old, new, path=""):
@@ -71,6 +72,7 @@ reply_cases = pytest.mark.parametrize(
         "file-access",
         "degraded",
         "distress",
+        "about-site",
         "count",
         "count-clarification",
         "agent",
@@ -87,6 +89,15 @@ reply_cases = pytest.mark.parametrize(
 def test_replies_reach_the_frozen_reader(reply, version):
     sent = _sent(reply, version)
     _validate(version, type(reply).__name__, sent)
+    if getattr(reply, "about_site", None):
+        assert ("about_site" in sent) == (version >= 42)
+        page = _page(sent)
+        assert page.get("about_site") == sent.get("about_site")
+        for invalid in ("help#unknown", None):
+            with pytest.raises(ValidationError):
+                _page({**sent, "about_site": invalid})
+    elif isinstance(reply, TurnResponse):
+        assert "about_site" not in sent
     if isinstance(reply, OverviewResponse):
         assert sent["sentences"][1].get("resource_id") == (
             reply.sentences[1].resource_id

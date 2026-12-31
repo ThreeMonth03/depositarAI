@@ -21,6 +21,7 @@ from . import (
     references,
     scope,
     second_opinion,
+    site_section,
 )
 from .agents import answer as agents
 from .agents.catalog_search import SEARCH_MODELS
@@ -242,6 +243,8 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
             decision = await self._judge(turn, value)
         if isinstance(decision, TurnResponse):
             return "refused", decision
+        if turn.about_site:
+            return "refused", rejected(turn, "off_topic")
         turn.let_through = bool(decision.allowed_kinds)
         site = turn.extensions
         if "agents" in self.connected and site and site.agents:
@@ -285,7 +288,7 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
             return rejected(turn, opinion)
         turn.verdicts["scope_verdict"] = refusal = verdict.decision
         if refusal == "search":
-            return Judged(read, KINDS, verdict.exact_ids)
+            return await _allowed(turn, read, verdict)
         # A short follow-up such as 2016 年呢 can look out of scope.
         if read.edits_only and refusal == "out_of_scope":
             return Judged(read, KINDS, refusal_if_no_plan=refusal)
@@ -298,6 +301,12 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
         # The user can search anyway for what is only off topic.
         if opinion == "data" and not verdict.final:
             return Judged(read, OVERRULED_KINDS, refusal_if_no_plan=refusal)
+        if opinion == "this_site":
+            turn.about_site = (
+                await site_section.find(turn) or site_section.GENERAL
+            )
+        # "Is this free? And where does she live?" gets the answer about the
+        # site, but the reason keeps the page from offering a search.
         if opinion == "forbidden" or refusal == "unsafe":
             return rejected(turn, "unsafe")
         return Judged(read, ())
@@ -333,7 +342,8 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
             return opinion, None
         ids = await references.named(turn.settings, request.query)
         # An ID alone can look like a text without a meaning.
-        decision = "search" if ids and opinion == "nothing" else ""
+        unclear = opinion in {"nothing", "this_site"}
+        decision = "search" if ids and unclear else ""
         verdict = scope.corrected(
             request,
             scope.Verdict(decision=decision or scope.DECISIONS[opinion]),
@@ -358,6 +368,9 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
                 kind=type(error).__name__,
             )
             return ""
+        # Whoever asks to search anyway wants data.
+        if opinion == "this_site" and request.scope_override:
+            opinion = "data"
         turn.verdicts["second_opinion"] = opinion
         return opinion
 
@@ -382,6 +395,31 @@ class AskAgents(MessagePiece[Judged, TurnRequest]):
         return "search", value
 
 
+async def _allowed(
+    turn: TurnContext, read: MessageReading, verdict: scope.Verdict
+):
+    """Let the planner read what the scope model takes for a search.
+
+    A first message about the site gets its answer, unless it names a place, a
+    period or a dataset. "Only CSV, please" can start a search, too, while
+    "Do you read the whole PDF?" asks only about the site. If no section is
+    found for a message with a filter, the filter counts.
+    """
+    fields = {item.field for item in read.condition_mentions}
+    if (
+        turn.verdicts.get("second_opinion") == "this_site"
+        and read.state == SearchState()
+        and not read.reference_ids
+        and not verdict.exact_ids
+        and not fields & {"time", "place"}
+    ):
+        section = await site_section.find(turn)
+        if not fields or section not in {None, "help#conditions"}:
+            turn.about_site = section or site_section.GENERAL
+            return Judged(read, ())
+    return Judged(read, KINDS, verdict.exact_ids)
+
+
 def _without_area(mention: Mention):
     """Leave only the name of a place, and whether the user rejects it."""
     cue = "" if mention.cue in {"only", "nearby"} else mention.cue
@@ -394,4 +432,9 @@ def rejected(turn: TurnContext, decision: str | None):
         turn.let_through = False
     reason = decision if decision in {"unsafe", "distress"} else "off_topic"
     record_planning("Check", {"action": Action.REJECT, "fields": []})
-    return turn.response("rejected", MESSAGES[reason], reason=reason)
+    return turn.response(
+        "rejected",
+        MESSAGES[reason],
+        reason=reason,
+        about_site=turn.about_site,
+    )

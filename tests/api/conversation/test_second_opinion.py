@@ -8,19 +8,21 @@ import unittest
 from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import ClassVar, get_args
 from unittest.mock import patch
 
 from depositarai.api.conversation import (
     references,
     scope,
     second_opinion,
+    site_section,
 )
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
 from depositarai.api.conversation.wire import public_replies
 from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_replies import SitePart
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.catalog import CatalogLookups
@@ -47,7 +49,9 @@ from tests.test_scope_classifier import chat
 
 DATA = {"asks_for": "data"}
 DISTRESS = {"asks_for": "distress"}
+SITE = {"asks_for": "this_site"}
 REFUSALS = (("out_of_scope", "off_topic"), ("unsafe", "unsafe"))
+SECTION_CALLS = [*REFUSAL_CALLS, "conversation_site_section"]
 OVERRULED_CALLS = [*REFUSAL_CALLS, "conversation_plan"]
 ANYWAY = {"scope_override": True}
 JUDGED = {**ANYWAY, "judged": True}
@@ -85,13 +89,21 @@ class SecondOpinionTests(ConversationHTTPCase):
     def operations(self):
         return [operation for operation, _, _ in self.backend.calls]
 
-    def refused_turn(self, decision, query, opinion=DATA, **fields):
+    def refused_turn(
+        self, decision, query, opinion=DATA, about="basics", **fields
+    ):
         """Send one message that the scope model refuses."""
+        self.backend.site_section = {"about": about}
         self.backend.calls.clear()
         self.backend.opinion_calls.clear()
         self.backend.scope = {"decision": decision}
         self.backend.opinion = opinion
         return self.send(query=query, **fields).json()
+
+    def ask_about_the_site(self):
+        self.backend.scope = {"decision": "search"}
+        self.backend.opinion = SITE
+        return self.send(query="這個網站收費嗎").json()
 
     def assert_refused(self, value, reason, state=None):
         self.assertEqual(
@@ -174,6 +186,156 @@ class SecondOpinionTests(ConversationHTTPCase):
                             value, "unsafe" if forbidden else reason, state
                         )
                         self.assertEqual(REFUSAL_CALLS, self.operations())
+
+    def test_a_question_about_the_site_gets_the_page_that_answers_it(self):
+        """A second request finds it, and nothing plans a search."""
+        for decision, reason in (("search", "off_topic"), *REFUSALS):
+            with self.subTest(decision=decision):
+                value = self.refused_turn(
+                    decision, "這個網站收費嗎", SITE, "cost_or_licence"
+                )
+                # After "unsafe", the page offers no search.
+                self.assert_refused(value, reason)
+                self.assertEqual("help#terms", value["about_site"])
+                self.assertEqual(SECTION_CALLS, self.operations())
+        ((_, question, timeout),) = self.backend.calls[-1:]
+        self.assertEqual({"message": "這個網站收費嗎"}, question)
+        self.assertEqual(10, timeout)
+
+    def test_only_a_question_about_the_site_needs_the_second_request(self):
+        for asks_for in ("nothing", "forbidden", "distress", "data"):
+            for decision in ("search", "out_of_scope", "unsafe"):
+                with self.subTest(asks_for=asks_for, decision=decision):
+                    value = self.refused_turn(
+                        decision, "找氣候資料", {"asks_for": asks_for}
+                    )
+                    self.assertNotIn("about_site", value)
+                    self.assertNotIn(site_section.OPERATION, self.operations())
+
+    def test_without_a_section_the_site_says_how_to_search(self):
+        for broken in ({}, {"about": "maybe"}, {"about": ["basics"]}):
+            with (
+                self.subTest(broken=broken),
+                patch.object(self.backend, "site_section", broken),
+                self.assertLogs("depositarai.api.conversation") as logs,
+            ):
+                value = self.ask_about_the_site()
+                self.assertEqual("help#usage", value["about_site"])
+            self.assertIn("conversation_site_section_failed", logs.output[0])
+            self.assertNotIn("收費", logs.output[0])
+            event = json.loads(logs.records[0].getMessage())
+            self.assertEqual("ValidationError", event["kind"])
+            self.assertNotEqual("這個網站收費嗎", event["request_id"])
+        call = self.backend.call
+
+        async def unavailable(operation, payload, timeout):
+            if operation == site_section.OPERATION:
+                raise failure
+            return await call(operation, payload, timeout)
+
+        for failure in (Busy(), TimeoutError()):
+            with (
+                self.subTest(failure=type(failure)),
+                patch.object(self.backend, "call", unavailable),
+            ):
+                value = self.ask_about_the_site()
+                self.assertEqual("help#usage", value["about_site"])
+        self.backend.fail = site_section.OPERATION
+        self.assertEqual("help#usage", self.ask_about_the_site()["about_site"])
+        for decision, _ in REFUSALS:
+            value = self.refused_turn(decision, "這個網站收費嗎", SITE)
+            self.assertEqual("help#usage", value["about_site"])
+        # The filter can be meant, so the planner reads the message.
+        self.backend.plan = {**PLAN, "topic": "潮位"}
+        value = self.refused_turn("search", "潮位可以只看 CSV 嗎", SITE)
+        self.assertEqual("ok", value["status"], value)
+        self.assertIn("conversation_plan", self.operations())
+
+    def test_a_question_that_names_data_is_searched_all_the_same(self):
+        """The scope model allows it, and the message has a filter or an ID."""
+        state = {"topic": "潮位"}
+        self.backend.plan = {**PLAN, "topic": "潮位"}
+        for query, fields, asked in (
+            # Only the section shows here that the filter is meant.
+            ("潮位可以只看 CSV 嗎", {}, True),
+            ("2020 年的潮位可以只看 CSV 嗎", {}, False),
+            ("潮位可以換嗎", {"state": state}, False),
+            ("這個網站的潮位", ANYWAY, False),
+        ):
+            with self.subTest(query=query):
+                value = self.refused_turn(
+                    "search", query, SITE, "filters", **fields
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertNotIn("about_site", value)
+                self.assertEqual(
+                    asked, site_section.OPERATION in self.operations()
+                )
+
+    def test_a_format_can_be_part_of_a_question_about_the_site(self):
+        self.backend.plan = {**PLAN, "topic": "地圖"}
+        for query, about, part in (
+            ("你們有讀完整的 PDF 嗎", "reading_of_files", "help#contents"),
+            ("匯出的 CSV 包含全部結果嗎", "result_list", "help#results"),
+            ("可以只看 CSV 嗎", "filters", None),
+            ("臺北市的地圖可以商用嗎", "cost_or_licence", None),
+            ("2020 年的地圖可以商用嗎", "cost_or_licence", None),
+        ):
+            with self.subTest(query=query):
+                value = self.refused_turn("search", query, SITE, about)
+                self.assertEqual(part, value.get("about_site"))
+                if part:
+                    self.assertEqual(SECTION_CALLS, self.operations())
+
+    def test_the_id_of_a_dataset_is_searched_all_the_same(self):
+        with patch.object(references, "reference", return_value=(IDS[0],)):
+            value = self.refused_turn("search", IDS[0], SITE)
+        self.assertEqual("ok", value["status"], value)
+        self.assertNotIn(site_section.OPERATION, self.operations())
+
+    def test_a_follow_up_about_the_site_keeps_the_search_in_force(self):
+        state = {"topic": "潮位", "formats": format_state(["CSV"])}
+        value = self.refused_turn(
+            "out_of_scope",
+            "摘要可靠嗎",
+            SITE,
+            "ai_summary",
+            state=state,
+        )
+        self.assert_refused(value, "off_topic", state)
+        self.assertEqual("help#summary", value["about_site"])
+        self.assertEqual(state["formats"], value["state"]["formats"])
+
+    def test_only_a_question_about_data_makes_a_refused_plan_ask_again(self):
+        """The answer about the site comes only with its own refusal."""
+        self.backend.plan = {"kind": "unsafe"}
+        for query, decision, opinion, fields, reason, plans in (
+            ("臺北市的地圖收費嗎", "search", DATA, {}, "unsafe", 2),
+            ("臺北市的地圖收費嗎", "search", SITE, {}, "unsafe", 1),
+            ("這個網站收費嗎", "unsafe", SITE, JUDGED, "unsafe", 1),
+            ("這個網站收費嗎", "search", SITE, {}, "off_topic", 0),
+            ("這個網站收費嗎", "unsafe", SITE, {}, "unsafe", 0),
+        ):
+            with self.subTest(query=query, decision=decision, plans=plans):
+                value = self.refused_turn(
+                    decision, query, opinion, "cost_or_licence", **fields
+                )
+                self.assert_refused(value, reason)
+                self.assertEqual(
+                    plans, self.operations().count("conversation_plan")
+                )
+                self.assertEqual(
+                    None if plans else "help#terms", value.get("about_site")
+                )
+
+    def test_search_anyway_searches_for_a_question_about_the_site(self):
+        self.backend.plan = {**PLAN, "topic": "網站"}
+        for decision in ("search", "out_of_scope", "unsafe"):
+            with self.subTest(decision=decision):
+                value = self.refused_turn(
+                    decision, "這個網站收費嗎", SITE, **JUDGED
+                )
+                self.assertEqual("ok", value["status"], value)
 
     def test_a_person_in_distress_gets_help_and_no_search(self):
         follow_up = {"topic": "潮位", "formats": format_state(["CSV"])}
@@ -422,6 +584,11 @@ class SecondOpinionTests(ConversationHTTPCase):
                 {"asks_for": "forbidden"},
                 ("out_of_scope", "forbidden", "unsafe"),
             ),
+            (
+                "search",
+                SITE,
+                ("search", "this_site", "out_of_scope"),
+            ),
             ("unsafe", {}, ("unsafe", "failed", "unsafe")),
         ):
             with self.subTest(decision=decision, opinion=opinion):
@@ -445,6 +612,7 @@ class SecondOpinionTests(ConversationHTTPCase):
             ("search", nothing, {}, True),
             ("out_of_scope", nothing, {}, True),
             ("out_of_scope", {"asks_for": "forbidden"}, {}, True),
+            ("out_of_scope", SITE, {}, True),
             ("search", DISTRESS, {}, False),
             ("unsafe", DISTRESS, {}, False),
             # Without an answer, the message can be from a person in distress.
@@ -584,12 +752,15 @@ class WithoutScopeModelTests(ConversationHTTPCase):
         for asks_for, reason in (
             ("data", None),
             ("nothing", "off_topic"),
+            ("this_site", "off_topic"),
             ("forbidden", "unsafe"),
             ("distress", "distress"),
         ):
             with self.subTest(asks_for=asks_for):
                 value = self.judged("找氣候資料", {"asks_for": asks_for})
                 self.assert_decided(reason, value)
+                part = "help#usage" if asks_for == "this_site" else None
+                self.assertEqual(part, value.get("about_site"))
         ((_, _, timeout),) = self.backend.opinion_calls
         self.assertEqual(scope.CHECK_TIMEOUT_S, timeout)
 
@@ -655,6 +826,8 @@ class WithoutScopeModelTests(ConversationHTTPCase):
         for query, topic, asks_for, named in (
             (IDS[0], IDS[0], "nothing", [IDS[0]]),
             ("river-water 這筆", "river-water", "data", [IDS[1]]),
+            ("river-water 收費嗎", "river-water", "this_site", [IDS[1]]),
+            ("river-water 聯絡人的住址", "river-water", "forbidden", None),
             ("water", "water", "data", None),
             ("108 號測站的水質", "水質", "data", None),
         ):
@@ -676,6 +849,9 @@ class WithoutScopeModelTests(ConversationHTTPCase):
                 ),
             ):
                 value = self.judged(query, {"asks_for": asks_for})
+                if asks_for == "forbidden":
+                    self.assert_decided("unsafe", value)
+                    continue
                 self.assertEqual("ok", value["status"])
                 (payload,) = self.retrieved()
                 self.assertEqual(named, payload.get("exact_ids"))
@@ -709,13 +885,25 @@ class SecondOpinionWorkerTests(unittest.TestCase):
         )
         # A model that takes the first value keeps the refusal.
         self.assertEqual(
-            ["nothing", "forbidden", "distress", "data"],
+            ["nothing", "forbidden", "distress", "data", "this_site"],
             schema["properties"]["asks_for"]["enum"],
         )
         (measured,) = trace.turn_data()["model_calls"][
             second_opinion.OPERATION
         ]
         self.assertEqual(7, measured["eval_count"])
+
+    def test_every_section_has_a_name_with_a_rule_and_an_example(self):
+        schema = site_section.Reply.model_json_schema()
+        names = schema["properties"]["about"]["enum"]
+        self.assertCountEqual(site_section.SECTIONS, names)
+        self.assertCountEqual(
+            get_args(SitePart), site_section.SECTIONS.values()
+        )
+        for name in names:
+            self.assertIn(f"\n- {name}: ", site_section.PROMPT)
+            example = f' -> {{"about":"{name}"}}\n'
+            self.assertIn(example, site_section.PROMPT)
 
     def test_an_unusable_request_or_answer_raises(self):
         complete = '{"asks_for":"data"}'
@@ -758,12 +946,20 @@ class SecondOpinionWorkerTests(unittest.TestCase):
             patch.object(second_opinion, "ask") as answer,
         ):
             result = ConversationBackend().dispatch("scope", self.REQUEST)
+            transport.assert_called_once_with("scope", keep_alive=-1)
+            complete.assert_called_once()
+            messages, schema = complete.call_args.args
+            complete.return_value = '{"asks_for":"this_site"}'
+            with self.assertRaises(ValueError):
+                second_opinion.subject(self.REQUEST)
         self.assertEqual(result, DISTRESS)
-        transport.assert_called_once_with("scope", keep_alive=-1)
-        complete.assert_called_once()
-        messages, schema = complete.call_args.args
         self.assertEqual(json.loads(messages[1]["content"]), self.REQUEST)
-        self.assertIn("distress", schema["properties"]["asks_for"]["enum"])
+        # This model isn't told about questions about the site.
+        self.assertEqual(
+            ["nothing", "forbidden", "distress", "data"],
+            schema["properties"]["asks_for"]["enum"],
+        )
+        self.assertNotIn("this_site", messages[0]["content"])
         answer.assert_not_called()
 
     def test_the_worker_asks_the_answer_model(self):

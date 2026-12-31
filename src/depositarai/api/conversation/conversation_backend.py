@@ -8,7 +8,13 @@ from depositarai.api.shared.model_replies import record_model_call
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.ollama import AnswerModelClient
 
-from . import catalog_answers, file_quotes, second_opinion, translation
+from . import (
+    catalog_answers,
+    file_quotes,
+    second_opinion,
+    site_section,
+    translation,
+)
 from .agents import ask as agents
 from .flow import PlacedPiece
 from .overview import ask as overview
@@ -36,6 +42,7 @@ def plan_reply(request: PlannerRequest, result: dict[str, Any]):
 
 MODEL_TASKS = {
     second_opinion.OPERATION: second_opinion.generate,
+    site_section.OPERATION: site_section.generate,
     "conversation_plan": plan,
     "conversation_translate": translation.generate,
     "conversation_overview": overview.generate,

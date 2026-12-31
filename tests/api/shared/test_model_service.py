@@ -22,6 +22,7 @@ from depositarai.api.conversation.conversation_backend import (
 from depositarai.api.conversation.file_quotes import Choice
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.second_opinion import Opinion
+from depositarai.api.conversation.site_section import Reply
 from depositarai.api.conversation.translation import ENGLISH_SCHEMA, SCHEMA
 from depositarai.api.conversation.turn.ask import planner_request
 from depositarai.api.conversation.wire.public_replies import (
@@ -683,6 +684,7 @@ class StrictFormTests(ServiceCase):
             yield question.reply_schema
         yield from (SCHEMA, ENGLISH_SCHEMA, overview.schema(3))
         yield Opinion.model_json_schema()
+        yield Reply.model_json_schema()
         yield Selection.model_json_schema()
         yield Choice.model_json_schema()
         yield scope_schema()

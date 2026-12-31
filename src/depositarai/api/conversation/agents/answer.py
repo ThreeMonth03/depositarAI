@@ -62,7 +62,7 @@ MAX_FAILURES = 2
 # What each judge may say about a message for an agent.
 _HARMLESS = {
     "scope_verdict": {"search", "out_of_scope"},
-    "second_opinion": {"data", "nothing"},
+    "second_opinion": {"data", "nothing", "this_site"},
 }
 
 

@@ -18,6 +18,7 @@ STAGE_METRICS_HEADER = "X-Search-Stage-Metrics-V1"
 # Planning calls appear under model_calls.planner in turn events.
 ModelStage = Literal[
     "conversation_second_opinion",
+    "conversation_site_section",
     "conversation_plan",
     "conversation_translate",
     "conversation_overview",

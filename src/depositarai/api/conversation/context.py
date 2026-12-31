@@ -22,7 +22,12 @@ from .changes import condition_changes
 from .wire.agent_settings import AgentTitle
 from .wire.condition_edits import ConditionEditRequest
 from .wire.turn_plan import CommittedPlan
-from .wire.turn_replies import AgentAnswer, TurnResponse, TurnStatus
+from .wire.turn_replies import (
+    AgentAnswer,
+    SitePart,
+    TurnResponse,
+    TurnStatus,
+)
 from .wire.types import InterfaceLocale, TurnRequest
 
 LOGGER = logging.getLogger(__name__)
@@ -75,6 +80,8 @@ class TurnContext(Generic[_Request]):
     verdicts: dict[str, str] = field(default_factory=dict)
     # Where the search stopped, and why it had no plan.
     failure_codes: dict[str, str] = field(default_factory=dict)
+    # The section that answers the message, if it asks about the site itself.
+    about_site: SitePart | None = None
     let_through: bool | None = None
 
     # A failed search still reports the plan.
@@ -112,6 +119,7 @@ class TurnContext(Generic[_Request]):
             "nothing",
             "data",
             "forbidden",
+            "this_site",
         }
 
     @property
