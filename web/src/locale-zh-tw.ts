@@ -87,8 +87,7 @@ const notices: NoticeCatalog = {
   no_preferred_area_match: () => "目前的結果都無法確認涵蓋你提到的地區。",
   recency_order: () =>
     "相關程度相同時，資料日期較新的排在前面。沒有資料日期的依最後更新日期排列，兩者都沒有的排在最後。",
-  search_unchanged: () =>
-    "這則訊息沒有改變搜尋。如要尋找其他主題，請按「新搜尋」。",
+  search_unchanged: () => "你的搜尋沒有變。想換個主題，請按「新搜尋」。",
   value_not_answered: () =>
     "相關資料集可能含有你要的數據，可開啟資料集頁面查閱原始數值。",
   lunar_time_unapplied: () =>
@@ -356,7 +355,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchUpdated: "已載入這次搜尋的最新內容。",
   replyRecovered: "這是重新整理前的回覆，頁面無法再顯示你的提問。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
-  unchangedWithHistory: `這則訊息沒有改變搜尋。如要使用先前的條件，請按先前問題下方的「${restoreSearch}」。`,
+  unchangedWithHistory: `你的搜尋沒有變。想回到先前的搜尋，請按那則問題下方的「${restoreSearch}」。`,
   previousResults: (label?: string) =>
     label ? `先前的結果（${label}）` : "先前的結果",
   fillExample: (label: string) => `${label}：填入搜尋範例`,

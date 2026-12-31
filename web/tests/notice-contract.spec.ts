@@ -72,7 +72,7 @@ const copy = {
   no_preferred_area_match:
     "None of these results is known to cover the place that you named.",
   recency_order: "Among equally relevant datasets, newer data comes first.",
-  search_unchanged: "This message didn’t change the search.",
+  search_unchanged: "Your search stayed the same.",
   value_not_answered: "Relevant datasets may contain the values you need.",
   lunar_time_unapplied: "The lunar date filter wasn’t applied.",
   direct_value_unavailable:
