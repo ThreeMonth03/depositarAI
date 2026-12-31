@@ -31,12 +31,19 @@ from depositarai.operations.deployment.refresh.catalog_report import (
 from depositarai.operations.deployment.refresh.record import STATE
 from depositarai.operations.shared.paths import repository_root
 from depositarai.transport.http import HTTPResponse
-from tests.support.described_datasets import FILES, GAPS, LONG, RECORDS
+from tests.support import described_datasets
+from tests.support.described_datasets import FILES, GAPS, LONG
 from tests.support.private_files import private_text
 
 from .test_catalog_report import CatalogFixture
 from .test_file_problems import save
 
+# One lacks the period, because its title has no year here. The other one lacks
+# the place.
+RECORDS = [
+    {**row, "title": "範例溪魚類調查"} if row["id"] == GAPS else row
+    for row in described_datasets.RECORDS
+]
 # What the model quotes: the first words of the title.
 QUOTES = {row["id"]: " ".join(row["title"].split()[:4]) for row in RECORDS}
 SIZES = {"size": 9, "size_vram": 9, "context_length": 16384}

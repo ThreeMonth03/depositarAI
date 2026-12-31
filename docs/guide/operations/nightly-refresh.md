@@ -351,15 +351,23 @@ The list is only for you. No page of the site calls a dataset advertising.
 
 ### Let AI look for missing entries
 
-Often a publisher leaves an entry empty, but describes the same thing elsewhere in the record. If you
+Often a publisher leaves the period or the place empty, but names it elsewhere in the record. If you
 turn this on, a language model looks for such sentences every night. The [description
 check](../using-search.md#see-how-complete-a-description-is) then shows them beside the missing entry,
 with a note that AI can be wrong. **The score stays the same.**
 
-Only Gemma 4 26B can do this for now, because it is the only model that passed our test. In
-December 2026, we had it read 100 records of depositar. Of the 141 sentences that it found, 135
-(95.7 %) were right, and it found three quarters of what there was to find. We have tested no other
-catalog.
+Only Gemma 4 26B can do this for now, because no other model passed our test. In December 2026, it
+read 100 records of depositar, and later 200 other ones that have a PDF. We have tested no other
+catalog. Right were:
+
+| What it looked for | First 100 records | 200 records with a PDF |
+| --- | ---: | ---: |
+| Place | 52 of 52 sentences | 112 of 116 |
+| Period | 24 of 26 | 47 of 53 |
+| How the data were made | 57 of 61 | 124 of 169 |
+
+So the page shows only periods and places. After the second test we added a rule: the schedule of
+building works isn't the period of the data.
 
 You need the [nightly refresh](#the-settings) and an [answer model on a card of this
 machine](models.md#use-two-cards-in-one-machine). Gemma uses the same cards at night, and doesn't

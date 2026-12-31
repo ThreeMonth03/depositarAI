@@ -602,7 +602,7 @@ def conversation(slot: SearchSlot | None = None):
     # The widest page has a sentence of the model, too.
     described.answer(
         folder,
-        {LONG: {"process": "The stations measure every ten minutes"}},
+        {LONG: {"place": "the northern pass and the southern valley"}},
     )
     metadata = {
         **_MAP_METADATA,

@@ -212,6 +212,44 @@ def test_only_quotes_for_the_missing_entries_count():
     assert question.accepted(quotes) == {"time": Found(APRIL, "notes")}
 
 
+@pytest.mark.parametrize(
+    ("notes", "found"),
+    [
+        ("施工期間: 108 年 02 月 27 日至 112 年 03 月 31 日", False),
+        ("施工期間為 108 年 2 月至 112 年 3 月", False),
+        ("108年 6月~109年 8月期間", False),
+        ("施工期間的水質監測, 108 年 6 月", True),
+    ],
+)
+def test_the_schedule_of_the_works_is_no_time_of_the_data(notes, found):
+    question = Question(("time",), {**RECORD, "notes": notes})
+    assert bool(question.accepted({"time": notes})) == found
+
+
+def test_only_the_time_and_the_place_are_kept():
+    """The model reads the whole measured question, and we keep less."""
+    question = _ask(missing=("time", "place", "process"))
+    quotes = {
+        "time": APRIL,
+        "place": "The boat left from the east bank of Lake Reed.",
+        "process": "Counted at dawn",
+    }
+    asked = []
+
+    def model(prompt, schema, texts):
+        asked.append(schema["required"])
+        if len(asked) == 1:
+            row = {"value": "", "states": "yes"}
+            nothing = {**row, "quote": ""}
+            found = {item: {**row, "quote": quotes[item]} for item in quotes}
+            return dict.fromkeys(question.items, nothing) | found
+        return {key: {"about": "data", "states": "yes"} for key in quotes}
+
+    assert question.answer(model).keys() == {"time", "place"}
+    assert asked == [[*question.items], [*quotes]]
+    assert _question(missing=("process", "licence")) is None
+
+
 def _question(*, text="Nests on the shore", missing=None, **changes):
     """Seal a record, and return what to ask about it, if anything."""
     record = dataset(
