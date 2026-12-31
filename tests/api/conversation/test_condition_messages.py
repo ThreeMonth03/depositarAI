@@ -31,6 +31,7 @@ SEARCH = {
     "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]},
 }
 FULL = {**SEARCH, "topic": "水位 " * (MAX_QUERY_CHARS // 3)}
+NO_SUBJECT = {**SEARCH, "topic": "", "browse": True}
 BIRDS = {"topic": "鳥類調查", "time": {"start": "2012", "end": "2012"}}
 EXCLUDES_YEAR = {"kind": "new_search", "roles": {"1": "exclude"}}
 # The planner can read such a message as another search or as no request.
@@ -527,6 +528,9 @@ class ConditionMessageTests(ConversationHTTPCase):
             ("無人機", {"topic": "無人機"}, [], {"topic": "無人機"}),
             ("CSV", {"roles": {"1": "only"}}, []),
             ("年份照舊", {}, []),
+            # A search with conditions alone has no subject to compare.
+            ("CSV", {"roles": {"1": "only"}}, [], NO_SUBJECT),
+            ("CSV please", {"roles": {"1": "only"}}, [], NO_SUBJECT),
             # These change the search.
             ("改找沙丘", {"kind": "new_search", "topic": "沙丘"}, []),
             ("只要沙丘那邊 2016 年的", {"roles": {"1": "include"}}, []),
