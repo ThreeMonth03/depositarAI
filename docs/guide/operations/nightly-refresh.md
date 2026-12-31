@@ -663,7 +663,8 @@ dataset](withdraw-a-dataset.md) needs nothing else:
 ## Offer the catalog as a file
 
 Visitors can download the whole catalog and search it with their own tools. Help then has a part with
-the file `catalog.sqlite.gz`, the guide and the local search program. The page `/catalog` has the
+the file `catalog.sqlite.gz`, the guide and the local search program, which you can [try with an
+invented catalog](../try-it.md#try-the-tools-without-a-website). The page `/catalog` has the
 same without JavaScript, and also the size and the date of the file. A program that reads the home
 page finds the link to it there. To turn this on, name the claim of the cache once.
 On a site from `install`, write `inputs: {catalogDownload: cache}` into `~/my-site/site.yaml`, and

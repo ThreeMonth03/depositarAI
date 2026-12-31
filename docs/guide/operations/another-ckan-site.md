@@ -129,7 +129,8 @@ as `datasets.json` in your home folder on the machine of the site:
 https://ckan.example.org/data/api/3/action/package_search?rows=300&sort=id+asc
 ```
 
-Your settings need only `address` and `name` for this. The command sends and stores nothing:
+You can [try the command](../try-it.md#try-the-tools-without-a-website) on an invented site first.
+For your own site, the settings need only `address` and `name`. The command sends and stores nothing:
 
 ```sh
 cd ~/depositarAI

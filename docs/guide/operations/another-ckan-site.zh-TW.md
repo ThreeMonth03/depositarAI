@@ -113,7 +113,7 @@ CKAN 只尋找訪客輸入的詞。你可以在 CKAN 的搜尋結果下方加上
 https://ckan.example.org/data/api/3/action/package_search?rows=300&sort=id+asc
 ```
 
-這時設定檔只需要 `address` 和 `name`。這個指令不會傳送或儲存任何內容：
+你可以先[用虛構的網站試用這個指令](../try-it.zh-TW.md#try-the-tools-without-a-website)。查看自己的網站時，設定檔只需要 `address` 和 `name`。這個指令不會傳送或儲存任何內容：
 
 ```sh
 cd ~/depositarAI
@@ -207,4 +207,4 @@ export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
 - 資料集的 ID 必須是小寫，這也是 CKAN 產生的格式。網站以小寫的 ID 查詢資料集，因此不支援其他寫法。
 - 寫入 `fields` 的欄位，會取代 CKAN 網站上名稱相同的欄位，`/catalog.sqlite.gz` 裡的內容也一樣。如果所有路徑都沒有值，這個欄位就是空的。
 
-<!-- English: cc09cc72442f -->
+<!-- English: cff3a7c19f9e -->
