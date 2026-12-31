@@ -2,8 +2,11 @@
 
 import copy
 import json
+import os
+import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -18,6 +21,7 @@ from depositarai.operations.deployment.install import (
 from depositarai.operations.deployment.refresh import visibility
 from depositarai.operations.deployment.refresh.record import STATE
 from depositarai.operations.deployment.release import units
+from tests.support.handbook import commands_under
 
 from .stand_in_machine import (
     RECORD,
@@ -26,6 +30,47 @@ from .stand_in_machine import (
     later,
     refused,
 )
+
+
+def follow_the_page(home, stored):
+    """Save this list with the commands of the page, and put it back."""
+    listing = {"data": {eligibility.FILE_NAME: stored}}
+    (home / "stored.json").write_text(json.dumps(listing))
+    page = "withdraw-a-dataset.md"
+    save = commands_under(page, "Save the list")
+    restore = commands_under(page, "Put the list back")
+    names = {
+        "HOME": str(home),
+        "HELM_RELEASE": "release",
+        "SITE_NAMESPACE": "site",
+        "REFRESH_CONFIG": "settings",
+    }
+    cluster = f"source {Path(__file__).with_name('stand_in_cluster.sh')}"
+    return subprocess.run(
+        ["bash", "-c", f"{cluster}\nsaved=$(\n{save}) || exit\n{restore}"],
+        env=os.environ | names,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_the_commands_save_a_list_and_put_it_back(tmp_path):
+    dataset = "00000000-0000-4000-8000-000000000001"
+    entry = {"evidence": "manual", "observed_at": "2026-01-01T00:00:00Z"}
+    raw = eligibility.encode(4, {dataset: entry})
+    result = follow_the_page(tmp_path, raw.decode())
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "restored.json").read_bytes() == raw
+    listed = json.loads(result.stdout.splitlines()[-1])
+    assert listed == {"status": "listed", "datasets": {dataset: entry}}
+
+
+@pytest.mark.parametrize("stored", [None, "", "null", "{"])
+def test_only_a_whole_list_counts_as_saved(tmp_path, stored):
+    result = follow_the_page(tmp_path, stored)
+    assert result.returncode != 0 and not result.stdout
+    assert not list(tmp_path.glob("withdrawn-*.json"))
+    assert not (tmp_path / "restored.json").exists()
 
 
 def test_reinstall_preserves_the_withdrawal_list(machine, file):

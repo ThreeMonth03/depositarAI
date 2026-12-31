@@ -69,18 +69,22 @@ A real refresh also waits for the [scheduled switch](#the-refresh-at-night).
 We haven't tested smaller machines, or other graphics cards than [our
 own](../is-it-for-you.md#what-it-needs).
 
-### What you should keep somewhere else
+### Keep on another machine
 
-The site makes no backup. Almost everything can be made again, but not this. Keep a copy on
-another machine:
+The site makes no backup. If its disk fails, you can [make almost everything
+again](recovery.md#rebuild-from-empty-storage), but not this:
 
-- `~/my-site/`, with `site.yaml`, your logo and any agents
-- the key of the model service, or where you get a new one
-- a list of the datasets that you [took out by hand](withdraw-a-dataset.md).
-  Without it, they come back into the search.
-- your own [agents and tools](your-own-agents.md) and models, if you have any
+| What | When to copy it | How |
+| --- | --- | --- |
+| `~/my-site/` with your settings, logo, [agents and tools](your-own-agents.md), and the commit that the site runs | After the installation, each change of a setting and each new version | [Keep what runs now](update-the-site.md#keep-what-runs-now) puts both into a new folder. |
+| The list of withdrawn datasets | After each dataset that you take out or bring back by hand | [Save the list](withdraw-a-dataset.md#save-the-list) writes it into a file. |
+| The key of the model service, or where you get a new one | When you get it | Put it into a password manager. |
+| Models of your own | When the site begins to use them | Copy their files. |
 
-[What can't come back](recovery.md#what-cant-come-back) has the whole list.
+The first two commands print the path of the copy. Fetch it from the other machine, for example with
+`scp -r my-machine:my-site-before.AbCd1234 .`
+
+A site with visitors has [more to keep](recovery.md#what-to-keep-elsewhere).
 
 ## Prepare the machine
 

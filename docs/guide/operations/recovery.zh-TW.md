@@ -12,7 +12,7 @@
 | 磁碟已滿，或 Redis 無法啟動 | [儲存空間不足](#full-storage) |
 | 顯示卡故障 | [更換之前先改用其他模型](models.md#a-graphics-card-fails-or-is-replaced)（英文） |
 | 索引損壞 | [重新建立索引](#the-index-is-gone-or-damaged) |
-| 磁碟損壞或遺失 | 先查看[無法復原的內容](#what-cant-come-back)，再[從零重建](#rebuild-from-empty-storage) |
+| 主機或磁碟損壞或遺失 | 先查看[無法復原的內容](#what-cant-come-back)，再[從零重建](#rebuild-from-empty-storage) |
 | 憑證已經到期 | [更換憑證](certificates.md#renew-a-certificate)（英文） |
 
 <a id="before-you-repair-something"></a>
@@ -325,7 +325,7 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 | --- | --- |
 | 模型、映像、程式碼 | 不會遺失。可以從網際網路重新下載。只有你自己的模型需要在另一台機器上保存一份。 |
 | 資料集目錄和索引 | 不會遺失。網站會重新讀取來源並計算。 |
-| 手動移除的資料集 | 如果來源仍然公開這些資料集，它們會再次出現在搜尋中。因此須保留一份清單。 |
+| 手動移除的資料集 | 如果來源仍然公開這些資料集，它們會再次出現在搜尋中。因此每次手動移除之後，都須[保存清單](withdraw-a-dataset.md#save-the-list)（英文）。 |
 | 進行中的搜尋和額度 | 訪客需要重新搜尋，額度也會重新計算。 |
 | 訪客提供的搜尋紀錄 | 全部遺失。 |
 | 監控的紀錄和數據 | 全部遺失，最多包含過去 13 個月的內容。 |
@@ -337,9 +337,14 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 
 ### 另存的資料
 
-請在主機以外備份設定、資源檔、私鑰和手動移除的資料集清單。也請保存最後正常運作的 commit、Helm 版次、映像和模型的 digest、API 的 selector 和 Pod 標籤、唯讀使用者的 ConfigMap，以及磁碟區的對應關係。
+安裝頁的[另存到其他機器](install.md#keep-on-another-machine)（英文）說明何時備份設定和移除清單，以及備份的方法。私鑰和監控的設定也請保存在主機以外。也請保存最後正常運作的 commit、Helm 版次、映像和模型的 digest、API 的 selector 和 Pod 標籤、唯讀使用者的 ConfigMap，以及磁碟區的對應關係。
 
-每晚更新結束後，以及你每次手動執行更新指令後，都請備份 `refresh.json`。即使切換失敗，網站換回原本的資料集目錄時，仍可能留下新的切換記號。`refresh-settings.json` 和[移除清單](withdraw-a-dataset.md#prepare-the-list)（英文）也請一併備份。
+下列兩項不在 `site.yaml` 中，因此每次變更後都請記下：
+
+- **入口和摘要**：`python3 scripts/depositarai.py site` 會在 `Public entry` 和 `Summary` 之後顯示目前的狀態。
+- **前置機器**：設定都在[它的資料夾](machine-in-front.md#change-the-settings-of-the-machine-in-front)（英文）裡的 `nginx.conf`。
+
+每晚更新結束後，以及你每次手動執行更新指令後，都請備份 `refresh.json`。即使切換失敗，網站換回原本的資料集目錄時，仍可能留下新的切換記號。`refresh-settings.json` 和[移除清單](withdraw-a-dataset.md#save-the-list)（英文）也請一併備份。
 
 如果複製時出現 `No space left on device`，這份備份就不完整。請保留上一份備份，在存放備份的位置清出空間，再重新複製。清單和 `refresh.json` 都很小，請優先備份。
 
@@ -347,16 +352,27 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 
 ## 索引遺失或損壞
 
-如果網站是以 `install` 安裝的，請[重新建立資料集目錄](update-the-site.md#make-the-catalog-anew)（英文）。其他網站請[從零重建](#rebuild-from-empty-storage)。索引建立完成之前，網站無法搜尋。
+- **只有索引遺失**，而且網站是以 `install` 安裝的：請[重新建立資料集目錄](update-the-site.md#make-the-catalog-anew)（英文）。設定、金鑰和移除清單都會保留。
+- **網站的資料夾或整台主機遺失**，或網站不是以 `install` 安裝的：請[從零重建](#rebuild-from-empty-storage)。
+
+索引建立完成之前，網站無法搜尋。
 
 <a id="rebuild-from-empty-storage"></a>
 
 ## 從零重建
 
-這個方法會在新的資料夾中重新建立整個網站。開始之前，請先取得備份，並預留計算向量的時間。所需的時間見安裝頁的[準備事項](install.md#what-you-need)（英文）。
+這個方法會重新建立整個網站，可以在全新的主機上進行，也可以在原主機的新資料夾中進行。開始之前，請先取得[另存在其他機器的備份](install.md#keep-on-another-machine)（英文），並預留計算向量的時間。所需的時間見安裝頁的[準備事項](install.md#what-you-need)（英文）。
 
-1. 如果[前置機器](machine-in-front.md)（英文）仍在執行，就顯示[維護頁](release.md#show-the-maintenance-page)，直到最後一步。
-2. 如果主機或磁碟是新的，請先[準備主機](install.md#prepare-the-machine)（英文）。如果 k3s 仍在執行，則改為完成[修復之前的其他步驟](#before-you-repair-something)，並以 `kubectl get persistentvolumes` 查看磁碟區。**網站的磁碟區政策都是 `Retain`，才能繼續**，因為這樣磁碟上的資料才會保留。接著移除舊的網站，並建立新的資料夾。指令中的名稱是 `install` 所取的名稱。如果你的名稱不同，請改用你的名稱：
+1. 如果[前置機器](machine-in-front.md)（英文）仍在執行，就[顯示維護頁](open-to-visitors.md#shut-visitors-out-at-once)（英文），直到第 6 步。
+2. **如果是新主機**，請依照第一次安裝的步驟[準備主機](install.md#prepare-the-machine)（英文）。執行[取得程式碼的指令](install.md#get-the-code-and-the-tools)（英文）之後，請先切換到備份的版本，再安裝 Kubernetes。執行前，請將 `backup` 設為備份資料夾 `my-site-before.…` 的路徑：
+
+    ```sh
+    cd ~/depositarAI &&
+      git switch --detach "$(cat "${backup:?}/commit")" &&
+      bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
+    ```
+
+    **如果 k3s 仍在執行**，則改為完成[修復之前的其他步驟](#before-you-repair-something)，[保存移除清單](withdraw-a-dataset.md#save-the-list)（英文），並以 `kubectl get persistentvolumes` 查看磁碟區。**網站的磁碟區政策都是 `Retain`，才能繼續**，因為這樣磁碟上的資料才會保留。接著移除舊的網站，並建立新的資料夾。指令中的名稱是 `install` 所取的名稱。如果你的名稱不同，請改用你的名稱：
 
     ```sh
     helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --ignore-not-found &&
@@ -374,11 +390,14 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 
     只要有一個指令失敗，後面的指令就不會執行。請排除原因，再從頭執行一次。舊網站的 Secret 會留在 namespace 中。最後一個指令讓新的資料夾仍可接管這個 namespace。如果[每晚更新的設定](nightly-refresh.md#the-settings)（英文）中的 `cache_claim` 不是 `cache`，也請刪除該 claim 及其磁碟區。
 
-3. 從備份還原設定和資源檔。`storage.folder` 填入新的資料夾。如果網站執行我們自己的模型，請把[模型檔案](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)（英文）放進該資料夾的 `models`。
-4. 以新的資料夾[設定名稱](install.md#set-the-names)（英文），再[執行安裝指令](install.md#start-the-installation)（英文）。新的叢集沒有任何 Secret，因此安裝之前須重新[儲存模型的金鑰](install.md#store-the-key)（英文），並從設定中移除公開入口。安裝完成後，再依照新網站的步驟[啟用入口](open-to-visitors.md#turn-on-the-entry)（英文）。
-5. 每晚更新會自動恢復，並改以你的帳號在新的資料夾中執行。如果先前由另一個帳號執行，請勿啟用該帳號的排程。
-6. 再次[移除清單上的資料集](withdraw-a-dataset.md)。
-7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
-8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
+3. 將備份中的 `site` 資料夾還原為 `~/my-site`，並在 `storage.folder` 填入新的資料夾。如果網站執行我們自己的模型，請把[模型檔案](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)（英文）放進該資料夾的 `models`。
 
-<!-- English: 9862b9269773 -->
+    **如果是新主機**，而且模型在顯示卡上執行，請先[準備顯示卡](models.md#use-your-own-card-for-the-reranker)（英文）。如果網站對外開放，請暫時改為 `publicEntry: {enabled: false}`，並移除 `entry`、`logCleanupConfirmed`、`countryCollector`、`rawQuestionEvents` 和 `sharedSearches`。
+
+4. 以新的資料夾[設定名稱](install.md#set-the-names)（英文）。如果是新主機，請重新將模型服務的金鑰寫入 `~/model-key.txt`，並[儲存到 Kubernetes](install.md#store-the-key)（英文）。接著[執行安裝指令](install.md#start-the-installation)（英文）。每晚更新會改以你的帳號執行。如果先前由另一個帳號執行，請勿啟用該帳號的排程。
+5. [還原移除清單](withdraw-a-dataset.md#put-the-list-back)（英文）。如果沒有備份，請逐一[手動移除](withdraw-a-dataset.md)（英文）。接著[向來源確認一次](#ask-the-source-again)。**結果是 `checked`，才能繼續**。最後在主機上[開啟網站](install.md#open-the-site)（英文），並搜尋一次。
+6. **如果新主機要對外開放**，請從頭完成[對外開放](open-to-visitors.md)（英文）的所有步驟，並改回原本的設定。紀錄檔、接收連線所用的憑證和監控都需要重新設定，因此請預留幾天。新網站的入口使用一般的額度，因此[讓少數訪客進入](open-to-visitors.md#let-a-few-visitors-in)（英文）之前，請將入口和摘要[恢復為原本的狀態](alarms.zh-TW.md#close-or-limit-the-entry)。
+
+    **如果 k3s 一直在執行**，請確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)，因為磁碟區已經更換。接著[完成修復](#when-you-are-done)。
+
+<!-- English: 3e98f9b90ddd -->

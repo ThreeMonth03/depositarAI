@@ -19,18 +19,20 @@ longer during the nightly refresh.
     as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" add --dataset-name roadside-trees
     ```
 
-3. It must print `"status": "withdrawn"` with the name and the ID. Write down both and your reason.
-   After a minute, [ask the site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is out
-   of the search if** the answer says `Withdrawn`. If you have shut visitors out, let them in again
-   only then. Before you tell anybody that it is gone, look at
-   [where it still is](#where-it-still-is). With `failed`, [find the cause](#if-it-cant-be-taken-out).
+3. It must print `"status": "withdrawn"` with the name and the ID. Write down both and your reason,
+   and [save the list](#save-the-list). After a minute, [ask the
+   site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is out of the search if** the
+   answer says `Withdrawn`. If you have shut visitors out, let them in again only then. Before you
+   tell anybody that it is gone, look at [where it still is](#where-it-still-is). With `failed`,
+   [find the cause](#if-it-cant-be-taken-out).
 
 With `skipped`, another program has the lock of the refresh, so try again when it has ended. The
 hourly check needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC [by
 default](../operations.md#what-runs-when). If you hold this lock yourself for a repair, let go of it.
 
 The dataset stays out until you bring it back, with `remove --dataset-id` and its ID in place of
-`add --dataset-name` and its name. That doesn't ask the source, so look there first.
+`add --dataset-name` and its name. That doesn't ask the source, so look there first. Then save the
+list again.
 
 A dataset that the hourly check has taken out comes back by itself once it is public again, but not at
 once. A catalog can still hold its old text. So it stays hidden until the catalog in use has read it
@@ -65,7 +67,7 @@ until it is repaired.**
 | `refresh_root_unusable` | The folder in `root` is missing, or others may open it. | It needs mode 0700, and must belong to the account of the refresh. |
 | `api_key_unreadable` | The file in `api_key` is missing, others may read it, or it doesn't hold a key. | Put back the file that [the settings](nightly-refresh.md#the-settings) name, with mode 0600. |
 | `catalog_unreadable` | The folder of the current catalog is missing or damaged. | [Leave this catalog](recovery.md#leave-a-wrong-catalog). |
-| `list_not_changed` | Something else changed the list at the same moment, or the list is damaged. | Run the command again. If that doesn't help, [look at the list](#prepare-the-list). |
+| `list_not_changed` | Something else changed the list at the same moment, or the list is damaged. | Run the command again. If that doesn't help, [put a good list back](#put-the-list-back). |
 
 The hourly check has the same causes. In `waiting_for_refresh`, its line counts the datasets that are
 public again but still hidden. `site` shows this number too, and `withdrawals "$REFRESH_CONFIG" list`
@@ -115,8 +117,7 @@ until you [build a new one](nightly-refresh.md#when-the-index-must-be-built-agai
 
 ## Prepare the list
 
-`install` makes the list. You need this part only if you release with `make release`, or if the list
-is damaged.
+`install` makes the list. You need this part only if you release with `make release`.
 
 The list is the key `withdrawn.json` in the ConfigMap `inputs.withdrawals`. All search APIs read the
 same one. In a new ConfigMap, write what `depositarai.eligibility.encode(0, {})` returns. Never
@@ -129,12 +130,41 @@ An alarm can tell you when the hourly check stops. [Monitor a small site](monito
 install it. If you have a monitoring already, turn on `scrapeSearchApi` there, and set
 `monitoringAccess.namespace` and `monitoringAccess.release` in the values of the site to where it runs.
 
-If the list is damaged, keep a copy of it, and put the last good one back. This copies the list into a
-file:
+## Save the list
+
+Do this each time you take out a dataset or bring one back, and [keep the file on another
+machine](install.md#keep-on-another-machine). Each copy gets a name of its own, and the last line
+prints it after a check. **If it prints none,** there is no new copy, so keep the one before:
+
+```sh
+copy=~/withdrawn-$(date -u +%FT%H%M%S).json
+list=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq -er '.inputs.withdrawals // .inputs.eligibility') &&
+  kubectl --namespace "$SITE_NAMESPACE" get configmap "$list" --output json |
+  jq -ej '.data["withdrawn.json"] | select(fromjson.datasets)' > "$copy.part" &&
+  mv "$copy.part" "$copy" && echo "$copy"
+```
+
+## Put the list back
+
+You need this after an [installation on a new
+machine](recovery.md#rebuild-from-empty-storage), or if the list is damaged. Keep the site closed
+until you are done. If there is a damaged list, first note the IDs in it. `kubectl --namespace
+"$SITE_NAMESPACE" get configmaps withdrawals eligibility --ignore-not-found --output yaml` shows
+them. Then set `saved` to the path of your last copy:
 
 ```sh
 list=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
   jq -er '.inputs.withdrawals // .inputs.eligibility') &&
-  kubectl --namespace "$SITE_NAMESPACE" get configmap "$list" --output json \
-    > "withdrawals-$(date -u +%F).json"
+  kubectl --namespace "$SITE_NAMESPACE" create configmap "$list" \
+    --from-file=withdrawn.json="${saved:?}" --dry-run=client --output yaml |
+  kubectl --namespace "$SITE_NAMESPACE" replace --filename - &&
+  as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" list
 ```
+
+1. The last line must say `listed`. If `kubectl` says `not found`, the list itself is gone, so write
+   `create` in place of `replace`.
+2. Compare the IDs marked `manual` with your own notes, and [take out](#withdraw-a-dataset) each one
+   that is missing.
+3. After a minute, [ask the site](messages.md#a-dataset-doesnt-appear) for one of them that the
+   source still shows. **Open the site only if** the answer is `Withdrawn`.

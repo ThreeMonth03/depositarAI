@@ -2,7 +2,7 @@
 # Functions for the hosted installer test.
 set -euo pipefail
 # The hosted test sets these before calling the functions.
-declare SITE_NAMESPACE REFRESH_ROOT
+declare SITE_NAMESPACE REFRESH_ROOT REFRESH_CONFIG checkout checks
 nano() { # What a person changes in the settings of the version before
   echo 'refresh: {enabled: false}' >> "$1"
 }
@@ -41,12 +41,25 @@ lost_index() { # The index can be built again while the site is installed.
   search
 }
 
-from_nothing() { # The same site can be made again in another folder.
+from_nothing() { # The same site can be made again in another folder, with its version and its list.
+  local backup copy withdrawn
   names
+  withdrawn=$(cd "$checkout" && PYTHONPATH=src "$checks" -B -c \
+    'from tests.deployment.k3s.install.stand_ins import CSV_ID; print(CSV_ID)')
+  as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" \
+    add --dataset-id "$withdrawn"
+  follow 'Keep what runs now' update-the-site.md
+  follow 'Save the list' withdraw-a-dataset.md
   follow 'Rebuild from empty storage' recovery.md
+  follow 'Rebuild from empty storage' recovery.md 2
+  # A new cluster has no list, but this one has kept it.
+  kubectl --namespace "$SITE_NAMESPACE" delete configmap withdrawals
   sed --in-place 's|/srv/depositarai|/srv/depositarai-new|' "$HOME/my-site/site.yaml"
   names
   follow 'Start the installation'
+  saved=$copy follow 'Put the list back' withdraw-a-dataset.md | tee "$HOME/list.log"
+  tail -n 1 "$HOME/list.log" | jq --exit-status --arg withdrawn "$withdrawn" \
+    '.status == "listed" and (.datasets | keys) == [$withdrawn]'
   search
 }
 

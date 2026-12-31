@@ -25,7 +25,8 @@ OBS_SITE_VALUES=~/my-site/monitoring.yaml    # the settings of the monitoring
 
 ## 1. Let it read the numbers
 
-Turn on the alarms in the settings of the monitoring:
+Turn on the alarms in the settings of the monitoring. If you have this file already, for example
+after a move to a new machine, leave this command out, because it writes the file anew:
 
 ```bash
 echo 'scrapeSearchApi: true' > "$OBS_SITE_VALUES"

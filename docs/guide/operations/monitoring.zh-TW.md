@@ -19,7 +19,7 @@ OBS_SITE_VALUES=~/my-site/monitoring.yaml    # the settings of the monitoring
 
 ## 1. 開放讀取數據
 
-在監控的設定檔中開啟告警：
+在監控的設定檔中開啟告警。如果你已經有這個檔案，例如剛換了一台主機，請略過這個指令，因為它會覆寫檔案：
 
 ```bash
 echo 'scrapeSearchApi: true' > "$OBS_SITE_VALUES"
@@ -183,4 +183,4 @@ kubectl --namespace "$OBS_NAMESPACE" rollout status "statefulset/$OBS_RELEASE-ob
 
 最後一行出現 `complete`，就表示舊版本已恢復運作。
 
-<!-- English: 713ac93093bf -->
+<!-- English: 1ffa3e1924b2 -->
