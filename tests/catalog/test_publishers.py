@@ -133,26 +133,30 @@ def test_a_title_can_be_what_other_publishers_write_about():
     def titles(*writers):
         records = {
             str(index): {
-                "publisher": (organizations[owner],),
+                "publisher": (
+                    (organizations[owner],) if owner in organizations else ()
+                ),
                 "title": title,
                 "keywords": keywords,
             }
             for index, (owner, (title, keywords)) in enumerate(writers)
         }
         documents = tuple(
-            {"dataset_id": key, "organization_id": row["publisher"][0]}
-            for key, row in records.items()
+            {"dataset_id": str(index), "organization_id": owner}
+            for index, (owner, _) in enumerate(writers)
         )
         return CatalogBundle("a", "b", documents, {}, records).publishers
 
     # A dataset of its own says nothing about the other ones.
     own = titles(*subjects.items())
     assert not own.subjects
-    # Neither do two other publishers, however many datasets they have.
+    # Neither do two other publishers, however many datasets they have. A
+    # dataset without a publisher is not a third one.
     two = titles(
         *subjects.items(),
         *[("three", subjects["one"])] * 5,
         ("four", subjects["one"]),
+        ("nobody", subjects["one"]),
     )
     assert not two.subjects
     others = titles(

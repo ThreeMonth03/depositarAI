@@ -92,7 +92,7 @@ def _topics(records: Iterable[Mapping[str, Any]], titles: Mapping[str, str]):
             subjects.update(column_words(topic))
         writer = tuple(record.get("publisher", ()))
         for word in titles.keys() & subjects:
-            if titles[word] not in writer:
+            if writer and titles[word] not in writer:
                 writers[titles[word]].add(writer)
         words.update(subjects)
         words.update(

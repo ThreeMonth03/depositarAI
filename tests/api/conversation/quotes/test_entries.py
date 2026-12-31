@@ -289,6 +289,19 @@ def test_a_missing_entry_keeps_the_cards_words_and_whole_numbers(about):
     record["notes"] = "[Counts](./table) for each station."
     reply = about("Who wrote it?", "author", records=[record])
     assert "Dataset description — Counts for each station." in reply.message
+    record["notes"] = f"**{record['title']}**"
+    reply = about("Who wrote it?", "author", records=[record])
+    assert "Dataset description" not in reply.message
+
+
+@pytest.mark.parametrize(
+    ("notes", "shown"),
+    [("雨" * 320, "雨" * 320), ("雨" * 321, "雨" * 317 + "...")],
+)
+def test_a_long_description_ends_in_dots(about, notes, shown):
+    record = dict(BAY, author="", notes=notes)
+    reply = about("Who wrote it?", "author", records=[record])
+    assert f"Dataset description — {shown}" in reply.message.splitlines()
 
 
 def test_the_method_stands_once(about):

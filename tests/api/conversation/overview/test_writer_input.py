@@ -236,6 +236,20 @@ def test_a_cut_number_cannot_be_cited_as_a_smaller_count(field, limit):
     assert "field" not in item
 
 
+def test_a_removed_contact_leaves_a_gap_in_the_start_of_a_pdf():
+    start = "雨" * 193
+    file = {
+        "name": "rain.pdf",
+        "format": "PDF",
+        "columns": [],
+        "excerpt": start + "[phone number removed]水深流量潮",
+    }
+    doc = document(IDS[0], resource_context=[file])
+    record = dataset_input(1, doc, conditions(None, None))
+    # The dots count, too: 200 characters in all.
+    assert record["resources"][0]["excerpt"] == start + "...水深流量"
+
+
 def test_the_shared_writer_budget_keeps_counts_whole():
     name = "水" * 126
     records = [

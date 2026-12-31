@@ -248,10 +248,13 @@ def searched(query):
         ("大前年底", "2021", "2021"),
         ("去年年底", "2023", "2023"),
         ("2019年底", "2019", "2019"),
+        ("2019 年 底", "2019", "2019"),
+        ("二〇一九年底", "2019", "2019"),
         ("108年年初", "2019", "2019"),
         ("上個月底", "2024-01", "2024-01"),
         ("2019年3月初", "2019-03", "2019-03"),
         ("2018年底到去年初", "2018", "2023"),
+        ("去年底至今年初", "2023", "2024"),
         ("去年底到現在", "2023-01-01", "2024-02-29"),
     ],
 )
@@ -272,7 +275,11 @@ def test_the_edge_of_a_period_is_searched_as_the_whole_period(
         ("110年底前的雨量", None, "2021"),
         ("111年初後的雨量", "2022", None),
         ("2019年底以後的雨量", "2019", None),
+        ("去年底後的雨量", "2023", None),
+        ("去年底之後的雨量", "2023", None),
+        ("去年底起的雨量", "2023", None),
         ("從2019年初開始的雨量", "2019", None),
+        ("從2019年初开始的雨量", "2019", None),
     ],
 )
 def test_the_edge_of_a_year_can_open_a_period(query, start, end):
@@ -290,10 +297,15 @@ def test_a_short_year_keeps_the_distinction_from_a_duration():
     ("query", "start", "end"),
     [
         ("去年底到今年初前的雨量", "2023", "2024"),
+        ("2015 到 2017 年初前的雨量", "2015", "2017"),
         ("2018到2020年底前的雨量", "2018", "2020"),
         ("2018年底至民國109年底後的雨量", "2018", "2020"),
         ("2018年到2020年3月底前的雨量", "2018", "2020-03"),
         ("2018年底到2020年底以前的雨量", "2018", "2020"),
+        ("2018年起到2020年底前的雨量", "2018", "2020"),
+        ("前年末到去年底后的雨量", "2022", "2023"),
+        ("上個月到這個月初前的雨量", "2024-01", "2024-02"),
+        ("民國108年到 109年底前的雨量", "2019", "2020"),
     ],
 )
 def test_the_edge_of_the_last_year_keeps_the_start_of_a_range(
@@ -301,6 +313,23 @@ def test_the_edge_of_the_last_year_keeps_the_start_of_a_range(
 ):
     state = searched(query)
     assert (state.time.start, state.time.end) == (start, end)
+    assert state.topic == "雨量"
+
+
+@pytest.mark.parametrize("join", ["及", "和", "與", "与", "或", "、"])
+def test_two_periods_keep_their_edges(join):
+    first, last = read_mentions(f"去年底{join}今年初的雨量", CLOCK)
+    assert (first.text, last.text) == ("去年底", "今年初")
+
+
+def test_an_edge_does_not_shift_what_follows():
+    year, file = read_mentions("2019年底CSV", CLOCK)
+    assert (year.text, file.text) == ("2019年底", "CSV")
+    _, years = read_mentions("去年底，五年內的雨量", CLOCK)
+    assert (years.text, years.values) == (
+        "五年內",
+        ("2019-02-28", "2024-02-29"),
+    )
 
 
 @pytest.mark.parametrize(
@@ -333,7 +362,14 @@ def test_a_subject_keeps_its_first_character_behind_a_year(year, subject):
         "during the last year",
         "in the 1990s",
         "in the year 2019",
+        "the year 2019",
+        "since the 1990s",
+        "after the 1990s",
+        "before the 1990s",
+        "at the start of 2019",
         "at the end of 2019",
+        "by the end of 2019",
+        "within the last year",
         "until the end of last year",
         "from the beginning of last year",
     ],
@@ -348,6 +384,7 @@ def test_the_words_that_lead_to_a_period_leave_the_subject(period):
     ("query", "topic"),
     [
         ("maps of the 2019 flood", "maps of the flood"),
+        ("maps of the 2019 flood and rain", "maps of the flood and rain"),
         ("the last glacier in the last decade", "the last glacier"),
         ("the end of the road in 2018", "the end of the road"),
         ("the last glacier", "the last glacier"),
