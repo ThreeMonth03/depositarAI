@@ -224,5 +224,10 @@ class AdmissionCase(unittest.IsolatedAsyncioTestCase):
             self.client.get("/readyz") if operation == "ready" else self.turn()
         )
         self.addAsyncCleanup(self.stop_owner, task)
-        await asyncio.wait_for(self.entered.wait(), 2)
+        entered = asyncio.create_task(self.entered.wait())
+        self.addAsyncCleanup(self.stop_owner, entered)
+        await asyncio.wait(
+            {task, entered}, return_when=asyncio.FIRST_COMPLETED
+        )
+        self.assertTrue(self.entered.is_set(), f"owner missed {operation}")
         return task

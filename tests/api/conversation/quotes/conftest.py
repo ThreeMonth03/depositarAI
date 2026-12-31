@@ -23,12 +23,12 @@ from tests.api.conversation.fixtures.quotes import (
 )
 from tests.api.conversation.fixtures.quotes import settings as settings
 from tests.api.conversation.fixtures.records import about_dataset
-from tests.support.dataset_fixtures import ConversationFixture, in_memory
+from tests.support.dataset_fixtures import ConversationFixture
+from tests.support.simulated_loop import simulate
 
 
 @pytest.fixture
-def ask(settings: Settings, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+def ask(settings: Settings):
     backend = ConversationFixture()
 
     def turn(
@@ -59,7 +59,8 @@ def ask(settings: Settings, monkeypatch: pytest.MonkeyPatch):
             previous_dataset_ids=list(datasets),
         )
         engine = turn.engine or ConversationEngine(turn.settings, backend)
-        return asyncio.run(engine.turn(request, "test", session=turn.session))
+        reply, _ = simulate(engine.turn(request, "test", session=turn.session))
+        return reply
 
     turn.settings = settings
     turn.year = None

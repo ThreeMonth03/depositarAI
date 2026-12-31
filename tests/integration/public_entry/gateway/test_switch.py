@@ -3,11 +3,10 @@
 import json
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, contextmanager
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from ipaddress import IPv4Network
-from threading import Event
 from urllib.parse import urlsplit
 
 import pytest
@@ -29,40 +28,12 @@ from .fixtures import ProxyGatewayFixture
 
 @pytest.mark.docker(job="entry-gateway")
 class NativePublicGatewaySwitchTests(ProxyGatewayFixture):
-    @contextmanager
-    def monitor_proxy_edge(self):
-        ready, stop = Event(), Event()
-        published = self.compose("port", "vm-proxy", "8443").stdout.strip()
-        host, port = published.split(":")
-        self.assertEqual(host, "127.0.0.1")
-
-        def watch():
-            last_ok = time.monotonic()
-            max_gap = 0
-            while not stop.is_set():
-                if self.proxy_available(int(port)):
-                    now = time.monotonic()
-                    max_gap = max(max_gap, now - last_ok)
-                    last_ok = now
-                    ready.set()
-                stop.wait(0.5)
-            return max(max_gap, time.monotonic() - last_ok)
-
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            monitor = pool.submit(watch)
-            try:
-                self.assertTrue(ready.wait(10), "proxy HTTPS probe not ready")
-                yield
-            finally:
-                stop.set()
-                self.assertLess(monitor.result(), 15, "proxy health probe gap")
-        # The machine in front may need a moment to find the new route.
-        for _ in range(30):
-            if self.proxy_available(int(port)):
-                break
+    def wait_for_proxy(self, port, deadline):
+        while time.monotonic() < deadline:
+            if self.proxy_available(port):
+                return
             time.sleep(0.5)
-        else:
-            self.fail("proxy probe failed")
+        self.fail("proxy health probe gap")
 
     def proxy_available(self, port):
         try:
@@ -71,8 +42,21 @@ class NativePublicGatewaySwitchTests(ProxyGatewayFixture):
             return False
 
     def change_route(self, revision):
-        with self.monitor_proxy_edge():
-            self.gateway.switch(revision)
+        published = self.compose("port", "vm-proxy", "8443").stdout.strip()
+        host, port = published.split(":")
+        self.assertEqual(host, "127.0.0.1")
+        self.wait_for_proxy(int(port), time.monotonic() + 10)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            switching = pool.submit(self.gateway.switch, revision)
+            while not switching.done():
+                deadline = time.monotonic() + 15
+                wait([switching], timeout=0.5)
+                self.wait_for_proxy(int(port), deadline)
+            switching.result()
+        self.wait_for_proxy(int(port), time.monotonic() + 15)
+        # Exercise public authorization after the old worker has drained.
+        # The health route alone does not check the guest principal.
+        self.public_probe("office-guest-access")
 
     def assert_direct_denied(self):
         authority = urlsplit(self.profile.public_origin).netloc

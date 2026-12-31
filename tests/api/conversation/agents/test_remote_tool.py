@@ -324,6 +324,7 @@ def test_an_uncertain_call_is_not_repeated_with_equivalent_arguments(
     ("status", "failure"),
     [
         (None, "unreachable"),
+        ("timeout", "timeout"),
         (401, "refused"),
         (403, "refused"),
         (429, "refused"),
@@ -337,6 +338,8 @@ def test_the_mcp_failure_keeps_private_details_out(
     def send(self, request, **limits):
         if status is None:
             raise OSError("private details")
+        if status == "timeout":
+            raise TimeoutError("private details")
         if status == "large":
             raise ResponseTooLargeError("private details")
         return HTTPResponse(status, (), b"", request.url)
@@ -354,7 +357,10 @@ def test_the_mcp_failure_keeps_private_details_out(
     step, _ = asyncio.run(
         use_tool(turn, extensions, "find", {"the-name": "Pond"}, 500)
     )
-    assert step.error == "the tool failed"
+    if failure == "timeout":
+        assert step.error == "the tool took too long"
+    else:
+        assert step.error == "the tool failed"
     assert step.failure == failure
 
 
@@ -434,9 +440,26 @@ def test_a_broken_character_from_a_server_ends_only_the_tool(use):
     assert (step.error, step.failure) == ("the tool failed", "failed")
 
 
-def test_a_server_that_hangs_ends_like_a_slow_tool(use):
-    step, _, _ = use({**result({}), "open": 3})
-    assert step.error == "the tool took too long and may still be running"
+def test_a_server_that_hangs_ends_like_a_slow_tool(use, caplog):
+    # The socket can time out before the caller stops waiting for its thread.
+    with caplog.at_level(logging.WARNING):
+        step, shown, _ = use({**result({}), "open": 3})
+    [failure] = [
+        json.loads(line)
+        for line in caplog.messages
+        if "conversation_tool_failed" in line
+    ]
+    assert step.failure == "timeout"
+    assert shown is None
+    assert (
+        step.error
+        == {
+            "TimeoutError": "the tool took too long",
+            "ThreadTimeoutError": (
+                "the tool took too long and may still be running"
+            ),
+        }[failure["kind"]]
+    )
 
 
 ROWS = [{"name": "Pond", "area": 1.5}, {"name": "Lake", "deep": True}]
