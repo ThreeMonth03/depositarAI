@@ -17,6 +17,7 @@ import { composerReady, submit } from "./ask";
 import { results } from "./english-fixture";
 import { serveAccess } from "./fixture-replies";
 import { observeRequests, reconnect } from "./late-reply";
+import { reply as listReply } from "./result-export-fixture";
 
 const submission = {
   query: "water",
@@ -349,6 +350,49 @@ test("a conflict checks the attempt that got the refusal", async () => {
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("a late extension cannot replace the new search deadline", () => {
+  const session = { ...newSession, expiresAt: Date.now() + 60_000 };
+  const next = { ...session, expiresAt: session.expiresAt + 1000 };
+  function Page() {
+    const history = useConversation();
+    if (!history.conversation.opened) {
+      history.start(session, false);
+      const old = history.current()!;
+      history.clear();
+      history.start(next, false);
+      history.extend(old, session.expiresAt + 120_000);
+      expect(history.current()?.session).toBe(next);
+    }
+    return null;
+  }
+  renderToStaticMarkup(createElement(Page));
+});
+
+test("only the current list authorizes a download", () => {
+  const source = { topK: 10, traceGeneration: 0 };
+  const session = { ...newSession, expiresAt: Date.now() + 60_000 };
+  let allowed: boolean[] = [];
+  function Page() {
+    const history = useConversation();
+    const { messages } = history.conversation;
+    if (!messages.length) {
+      history.start(session, false);
+      history.applyReply(source, session, listReply(2, 1), true);
+    } else if (messages.length === 1) {
+      history.applyReply(source, session, listReply(1, 2), true);
+    } else if (messages.length === 2) {
+      allowed = messages.map(({ exportSnapshot }) =>
+        history.canExportSnapshot(exportSnapshot!),
+      );
+      history.applyReply(source, session, listReply(0, 3), true);
+      allowed.push(history.canExportSnapshot(messages[1].exportSnapshot!));
+    }
+    return null;
+  }
+  renderToStaticMarkup(createElement(Page));
+  expect(allowed).toEqual([false, true, false]);
 });
 
 test("after a lost answer, the page has the searches of the site", () => {

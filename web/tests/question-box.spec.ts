@@ -1,7 +1,10 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import { getMessages, joinSentences, localize } from "../src/locale";
+import { useQuestionBox } from "../src/search/question-box";
 import type { Question } from "../src/search/question-texts";
 import { previousQuestion, unsentText } from "../src/search/question-texts";
 import { turnLimit } from "../src/search/session-notices";
@@ -115,6 +118,7 @@ test("a submission replaces the question and keeps the newest draft", () => {
     [b, forNobody, b, question(forNobody)],
     [b, sameWords, b, undefined],
     [{ text: "A" }, null, a, { text: "A" }],
+    [{ text: "B", agent: "search" }, null, b, undefined],
     [a, unsent, a, question(b)],
     [c, unsent, a, c],
     [c, unsent, b, c],
@@ -123,6 +127,58 @@ test("a submission replaces the question and keeps the newest draft", () => {
   ] as const) {
     expect(unsentText(typed, alternate, sent)).toEqual(expected);
   }
+});
+
+test("a new search cannot bring back the draft behind the switch", () => {
+  function Page() {
+    const draftBox = useQuestionBox(() => "");
+    if (!draftBox.draft) {
+      const draft = { text: "Lakes", isDraft: true };
+      draftBox.show({ text: "River" }, draft);
+      draftBox.forget();
+      draftBox.send({ text: "Rain" }, true);
+    } else expect(draftBox.draft.text).toBe("");
+    return null;
+  }
+  renderToStaticMarkup(createElement(Page));
+});
+
+test("a recovered answer leaves the other draft in the box", () => {
+  const question = { text: "River" };
+  const draft = { text: "Lakes", agent: "units" };
+  let value = "";
+  let received: Question | undefined;
+  function Page() {
+    const draftBox = useQuestionBox(() => value);
+    if (!draftBox.draft) {
+      draftBox.send(question, true);
+      value = draft.text;
+      draftBox.setAgent(draft.agent);
+      draftBox.putBack();
+      value = draftBox.swap();
+      draftBox.answer();
+    } else {
+      received = { text: draftBox.draft.text, agent: draftBox.agent };
+    }
+    return null;
+  }
+  renderToStaticMarkup(createElement(Page));
+  expect(received).toEqual(draft);
+});
+
+test("a recovered filter leaves the earlier unanswered text alone", () => {
+  const text = "River";
+  function Page() {
+    const draftBox = useQuestionBox(() => text);
+    if (!draftBox.draft) {
+      draftBox.send({ text }, true);
+      draftBox.putBack();
+      draftBox.sendFilter();
+      draftBox.answer();
+    } else expect(draftBox.draft.text).toBe(text);
+    return null;
+  }
+  renderToStaticMarkup(createElement(Page));
 });
 
 test("a question for an agent stays beside the same words for the search", async ({
