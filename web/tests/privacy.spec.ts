@@ -128,13 +128,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
         exact: true,
       });
       let searchPosition: { x: number; y: number } | undefined;
-      // The help stands once: in the header of the search page, and in the
-      // footer of the others.
-      for (const [path, total] of [
-        ["/", 3],
-        ["/help", 4],
-        ["/privacy", 4],
-      ] as const) {
+      for (const path of ["/", "/help", "/privacy"]) {
         await page.goto(`${path}?lang=${locale}`);
         if (path === "/") {
           await expect(trigger).toBeVisible();
@@ -148,10 +142,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
           await capture("privacy-top");
         }
         const footer = page.getByRole("contentinfo");
-        const help = page.getByRole("link", { name: copy.help, exact: true });
-        await expect(help).toHaveCount(1);
-        await expect(help).toHaveAttribute("href", `/help?lang=${locale}`);
-        await expect(footer.getByRole("link")).toHaveCount(total);
+        await expect(footer.getByRole("link")).toHaveCount(3);
         await expect(
           footer.getByRole("link", { name: copy.title, exact: true }),
         ).toHaveAttribute("href", `/privacy?lang=${locale}`);
@@ -180,7 +171,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
         const links = header.locator(
           ".header-actions > :is(a, button), .header-actions > details > summary",
         );
-        await expect(links).toHaveCount(path === "/" ? 3 : 2);
+        await expect(links).toHaveCount(3);
         await before.press("Tab");
         const position = (await language.boundingBox())!;
         searchPosition ??= position;

@@ -6,7 +6,7 @@ import { FindableGroup } from "./findable-group";
 import { useLocale, useMessages } from "./locale";
 import { PageLanguage } from "./page-parts";
 import { followHere } from "./plain-click";
-import { SiteFooter, SiteHeader } from "./site-chrome";
+import { SiteFooter, SiteHeader, siteHref } from "./site-chrome";
 
 export type Section = { id: string; heading: string; content: ReactNode };
 
@@ -32,11 +32,13 @@ export function tabSteps() {
  */
 export function TabbedPage({
   title,
+  isHelp = false,
   groups,
   hasSearch,
   returnToSearch,
 }: {
   title: string;
+  isHelp?: boolean;
   groups: readonly PageGroup[];
   hasSearch?: boolean;
   returnToSearch?: MouseEventHandler<HTMLAnchorElement>;
@@ -106,9 +108,20 @@ export function TabbedPage({
     setHash(address);
   }
 
+  // On its own page, the link opens the first tab. It loads nothing, because a
+  // search can still wait behind Help.
+  const help = isHelp
+    ? {
+        href: siteHref(`/help#${groups[0].sections[0].id}`),
+        "aria-current": "page" as const,
+        onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+          openGroup(event, !current);
+        },
+      }
+    : undefined;
   return (
     <div className="app-shell">
-      <SiteHeader backToSearch returnToSearch={returnToSearch} />
+      <SiteHeader backToSearch returnToSearch={returnToSearch} help={help} />
       <main className="tabbed-page" aria-labelledby="page-title">
         <h1 id="page-title" tabIndex={-1} ref={heading}>
           {title}

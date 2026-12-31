@@ -116,6 +116,30 @@ def site(tmp_path, monkeypatch):
             )
 
 
+@pytest.mark.parametrize(
+    ("language", "names", "help_name"),
+    [
+        ("zh-TW", ["主選單", "關於本站"], "使用說明"),
+        ("en", ["Main", "About this site"], "Help"),
+    ],
+)
+def test_help_stands_in_the_header_before_the_language(
+    site, language, names, help_name
+):
+    for name in (COMPLETE, "0"):
+        html = site.get(f"/dataset/{name}?lang={language}").text
+        regions = re.findall(
+            r'<nav[^>]* ?aria-label="(.*?)">(.*?)</nav>', html, re.S
+        )
+        assert [region for region, _ in regions] == names
+        menu, about = (Reading(part).links for _, part in regions)
+        assert menu[0] == f"/?lang={language}"
+        assert menu[1] == f"/help?lang={language}"
+        assert menu[2].startswith("/dataset/")
+        assert about[0] == f"/privacy?lang={language}"
+        assert html.count(f">{help_name}</a>") == 1
+
+
 def test_a_complete_description(site):
     reply = site.get(f"/dataset/{COMPLETE}?lang=zh-TW")
     assert reply.status_code == 200

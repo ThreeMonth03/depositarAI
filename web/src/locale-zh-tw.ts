@@ -323,6 +323,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   traceRetryWithdrawal: "重試撤回",
   traceWithdraw: "撤回並刪除紀錄",
   traceCheckDeletion: "查看刪除進度",
+  headerRegion: "主選單",
+  footerRegion: "關於本站",
   homeLink: `${siteTitle} 首頁`,
   backToSearch: "返回搜尋",
   pageTopics: "本頁主題",

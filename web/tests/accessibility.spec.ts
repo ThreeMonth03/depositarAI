@@ -740,3 +740,98 @@ test("the empty composer leaves Stop waiting clear at 200% text", async ({
     )
     .toBe(true);
 });
+
+const places = {
+  "zh-TW": {
+    main: "主選單",
+    about: "關於本站",
+    help: "使用說明",
+    language: "English",
+    box: "搜尋或追問",
+  },
+  en: {
+    main: "Main",
+    about: "About this site",
+    help: "Help",
+    language: /中文/,
+    box: "Search or ask a follow-up",
+  },
+};
+const dataset = "/dataset/00000000-0000-0000-0000-000000000001";
+
+for (const [locale, names] of Object.entries(places))
+  test(`Help and the other links have the same places on every page (${locale})`, async ({
+    page,
+  }) => {
+    await serveAccess(page);
+    for (const path of ["/", "/help", "/privacy", dataset]) {
+      await page.goto(`${path}?lang=${locale}`);
+      const { main, about, help, language } = names;
+      const menu = page
+        .getByRole("banner")
+        .getByRole("navigation", { name: main, exact: true });
+      const link = page.getByRole("link", { name: help, exact: true });
+      await expect(link).toHaveCount(1);
+      const isHelp = path === "/help";
+      await expect(link).toHaveAttribute(
+        "href",
+        `/help?lang=${locale}${isHelp ? "#usage" : ""}`,
+      );
+      if (isHelp) await expect(link).toHaveAttribute("aria-current", "page");
+      else await expect(link).not.toHaveAttribute("aria-current");
+      const items = menu.locator(":scope > :is(a, button)");
+      await expect(items.nth(-2)).toHaveAccessibleName(help);
+      await expect(items.last()).toHaveAccessibleName(language);
+      const links = page.getByRole("contentinfo").getByRole("link");
+      await expect(links).toHaveCount(3);
+      await expect(
+        page
+          .getByRole("contentinfo")
+          .getByRole("navigation", { name: about, exact: true })
+          .getByRole("link"),
+      ).toHaveCount(3);
+      for (const width of [320, 375, 768, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        const { extra, middles } = await page.evaluate(() => {
+          const root = document.documentElement;
+          const parts = document.querySelectorAll(
+            ".site-header :is(a, summary, button.locale-toggle)",
+          );
+          const boxes = [...parts].map((part) => part.getBoundingClientRect());
+          return {
+            extra: root.scrollWidth - root.clientWidth,
+            middles: boxes
+              .filter(({ height }) => height)
+              .map(({ top, height }) => Math.round(top + height / 2)),
+          };
+        });
+        expect(extra, `${path} on ${width} pixels`).toBe(0);
+        // The home page also has the choice about records there.
+        if (path !== "/" || width > 320)
+          expect(
+            new Set(middles).size,
+            `${path} on ${width} pixels: ${middles.join()}`,
+          ).toBe(1);
+      }
+    }
+  });
+
+for (const [locale, { box }] of Object.entries(places))
+  test(`the question box has a label of its own (${locale})`, async ({
+    page,
+  }) => {
+    await serveAccess(page);
+    await page.goto(`/?lang=${locale}`);
+    const field = page.getByRole("search").getByRole("textbox");
+    await expect(field).toHaveAccessibleName(box);
+    expect(
+      await field.evaluate((element: HTMLTextAreaElement) =>
+        [...element.labels].map((label) => label.textContent),
+      ),
+    ).toEqual([box]);
+    // Only a screen reader needs it beside the placeholder.
+    await expect(page.locator("label[for=search-input]")).toHaveCSS(
+      "clip-path",
+      "inset(50%)",
+    );
+  });

@@ -21,12 +21,29 @@
   /* The links are already as high as a finger needs. A second row of them
      would take space from the results. */
   .site-footer {
-    gap: 0 var(--space-2);
     padding-block: var(--space-1);
   }
 
+  .site-footer nav {
+    gap: 0 var(--space-2);
+  }
+
   /* If there is a second row, a dot would end the first one. */
-  .site-footer > span {
+  .site-footer nav > span {
+    display: none;
+  }
+}
+
+/* The links stay on one line. On the smallest phones, the logo makes room: the
+   link beside it leads to the same page. */
+@media (max-width: 24rem) {
+  .header-actions:has(.to-search) {
+    gap: var(--space-1);
+  }
+}
+
+@media (max-width: 23rem) {
+  .site-header:has(.to-search) .wordmark:has(img, .site-symbol) {
     display: none;
   }
 }

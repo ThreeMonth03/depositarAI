@@ -1,4 +1,8 @@
-import type { MouseEventHandler, ReactNode } from "react";
+import type {
+  ComponentPropsWithRef,
+  MouseEventHandler,
+  ReactNode,
+} from "react";
 import { useState } from "react";
 
 import searchSymbol from "./assets/search-symbol.svg?no-inline";
@@ -116,6 +120,7 @@ export function SiteHeader({
   hasBrand = true,
   returnToSearch,
   backToSearch = false,
+  help,
   mainAction,
 }: {
   children?: ReactNode;
@@ -123,6 +128,8 @@ export function SiteHeader({
   hasBrand?: boolean;
   returnToSearch?: MouseEventHandler<HTMLAnchorElement>;
   backToSearch?: boolean;
+  /** What is different about the link to Help on this page. */
+  help?: ComponentPropsWithRef<"a">;
   /** The solid button of the page. It stands at the end. */
   mainAction?: ReactNode;
 }) {
@@ -130,10 +137,10 @@ export function SiteHeader({
   return (
     <header className="site-header">
       {hasBrand && <BrandMark onClick={returnToSearch} />}
-      <div className="header-actions">
+      <nav className="header-actions" aria-label={m.headerRegion}>
         {backToSearch && (
           <a
-            className="pill help-link"
+            className="pill to-search"
             href={siteHref("/")}
             onClick={returnToSearch}
           >
@@ -141,51 +148,40 @@ export function SiteHeader({
           </a>
         )}
         {children}
+        <a className="pill help-link" href={siteHref("/help")} {...help}>
+          {m.help}
+        </a>
         <LocaleToggle />
         {mainAction}
-      </div>
+      </nav>
     </header>
   );
 }
 
-export function SiteFooter({
-  hasSearch = false,
-  hasHelp = true,
-}: {
-  hasSearch?: boolean;
-  /** The search page has this link in its header, and not here again. */
-  hasHelp?: boolean;
-}) {
+export function SiteFooter({ hasSearch = false }: { hasSearch?: boolean }) {
   const m = useMessages();
   return (
     <footer className="site-footer">
-      {hasHelp && (
-        <>
-          <a href={siteHref("/help")} {...besideSearch(hasSearch)}>
-            {m.help}
-            {hasSearch && <NewTab />}
-          </a>
-          <span aria-hidden="true">·</span>
-        </>
-      )}
-      <a href={siteHref("/privacy")} {...besideSearch(hasSearch)}>
-        {m.privacyTitle}
-        {hasSearch && <NewTab />}
-      </a>
-      <span aria-hidden="true">·</span>
-      <OutsideLink href="/source">{m.sourceCode}</OutsideLink>
-      <span aria-hidden="true">·</span>
-      <a
-        className="explore"
-        href={getSiteAddress()}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={m.exploreNewTab}
-      >
-        {m.explorePrefix}
-        {m.siteName}
-        <NewTab />
-      </a>
+      <nav aria-label={m.footerRegion}>
+        <a href={siteHref("/privacy")} {...besideSearch(hasSearch)}>
+          {m.privacyTitle}
+          {hasSearch && <NewTab />}
+        </a>
+        <span aria-hidden="true">·</span>
+        <OutsideLink href="/source">{m.sourceCode}</OutsideLink>
+        <span aria-hidden="true">·</span>
+        <a
+          className="explore"
+          href={getSiteAddress()}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={m.exploreNewTab}
+        >
+          {m.explorePrefix}
+          {m.siteName}
+          <NewTab />
+        </a>
+      </nav>
     </footer>
   );
 }

@@ -799,3 +799,37 @@ for (const example of examples)
       });
     }
   });
+
+for (const hasTouch of [false, true])
+  test.describe(hasTouch ? "with a finger" : "with a mouse", () => {
+    test.use({ hasTouch });
+
+    test("two presses move the map without a drag", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/");
+      await query(page, "北部的地圖土壤樣本");
+      await pressEnter(area(page));
+      const shape = map(page).locator(".map-selection").first();
+      await expect(shape).toBeVisible();
+      await map(page).scrollIntoViewIfNeeded();
+      const { x, y, width, height } = (await map(page).boundingBox())!;
+      const before = (await shape.boundingBox())!;
+      const right = x + width * 0.75;
+      const middle = y + height / 2;
+      if (hasTouch)
+        for (let taps = 0; taps < 2; taps++)
+          await page.touchscreen.tap(right, middle);
+      else await page.mouse.dblclick(right, middle);
+      // It zooms in at this point. "Zoom out" then brings back the old scale.
+      await expect
+        .poll(async () => (await shape.boundingBox())!.height)
+        .toBeGreaterThan(before.height + 20);
+      await map(page).locator(".leaflet-control-zoom-out").click();
+      await expect
+        .poll(async () => (await shape.boundingBox())!.height)
+        .toBeCloseTo(before.height, -1);
+      const after = (await shape.boundingBox())!;
+      expect(before.x - after.x).toBeGreaterThan(width * 0.1);
+      expect(Math.abs(before.y - after.y)).toBeLessThan(5);
+    });
+  });

@@ -231,7 +231,7 @@ async function search(page, entry, query, report) {
     openEntry(page, entry),
   ]);
   if (!open) throw new ProductFailure("entry_unavailable");
-  const input = page.locator('textarea[aria-label="搜尋或追問"]:enabled');
+  const input = page.locator("#search-input:enabled");
   await input.waitFor();
   await input.pressSequentially(query);
   if (await page.locator("#query-length-error").isVisible()) {

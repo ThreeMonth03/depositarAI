@@ -110,9 +110,10 @@ class _Page:
 <a class="brand-mark wordmark" href="/?lang={lang}"
  aria-label="{escape(SITE.title)} {home}">{brand}
 <span class="latin-wordmark">{name}</span></a>
-<nav class="header-actions">
-<a class="pill" href="/?lang={lang}">
+<nav class="header-actions" aria-label="{self.say("主選單", "Main")}">
+<a class="pill to-search" href="/?lang={lang}">
 {self.say("搜尋資料集", "Search datasets")}</a>
+<a class="pill" href="/help?lang={lang}">{self.say("使用說明", "Help")}</a>
 <a class="pill" href="{self.path}?lang={other}" hreflang="{other}"
  lang="{self.say("en", "zh-Hant-TW")}">{self.say("English", "中文")}</a>
 </nav>
@@ -121,14 +122,14 @@ class _Page:
 {main}
 </main>
 <footer class="site-footer">
-<a href="/help?lang={lang}">{self.say("使用說明", "Help")}</a>
-<span aria-hidden="true">·</span>
+<nav aria-label="{self.say("關於本站", "About this site")}">
 <a href="/privacy?lang={lang}">
 {self.say("資料與隱私", "Data and privacy")}</a>
 <span aria-hidden="true">·</span>
 {_outside("/source", self.say("原始碼", "Source code"))}
 <span aria-hidden="true">·</span>
 {_outside(SITE.address, f"{self.say('探索', 'Explore')} {self.site}")}
+</nav>
 </footer>
 </div></body>
 </html>""".encode()
