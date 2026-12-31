@@ -15,7 +15,7 @@ from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.formats import format_labels
 from depositarai.catalog.licences import card_licence
 from depositarai.catalog.policy import INFERRED_LANGUAGES, SHA256_RE
-from depositarai.catalog.public_values import link_labels
+from depositarai.catalog.public_values import link_labels, with_gaps
 from depositarai.catalog.query import normalize_query
 from depositarai.catalog.resources import (
     card_resources,
@@ -332,6 +332,7 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         "resource_context": card_resources(row["resource_context"]),
     }
     for file in card["resource_context"]:
+        file["columns"] = list(map(with_gaps, file["columns"]))
         file["excerpt"] = shown_excerpt(file["excerpt"])
     if languages := row.get("language"):
         card["language"] = list(languages)

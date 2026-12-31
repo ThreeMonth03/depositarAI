@@ -332,6 +332,7 @@ def test_an_integer_outside_sqlites_range_stays_in_the_download(tmp_path):
         "聯絡人:0912345678",
         "電話：2345678",
         "Tel: 02 2345 6789",
+        "Ann Lin 02 2345 6789",
     ],
 )
 def test_phone_numbers_are_replaced(number):
@@ -353,6 +354,9 @@ def test_phone_numbers_are_replaced(number):
         "10.1234/report:0912345678",
         "4f0c0a5e-0912-4345-8678-020912345678",
         "0912345678901",
+        # Ten digits alone are more often the number of a record.
+        "Ecological check 0223456789",
+        "02 1234 5678 90",
     ],
 )
 def test_other_numbers_stay(text):

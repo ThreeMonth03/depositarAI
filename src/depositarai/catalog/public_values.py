@@ -24,7 +24,8 @@ _PHONE = re.compile(
     | (?<![\w./=\#-]) (?<!\w:) (?<!第) (?<!第\ )
       (?: 09\d\d[-\ ]?\d{3}[-\ ]?\d{3}
         | \(0\d{1,3}\)\ ?\d{2,4}[-\ ]?\d{3,4}
-        | 0[1-9]\d{0,2}-\d{3,4}[-\ ]?\d{3,4} )
+        | 0[1-9]\d{0,2}-\d{3,4}[-\ ]?\d{3,4}
+        | 0[2-8]\d{0,2}\ [2-9]\d{2,3}[-\ ]?\d{4} )
       (?![\w-])
     | (?: (?<=電話) | (?<=手機) | (?<=傳真)
         | (?<=tel) | (?<=fax) | (?<=phone) )
@@ -173,6 +174,11 @@ def citation_text(value: str, *, version: bool = False):
     if clean != value:
         return clean.strip(" ,;:")
     return clean
+
+
+def with_gaps(value: str):
+    """Put "..." in place of each contact, which never makes a text longer."""
+    return _without_contacts(value, "...", "...")
 
 
 def without_contacts(value: str):
