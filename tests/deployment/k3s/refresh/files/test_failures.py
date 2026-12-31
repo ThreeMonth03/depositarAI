@@ -39,6 +39,10 @@ from .stand_in_reader import (
 )
 
 
+def sent(raw):
+    return json.dumps(report_of(raw, "text")).encode()
+
+
 class BadNightTests(PendingExtractionFixture):
     """The site gets the catalog that it would have had without the files."""
 
@@ -119,6 +123,8 @@ class BadNightTests(PendingExtractionFixture):
             "nonsense": lambda raw: "nonsense",
             "no JSON": lambda raw: b"<html>",
             "too much": lambda raw: report_of(raw, "x" * 65537),
+            "a byte too many": lambda raw: sent(raw).ljust(2**19 + 1),
+            "a key twice": lambda raw: sent(raw)[:-1] + b',"status":"ok"}',
             "another file": lambda raw: report_of(raw + b"!", "text"),
             "another type": lambda raw: report_of(raw, "a", ["a"]),
         }
@@ -135,6 +141,11 @@ class BadNightTests(PendingExtractionFixture):
                 self.assertEqual(1, result["files"]["failed"])
                 self.assertEqual(1, len(self.reads))
                 self.assertEqual("", errors)
+
+    def test_a_report_of_the_largest_size_is_read(self):
+        self.add_files(file_entry(1))
+        self.answer = lambda raw: sent(raw).ljust(2**19)
+        self.assertEqual(1, self.night()[0]["files"]["read"])
 
     def test_a_text_that_the_build_refuses_does_not_get_there(self):
         self.add_files(file_entry(1))

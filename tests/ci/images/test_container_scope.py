@@ -102,9 +102,9 @@ class ScopeTests(unittest.TestCase):
                 "scripts/ci/images/collect-extractor-jars.sh",
                 {"resource-extractor"},
             ),
-            # The extractor client imports this shared module.
+            # The image tests check the reports with this module.
             (
-                "src/depositarai/operations/shared/bounded_process.py",
+                "src/depositarai/operations/documents/extractor.py",
                 {"resource-extractor"},
             ),
             (

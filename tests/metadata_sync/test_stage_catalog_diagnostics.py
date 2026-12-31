@@ -50,7 +50,7 @@ class FailureReportTests(unittest.TestCase):
     def run_error(self, error):
         output, errors = io.StringIO(), io.StringIO()
         with (
-            patch.object(cli, "_sync_report", side_effect=error),
+            patch.object(cli, "_command_report", side_effect=error),
             redirect_stdout(output),
             redirect_stderr(errors),
         ):

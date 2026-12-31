@@ -263,8 +263,7 @@ public final class Main {
                         ByteOrderMark.UTF_32LE, ByteOrderMark.UTF_32BE)
                 .get()) {
             boolean marked = bom.hasBOM();
-            String charset = marked ? bom.getBOMCharsetName()
-                    : encoding.equals("utf-8-sig") ? "UTF-8" : encoding;
+            String charset = marked ? bom.getBOMCharsetName() : encoding;
             int offset = marked ? bom.getBOM().length() : 0;
             ByteBuffer body = ByteBuffer.wrap(bytes, offset,
                     bytes.length - offset);
@@ -666,7 +665,7 @@ public final class Main {
     }
 
     private static ExtractData readCsv(byte[] bytes, String encoding,
-            String policy, String name, String digest,
+            String name, String digest,
             List<String> columns, Map<String, Object> facts)
             throws Exception {
         byte[] marked = encoding.equals("utf-16") ? bytes : markUtf16(bytes);
@@ -678,28 +677,26 @@ public final class Main {
         parser.setAutoDetectDelimiter(true);
         parser.setMaxRecords(MAX_ROWS);
         parser.setMaxFields(MAX_FIELDS);
-        if (policy.equals("first_record")) {
-            String directive = directive(text);
-            String delimiters = directive.isEmpty()
-                    ? DELIMITERS : directive.substring(4, 5);
-            Header header = header(text.substring(directive.length()),
-                    delimiters);
-            if (header != null) {
-                addColumns(header.row(), columns);
-                if (cut && header.separator() != null) {
-                    // A quote after another separator doesn't open a cell.
-                    text = beginning(decoded.text(), header.separator(), true);
-                }
-                int start = directive.length()
-                        + Math.toIntExact(header.row().getCharacterPosition());
-                // Commons CSV skips blank lines before a record.
-                while (start < text.length()
-                        && "\r\n".indexOf(text.charAt(start)) >= 0) {
-                    start++;
-                }
-                facts.putAll(csvRead(decoded, header, start, digest));
-                text = text.substring(start);
+        String directive = directive(text);
+        String delimiters = directive.isEmpty()
+                ? DELIMITERS : directive.substring(4, 5);
+        Header header = header(text.substring(directive.length()),
+                delimiters);
+        if (header != null) {
+            addColumns(header.row(), columns);
+            if (cut && header.separator() != null) {
+                // A quote after another separator doesn't open a cell.
+                text = beginning(decoded.text(), header.separator(), true);
             }
+            int start = directive.length()
+                    + Math.toIntExact(header.row().getCharacterPosition());
+            // Commons CSV skips blank lines before a record.
+            while (start < text.length()
+                    && "\r\n".indexOf(text.charAt(start)) >= 0) {
+                start++;
+            }
+            facts.putAll(csvRead(decoded, header, start, digest));
+            text = text.substring(start);
         }
         parser.setHasHeader(!columns.isEmpty());
         parser.setExtractColumnMetadata(true);
@@ -740,7 +737,7 @@ public final class Main {
     }
 
     private static Map<String, Object> extract(String format, Path input,
-            String encoding, String headerPolicy) {
+            String encoding) {
         String mime = "", digest = "";
         PageTextExtractor pdf = null;
         try {
@@ -767,8 +764,7 @@ public final class Main {
             List<String> columns = new ArrayList<>();
             Map<String, Object> facts = new LinkedHashMap<>();
             if (csv) {
-                data = readCsv(bytes, encoding, headerPolicy, name,
-                        digest, columns, facts);
+                data = readCsv(bytes, encoding, name, digest, columns, facts);
             } else {
                 pdf = new PageTextExtractor();
                 pdf.setMaxContentLength(MAX_INPUT);
@@ -812,10 +808,10 @@ public final class Main {
 
     public static void main(String[] arguments) {
         Map<String, Object> result = empty("parse_error", "", "");
-        if (arguments.length == 4 && (arguments[0].equals("CSV")
+        if (arguments.length == 3 && (arguments[0].equals("CSV")
                 || arguments[0].equals("PDF"))) {
             result = extract(arguments[0], Path.of(arguments[1]),
-                    arguments[2], arguments[3]);
+                    arguments[2]);
         }
         System.out.println(new GsonBuilder().serializeNulls().create()
                 .toJson(result));

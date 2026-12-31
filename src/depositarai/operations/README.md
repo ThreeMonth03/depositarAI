@@ -13,7 +13,6 @@
 | `k3s-refresh` | [deployment/refresh/run.py](deployment/refresh/run.py) |
 | `k3s-difference` | [deployment/refresh/difference.py](deployment/refresh/difference.py) |
 | `withdrawals` | [deployment/refresh/visibility.py](deployment/refresh/visibility.py) |
-| `profile-resources` | [documents/batches.py](documents/batches.py) |
 | `prepare-search-models` | [models/cli.py](models/cli.py) |
 | `entry` | [deployment/public_entry/mode.py](deployment/public_entry/mode.py) |
 | `request` | [deployment/request.py](deployment/request.py) |

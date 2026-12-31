@@ -156,7 +156,7 @@ def select_candidate(
         if cached is not None:
             path, latest = cached
             used_at = scan_pair.operator_time()
-            # A cached bundle can have a different profile selection.
+            # Start from metadata even if the cached bundle has file texts.
             built, catalog = _build_baseline(target, path)
             return Candidate(path, latest, built, catalog, used_at)
 

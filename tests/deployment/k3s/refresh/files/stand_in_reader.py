@@ -27,6 +27,7 @@ from depositarai.operations.metadata_sync import (
 from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from depositarai.site import SITE
 from tests.deployment.k3s.refresh.stand_in_site import RefreshFixture
+from tests.metadata_sync.fixtures import Response
 from tests.metadata_sync.sync_fixture import dataset
 from tests.support.extraction import csv_result
 
@@ -93,6 +94,13 @@ def report_of(raw, text="", columns=(), **changes):
     return report | ({} if columns else pdf) | changes
 
 
+def received_body(content, deadline, limit, received):
+    """Receive the content as from a server that names no size."""
+    raw = bytearray() if received is None else received
+    answer = Response(content, [])
+    return transport.response_body(answer, deadline, None, limit, raw)
+
+
 class PendingExtractionFixture(RefreshFixture):
     # Room for 8 datasets a night. One of them changes at the source anyway.
     document_count = 200
@@ -130,7 +138,8 @@ class PendingExtractionFixture(RefreshFixture):
     def read_page(self, request, deadline, *, kind, limit, received=None):
         self.assertIsNone(kind)
         if f"//{READER_IP}:" in request.full_url:
-            return self.ask_reader(request, deadline)
+            answer = self.ask_reader(request, deadline)
+            return received_body(answer, deadline, limit, received)
         self.assertEqual(
             transport.USER_AGENT, request.get_header("User-agent")
         )
@@ -140,9 +149,7 @@ class PendingExtractionFixture(RefreshFixture):
         content = self.robots if url == ROBOTS else self.contents[url]
         if isinstance(content, Exception):
             raise content
-        self.assertLessEqual(len(content), limit)
-        received.extend(content)
-        return content
+        return received_body(content, deadline, limit, received)
 
     def ask_reader(self, request, deadline):
         self.assertLessEqual(
@@ -211,15 +218,18 @@ class PendingExtractionFixture(RefreshFixture):
         )
         return report["bundle_id"]
 
-    def texts(self):
-        """Return the texts in the catalog that the site uses now."""
+    def saved(self):
+        """Return the entries of files in the catalog that the site uses."""
         path = Path(self.state()["active"]["bundle_path"])
         with gzip.open(path / "resource-context.v1.jsonl.gz") as lines:
             return {
-                item["context"]["resource_id"]: item["index_text"]
+                item["context"]["resource_id"]: item
                 for line in lines
                 for item in json.loads(line)["resources"]
             }
+
+    def texts(self):
+        return {key: item["index_text"] for key, item in self.saved().items()}
 
     def tried(self):
         return json.loads(

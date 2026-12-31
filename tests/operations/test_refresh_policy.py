@@ -73,7 +73,7 @@ class ReviewTests(unittest.TestCase):
                     )[:2],
                 )
 
-    def test_profile_changes_count_toward_the_change_limit(self):
+    def test_file_text_changes_count_toward_the_limit(self):
         diff = self.diff(
             changed=[
                 {"dataset_id": DATASET_IDS[0], "fields": ["resource_context"]}

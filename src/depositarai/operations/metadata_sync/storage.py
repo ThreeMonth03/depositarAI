@@ -114,17 +114,16 @@ def read_manifest(
     path: str | Path,
     expected: str,
     changed: Exception,
-    unsafe: type[ValueError] = SyncError,
 ):
     """Read the manifest of an open bundle, or raise `changed` if it doesn't
-    have the expected digest. `unsafe` is the error type for its file.
+    have the expected digest.
     """
     try:
         raw = private_io.read_file(
             bundle_fd, MANIFEST_NAME, mode=0o400, max_bytes=MAX_MANIFEST_BYTES
         )
     except ValueError as error:
-        raise unsafe(*error.args) from error
+        raise SyncError(*error.args) from error
     private_io.verify_directory(bundle_fd, path, mode=0o500)
     if hashlib.sha256(raw).hexdigest() != expected:
         raise changed
@@ -135,16 +134,10 @@ def bundle_manifest(
     path: str | Path,
     expected: str,
     changed: Exception,
-    unsafe: type[ValueError] = SyncError,
 ):
     """Open a bundle only to read its manifest."""
     with private_io.opened_directory(path, mode=0o500) as bundle_fd:
-        return read_manifest(bundle_fd, path, expected, changed, unsafe)
-
-
-def bundle_source_sha256(path: str | Path, expected: str, changed: Exception):
-    manifest = bundle_manifest(path, expected, changed, ValueError)
-    return manifest["artifacts"]["source.jsonl.gz"]["sha256"]
+        return read_manifest(bundle_fd, path, expected, changed)
 
 
 def cached_source_matches(

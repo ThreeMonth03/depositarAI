@@ -19,8 +19,8 @@ import java.util.stream.Stream;
 /**
  * Read files for the nightly refresh, one at a time.
  *
- * <p>POST a file to /read/PDF/utf-8/absent to get the report of Main. Main runs in a new process
- * for each file, so a file that breaks it doesn't stop the next one. The Service must be the only
+ * <p>POST a file to /read/PDF/utf-8 to get the report of Main. Main runs in a new process for
+ * each file, so a file that breaks it doesn't stop the next one. The Service must be the only
  * program in its container: if a file leaves a process behind, the container ends.
  */
 public final class Service {
@@ -31,9 +31,8 @@ public final class Service {
     private static final byte[] NOTHING = {'{', '}'};
     // The allowed paths and their words for Main, so no text of a request gets into a command.
     private static final Map<String, List<String>> READS = Stream.of("CSV", "PDF")
-            .flatMap(format -> Stream.of("utf-8", "utf-8-sig", "utf-16", "cp950")
-                    .flatMap(encoding -> Stream.of("first_record", "absent")
-                            .map(header -> List.of(format, encoding, header))))
+            .flatMap(format -> Stream.of("utf-8", "utf-16", "cp950")
+                    .map(encoding -> List.of(format, encoding)))
             .collect(Collectors.toMap(words -> "/read/" + String.join("/", words), words -> words));
 
     private static void answer(HttpExchange exchange, int status, byte[] body) throws IOException {
@@ -79,7 +78,7 @@ public final class Service {
                     "-Djava.io.tmpdir=" + folder, "-Duser.home=" + folder,
                     "-Dlog4j2.configurationFile=/opt/depositarai-extractor/log4j2.xml",
                     "-cp", System.getProperty("java.class.path"), Main.class.getName(),
-                    words.get(0), input.toString(), words.get(1), words.get(2))
+                    words.get(0), input.toString(), words.get(1))
                     .redirectOutput(output.toFile())
                     .redirectError(ProcessBuilder.Redirect.DISCARD)
                     .start();

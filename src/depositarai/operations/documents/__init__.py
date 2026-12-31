@@ -1,1 +1,1 @@
-"""Prepare private resource profiles without altering searchable catalogs."""
+"""Check and carry file texts for the nightly refresh."""

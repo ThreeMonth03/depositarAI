@@ -1,6 +1,7 @@
 """Read PDF files that take longer than the reader has."""
 
 import re
+import subprocess
 
 from depositarai.operations.documents import extractor
 from depositarai.serialization import strict_json
@@ -29,14 +30,16 @@ def read(directory, raw, milliseconds):
     file = directory / "resource.pdf"
     file.write_bytes(raw)
     command = compile_parser(directory, directory)
-    answer = extractor._run(
-        [*command, "PDF", str(file), "utf-8", "absent"],
+    answer = subprocess.run(
+        [*command, "PDF", file, "utf-8"],
+        capture_output=True,
         timeout=60,
-        max_bytes=extractor.MAX_REPORT_BYTES,
-        environment={},
+        check=False,
     )
     assert answer.returncode == 0, answer.stderr.decode()
-    return extractor.validate_report(strict_json(answer.stdout))
+    return extractor.validate_report(
+        strict_json(answer.stdout), expected_format="PDF"
+    )
 
 
 def test_no_text_is_read_after_a_pdf_took_all_the_time_to_load(tmp_path):

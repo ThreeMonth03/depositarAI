@@ -1,19 +1,21 @@
-"""Build synthetic resources and compile the pinned parser."""
+"""Build synthetic files, and start the pinned parser or its service."""
 
 import csv
+import http.client
 import io
 import os
 import shlex
 import shutil
 import subprocess
+import time
 import unittest
 import zlib
 from pathlib import Path
 
+import yaml
+
 from depositarai.operations import dockerfile
-from depositarai.operations.documents import extractor
 from depositarai.operations.shared.paths import repository_root
-from depositarai.serialization import strict_json
 
 ROOT = repository_root()
 SOURCE = ROOT / "deploy/docker/extractor"
@@ -165,22 +167,6 @@ def csv_fixture(columns, values, encoding="utf-8"):
     return text.encode(encoding)
 
 
-def identity(image_id):
-    return {
-        "image_id": image_id,
-        "source_sha256": extractor.source_identity(ROOT),
-        "base_image": extractor.BASE_IMAGE,
-    }
-
-
-def image():
-    # CI passes the ID of the image that the same job scans.
-    image_id = os.environ.get("DEPOSITAR_TEST_EXTRACTOR_IMAGE")
-    return (
-        extractor.build_image(ROOT) if image_id is None else identity(image_id)
-    )
-
-
 def compile_parser(directory, source=SOURCE):
     javac = shutil.which("javac")
     if not javac:
@@ -189,12 +175,9 @@ def compile_parser(directory, source=SOURCE):
             raise AssertionError(reason)
         raise unittest.SkipTest(reason)
 
-    instructions = list(
-        dockerfile.instructions((SOURCE / "Dockerfile").read_text())
-    )
     (compile_step,) = (
         row
-        for row in instructions
+        for row in dockerfile.instructions((SOURCE / "Dockerfile").read_text())
         if row.command == "RUN" and "javac " in row.arguments
     )
     arguments = shlex.split(compile_step.arguments)
@@ -216,20 +199,79 @@ def compile_parser(directory, source=SOURCE):
         ],
         check=True,
     )
-    return parser_command(instructions, javac, classes)
-
-
-def parser_command(instructions, javac, classes):
-    (entrypoint,) = (
-        strict_json(row.arguments.encode())
-        for row in instructions
-        if row.command == "ENTRYPOINT"
-    )
-    java = str(Path(javac).with_name("java"))
+    # The Service starts Main with these options.
     return [
-        word.replace("=/tmp", f"={classes.parent}")
-        .replace("/opt/java/openjdk/bin/java", java)
-        .replace(f"{JARS.parent}/classes", str(classes))
-        .replace(f"{JARS.parent}/log4j2.xml", f"{SOURCE}/log4j2.xml")
-        for word in entrypoint
+        str(Path(javac).with_name("java")),
+        "-Xmx1300m",
+        f"-Djava.io.tmpdir={directory}",
+        f"-Duser.home={directory}",
+        f"-Dlog4j2.configurationFile={SOURCE}/log4j2.xml",
+        "-cp",
+        f"{classes}:{JARS}/*",
+        "org.depositarai.extractor.Main",
     ]
+
+
+def docker(*arguments):
+    return subprocess.run(
+        ["docker", *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    ).stdout.strip()
+
+
+COMPILE_AND_START = (
+    'printf %s "$1" > /tmp/Main.java && shift && '
+    'javac -d /tmp/classes /tmp/Main.java && exec "$@"'
+)
+
+
+def ask(port, method, path, body=None):
+    client = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    try:
+        client.request(method, path, body)
+        response = client.getresponse()
+        return response.status, response.read()
+    except (OSError, http.client.HTTPException):
+        return None, b""
+    finally:
+        client.close()
+
+
+def start_service(add_cleanup, parser=None):
+    """Run the image with the command, user and limits of the chart.
+
+    :param parser: The source of another parser that replaces Main.
+    """
+    chart = ROOT / "deploy/k3s/chart/workloads.yaml"
+    workload = yaml.safe_load(chart.read_text())["resource-extractor"]
+    command = workload["command"]
+    if parser:
+        classes = command.index("-cp") + 1
+        command[classes] = "/tmp/classes:" + command[classes]
+        shell = ("/bin/bash", "-c", COMPILE_AND_START, "bash")
+        command = [*shell, parser, *command]
+    program, *arguments = command
+    container = docker(
+        *("run", "--detach", "--read-only", "--cap-drop=ALL"),
+        "--security-opt=no-new-privileges",
+        f"--user={workload['uid']}:{workload['uid']}",
+        f"--cpus={workload['cpu']}",
+        f"--memory={workload['memory'].removesuffix('i').lower()}",
+        f"--tmpfs=/tmp:size={workload['tmp'].removesuffix('i').lower()}",
+        f"--publish=127.0.0.1::{workload['port']}",
+        f"--entrypoint={program}",
+        os.environ["DEPOSITAR_TEST_EXTRACTOR_IMAGE"],
+        *arguments,
+    )
+    add_cleanup(docker, "rm", "--force", container)
+    address = docker("port", container, str(workload["port"]))
+    port = int(address.rpartition(":")[2])
+    deadline = time.monotonic() + 30
+    while ask(port, "GET", workload["http"])[0] != 200:
+        if time.monotonic() > deadline:
+            raise AssertionError(docker("logs", container))
+        time.sleep(0.2)
+    return container, port

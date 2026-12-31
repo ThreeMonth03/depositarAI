@@ -19,14 +19,8 @@ from unittest.mock import patch
 
 from depositarai import private_io
 from depositarai.catalog.build.policy import BundleError
-from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
-from depositarai.operations.documents import (
-    batches,
-    controller,
-    enrichment,
-    sets,
-)
-from depositarai.operations.metadata_sync import profiles, storage
+from depositarai.operations.documents import enrichment
+from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared.paths import repository_root
 
 
@@ -76,15 +70,6 @@ class MetadataStorageTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             storage.bundle_manifest(path, "f" * 64, changed)
         self.assertIs(changed, caught.exception)
-        for error in (enrichment.EnrichmentError, batches.BatchError):
-            mismatch = error("changed")
-            with self.subTest(error=error):
-                self.assertEqual(
-                    "0", storage.bundle_source_sha256(path, digest, mismatch)
-                )
-                with self.assertRaises(error) as caught:
-                    storage.bundle_source_sha256(path, "f" * 64, mismatch)
-                self.assertIs(mismatch, caught.exception)
         pointer = {"manifest_sha256": "f" * 64, "snapshot_sha256": "0"}
         with self.assertRaisesRegex(storage.SyncError, "manifest changed"):
             storage.cached_source_matches(path, None, b"", pointer)
@@ -155,21 +140,6 @@ class MetadataStorageTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 os.fstat(fd)
 
-    def test_callers_keep_their_own_error_for_an_unsafe_manifest(self):
-        path, digest = self.bundle(b"{}", mode=0o600)
-        pointer = {"manifest_sha256": digest, "snapshot_sha256": "0"}
-        changed = batches.BatchError("changed")
-        for error, read, *arguments in (
-            (ValueError, storage.bundle_source_sha256, path, digest, changed),
-            (ValueError, controller._catalog_artifact, path, digest, "a"),
-            (storage.SyncError, storage.cached_source_matches)
-            + (path, None, b"", pointer),
-        ):
-            with self.subTest(read=read):
-                with self.assertRaises(ValueError) as caught:
-                    read(*arguments)
-                self.assertIs(error, type(caught.exception))
-
     def test_digest_is_compared_before_the_manifest_is_parsed(self):
         path, _ = self.bundle(b"{")
         changed = storage.SyncError("changed")
@@ -216,48 +186,13 @@ class MetadataStorageTests(unittest.TestCase):
             with self.subTest(wrong=wrong):
                 if not wrong:
                     self.assertEqual(
-                        expanded, controller._catalog_artifact(*arguments)
+                        [b'{"id":1}'], enrichment.catalog_lines(*arguments)
                     )
                     continue
                 with self.assertRaisesRegex(
-                    controller.ProfileError, "document_catalog_changed"
+                    storage.SyncError, "catalog changed"
                 ):
-                    controller._catalog_artifact(*arguments)
-
-    def test_profile_baseline_must_hold_the_same_source_and_manifest(self):
-        def bundle(name: str, **fields: Any):
-            manifest = {
-                "bundle_id": name,
-                "builder": {"source_sha256": name},
-                "artifacts": {
-                    "source.jsonl.gz": {"sha256": name, "bytes": 1},
-                    RESOURCE_CONTEXT_NAME: {"sha256": "0"},
-                },
-                **fields,
-            }
-            return self.bundle(private_io.canonical(manifest), name=name)
-
-        captured, digest = bundle("captured")
-        catalog = SimpleNamespace(source_records_sha256="records")
-        record = {"catalog_manifest_sha256": digest}
-
-        def baseline(name: str, **fields: Any):
-            path, sealed = bundle(name, **fields)
-            built = {"bundle_path": path, "manifest_sha256": sealed}
-            with (
-                patch.object(sets, "read", return_value=(record, "")),
-                patch.object(
-                    profiles.CatalogBundle, "load", return_value=catalog
-                ),
-                profiles._profile_baseline(
-                    built, catalog, captured, ""
-                ) as used,
-            ):
-                return used[0]
-
-        self.assertEqual(captured, baseline("same"))
-        with self.assertRaisesRegex(enrichment.EnrichmentError, "mismatch"):
-            baseline("different", dataset_count=1)
+                    enrichment.catalog_lines(*arguments)
 
     def test_storage_error_name_and_record_limit(self):
         self.assertEqual("SyncError", storage.SyncError.__name__)

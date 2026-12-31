@@ -102,42 +102,10 @@ SITE_NAMES = {
     "SITE_NAMESPACE": r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?",
     "DEPOSITAR_SITE": r"(\{[^\x00-\x1f]*\})?",
 }
-# Only these owners may supply a diagnostic. Check the exact module name
-# and command against the literal registry before loading the owner.
-_PROFILE_COMMANDS = frozenset({"profile-resources"})
-_ERROR_POLICIES = {
-    "depositarai.operations.metadata_sync.errors": (
-        None,
-        "ProductLifecycleError",
-    ),
-    "depositarai.operations.metadata_sync.receipts": (
-        None,
-        "ProductStateError",
-    ),
-    "depositarai.operations.documents.extractor": (
-        _PROFILE_COMMANDS,
-        "ExtractorError",
-    ),
-    "depositarai.operations.documents.controller": (
-        _PROFILE_COMMANDS,
-        "ProfileError",
-    ),
-    "depositarai.operations.documents.batches": (
-        _PROFILE_COMMANDS,
-        "BatchError",
-    ),
-    "depositarai.operations.documents.derivation": (
-        _PROFILE_COMMANDS,
-        "DerivationError",
-    ),
-    "depositarai.operations.documents.sets": (
-        frozenset({"profile-resources", "stage-catalog"}),
-        "ProfileSetError",
-    ),
-    "depositarai.operations.documents.enrichment": (
-        frozenset({"stage-catalog"}),
-        "EnrichmentError",
-    ),
+# Check the exact module name against the registry before loading the owner.
+_ERROR_OWNERS = {
+    "depositarai.operations.metadata_sync.errors": "ProductLifecycleError",
+    "depositarai.operations.metadata_sync.receipts": "ProductStateError",
 }
 
 
@@ -149,14 +117,12 @@ def _diagnostic_argument(error: Exception):
     return candidate if type(candidate) is str else None
 
 
-def _operator_error_code(error: Exception, command: str):
+def _operator_error_code(error: Exception):
     error_type = type(error)
     owner = error_type.__module__
-    if type(owner) is not str or owner not in _ERROR_POLICIES:
+    if type(owner) is not str or owner not in _ERROR_OWNERS:
         return None
-    commands, class_name = _ERROR_POLICIES[owner]
-    if commands is not None and command not in commands:
-        return None
+    class_name = _ERROR_OWNERS[owner]
     module = import_module(owner)
     if error_type is not getattr(module, class_name):
         return None
@@ -193,19 +159,6 @@ def _ttl(text: str):
     if fault := number_fault(value, 0, MAX_TTL_SECONDS):
         raise argparse.ArgumentTypeError(fault)
     return value
-
-
-def _profile_selection(arguments: argparse.ArgumentParser):
-    arguments.add_argument(
-        "--profile-set",
-        type=_existing,
-        help="frozen private resource batch profile set",
-    )
-    arguments.add_argument(
-        "--profile-baseline-bundle",
-        type=_existing,
-        help="captured metadata baseline pinned by the explicit profile set",
-    )
 
 
 def _index_tls_parser(
@@ -266,117 +219,6 @@ def _notice_parser(
     actions.add_parser("clear")
 
 
-def _profile_parser(
-    commands: argparse._SubParsersAction[argparse.ArgumentParser],
-):
-    profiles = commands.add_parser(
-        "profile-resources",
-        help="prepare, process, derive or inspect offline CSV/PDF profiles",
-    )
-    actions = profiles.add_subparsers(dest="profile_action", required=True)
-    prepare = actions.add_parser(
-        "prepare", help="freeze an explicit resource selection"
-    )
-    prepare.add_argument(
-        "--expected-manifest-sha256",
-        required=True,
-        help="SHA-256 of the bundle manifest",
-    )
-    prepare.add_argument(
-        "--resource-id-file",
-        type=Path,
-        required=True,
-        help="private JSON list of resource IDs",
-    )
-    prepare.add_argument(
-        "--encoding",
-        choices=("utf-8", "cp950", "utf-16"),
-        default="utf-8",
-        help="CSV encoding (default utf-8)",
-    )
-    prepare.add_argument(
-        "--header-policy",
-        choices=("first-record", "absent"),
-        default="first-record",
-        help=(
-            "explicit CSV first-row assumption; not automatic header "
-            "confirmation"
-        ),
-    )
-    run = actions.add_parser(
-        "run", help="process at most 20 pending resource files"
-    )
-    run.add_argument(
-        "--retry-failed",
-        action="store_true",
-        help="retry failed files after pending ones",
-    )
-    derive = actions.add_parser(
-        "derive", help="reuse verified frozen input for a new metadata plan"
-    )
-    derive.add_argument(
-        "--source-bundle",
-        type=Path,
-        required=True,
-        help="catalog bundle for the earlier plan",
-    )
-    derive.add_argument(
-        "--source-state-root",
-        type=Path,
-        required=True,
-        help="private folder of the earlier plan",
-    )
-    derive.add_argument(
-        "--expected-source-plan-sha256",
-        required=True,
-        help="SHA-256 of the earlier plan",
-    )
-    derive.add_argument(
-        "--max-bytes",
-        type=int,
-        default=320 * 1024**2,
-        help="maximum bytes of cached files to verify per run",
-    )
-    derive.add_argument(
-        "--wall-seconds",
-        type=int,
-        default=300,
-        help="time budget in seconds, checked between operations",
-    )
-    status = actions.add_parser(
-        "status", help="inspect saved resource progress"
-    )
-    for action in (prepare, run, derive):
-        action.add_argument(
-            "--bundle",
-            type=Path,
-            required=True,
-            help="catalog bundle for this plan",
-        )
-    for action in (prepare, run, derive, status):
-        action.add_argument(
-            "--state-root",
-            type=Path,
-            required=True,
-            help=(
-                "absolute path to the private folder for the plan and progress"
-            ),
-        )
-    for action in (run, derive, status):
-        action.add_argument(
-            "--expected-plan-sha256",
-            required=True,
-            help="SHA-256 of the plan from prepare",
-        )
-    for action in (run, derive):
-        action.add_argument(
-            "--max-resources",
-            type=int,
-            default=20,
-            help="maximum files per run (1–20, default %(default)s)",
-        )
-
-
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     commands = result.add_subparsers(dest="command", required=True)
@@ -384,7 +226,6 @@ def parser():
         commands.add_parser(name, help=description)
     _notice_parser(commands)
     _index_tls_parser(commands)
-    _profile_parser(commands)
     # Remove after 2027-03-31: older scripts call sync.
     sync = commands.add_parser(
         "stage-catalog",
@@ -407,7 +248,6 @@ def parser():
     sync.add_argument(
         "--snapshot", type=_existing, help="absolute JSONL(.gz), no network"
     )
-    _profile_selection(sync)
     sync.add_argument(
         "--baseline-bundle",
         type=_existing,
@@ -420,8 +260,8 @@ def parser():
     return result
 
 
-def _sync_report(options: argparse.Namespace):
-    from depositarai.operations.metadata_sync import profiles, stage_catalog
+def _command_report(options: argparse.Namespace):
+    from depositarai.operations.metadata_sync import stage_catalog
 
     baseline = (
         (options.baseline_bundle, options.baseline_manifest_sha256)
@@ -433,65 +273,7 @@ def _sync_report(options: argparse.Namespace):
         cache_ttl_seconds=options.cache_ttl_seconds,
         snapshot=options.snapshot,
         baseline=baseline,
-        selection=profiles.ProfileSelection(
-            profile_set=options.profile_set,
-            profile_baseline_bundle=options.profile_baseline_bundle,
-        ),
     )
-
-
-def _profile_report(options: argparse.Namespace):
-    from depositarai.operations.documents import batches
-
-    if options.profile_action == "prepare":
-        return batches.prepare(
-            options.bundle,
-            options.expected_manifest_sha256,
-            options.state_root,
-            options.resource_id_file,
-            encoding=options.encoding,
-            header_policy=options.header_policy.replace("-", "_"),
-            source_root=ROOT,
-        )
-    if options.profile_action == "run":
-        return batches.run(
-            options.bundle,
-            options.state_root,
-            options.expected_plan_sha256,
-            max_resources=options.max_resources,
-            retry_failed=options.retry_failed,
-            source_root=ROOT,
-        )
-    if options.profile_action == "derive":
-        from depositarai.operations.documents import derivation
-
-        return derivation.derive(
-            options.source_bundle,
-            options.source_state_root,
-            options.expected_source_plan_sha256,
-            options.bundle,
-            options.state_root,
-            options.expected_plan_sha256,
-            max_resources=options.max_resources,
-            max_bytes=options.max_bytes,
-            wall_seconds=options.wall_seconds,
-            source_root=ROOT,
-        )
-    return batches.status(options.state_root, options.expected_plan_sha256)
-
-
-def _command_report(options: argparse.Namespace):
-    if options.command == "profile-resources":
-        return _profile_report(options)
-    return _sync_report(options)
-
-
-def _exit_status(options: argparse.Namespace, report: Mapping[str, Any]):
-    if options.command == "profile-resources":
-        if options.profile_action in {"run", "derive"}:
-            return {"checkpoint": 2, "partial": 1}.get(report["status"], 0)
-        return 0
-    return int(report.get("status") == "blocked")
 
 
 def _validate_options(
@@ -505,8 +287,6 @@ def _validate_options(
         arguments.error("k3s notice requires --kubeconfig and --namespace")
     if options.command != "stage-catalog":
         return
-    if options.profile_baseline_bundle and options.profile_set is None:
-        arguments.error("--profile-baseline-bundle requires --profile-set")
     if bool(options.baseline_bundle) != bool(options.baseline_manifest_sha256):
         arguments.error(
             "--baseline-bundle and --baseline-manifest-sha256 belong together"
@@ -525,16 +305,6 @@ def _handled_error(error: Exception):
     return issubclass(type(error), CatalogError)
 
 
-def _metadata_diagnostic(error: Exception, command: str):
-    if command != "stage-catalog":
-        return {}
-    from depositarai.operations.metadata_sync.failures import (
-        known_failure_diagnostic,
-    )
-
-    return known_failure_diagnostic(error)
-
-
 def _operation_failed(error: Exception):
     return {
         "schema_version": 1,
@@ -545,28 +315,15 @@ def _operation_failed(error: Exception):
     }
 
 
-def _failure_report(error: Exception, command: str):
-    report = _operation_failed(error)
-    report.update(_metadata_diagnostic(error, command))
-    error_code = _operator_error_code(error, command)
+def _failure_report(error: Exception):
+    from depositarai.operations.metadata_sync.failures import (
+        known_failure_diagnostic,
+    )
+
+    report = {**_operation_failed(error), **known_failure_diagnostic(error)}
+    error_code = _operator_error_code(error)
     if error_code is not None:
         report["error_code"] = error_code
-        if error_code in {
-            "document_state_path_invalid",
-            "document_derivation_state_invalid",
-        }:
-            from depositarai.operations.documents.controller import (
-                PathFault,
-                ProfileError,
-            )
-
-            cause = (
-                error
-                if error_code == "document_state_path_invalid"
-                else error.__cause__
-            )
-            if type(cause) is ProfileError and type(cause.fault) is PathFault:
-                report["error_description"] = cause.fault.value
     return report
 
 
@@ -664,15 +421,13 @@ def main(argv: Sequence[str] | None = None):
     if options.command == "notice":
         return _run_k3s_notice(options)
     try:
-        report = _command_report(options)
-        _print_report(report)
-        return _exit_status(options, report)
+        _print_report(_command_report(options))
     except Exception as error:
         if not _handled_error(error):
             raise
-        failure = _failure_report(error, options.command)
-        print(json.dumps(failure), file=sys.stderr)
+        print(json.dumps(_failure_report(error)), file=sys.stderr)
         return 1
+    return 0
 
 
 if __name__ == "__main__":
