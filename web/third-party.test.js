@@ -28,6 +28,12 @@ const own = readFileSync("src/third-party.txt", "utf8");
 const mit = readFileSync("node_modules/ajv/LICENSE", "utf8").trim();
 assert.ok(source.endsWith(own));
 assert.ok(own.includes(mit.slice(mit.indexOf("Permission is"))));
+// Our own code is under AGPL-3.0-or-later, which allows these. Vite leaves out
+// the brackets of a package that names no licence.
+const allowed = ["0BSD", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT"];
+const titles = /^## (\S+ - \S+)(?: \((.+)\))?$/gm;
+for (const [, title, licence] of source.matchAll(titles))
+  assert.ok(allowed.includes(licence), `check whether we may use ${title}`);
 for (const name of names) {
   const folder = `node_modules/${name}`;
   const file = readdirSync(folder).find((f) => /^licen[cs]e/i.test(f));

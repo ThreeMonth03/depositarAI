@@ -23,6 +23,8 @@ from .visitor_data import (
     read_services,
 )
 
+REPOSITORY = "https://github.com/ThreeMonth03/depositarAI"
+
 
 @dataclass(frozen=True)
 class WebSettings:
@@ -45,6 +47,19 @@ class WebSettings:
     services: dict[str, dict[str, str | None]] = field(default_factory=dict)
     extensions: ExtensionSettings = field(default_factory=ExtensionSettings)
     features: dict[str, dict[str, bool]] = field(default_factory=dict)
+    source_code: str | None = None
+
+    @property
+    def source_address(self):
+        """Where visitors find the code that runs here.
+
+        The licence asks a site for that, if it changes the code.
+        """
+        if self.source_code:
+            return self.source_code
+        if self.revision == "development":
+            return REPOSITORY
+        return f"{REPOSITORY}/tree/{self.revision}"
 
     @property
     def literal_search(self):
@@ -138,6 +153,7 @@ class WebSettings:
             services=read_services(os.environ),
             extensions=read_settings(os.environ.get("WEB_EXTENSIONS_FILE")),
             features=read_features(os.environ),
+            source_code=os.environ.get("WEB_SOURCE_CODE"),
         )
 
 

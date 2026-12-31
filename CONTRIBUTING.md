@@ -20,8 +20,9 @@ right after that. For anything bigger, wait for an answer, so that you don't wor
 that we can't take. We keep no list of tasks for newcomers. If an open
 [Issue](https://github.com/ThreeMonth03/depositarAI/issues) interests you, ask in it first.
 
-There is no licence yet, and it is still open which one it will be, so please keep that in
-mind before you put a lot of work into a change.
+Your change comes in under [the licence of the project](README.md#data-source-and-licence): code
+under AGPL-3.0-or-later, and texts under CC BY-SA 4.0. If a part isn't your own work, say who made
+it and under which licence.
 
 ## Send a pull request
 

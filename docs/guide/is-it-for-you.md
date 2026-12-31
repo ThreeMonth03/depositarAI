@@ -114,6 +114,8 @@ your catalog and the names of its fields. For now, you then have to do without:
 1. [Try the website on your machine](try-it.md) with invented datasets, in a few minutes.
 2. Read [how it works](architecture.md) and [where your visitors' questions
    go](architecture.md#where-your-question-goes).
-3. [Ask us on GitHub](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)
-   whether you may use the code, because it has no licence yet. Tell us which catalog you have.
-4. [Install a site](operations/install.md) for your own catalog, and search in it.
+3. [Install a site](operations/install.md) for your own catalog, and search in it. The code is free
+   software, so you don't have to ask us. If you change it, your visitors must be able to get [your
+   source code](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#data-source-and-licence).
+4. [Tell us on GitHub](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)
+   if something is missing for your catalog.

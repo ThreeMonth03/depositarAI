@@ -40,9 +40,10 @@ operator:
 # See docs/guide/operations/another-ckan-site.md.
 site:
 
-# What visitors see: title, description, logo, language, examples, map
-# and help_lines. my-site/site.yaml shows each with its limits. For
-# another catalog, title defaults to its English name and language to zh-TW.
+# What visitors see: title, description, logo, language, examples, map,
+# help_lines and source_code. my-site/site.yaml shows each with its
+# limits. For another catalog, title defaults to its English name and
+# language to zh-TW.
 page: {}
 
 # Where the site keeps its data and passwords. Set the folder before the

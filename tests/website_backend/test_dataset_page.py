@@ -222,14 +222,16 @@ def test_what_the_site_read_itself_says_where(site):
 def test_a_link_to_another_site_opens_in_a_new_tab(site):
     for path in (COMPLETE, COMPLETE.replace("1", "9")):
         html = site.get(f"/dataset/{path}?lang=en").text
-        links = re.findall(r'<a (href="https?:[^>]+)>(.*?)</a>', html, re.S)
-        assert len(links) == (3 if path == COMPLETE else 1)
+        # The server sends /source on to the repository.
+        away = r'<a (href="(?:https?:|/source")[^>]+)>(.*?)</a>'
+        links = re.findall(away, html, re.S)
+        assert len(links) == (4 if path == COMPLETE else 2)
         for attributes, text in links:
             assert 'target="_blank" rel="noopener noreferrer"' in attributes
             assert text.endswith('<span aria-hidden="true">↗</span>')
         # A page of this site stays in the tab.
         assert "target=" not in "".join(
-            re.findall(r'<a href="/[^>]+>|<a class[^>]+>', html)
+            re.findall(r'<a href="/(?!source")[^>]+>|<a class[^>]+>', html)
         )
 
 

@@ -1,6 +1,7 @@
 ---
 name: ckan-catalog
 description: Find, count and compare public CKAN datasets offline. Check publishers, years, CSV headers and PDF excerpts in a downloaded catalog.
+license: AGPL-3.0-or-later
 ---
 
 # CKAN catalog

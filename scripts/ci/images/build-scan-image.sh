@@ -16,9 +16,12 @@ for label in client.image_labels(client.source_identity(".")).items(): print("="
 fi
 if [[ -n "${IMAGE_RECIPE:-}" ]]; then
   source_url="https://github.com/${GITHUB_REPOSITORY:?}"
+  # The label for licences would have to name those of every package.
+  about="A part of depositar AI. Our code is under AGPL-3.0-or-later, other software under its own licence."
   options+=(
     --set "$IMAGE_NAME.labels.io.depositar.ai.recipe=$IMAGE_RECIPE"
     --set "$IMAGE_NAME.labels.org.opencontainers.image.source=$source_url"
+    --set "$IMAGE_NAME.labels.org.opencontainers.image.description=$about"
   )
 fi
 # On a shared Docker, the Bake tags can name images that are in use.

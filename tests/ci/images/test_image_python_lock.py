@@ -318,6 +318,35 @@ def test_a_licence_file_has_a_usual_name(tmp_path, monkeypatch, name, found):
     assert python_inventory.has_licence(demo) == found
 
 
+@pytest.mark.parametrize(
+    ("fields", "names"),
+    (
+        ("License-Expression: MIT AND Zlib\nLicense: x", ["MIT", "Zlib"]),
+        (
+            "Classifier: License :: OSI Approved :: MIT License\n"
+            "Classifier: Topic :: Text\nLicense: see the file",
+            ["MIT License"],
+        ),
+        ("License: MPL-2.0 AND MIT", ["MPL-2.0", "MIT"]),
+        ("", [""]),
+    ),
+)
+def test_a_licence_name_can_stand_in_three_places(tmp_path, fields, names):
+    info = tmp_path / "demo-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(f"Name: demo\n{fields}\n")
+    (demo,) = distributions(path=[str(tmp_path)])
+    assert python_inventory.licence_names(demo) == names
+
+
+def test_our_programs_may_load_their_packages():
+    """Check the packages that are installed here. CI checks each image."""
+    environment = python_inventory.python_inventory()
+    licences = environment["licences"]
+    for name in ("django", "pydantic", "httpx", "certifi", "redis"):
+        assert {*licences[name]} <= image_python_lock.LICENCES
+
+
 def test_inventory_reports_the_marker_environment_and_distributions():
     from pip._vendor.packaging.markers import default_environment
 
@@ -364,6 +393,7 @@ def test_verify_prints_the_image_comparison(capsys, packages, matches, errors):
     image = {
         "environment": environment,
         "packages": packages,
+        "licences": {"app-core": ["MIT"], "base-extra": ["Unknown"]},
         "without_licence": [],
     }
     locked = {"app-core": "2.1", "transport": "5.0"}
@@ -391,23 +421,37 @@ def test_verify_prints_the_image_comparison(capsys, packages, matches, errors):
 
 
 @pytest.mark.parametrize("image", ["conversation-api", "web", "reranker"])
-def test_a_package_without_its_licence_fails(capsys, image):
+def test_a_package_without_a_licence_that_fits_fails(capsys, image):
     observed = {
         "environment": {},
-        "packages": [["transport", "5.0"], ["utility", "1.0"]],
+        "packages": [
+            ["pattern", "1.0"],
+            ["transport", "5.0"],
+            ["utility", "1.0"],
+        ],
+        "licences": {
+            "pattern": ["Apache-2.0", "CNRI-Python"],
+            "transport": ["MIT", "GPL-2.0-only"],
+            "utility": [""],
+        },
         "without_licence": ["transport", "utility"],
     }
     with mock.patch.multiple(
         image_python_lock,
         read_image=mock.Mock(return_value=observed),
-        lock_packages=mock.Mock(return_value={"transport": "5.0"}),
+        lock_packages=mock.Mock(
+            return_value={"pattern": "1.0", "transport": "5.0"}
+        ),
         accepted_packages=mock.Mock(return_value={}),
     ):
         assert not image_python_lock.verify(image, IMAGE)
+    question = "check whether we may load pattern: Apache-2.0, CNRI-Python"
     assert json.loads(capsys.readouterr().out)["errors"] == [
         "extra utility==1.0",
         "no licence text of transport",
         "no licence text of utility",
+        *([] if image == "reranker" else [question]),
+        "check whether we may load transport: MIT, GPL-2.0-only",
     ]
 
 

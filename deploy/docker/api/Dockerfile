@@ -26,6 +26,7 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api -o /tmp/api.lock \
     && python -I -B /build/scripts/ci/install/install_python_profile.py --install-export /tmp/api.lock
 COPY --from=sources /app/depositarai/ /app/depositarai/
+COPY LICENSE /usr/share/licenses/depositarai/LICENSE
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 ENV SOURCE_REVISION=$SOURCE_REVISION

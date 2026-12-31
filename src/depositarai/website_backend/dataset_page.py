@@ -126,6 +126,8 @@ class _Page:
 <a href="/privacy?lang={lang}">
 {self.say("資料與隱私", "Data and privacy")}</a>
 <span aria-hidden="true">·</span>
+{_outside("/source", self.say("原始碼", "Source code"))}
+<span aria-hidden="true">·</span>
 {_outside(SITE.address, f"{self.say('探索', 'Explore')} {self.site}")}
 </footer>
 </div></body>

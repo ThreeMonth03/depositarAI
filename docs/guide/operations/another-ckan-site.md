@@ -60,6 +60,7 @@ operator:
 | `page.examples` | Up to three searches on the home page | No examples |
 | `page.map` | What the map shows first, in degrees: west, south, east and north | The whole world |
 | `page.help_lines` | Up to six telephone numbers for people in distress. Put each number in quotation marks. | The page asks people in danger to call their local emergency number. |
+| `page.source_code` | The address of your source code, if you [changed the code](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#data-source-and-licence). The link "Source code" on each page leads there. If your visitors can't reach GitHub, give the address of a copy that they can reach. | The version of our code that you run |
 | `operator.name`, `operator.email` | Who runs the site, and where people write to about their data. Give both or none. | The page names nobody. A site that is [open to visitors](open-to-visitors.md) needs both. |
 | `operator.security` | A web address where people report security problems | They write to `operator.email`. |
 

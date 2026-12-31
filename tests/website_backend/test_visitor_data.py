@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 
 from depositarai.website_backend.app import create_app
-from depositarai.website_backend.settings import WebSettings
+from depositarai.website_backend.settings import REPOSITORY, WebSettings
 from depositarai.website_backend.visitor_data import RecordSettings, switch
 from tests.support.asgi_client import ASGITestClient
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
@@ -55,6 +55,25 @@ def test_the_operator_reaches_the_page_and_the_consent(monkeypatch):
         monkeypatch, WEB_OPERATOR_NAME="", WEB_OPERATOR_EMAIL=""
     )
     assert "operator" not in shown(without)
+
+
+@pytest.mark.parametrize(
+    ("own", "revision", "address"),
+    (
+        ("", "a" * 40, f"{REPOSITORY}/tree/{'a' * 40}"),
+        ("", "development", REPOSITORY),
+        ("https://code.example.org/x", "a" * 40, "https://code.example.org/x"),
+    ),
+)
+def test_visitors_find_the_code_that_runs(monkeypatch, own, revision, address):
+    options = settings(
+        monkeypatch, WEB_SOURCE_CODE=own, SOURCE_REVISION=revision
+    )
+    with ASGITestClient(create_app(options, FakeUpstream())) as client:
+        for method in ("GET", "HEAD"):
+            reply = client.request(method, "/source")
+            assert reply.status_code == 302
+            assert reply.headers["location"] == address
 
 
 @pytest.mark.parametrize(

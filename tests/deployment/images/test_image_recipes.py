@@ -70,12 +70,13 @@ def test_broad_or_ambiguous_context_rules_are_rejected(raw):
             "!a/*.py\n**/test_*.py\n!a/test_one.py",
             {"a/one.py", "a/two.py", "a/test_one.py"},
         ),
+        ("!LICENSE\n!a/two.py", {"LICENSE", "a/two.py"}),
     ),
 )
 def test_the_last_matching_context_rule_decides(rules, expected):
     tracked = (
         *("a/one.py", "a/two.py", "a/b/three.py", "a/note.md"),
-        *("a/test_one.py", "a/b/test_three.py"),
+        *("a/test_one.py", "a/b/test_three.py", "LICENSE"),
     )
     parsed = image_recipes._context_rules(f"**\n{rules}\n".encode())
     assert image_recipes._context_files(parsed, tracked) == expected

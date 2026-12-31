@@ -99,6 +99,7 @@ binding, because these belong to no namespace. Here is what each generated value
 | `WEB_SUMMARY_PROVIDER` | the one of the answer model | The same for a model that only writes the summary. Leave it out if there is none, because an empty value counts as unknown. |
 | `WEB_CATALOG_DOWNLOAD` | 1 | Whether Help offers the catalog download |
 | `WEB_OPERATOR_NAME`, `WEB_OPERATOR_EMAIL` | none | Who runs the site, for the privacy page (`operator`). Set both or neither. |
+| `WEB_SOURCE_CODE` | our repository at `SOURCE_REVISION` | Where the link "Source code" of each page leads (`page.source_code`). Set it if you change the code. |
 | `WEB_AI_SUMMARY`, `WEB_SHARING`, `WEB_PUBLIC_ENTRY` | 1 | Whether the pages mention AI summaries, shared searches and the browser check. `0` only takes the words away. |
 | `WEB_LITERAL_SEARCH` | 0 | `1` on a site [without a language model](guide/operations/models.md#search-without-a-language-model). The pages then mention neither AI summaries nor shared searches. |
 | `WEB_ENTRY_KEEPS_ADDRESSES` | 0 | Whether the privacy page says that the public entry logs addresses |
@@ -151,11 +152,12 @@ then allows single pairs. Only the website server reaches the search API, and on
 reaches the models and OpenSearch. The API also asks for the service key on every route except
 `/healthz` and `/metrics`.
 
-A browser reaches only the entry. Through it come the files of the page, `/healthz`,
-`/trace-policy.json` and the [routes under `/api/`](guide/reference/website-api.md). The privacy page
-reads `/trace-policy.json`: which records the site keeps, who runs it, and on which terms visitors
-can [share a search](guide/operations/visitor-data.md#let-visitors-share-a-search). The website's
-Nginx answers `/v1/` with 404.
+A browser reaches only the entry. Through it come the files of the page, `/healthz`, `/source`,
+`/trace-policy.json` and the [routes under `/api/`](guide/reference/website-api.md). `/source` leads
+to the source code of the running version. The privacy page reads `/trace-policy.json`: which records
+the site keeps, who runs it, and on which terms visitors can [share a
+search](guide/operations/visitor-data.md#let-visitors-share-a-search). The website's Nginx answers
+`/v1/` with 404.
 
 ## The downloaded list of results
 

@@ -376,6 +376,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   helpPage: (facts: Omit<HelpFacts, "site">) =>
     helpPage(help, { site, ...facts }),
   privacyTitle: "Data and privacy",
+  sourceCode: "Source code",
   queryLength: (max: number) => `Use ${max} characters or fewer.`,
   turnComplete: (text: string) => `Search complete. ${text}`,
   turnFound: (label: string) => `Search complete. ${label}.`,

@@ -5,7 +5,11 @@ from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager, nullcontext
 from typing import Any, ClassVar
 
-from django.http import HttpResponse, HttpResponseBase
+from django.http import (
+    HttpResponse,
+    HttpResponseBase,
+    HttpResponseRedirect,
+)
 from django.urls import path, re_path
 from pydantic import TypeAdapter, ValidationError
 from rest_framework.exceptions import MethodNotAllowed
@@ -362,6 +366,19 @@ def catalog_view(settings: WebSettings):
     return CatalogView
 
 
+def _source_view(settings: WebSettings):
+    class SourceView(APIView):
+        http_method_names: ClassVar[list[str]] = ["get", "head"]
+
+        async def get(self, request: Request):
+            return HttpResponseRedirect(settings.source_address)
+
+        async def head(self, request: Request):
+            return await self.get(request)
+
+    return SourceView
+
+
 def _trace_policy_view(
     sessions: Sessions, trace: SearchTrace, settings: WebSettings
 ):
@@ -496,6 +513,7 @@ def create_app(
     routes = {
         path("healthz", HealthView.as_view()): "health",
         path("catalog", catalog_view(settings).as_view()): "static",
+        path("source", _source_view(settings).as_view()): "static",
         re_path("^dataset/", dataset_view(upstream).as_view()): "static",
         path("api/access", AccessView.as_view()): "session",
         path(

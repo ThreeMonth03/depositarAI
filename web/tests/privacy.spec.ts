@@ -54,6 +54,7 @@ const languages = {
     back: "返回搜尋",
     language: "English",
     title: "資料與隱私",
+    source: "原始碼",
   },
   en: {
     path: "/privacy?lang=en",
@@ -61,6 +62,7 @@ const languages = {
     back: "Back to search",
     language: switchToChinese,
     title: "Data and privacy",
+    source: "Source code",
   },
 };
 
@@ -129,9 +131,9 @@ for (const [device, viewport] of Object.entries(sizes)) {
       // The help stands once: in the header of the search page, and in the
       // footer of the others.
       for (const [path, total] of [
-        ["/", 2],
-        ["/help", 3],
-        ["/privacy", 3],
+        ["/", 3],
+        ["/help", 4],
+        ["/privacy", 4],
       ] as const) {
         await page.goto(`${path}?lang=${locale}`);
         if (path === "/") {
@@ -153,6 +155,10 @@ for (const [device, viewport] of Object.entries(sizes)) {
         await expect(
           footer.getByRole("link", { name: copy.title, exact: true }),
         ).toHaveAttribute("href", `/privacy?lang=${locale}`);
+        // The website server knows which version runs, and leads there.
+        await expect(
+          footer.getByRole("link", { name: copy.source, exact: true }),
+        ).toHaveAttribute("href", "/source");
         const external = footer.getByRole("link").last();
         await expect(external).toHaveAttribute(
           "href",

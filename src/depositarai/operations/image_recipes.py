@@ -28,11 +28,12 @@ ANUBIS_IMAGE = (
     "cb7de96564da9b3f9de363af9f931ac7cb4cbc02243befc58387e31745b96e27"
 )
 # One named file, or "*.type" for the files of one type in one directory. Only
-# the exclusion of test files covers every directory.
+# the exclusion of test files covers every directory. Of the files beside the
+# directories, an image gets only our licence.
 CONTEXT_RULE = re.compile(
     r"!?(?:src/depositarai/words/\*/|(?:(?!\.\.?/)[.a-zA-Z0-9_-]+/)+)"
     r"(?:(?!\.\.?$)[.a-zA-Z0-9_-]+|\*(?:\.[a-zA-Z0-9_-]+)+)"
-    r"|\*\*/(?:test_\*\.py|\*\.(?:spec|test)\.\*)"
+    r"|!LICENSE|\*\*/(?:test_\*\.py|\*\.(?:spec|test)\.\*)"
 )
 
 
@@ -174,7 +175,7 @@ def _context_files(rules: Sequence[tuple[bool, str]], tracked: Sequence[str]):
                 if parent.rpartition("/")[0] == "src/depositarai/words"
             )
         matched = {
-            parent + "/" + candidate
+            f"{parent}/{candidate}".removeprefix("/")
             for parent in directories
             for candidate in fnmatch.filter(names[parent], name)
         }

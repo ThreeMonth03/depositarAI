@@ -9,6 +9,7 @@ web:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
     DEPOSITAR_SITE: '{{ include "depositarai.site" . }}'
     DEPOSITAR_PAGE_TITLE: '{{ .Values.page.title | default "" }}'
+    WEB_SOURCE_CODE: '{{ .Values.page.source_code | default "" }}'
     WEB_ORIGIN: http://127.0.0.1:18083
     # The HTTPS origin visitors open in their browsers.
     WEB_PUBLIC_ORIGIN: '{{ .Values.entry.origin }}'

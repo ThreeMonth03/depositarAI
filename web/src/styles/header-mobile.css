@@ -18,9 +18,16 @@
     width: 100%;
   }
 
-  /* The links are already as high as a finger needs. */
+  /* The links are already as high as a finger needs. A second row of them
+     would take space from the results. */
   .site-footer {
+    gap: 0 var(--space-2);
     padding-block: var(--space-1);
+  }
+
+  /* If there is a second row, a dot would end the first one. */
+  .site-footer > span {
+    display: none;
   }
 }
 

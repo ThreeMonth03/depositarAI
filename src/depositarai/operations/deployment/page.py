@@ -297,8 +297,18 @@ def read_page(values: Mapping[str, Any]) -> dict[str, Any]:
         result["help_lines"] = [
             _line(item, english) for item in _list(page, "help_lines", 6)
         ]
+    if "source_code" in page:
+        # The website server sends visitors there. The first HTML doesn't.
+        _address(page, "page", "source_code")
     _contact(values, result)
     return result
+
+
+def _address(table: dict[str, Any], section: str, key: str) -> str:
+    address = table[key]
+    if not isinstance(address, str) or not re.fullmatch(_ADDRESS, address):
+        raise SiteError(f"{section}.{key}: expected an HTTPS address")
+    return address
 
 
 def _contact(values: Mapping[str, Any], result: dict[str, Any]):
@@ -306,9 +316,7 @@ def _contact(values: Mapping[str, Any], result: dict[str, Any]):
     if not isinstance(operator, dict):
         raise SiteError("operator: expected a table")
     if "security" in operator:
-        address = operator["security"]
-        if not isinstance(address, str) or not re.fullmatch(_ADDRESS, address):
-            raise SiteError("operator.security: expected an HTTPS address")
+        address = _address(operator, "operator", "security")
         _check_contact("security", address, "https://")
         result["contact"] = address
     elif email := operator.get("email"):

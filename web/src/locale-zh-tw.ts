@@ -328,6 +328,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   helpPage: (facts: Omit<HelpFacts, "site">) =>
     helpPage(help, { site, ...facts }),
   privacyTitle: "資料與隱私",
+  sourceCode: "原始碼",
   queryLength: (max: number) => `每次請輸入 ${max} 個字以內。`,
   turnComplete: (text: string) => `搜尋已完成。${text}`,
   turnFound: (label: string) => `搜尋完成，${label}。`,
