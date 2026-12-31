@@ -304,7 +304,7 @@ python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 After that, `Computing` shows how far the vectors have come. If nothing new appears for some
-minutes, the machine is downloading images, or it waits for the index.
+minutes, the last line says what the command waits for.
 
 The first time, and after you change a service or its key, the command says where the questions of
 visitors will go, and asks that service invented questions about rain. It asks from a Pod that it

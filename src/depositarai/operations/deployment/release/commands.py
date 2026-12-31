@@ -315,6 +315,7 @@ class ReleaseCommands:
         return _run("helm", self.scope, action, args, timeout=timeout)
 
     def helm_rollback(self, version: int, seconds: int):
+        print(f"Rolling back, for up to {seconds} seconds.", flush=True)
         self.helm(
             "rollback",
             self.name,

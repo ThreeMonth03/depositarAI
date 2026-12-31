@@ -416,6 +416,7 @@ def test_cached_images_need_no_reserve(run):
 def test_the_pod_only_downloads_the_published_images(run, tmp_path):
     result, commands = run("--pull-only")
     assert result.returncode == 0, result.stderr
+    assert "can take up to 30 minutes." in result.stdout
     assert commands[-2] == (
         "kubectl wait pod/image-pull --namespace site --timeout=30m "
         "--for=jsonpath={.status.phase}=Succeeded"
