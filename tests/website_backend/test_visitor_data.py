@@ -236,6 +236,16 @@ def test_the_page_learns_who_gets_data_from_an_agent(
     assert "agents" not in shown(settings(monkeypatch))
 
 
+def test_the_page_and_the_journal_accept_the_same_records(tmp_path):
+    path = tmp_path / "records.json"
+    records = RecordSettings(monitoring_file=path)
+    full = json.dumps(DAYS).encode().ljust(1024)
+    for data, expected in ((full, DAYS), (full + b" ", None)):
+        path.write_bytes(data)
+        assert records.public().get("monitoring") == expected
+        assert records.public(data).get("monitoring") == expected
+
+
 def test_the_page_follows_the_days_of_the_monitoring(tmp_path):
     path = tmp_path / "records.json"
     records = RecordSettings(monitoring_file=path)

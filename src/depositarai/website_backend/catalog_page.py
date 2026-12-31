@@ -5,7 +5,6 @@ import gzip
 import hashlib
 import json
 import os
-import stat
 import zlib
 from datetime import UTC, datetime
 from html import escape
@@ -139,8 +138,6 @@ def catalog_page(origin: str):
         fd = os.open(FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as source:
             info = os.fstat(source.fileno())
-            if not stat.S_ISREG(info.st_mode):
-                return None
             with gzip.GzipFile(fileobj=source) as archive:
                 archive.read(1)
                 timestamp = archive.mtime

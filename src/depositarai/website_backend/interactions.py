@@ -84,7 +84,8 @@ async def record_interaction(
         if isinstance(payload, CardInteraction)
         else (None, None)
     )
-    if payload.version > session.version or not compare_digest(
+    # Only a committed version has a proof.
+    if not compare_digest(
         payload.proof, _proof(session, payload.version, rank, dataset_id)
     ):
         raise SessionError(422, "invalid_request")

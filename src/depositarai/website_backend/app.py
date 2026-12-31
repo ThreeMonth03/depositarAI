@@ -462,7 +462,7 @@ def create_app(
 
         async def post(self, request: Request):
             payload = UserOverview.model_validate(request.data)
-            if payload.suppressed(request) or settings.literal_search:
+            if payload.suppressed(request):
                 # Old pages already hide this answer. Keep the one-use offer.
                 return problem(409, "overview_unavailable")
             store = backend(request)

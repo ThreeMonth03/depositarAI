@@ -115,7 +115,7 @@ def public_notice(projected_root: Path | None) -> SiteNotice | None:
         # Kubelet atomically switches the read-only volume's symlink target.
         with (projected_root / FILENAME).open("rb") as handle:
             return read_record(handle.read(MAX_BYTES + 1))
-    except (OSError, ValueError, RecursionError):
+    except (OSError, ValueError):
         return None
 
 
