@@ -76,6 +76,11 @@ def test_visitors_find_the_code_that_runs(monkeypatch, own, revision, address):
             assert reply.headers["location"] == address
 
 
+def test_the_source_link_counts_as_a_page_visit():
+    app = create_app(SETTINGS, FakeUpstream())
+    assert app.audit.routes["/source"] == "static"
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [

@@ -221,7 +221,12 @@ class ResourceEnrichmentTests(unittest.TestCase):
     def test_removed_file_loses_its_text(self):
         baseline = self.sealed_baseline()
         self.rows[0]["resources"][0]["state"] = "deleted"
-        self.assert_carry_counts(self.carry(baseline), 0, 1)
+        # With no texts left, the metadata build is already complete.
+        with patch.object(
+            storage.builder, "build_bundle", wraps=build_bundle
+        ) as build:
+            self.assert_carry_counts(self.carry(baseline), 0, 1)
+        build.assert_called_once()
 
     def test_a_withdrawn_dataset_takes_its_text_along(self):
         other = "00000000-0000-4000-8000-000000000002"

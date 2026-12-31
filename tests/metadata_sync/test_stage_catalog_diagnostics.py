@@ -8,10 +8,42 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from depositarai.operations import cli
-from depositarai.operations.metadata_sync import errors
+from depositarai.operations.metadata_sync import errors, stage_catalog
 from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
+
+
+def test_offline_staging_keeps_the_snapshot_and_comparison(tmp_path):
+    snapshot = tmp_path / "records.jsonl"
+    snapshot.touch()
+    baseline = tmp_path / "earlier"
+    baseline.mkdir()
+    digest = "a" * 64
+    state = tmp_path / "state"
+    with patch.object(stage_catalog, "sync_metadata", return_value={}) as sync:
+        assert (
+            cli.main(
+                [
+                    "stage-catalog",
+                    "--state-root",
+                    str(state),
+                    "--snapshot",
+                    str(snapshot),
+                    "--baseline-bundle",
+                    str(baseline),
+                    "--baseline-manifest-sha256",
+                    digest,
+                ]
+            )
+            == 0
+        )
+    sync.assert_called_once_with(
+        state,
+        cache_ttl_seconds=0,
+        snapshot=snapshot,
+        baseline=(baseline, digest),
+    )
 
 
 class ClosedCodeInventoryTests(unittest.TestCase):

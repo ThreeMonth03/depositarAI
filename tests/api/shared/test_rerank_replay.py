@@ -215,9 +215,7 @@ class ReplayTests(unittest.TestCase):
         files = [
             {"id": name, "name": name, "description": ""} for name in names
         ]
-        self.stages["rerank"].pop()
-        first = {"queries": self.record["queries"][:1], "calls": [[0]]}
-        [entry, _] = self.record["inputs"]
+        first, second = self.record["inputs"]
         for hint, name in (
             ("湖泊", "湖泊水溫.csv"),
             ("river", "weekly river flow.csv"),
@@ -226,16 +224,21 @@ class ReplayTests(unittest.TestCase):
             with self.subTest(hint=hint):
                 text = passage(_card(row, names, topic=hint))
                 self.assertIn(f"\nResource: {name} · ", text)
-                first["inputs"] = [
-                    entry | {"passage_sha256": text_sha256(text)}
+                entries = [
+                    first | {"passage_sha256": text_sha256(text)},
+                    second,
                 ]
                 self.bundle.display = {DATASET: {"resources": files}}
                 # The search joins the characters of this topic, too.
-                inputs, _ = self.rebuild("湖 泊", **first)
-                self.assertEqual([("river", text)], inputs)
+                inputs, _ = self.rebuild("湖 泊", inputs=entries)
+                self.assertEqual(("river", text), inputs[0])
+                # The translation can choose names even for the first batch.
+                if hint == "湖泊":
+                    inputs, _ = self.rebuild("rain", inputs=entries)
+                    self.assertEqual(("river", text), inputs[0])
                 self.bundle.display = {}
                 with self.assertRaisesRegex(ValueError, "passage_sha256"):
-                    self.rebuild("湖 泊", **first)
+                    self.rebuild("湖 泊", inputs=entries)
 
     def test_incomplete_evidence_is_distinct_from_bad_data(self):
         first, second = self.record["inputs"]

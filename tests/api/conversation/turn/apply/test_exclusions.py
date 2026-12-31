@@ -127,6 +127,24 @@ def test_dropped_topic_signs_share_one_notice(query, topic, signs):
         ("tides, not Taipei", "tides", ["exclude"], []),
         ("潮位，不要 2020 年", "潮位", ["exclude"], ["excluded_period 2020"]),
         ("birds without PDF and CSV", "birds", ["exclude", "exclude"], []),
+        (
+            "without frogs and owls and CSV",
+            "birds",
+            ["exclude"],
+            ["frogs and owls"],
+        ),
+        (
+            "without frogs and owls but show birds",
+            "birds",
+            [],
+            ["frogs and owls"],
+        ),
+        (
+            "without frogs and owls, only birds",
+            "birds",
+            [],
+            ["frogs and owls"],
+        ),
         ("birds, not gulls, CSV only", "birds", ["only"], ["gulls"]),
         ('"birds except gulls"', "birds except gulls", [], []),
         ("找《颱風資料，不要降雨》", "颱風資料", [], []),
@@ -223,6 +241,13 @@ def test_a_correction_replaces_the_refused_topic():
             ["frogs and birds"],
         ),
         ("frogs, birds, owls", "without frogs and birds", "owls", []),
+        (
+            "frogs, birds, owls",
+            "without frogs AND birds AND owls",
+            "owls",
+            ["frogs AND birds AND owls"],
+        ),
+        ("frogs and birds", "without statistics", "birds", ["statistics"]),
         ("珊瑚、魚和海龜", "不要珊瑚或魚", "魚和海龜", ["珊瑚或魚"]),
         ("珊瑚、魚類和海龜", "不要珊瑚或魚", "海龜", []),
         # The words of two languages can't be compared.
