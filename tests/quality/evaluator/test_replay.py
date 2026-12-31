@@ -13,6 +13,15 @@ from tests.support.dataset_fixtures import (
 
 
 class RelevanceQualityTests(ReviewFixture):
+    def test_a_damaged_search_state_fails_the_review(self):
+        value, _ = self.assessed_turn(
+            "air-quality-english-pm25", ["relevant"], 1
+        )
+        value["response"]["result"]["state"] = ["rain"]
+        report, row = self.evaluate_turn(value)
+        self.assertEqual("failed", report["status"])
+        self.assertIn("response_fields_missing", row["issues"])
+
     def test_missing_or_mismatched_replay_cannot_pass(self):
         for field in (
             "model_id",

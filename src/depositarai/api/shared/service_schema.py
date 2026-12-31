@@ -161,7 +161,10 @@ def _filled(value: Any, node: Mapping[str, Any], shared: Mapping[str, Any]):
 
 
 def _nothing(node: Mapping[str, Any], shared: Mapping[str, Any]) -> Any:
-    return [] if _resolved(node, shared).get("type") == "array" else {}
+    node = _resolved(node, shared)
+    if choices := node.get("anyOf") or node.get("oneOf"):
+        return _nothing(choices[0], shared)
+    return [] if node.get("type") == "array" else {}
 
 
 def _said_limits(node: Mapping[str, Any]):

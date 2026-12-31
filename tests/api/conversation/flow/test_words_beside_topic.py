@@ -48,6 +48,34 @@ def site(monkeypatch):
     return send
 
 
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("Air samples over the last decade", "Air samples"),
+        ("Bicycle counts since the beginning of 2015", "Bicycle counts"),
+        ("survey at the end of 2018", "survey"),
+        ("Tide charts from the end of 2018 until 2020", "Tide charts"),
+    ],
+)
+def test_a_period_does_not_return_as_extra_search_words(site, query, expected):
+    request = TurnRequest(
+        query=query,
+        context={
+            "reference_time": "2026-12-31T00:00:00Z",
+            "timezone": "Asia/Taipei",
+        },
+    )
+    reply, (payload,) = site(request, topic=query)
+    assert reply.state.topic == expected
+    assert payload["query"] == expected
+
+
+def test_a_period_does_not_hide_the_study_beside_it(site):
+    query = "Cliff survey photos at the end of 2018"
+    _, (payload,) = site(query, topic="photos")
+    assert payload["query"] == "photos Cliff survey photos"
+
+
 def test_words_that_the_topic_lost_are_looked_for(site):
     reply, (payload,) = site(BRIDGES, topic="現場照片")
     assert payload["query"] == "現場照片 吊橋那次健檢的現場照片"

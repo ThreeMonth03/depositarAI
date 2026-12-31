@@ -471,6 +471,16 @@ OUTER = closed_object({"inner": EMPTY})
         ({"$ref": "#/$defs/Empty"}, None, {}),
         (OUTER, None, {"inner": {}}),
         ({"type": "array", "items": OUTER}, None, []),
+        (
+            {
+                "anyOf": [
+                    {"type": "array", "items": EMPTY},
+                    {"type": "array", "items": OUTER},
+                ]
+            },
+            None,
+            [],
+        ),
         ({"anyOf": [OUTER, NOTHING_SAID]}, {"anyOf": [NOTHING_SAID]}, None),
         ({"anyOf": [EMPTY, EMPTY]}, None, {}),
     ],
