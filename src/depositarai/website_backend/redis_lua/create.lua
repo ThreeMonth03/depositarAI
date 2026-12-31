@@ -10,8 +10,7 @@ local function oldest_idle(index)
     return nil, 3
 end
 
-local now = redis.call('TIME')
-local ms = now[1] * 1000 + math.floor(now[2] / 1000)
+local ms = expires_at(0)
 local expiry = ms + tonumber(ARGV[2])
 if redis.call('GET', KEYS[1]) then return 2 end
 for i = 4, #KEYS do

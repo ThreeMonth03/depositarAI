@@ -317,7 +317,6 @@ def dataset_view(upstream: Upstream):
                 return HttpResponse(page.missing(), status=404)
             return HttpResponse(page.check(check))
 
-        async def head(self, request: Request):
-            return await self.get(request)
+        head = get
 
     return DatasetView

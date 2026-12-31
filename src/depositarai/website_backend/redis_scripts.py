@@ -10,14 +10,13 @@ def _read(name: str):
 
 
 _FORGET = _read("forget.lua")
+_EXPIRY = _read("expiry.lua")
 
 # From KEYS[4] on come the indexes: the site, the owner if ARGV[3] is 1, and
 # the network. ARGV[5] and the following are their limits, in the same order.
-CREATE = _FORGET + _read("create.lua")
+CREATE = _FORGET + _EXPIRY + _read("create.lua")
 
-CLAIM_TRACE_SLOT = _read("claim_trace_slot.lua")
-
-_EXPIRY = _read("expiry.lua")
+CLAIM_TRACE_SLOT = _EXPIRY + _read("claim_trace_slot.lua")
 
 # The attempts have their own key, so that a claim doesn't change the record.
 # Checking the version and taking the lease happen together.
@@ -41,7 +40,7 @@ SAVE_HELP = _read("save_help.lua")
 
 TAKE_HELP = _read("take_help.lua")
 
-SAVE_SNAPSHOT = _read("save_snapshot.lua")
+SAVE_SNAPSHOT = _EXPIRY + _read("save_snapshot.lua")
 
 CLEAR = _FORGET + _read("clear.lua")
 

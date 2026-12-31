@@ -195,9 +195,7 @@ class RedisSessions(Sessions):
         session = Session(
             expires=0,
             owner=self._identity(owner),
-            network=None
-            if network is None
-            else self._digest("cap:" + network),
+            network=self._capacity_key(network),
         )
         indexes = self._indexes(session)
         for _ in range(CAS_ATTEMPTS):

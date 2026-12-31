@@ -360,8 +360,7 @@ def catalog_view(settings: WebSettings):
                 html.encode(), headers={"Content-Security-Policy": policy}
             )
 
-        async def head(self, request: Request):
-            return await self.get(request)
+        head = get
 
     return CatalogView
 
@@ -373,8 +372,7 @@ def _source_view(settings: WebSettings):
         async def get(self, request: Request):
             return HttpResponseRedirect(settings.source_address)
 
-        async def head(self, request: Request):
-            return await self.get(request)
+        head = get
 
     return SourceView
 

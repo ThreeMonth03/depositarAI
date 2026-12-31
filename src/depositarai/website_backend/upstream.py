@@ -120,18 +120,17 @@ _budget = ContextVar[_TurnBudget | None]("turn_budget", default=None)
 def _timeouts(path: str, deadline: float):
     # The turn's margin belongs to its original allowance. A late snapshot
     # still needs its own margin within the time left.
-    read_limit = deadline - READ_MARGIN_SECONDS
     now = monotonic()
     end = now + deadline
     if (budget := _budget.get()) is not None:
         end = min(end, budget.end)
-    deadline = end - now
-    if deadline <= READ_MARGIN_SECONDS:
+    remaining = end - now
+    if remaining <= READ_MARGIN_SECONDS:
         raise UpstreamError()
-    if path != "/v1/turn":
-        read_limit = deadline - READ_MARGIN_SECONDS
+    allowance = deadline if path == "/v1/turn" else remaining
     return end, httpx.Timeout(
-        min(read_limit, deadline), connect=min(5, deadline)
+        min(allowance - READ_MARGIN_SECONDS, remaining),
+        connect=min(5, remaining),
     )
 
 

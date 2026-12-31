@@ -477,7 +477,7 @@ class Sessions:
             None leaves only the site and owner bounds.
         """
         self.reap()
-        network = None if network is None else self._digest("cap:" + network)
+        network = self._capacity_key(network)
         replaced = self._replaced(owner)
         held = [
             item for token, item in self.items.items() if token != replaced
@@ -621,6 +621,9 @@ class Sessions:
             ):
                 return judged
         raise SessionError(422, "invalid_search_anyway")
+
+    def _capacity_key(self, network: str | None):
+        return None if network is None else self._digest("cap:" + network)
 
     def network_key(self, network: str | None):
         """Return the API's opaque key for an entrance network, or None."""

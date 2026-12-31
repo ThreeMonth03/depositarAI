@@ -306,13 +306,12 @@ class SearchTrace:
         identifier = session.shared_search_id
         if not session.capture_enabled or identifier is None:
             return
+        turn = max(1, session.trace_attempt)
+        self._note_gap(identifier, session.trace_epoch, turn, code)
+
+    def _note_gap(self, identifier: str, epoch: int, turn: int, code: str):
         try:  # noqa: SIM105
-            self.sink.note_gap(
-                identifier,
-                session.trace_epoch,
-                max(1, session.trace_attempt),
-                code,
-            )
+            self.sink.note_gap(identifier, epoch, turn, code)
         except Exception:  # noqa: BLE001
             # A failed gap write must allow the search to finish.
             pass
@@ -393,13 +392,7 @@ class SearchTrace:
             )
         except Exception:  # noqa: BLE001
             # Any overview trace failure must preserve the overview response.
-            try:  # noqa: SIM105
-                self.sink.note_gap(
-                    identifier, epoch, turn, "projection_invalid"
-                )
-            except Exception:  # noqa: BLE001
-                # A failed gap write must preserve the unavailable status.
-                pass
+            self._note_gap(identifier, epoch, turn, "projection_invalid")
             session.capture_status = "unavailable"
 
     def _event(
