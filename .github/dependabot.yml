@@ -1,7 +1,7 @@
 version: 2
 # A dependency joins the first group that names it. An update that a person must
-# finish, or that waits for a release of its own, has its own group, so that the
-# others don't wait for it.
+# finish, or that waits for a comparison, has its own group, so that the others
+# don't wait for it.
 updates:
   - package-ecosystem: npm
     directories:
@@ -93,7 +93,7 @@ updates:
     rebase-strategy: disabled
     labels: [dependencies, "area:deployment", "priority:P3"]
     groups:
-      # The images of the models get a release of their own.
+      # These images are compared with the old ones before the site uses them.
       models:
         applies-to: version-updates
         patterns: [ollama/ollama, pytorch/pytorch]
