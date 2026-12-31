@@ -232,6 +232,33 @@ test("the open tab keeps a mark of its own in forced colors", async ({
   await expect(tabs(page).nth(1)).toHaveCSS("border-top-width", "1px");
 });
 
+test("Help keeps the same mark in the header, and its size", async ({
+  page,
+}) => {
+  const help = page.getByRole("banner").getByRole("link", { name: "使用說明" });
+  await page.goto("/help");
+  await expect(help).toHaveCSS("border-top-width", "1px");
+  const size = await help.boundingBox();
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(help).toHaveCSS("border-top-width", "3px");
+  expect(await help.boundingBox()).toEqual(size);
+  await page.goto("/privacy");
+  await expect(help).toHaveCSS("border-top-width", "1px");
+});
+
+test("the tabs fit a small phone with text of 200%", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const path of paths) {
+    await page.goto(`${path}?lang=en`);
+    await expect(currentTab(page)).toBeVisible();
+    await page.addStyleTag({ content: "html { font-size: 200% }" });
+    for (const tab of await tabs(page).all()) {
+      await tab.scrollIntoViewIfNeeded();
+      await expect(tab).toBeInViewport({ ratio: 1 });
+    }
+  }
+});
+
 test("a text link opens the closed group that holds the text", async ({
   page,
 }) => {

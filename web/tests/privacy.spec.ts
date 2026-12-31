@@ -50,7 +50,6 @@ const sizes = {
 const languages = {
   "zh-TW": {
     path: "/privacy",
-    help: "使用說明",
     back: "返回搜尋",
     language: "English",
     title: "資料與隱私",
@@ -58,7 +57,6 @@ const languages = {
   },
   en: {
     path: "/privacy?lang=en",
-    help: "Help",
     back: "Back to search",
     language: switchToChinese,
     title: "Data and privacy",

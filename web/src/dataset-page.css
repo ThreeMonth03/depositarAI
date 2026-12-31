@@ -19,7 +19,12 @@
   }
 }
 
-/* A phone hides the name beside a logo. Without a logo, show it. */
+/* A phone hides the name beside a logo. Without a logo, show it. A long one
+   takes a row of its own above the links. */
+.site-header:has(.wordmark > span:only-child) {
+  flex-wrap: wrap;
+}
+
 .site-header .wordmark > span:only-child {
   display: inline;
 }

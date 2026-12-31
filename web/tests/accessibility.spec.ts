@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { MAX_QUERY_LENGTH } from "../src/search/question-texts";
 import { privateAccess } from "./access-fixture";
 import {
   composerReady,
@@ -816,6 +817,7 @@ for (const [locale, names] of Object.entries(places))
         `/help?lang=${locale}${isHelp ? "#usage" : ""}`,
       );
       await checkCurrent(page, link, isHelp);
+      await expect(menu.locator("[aria-current]")).toHaveCount(isHelp ? 1 : 0);
       const items = menu.locator(":scope > :is(a, button)");
       await expect(items.nth(-2)).toHaveAccessibleName(help);
       await expect(items.last()).toHaveAccessibleName(language);
@@ -863,4 +865,10 @@ for (const [locale, { box }] of Object.entries(places))
       "clip-path",
       "inset(50%)",
     );
+    await field.fill("a".repeat(MAX_QUERY_LENGTH + 1));
+    await expect(field).toHaveAccessibleName(box);
+    const error = page.locator("#query-length-error");
+    await expect(field).toHaveAccessibleDescription(await error.innerText());
+    await field.fill("a");
+    await expect(field).toHaveAccessibleDescription("");
   });
