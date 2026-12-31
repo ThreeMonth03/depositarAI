@@ -157,6 +157,7 @@ def test_local_settings_reach_the_first_html_and_security_file(site, capsys):
         {"examples": [{"en": "Book"}]},
         {"help_lines": [{"number": 112, "name": "Emergency"}]},
         {"help_lines": [{"number": "1;2", "name": "Emergency"}]},
+        {"source_code": "https://example.org/code?name=a b"},
     ],
 )
 def test_bad_local_settings_stop_the_release(site, capsys, page):

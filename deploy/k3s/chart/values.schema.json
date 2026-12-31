@@ -357,7 +357,8 @@
         "language": {"enum": ["en", "zh-TW"]},
         "map": {"type": "array"},
         "examples": {"type": "array"},
-        "help_lines": {"type": "array"}
+        "help_lines": {"type": "array"},
+        "source_code": {"type": "string", "pattern": "^https://"}
       }
     },
     "site": {

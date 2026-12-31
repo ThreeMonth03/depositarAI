@@ -52,6 +52,9 @@ page:
   # Use 2 to 15 digits with an optional +. Give names up to 80 characters.
   # help_lines:
   #   - {number: "112", name: {zh: 緊急電話, en: Emergency}}
+  # The link "Source code" leads visitors to the version of our code that
+  # you run. If you change the code, give the address of yours.
+  # source_code: https://code.example.org/search
 
 # Install needs a folder on this machine for data and passwords.
 # For a first install it must be empty or contain only the models folder.

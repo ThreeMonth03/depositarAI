@@ -12,7 +12,7 @@ import {
   useLocale,
   useMessages,
 } from "./locale";
-import { besideSearch } from "./new-tab";
+import { besideSearch, OutsideLink } from "./new-tab";
 
 export function siteHref(path: string) {
   if (!getRequestedLocale()) return path;
@@ -174,6 +174,8 @@ export function SiteFooter({
         {m.privacyTitle}
         {hasSearch && <NewTab />}
       </a>
+      <span aria-hidden="true">·</span>
+      <OutsideLink href="/source">{m.sourceCode}</OutsideLink>
       <span aria-hidden="true">·</span>
       <a
         className="explore"

@@ -277,6 +277,17 @@ class MySiteTests(unittest.TestCase):
         web = environment(second["web"])
         self.assertEqual(web["DEPOSITAR_PAGE_TITLE"], "Second")
 
+    def test_only_the_website_reads_where_the_source_code_is(self):
+        address = "https://code.example.org/search"
+        ours = containers(render())
+        theirs = containers(render("--set", f"page.source_code={address}"))
+        self.assertEqual(
+            {"web"}, {name for name in ours if ours[name] != theirs[name]}
+        )
+        self.assertEqual("", environment(ours["web"])["WEB_SOURCE_CODE"])
+        web = environment(theirs["web"])
+        self.assertEqual(address, web["WEB_SOURCE_CODE"])
+
     def test_only_the_website_needs_a_changed_title(self):
         site = SITE | {"title": "First"}
         site |= {"filter": "", "types": [], "fields": {}}

@@ -463,6 +463,7 @@ def render_policy_routes(
     route("public-security", "/.well-known/security.txt", ["GET", "HEAD"])
     route("public-social-preview", "/social-preview.png", ["GET", "HEAD"])
     route("public-catalog-page", "/catalog", ["GET", "HEAD"])
+    route("public-source", "/source", ["GET", "HEAD"])
     route("public-dataset", "/dataset/*", ["GET", "HEAD"])
     route(
         "public-catalog-guide",

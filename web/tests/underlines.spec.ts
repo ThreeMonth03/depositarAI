@@ -65,6 +65,7 @@ async function wrongUnderlines(page: Page) {
 /**
  * A link to another site opens a new tab, and an arrow says so. A page of this
  * site stays in the tab, unless a search is open, which would end with it.
+ * The server sends /source on to the repository.
  * Return the links that break this rule.
  */
 const wrongLinks = (page: Page, hasSearch = false) =>
@@ -72,7 +73,8 @@ const wrongLinks = (page: Page, hasSearch = false) =>
     (links, isOpen) =>
       (links as HTMLAnchorElement[])
         .filter((link) => {
-          const isOutside = link.host !== location.host;
+          const isOutside =
+            link.host !== location.host || link.pathname === "/source";
           if (link.protocol === "tel:" || link.protocol === "mailto:")
             return link.target !== "";
           const isNew =
