@@ -146,7 +146,7 @@ as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" ch
 | `incomplete` 和 `datasets_left` | 時間不夠確認所有資料集。請再執行一次。 |
 | `anomaly` | 一次有太多資料集消失，因此指令沒有移除其中任何一個。請先查看來源，如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)（英文），再執行一次。如果是來源出錯，請等到來源修復。 |
 | `skipped` | 另一個程式正在使用同一個鎖。請等它結束，再執行一次。 |
-| `failed` | 如果來源沒有回應（`withdrawal_source_unavailable`），請先切換回舊的資料集目錄，之後的檢查會再詢問來源。如果是其他 `reason`，請先[排除原因](withdraw-a-dataset.md#if-it-cant-be-taken-out)（英文），再執行一次。 |
+| `failed` | 如果來源沒有回應（`withdrawal_source_unavailable`），請先切換回舊的資料集目錄，之後的檢查會再詢問來源。如果是其他 `reason`，請先[排除原因](withdraw-a-dataset.zh-TW.md#if-it-cant-be-taken-out)，再執行一次。 |
 
 接著切換回舊的資料集目錄：
 
@@ -201,7 +201,7 @@ kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
 
 多數情形不需要改用舊的資料集目錄：
 
-- 如果只有少數資料集不應出現，可以[移除這些資料集](withdraw-a-dataset.md)，幾分鐘內就會生效。
+- 如果只有少數資料集不應出現，可以[移除這些資料集](withdraw-a-dataset.zh-TW.md)，幾分鐘內就會生效。
 - 如果是來源的資料有誤，下一次每晚更新會重新讀取。
 - 如果是新版程式造成的錯誤，則須發行修正後的版本，並等待下一次每晚更新。
 
@@ -325,7 +325,7 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 | --- | --- |
 | 模型、映像、程式碼 | 不會遺失。可以從網際網路重新下載。只有你自己的模型需要在另一台機器上保存一份。 |
 | 資料集目錄和索引 | 不會遺失。網站會重新讀取來源並計算。 |
-| 手動移除的資料集 | 如果來源仍然公開這些資料集，它們會再次出現在搜尋中。因此每次手動移除之後，都須[保存清單](withdraw-a-dataset.md#save-the-list)（英文）。 |
+| 手動移除的資料集 | 如果來源仍然公開這些資料集，它們會再次出現在搜尋中。因此每次手動移除之後，都須[保存清單](withdraw-a-dataset.zh-TW.md#save-the-list)。 |
 | 進行中的搜尋和額度 | 訪客需要重新搜尋，額度也會重新計算。 |
 | 訪客提供的搜尋紀錄 | 全部遺失。 |
 | 監控的紀錄和數據 | 全部遺失，最多包含過去 13 個月的內容。 |
@@ -344,7 +344,7 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
 - **入口和摘要**：`python3 scripts/depositarai.py site` 會在 `Public entry` 和 `Summary` 之後顯示目前的狀態。
 - **前置機器**：設定都在[它的資料夾](machine-in-front.md#change-the-settings-of-the-machine-in-front)（英文）裡的 `nginx.conf`。
 
-每晚更新結束後，以及你每次手動執行更新指令後，都請備份 `refresh.json`。即使切換失敗，網站換回原本的資料集目錄時，仍可能留下新的切換記號。`refresh-settings.json` 和[移除清單](withdraw-a-dataset.md#save-the-list)（英文）也請一併備份。
+每晚更新結束後，以及你每次手動執行更新指令後，都請備份 `refresh.json`。即使切換失敗，網站換回原本的資料集目錄時，仍可能留下新的切換記號。`refresh-settings.json` 和[移除清單](withdraw-a-dataset.zh-TW.md#save-the-list)也請一併備份。
 
 如果複製時出現 `No space left on device`，這份備份就不完整。請保留上一份備份，在存放備份的位置清出空間，再重新複製。清單和 `refresh.json` 都很小，請優先備份。
 
@@ -372,7 +372,7 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
       bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
     ```
 
-    **如果 k3s 仍在執行**，則改為完成[修復之前的其他步驟](#before-you-repair-something)，[保存移除清單](withdraw-a-dataset.md#save-the-list)（英文），並以 `kubectl get persistentvolumes` 查看磁碟區。**網站的磁碟區政策都是 `Retain`，才能繼續**，因為這樣磁碟上的資料才會保留。接著移除舊的網站，並建立新的資料夾。指令中的名稱是 `install` 所取的名稱。如果你的名稱不同，請改用你的名稱：
+    **如果 k3s 仍在執行**，則改為完成[修復之前的其他步驟](#before-you-repair-something)，[保存移除清單](withdraw-a-dataset.zh-TW.md#save-the-list)，並以 `kubectl get persistentvolumes` 查看磁碟區。**網站的磁碟區政策都是 `Retain`，才能繼續**，因為這樣磁碟上的資料才會保留。接著移除舊的網站，並建立新的資料夾。指令中的名稱是 `install` 所取的名稱。如果你的名稱不同，請改用你的名稱：
 
     ```sh
     helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --ignore-not-found &&
@@ -395,7 +395,7 @@ kubectl --namespace "$SITE_NAMESPACE" scale statefulset/quota-redis --replicas=0
     **如果是新主機**，而且模型在顯示卡上執行，請先[準備顯示卡](models.md#use-your-own-card-for-the-reranker)（英文）。如果網站對外開放，請暫時改為 `publicEntry: {enabled: false}`，並移除 `entry`、`logCleanupConfirmed`、`countryCollector`、`rawQuestionEvents` 和 `sharedSearches`。
 
 4. 以新的資料夾[設定名稱](install.md#set-the-names)（英文）。如果是新主機，請重新將模型服務的金鑰寫入 `~/model-key.txt`，並[儲存到 Kubernetes](install.md#store-the-key)（英文）。接著[執行安裝指令](install.md#start-the-installation)（英文）。每晚更新會改以你的帳號執行。如果先前由另一個帳號執行，請勿啟用該帳號的排程。
-5. [還原移除清單](withdraw-a-dataset.md#put-the-list-back)（英文）。如果沒有備份，請逐一[手動移除](withdraw-a-dataset.md)（英文）。接著[向來源確認一次](#ask-the-source-again)。**結果是 `checked`，才能繼續**。最後在主機上[開啟網站](install.md#open-the-site)（英文），並搜尋一次。
+5. [還原移除清單](withdraw-a-dataset.zh-TW.md#put-the-list-back)。如果沒有備份，請逐一[手動移除](withdraw-a-dataset.zh-TW.md)。接著[向來源確認一次](#ask-the-source-again)。**結果是 `checked`，才能繼續**。最後在主機上[開啟網站](install.md#open-the-site)（英文），並搜尋一次。
 6. **如果新主機要對外開放**，請從頭完成[對外開放](open-to-visitors.md)（英文）的所有步驟，並改回原本的設定。紀錄檔、接收連線所用的憑證和監控都需要重新設定，因此請預留幾天。新網站的入口使用一般的額度，因此[讓少數訪客進入](open-to-visitors.md#let-a-few-visitors-in)（英文）之前，請將入口和摘要[恢復為原本的狀態](alarms.zh-TW.md#close-or-limit-the-entry)。
 
     **如果 k3s 一直在執行**，請確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)，因為磁碟區已經更換。接著[完成修復](#when-you-are-done)。

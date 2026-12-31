@@ -1,8 +1,9 @@
 # Withdraw a dataset
 
-If a dataset is no longer public, the hourly check takes it out of the search by itself. This page is
-for one that must go now, or that you don't want to show. It also works when the [nightly
-refresh](nightly-refresh.md) is off, and it needs neither the site lease nor the maintenance page.
+If a dataset is no longer public, the hourly check takes it out of the search by itself. A site
+without the [nightly refresh](nightly-refresh.md) has no such check, so there you take out each one
+yourself. This page is also for a dataset that must go now, or that you don't want to show. It needs
+neither the site lease nor the maintenance page.
 
 **If every minute counts,** first [shut visitors
 out](open-to-visitors.md#shut-visitors-out-at-once). Without a machine in front, [close the way
@@ -20,11 +21,16 @@ longer during the nightly refresh.
     ```
 
 3. It must print `"status": "withdrawn"` with the name and the ID. Write down both and your reason,
-   and [save the list](#save-the-list). After a minute, [ask the
-   site](messages.md#a-dataset-doesnt-appear) for this dataset. **It is out of the search if** the
-   answer says `Withdrawn`. If you have shut visitors out, let them in again only then. Before you
-   tell anybody that it is gone, look at [where it still is](#where-it-still-is). With `failed`,
-   [find the cause](#if-it-cant-be-taken-out).
+   and [save the list](#save-the-list). With `failed`, [find the cause](#if-it-cant-be-taken-out).
+   After a minute, run this with the same name, type any question and press Enter:
+
+    ```sh
+    as_refresh python3 -I -B scripts/depositarai.py explain-search "$REFRESH_CONFIG" --question - --dataset roadside-trees
+    ```
+
+    **It is out of the search if** the [answer](messages.md#a-dataset-doesnt-appear) says
+    `Withdrawn`. If you have shut visitors out, let them in again only then. Before you tell anybody
+    that it is gone, look at [where it still is](#where-it-still-is).
 
 With `skipped`, another program has the lock of the refresh, so try again when it has ended. The
 hourly check needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC [by
@@ -52,7 +58,7 @@ until it is repaired.**
 | `withdrawal_source_unavailable` | You typed `check`, and the source didn't answer. The hourly check asks it again. |
 | `withdrawal_dataset_unknown`, `withdrawal_dataset_invalid` | The catalog has no dataset with this name or ID. Compare it with the address at the source. |
 | `withdrawal_dataset_ambiguous` | Several datasets in the catalog have this name. Write `--dataset-id` and the ID in place of `--dataset-name` and the name. At the source, `/api/3/action/package_show?id=` with the name shows it as `id`. |
-| `withdrawal_list_full` | The list already holds 10,000 datasets. `list` in place of `add` and the name shows them. Look for one that the source shows again, whose old text may be shown and whose `reason` isn't `manual`. Bring it back with `remove`, and run the command again. |
+| `withdrawal_list_full` | The list already holds 10,000 datasets. `list` in place of `add --dataset-name` and the name shows them. Look for one that the source shows again, whose old text may be shown and whose `reason` isn't `manual`. Bring it back with `remove`, and run the command again. |
 | `k3s_visibility_blocked` | Something stopped the command. Repair what `cause` says, and run the command again. |
 
 | `cause` | What it means | What to do |
@@ -101,14 +107,16 @@ notice that the first one is gone. Then it stays in the search until the next re
 
 **To remove it from the disk,** first ask the publisher to delete it at the source. If the nightly
 refresh is off, [make the catalog anew](update-the-site.md#make-the-catalog-anew) then. Otherwise
-wait for two nights with `refreshed`. This lists the old catalogs that still have it:
+wait for two nights with `refreshed`. Set `dataset_id` to its ID. Then this lists the old catalogs
+that still have it:
 
 ```sh
 sudo find "$REFRESH_ROOT/cache" -name '*.gz' -exec zgrep -l -- "${dataset_id:?}" {} +
 ```
 
-Delete these files in `cache/snapshots`, and the whole folders in `cache/bundles`, as in [Make room
-on the disk](nightly-refresh.md#make-room-on-the-disk).
+In `cache/snapshots`, delete only the listed files. In `cache/bundles`, delete only the folder
+`sha256-…` of each listed file. [Make room on the disk](nightly-refresh.md#make-room-on-the-disk)
+says how, and which catalogs must stay.
 
 No command removes a single dataset from the first catalog. Visitors can't reach it, but it stays
 until you [build a new one](nightly-refresh.md#when-the-index-must-be-built-again).

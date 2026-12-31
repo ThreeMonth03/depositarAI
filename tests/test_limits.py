@@ -589,6 +589,26 @@ REFERENCE = "reference/limits.md"
             r"already holds ([\d,]+) datasets",
             MAX_DATASETS,
         ),
+        (
+            "operations/another-ckan-site.zh-TW.md",
+            r"最多容納 ([\d,]+) 個資料集",
+            MAX_DOCUMENTS,
+        ),
+        (
+            "operations/withdraw-a-dataset.zh-TW.md",
+            r"清單已有 ([\d,]+) 個資料集",
+            MAX_DATASETS,
+        ),
+        (
+            "operations/withdraw-a-dataset.zh-TW.md",
+            r"還包括標題，保存(\w)天",
+            RECORD_DAYS,
+        ),
+        (
+            "operations/withdraw-a-dataset.zh-TW.md",
+            r"每次搜尋最多(\w)小時",
+            LONGEST_HOURS,
+        ),
         ("reference/api.md", r"cards you want, from 1 to (\d+)", MAX_TOP_K),
         ("reference/api.md", r"Without it, you get (\d+)", DEFAULT_TOP_K),
         (

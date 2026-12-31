@@ -171,7 +171,7 @@ export SEARCH_API_ANSWER_MODEL=the-name-at-the-service
 
 檢查每則訊息的模型也要以相同方式指定，但將 `ANSWER` 改為 `SCOPE`。若網站設定中有 `scope: {use: answer}`，只需設定 `SEARCH_API_SCOPE_USE=answer`。
 
-若網站搜尋的不是 depositar，也要[設定 `DEPOSITAR_SITE`](another-ckan-site.md#give-the-keys-to-another-command)。否則，模型讀到的例子來自臺灣，「今天」也以臺北的時間為準。
+若網站搜尋的不是 depositar，也要[設定 `DEPOSITAR_SITE`](another-ckan-site.zh-TW.md#give-the-keys-to-another-command)。否則，模型讀到的例子來自臺灣，「今天」也以臺北的時間為準。
 
 若服務需要金鑰，指令會從只有你能讀取的檔案取得：`/run/secrets/answer_model_key`、`/run/secrets/scope_model_key`，或上述 `models` 服務的 `/run/secrets/models_service_key`：
 

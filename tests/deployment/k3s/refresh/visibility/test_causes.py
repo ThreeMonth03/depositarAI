@@ -152,11 +152,12 @@ def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):
 def test_the_handbook_has_an_answer_for_each_cause():
     causes = {*watchdog.CAUSES.values(), "slot_pending", "kubectl_failed"}
     causes |= {cause for _, cause in watchdog.KUBECTL_CAUSES}
-    page = PAGES / "withdraw-a-dataset.md"
     row = re.compile(
         r"^\| `(\w+)` \| \w[^|]+ \| [\w\[`][^|]+ \|$", re.MULTILINE
     )
-    assert causes - set(row.findall(page.read_text())) == set()
+    for page in ("withdraw-a-dataset.md", "withdraw-a-dataset.zh-TW.md"):
+        rows = row.findall((PAGES / page).read_text())
+        assert causes - set(rows) == set(), page
 
 
 def test_a_recovery_has_an_answer_for_each_result_of_the_check():
