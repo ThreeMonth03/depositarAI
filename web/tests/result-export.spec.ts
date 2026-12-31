@@ -722,25 +722,38 @@ test("malformed export fields only disable download", async ({ page }) => {
   await expect(unavailable).toBeHidden();
 });
 
-test("a rejected accepted reply cannot fall back to the previous export", async ({
-  page,
-}) => {
-  await mockWebsite(page, {
-    turn: (value, body) => {
-      if (body.version > 0) {
-        value.result.status = "rejected";
-        value.result.search = null;
-        value.result.message = { text: "請改述資料集需求" };
-      }
-      return value;
-    },
+for (const [kind, change] of [
+  ["dataset", { status: "ok" }],
+  ["count", { status: "ok", catalog_count: true }],
+  ["refusal", { status: "rejected" }],
+  ["site", { status: "rejected", about_site: "privacy#processing" }],
+  ["fault", { status: "unavailable" }],
+  ["clarification", { status: "clarification_required" }],
+] as const)
+  test(`the list stays downloadable after a reply without a list: ${kind}`, async ({
+    page,
+  }) => {
+    await mockWebsite(page, {
+      turn: (value, body) => {
+        if (body.version > 0) {
+          Object.assign(value.result, change);
+          value.result.search = null;
+          value.result.state.formats!.include = ["PDF"];
+          value.result.message = { text: "第 1 筆的授權是 CC BY 4.0。" };
+        }
+        return value;
+      },
+    });
+    await page.goto("/");
+    await ask(page, defaultQuestion);
+    const before = JSON.parse(await download(page, "JSON"));
+    await ask(page, "第一筆可以商用嗎？");
+    await expect(exportOption(page, "JSON")).toHaveCount(1);
+    const after = JSON.parse(await download(page, "JSON"));
+    after.metadata.exported_at = before.metadata.exported_at;
+    expect(after).toEqual(before);
+    expect(after.metadata.turn_version).toBe(1);
   });
-  await page.goto("/");
-  await ask(page, defaultQuestion);
-  await expect(exportOption(page, "JSON")).toBeEnabled();
-  await ask(page, "unsupported request");
-  await expect(exportOption(page, "JSON")).toBeDisabled();
-});
 
 test("a failed download reports the error only after choosing a format", async ({
   page,

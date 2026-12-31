@@ -289,7 +289,9 @@ export function useConversation() {
     const cited =
       reply.result.status === "ok" ? overviewSources(reply.result.search) : 0;
     const message = replyMessage(id, attempt, current, reply, cited);
-    activeExport.current = message.exportSnapshot ?? null;
+    // A reply without a list leaves the list on the page, with its download.
+    if (reply.result.search)
+      activeExport.current = message.exportSnapshot ?? null;
     const versions =
       attempt.traceGeneration === recording.generation()
         ? (reply.search_versions ?? [])

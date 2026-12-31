@@ -567,12 +567,11 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   await expect(page.locator(".message.assistant").last()).toContainText(
     "「最近」指多久？",
   );
-  // The earlier cards stay open and readable; export keeps its snapshot rule,
-  // which this turn invalidates.
+  // The earlier cards stay open and readable, and can be downloaded.
   await expect(page.locator(".previous-results")).toHaveCount(0);
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
   await expect(page.locator(".result-card")).toContainText("測試河川水質");
-  await expect(csv).toBeDisabled();
+  await expect(csv).toBeEnabled();
   await expect(page.locator(".results .conditions")).toBeVisible();
   await expect(page.locator(".results .conditions")).toContainText(
     "資料涵蓋與 2024 年重疊",
@@ -593,7 +592,7 @@ test("a clarification and a rejected reply keep the earlier result and its condi
     "「最近」指多久？",
   );
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
-  await expect(csv).toBeDisabled();
+  await expect(csv).toBeEnabled();
 
   await submit(page, "還是最近");
   await expect(page.locator(".message")).toHaveCount(8);
