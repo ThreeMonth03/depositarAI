@@ -30,7 +30,7 @@ This check opens the site through the machine in front. Its name says `vm`, but 
 
 **What it means.** The machine in front couldn't open the health page, the home page,
 a script or a style. A certificate may be unreadable, expired or due within seven days.
-The check follows the same path as a visitor.
+The check runs on this machine itself, so it doesn't see a fault between the visitors and it.
 
 **Is it urgent?** Yes. Visitors may be unable to use the site.
 

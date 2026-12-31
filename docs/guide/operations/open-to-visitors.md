@@ -125,10 +125,10 @@ these files have to stay small, and a full one has to be gone after two days:
     **Go on only if** this prints a list that has a file ending in `.log`, and none whose name
     begins with `0.log.20200101-`.
 
-7. The timer runs at midnight. On the next day, [see that it has
-   run](visitor-data.md#see-that-it-is-deleted). Then write `logCleanupConfirmed: true` into your
-   settings. The privacy page promises that old logs are deleted every day, so the chart accepts no
-   entry without this.
+7. The timer runs at midnight. **Go on only if** on the next day, `systemctl list-timers
+   depositarai-k3s-expiry.timer` shows this time under `LAST`. Then write
+   `logCleanupConfirmed: true` into your settings. The privacy page promises that old logs are
+   deleted every day, so the chart accepts no entry without this.
 
 ## Close the machine
 
@@ -272,10 +272,10 @@ settings](visitor-data.md#what-was-in-force).
 2. [Set up the machine in front](machine-in-front.md#set-up-the-machine). Let in only the
    [two networks for the tests](machine-in-front.md#prepare-the-network). The machine shows them a
    maintenance page.
-3. [Take this page off](machine-in-front.md#take-the-maintenance-page-off), and at once [check the
-   machine](machine-in-front.md#check-the-machine-in-front) with a computer in each of these
-   networks and one outside. For example, a phone without Wi-Fi is outside.
-4. [Write down the settings](visitor-data.md#what-was-in-force) again.
+3. [Turn on the checks and the alarms](#turn-on-what-runs-by-itself).
+4. [Take the page off](machine-in-front.md#take-the-maintenance-page-off), and at once [check the
+   machine](machine-in-front.md#check-the-machine-in-front). A phone without Wi-Fi is outside.
+5. [Write down the settings](visitor-data.md#what-was-in-force) again.
 
 <a id="shut-visitors-out-at-once"></a>
 
@@ -307,7 +307,7 @@ back](release.md) says how you show them a maintenance page meanwhile.
 
 The [nightly refresh and the hourly check](install.md#the-refresh-at-night) run since the
 installation, and the monitoring since the [test of the deletion](#see-that-old-data-is-deleted).
-Three things are left:
+Three things are left. Do them while the maintenance page is still on:
 
 1. [The four checks from outside](#set-up-the-checks-from-outside)
 2. [The alarms about certificates and
@@ -409,9 +409,9 @@ ordinary account, every five minutes.
     `site` is `ok` too.
 
 8. [Read the four checks](alarms.md#read-both-checks), and confirm in Healthchecks that all signals
-   arrived. Until the first night is over, the refresh check fails with `refresh_unavailable`. That
-   shows you that the message reaches you, and the message that it works again follows after that
-   night.
+   arrived. The website check fails with `health_failed` until the maintenance page is off, and the
+   refresh check with `refresh_unavailable` until the first night is over. An e-mail tells you this,
+   and another one that the check works again.
 
 To change the Ping URL, write the file again. The next run uses it. To update the website
 check, update the checkout. For a copy of `heartbeat.py` on its own, replace just that file.
@@ -420,8 +420,8 @@ The copy checks the website and reports `"tls": "not watched"` to Healthchecks.
 ## Let everybody in
 
 **Go on only if** visitors from both test networks can search, all four checks from outside say
-`ok`, and the refresh worked in the last two nights. Without a refresh, leave out its two checks
-and these nights.
+`ok`, and the [log](../operations.md#did-the-nightly-refresh-work) has `refreshed` or `unchanged`
+for each of the last two nights. Without a refresh, leave out its two checks and these nights.
 
 1. If a firewall in front of the machine lets only the test networks reach the public port, have it
     opened for everybody, but never the port of the listener. On the machine in front, replace the
