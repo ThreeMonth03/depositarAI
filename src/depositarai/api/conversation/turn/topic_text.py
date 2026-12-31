@@ -65,11 +65,8 @@ def may_name_subject(query: str, mentions: Sequence[Mention]) -> bool:
     return bool(without_edits(words))
 
 
-def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
-    """Whether the message has words beside its conditions and the subject.
-
-    The planner can overlook 沙丘 in 改找沙丘，年份照舊.
-    """
+def words_left(query: str, subject: str, mentions: Sequence[Mention]):
+    """Return the message without its conditions and the subject."""
     words = cues.literal_text(own_words(query, mentions))
     subject = cues.literal_text(subject)
     if subject:
@@ -78,7 +75,15 @@ def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
         end = "" if HAN.fullmatch(subject[-1]) else r"(?!\w)"
         pattern = start + re.escape(subject) + end
         words = re.sub(pattern, "", words, flags=re.IGNORECASE).strip()
-    return not is_connecting(words)
+    return words
+
+
+def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
+    """Whether the message has words beside its conditions and the subject.
+
+    The planner can overlook 沙丘 in 改找沙丘，年份照舊.
+    """
+    return not is_connecting(words_left(query, subject, mentions))
 
 
 # In these words, the sign of a refusal is no refusal: 至少, 最少, 多少, 排水,

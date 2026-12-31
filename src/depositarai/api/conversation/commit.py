@@ -28,8 +28,14 @@ from .dates.civil_dates import compares_quantities
 from .format_wording import split_clauses
 from .turn.apply import Applied
 from .turn.mention_parts import Mention
-from .turn.topic_text import says_more, words_beside
-from .turn.wording import is_connecting, keeps_value, subject_refusals
+from .turn.reply import subject_lost
+from .turn.topic_text import refuses, words_beside, words_left
+from .turn.wording import (
+    is_connecting,
+    keeps_value,
+    listed_end,
+    subject_refusals,
+)
 from .wire.catalog_edits import GROUP_EDITS
 from .wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .wire.notice_codes import join_notices
@@ -132,7 +138,6 @@ def unread_exclusions(
 ):
     """Leave numbered phrases, quoted titles and subject edits alone."""
     subject = cues.literal_text(topic)
-    old = cues.literal_text(previous)
     text = cues._normalized(query)
     versions = cues.excluded_versions(text)
     rejected = []
@@ -145,12 +150,13 @@ def unread_exclusions(
             start < item.span[1] and item.span[0] < end for item in mentions
         ):
             continue
+        end = listed_end(text, end, [item.span[0] for item in mentions])
         value = text[start:end].strip()
         if compares_quantities(phrase):
             continue
         if is_connecting(value) or cues.literal_text(phrase) in subject:
             continue
-        if old and old != subject and cues.literal_text(value) == old:
+        if subject_lost(value, previous, topic):
             continue
         rejected.append(f"排除 {value}")
     return rejected
@@ -195,7 +201,13 @@ def _is_without_effect(
         before, after = words_beside(with_breaks(query), mentions)
         if keeps_value(before, after):
             return False
-    return says_more(query, previous.topic, mentions)
+    left = words_left(query, previous.topic, mentions)
+    if not is_connecting(left):
+        return True
+    # 不要鳥類 says more than 鳥類, and 鳥類不變 asks for what happened.
+    subject = cues.literal_text(previous.topic)
+    before, _, after = cues.literal_text(query).partition(subject)
+    return refuses(left) and not keeps_value(before, after)
 
 
 def without_unread_clauses(words: str):

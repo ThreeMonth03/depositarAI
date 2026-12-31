@@ -509,6 +509,12 @@ class ConditionMessageTests(ConversationHTTPCase):
             # The planner takes the wish for a condition that nobody numbered.
             ("只要無人測站量的", {}, said),
             ("unmanned gauges, no estimates", {}, said),
+            # Nothing would be left of the subject.
+            ("河川水位先不要", {}, said),
+            ("drop 河川水位", {"kind": "replace"}, said),
+            # Nothing is what these messages ask for.
+            ("河川水位不變", {}, []),
+            ("do not change 河川水位", {}, []),
             # The subject has no room for another word.
             (
                 "只看高山湖泊",
@@ -518,6 +524,7 @@ class ConditionMessageTests(ConversationHTTPCase):
             ),
             # The search has all that these messages say.
             ("河川水位", {"topic": "河川水位"}, []),
+            ("無人機", {"topic": "無人機"}, [], {"topic": "無人機"}),
             ("CSV", {"roles": {"1": "only"}}, []),
             ("年份照舊", {}, []),
             # These change the search.
