@@ -113,6 +113,30 @@ class ResponseTooLargeError(ResponseLengthError):
     """The response exceeded the caller's byte limit."""
 
 
+def connection_advice(error: OSError, address: str, client: str):
+    """Say in fixed words why a connection failed, and what to check.
+
+    :param address: the setting or the host, because an error can quote a key
+    :param client: what asks the service, and from which network
+    """
+    reason = error
+    if isinstance(error, urllib.error.URLError):
+        reason = error.reason
+    if isinstance(reason, socket.gaierror):
+        advice = f"DNS finds no host for {address}. Check the host name"
+        return f"{advice} and the DNS server."
+    if isinstance(reason, ssl.SSLError):
+        advice = f"the TLS connection to {address} failed"
+        return f"{advice}. Check the certificate of the service."
+    if isinstance(reason, ConnectionRefusedError):
+        advice = f"{address} refused the connection. Check the port"
+        return f"{advice}, and whether the service runs."
+    if isinstance(reason, TimeoutError):
+        advice = f"{address} didn't answer in time. Check the firewall"
+        return f"{advice}, and whether the service is busy."
+    return f"{client} can't reach {address}. Check its network."
+
+
 class HTTPTransport(Protocol):
     def send(
         self, request: HTTPRequest, *, timeout: float, max_bytes: int
@@ -223,12 +247,12 @@ class UrllibTransport:
                 raise TimeoutError(
                     "Ollama transport deadline expired"
                 ) from None
-            # A caller can need to know that the server hung up.
-            kind = (
-                ConnectionError
-                if isinstance(reason, ConnectionError)
-                else OSError
-            )
+            # Callers need the kind, for example that the server hung up. A
+            # certificate error is a ValueError too, so it loses its class.
+            if isinstance(reason, ssl.SSLError):
+                raise ssl.SSLError(None, "Ollama transport failed") from None
+            kinds = (ConnectionRefusedError, ConnectionError, socket.gaierror)
+            kind = next((k for k in kinds if isinstance(reason, k)), OSError)
             raise kind("Ollama transport failed") from None
 
     @staticmethod

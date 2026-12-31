@@ -21,11 +21,12 @@ from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from depositarai.operations import recipe_hash
+from depositarai.transport.http import connection_advice
 
 HOST = "ghcr.io"
 # Without the index types, the registry says that an index is unknown.
@@ -64,6 +65,27 @@ class RegistryError(Exception):
         super().__init__(f"{HOST} answered {status}: {body}")
         self.status = status
         self.body = body
+
+
+class MissingImagesError(ValueError):
+    """The workflow on main hasn't published these images."""
+
+
+# What a lookup can raise
+FAILURES = (OSError, RegistryError, subprocess.SubprocessError, *UNREADABLE)
+
+
+def explain(error: Exception):
+    """Say in fixed words why a lookup failed. An error can quote a reply."""
+    if isinstance(error, MissingImagesError):
+        return str(error)
+    if isinstance(error, RegistryError):
+        return f"{HOST} refused the request with HTTP {error.status}."
+    if isinstance(error, (URLError, TimeoutError, ConnectionError)):
+        return connection_advice(error, HOST, "this machine")
+    if isinstance(error, (FileNotFoundError, subprocess.SubprocessError)):
+        return "gh can't check signatures. Try gh attestation trusted-root."
+    return f"the lookup at {HOST} failed. Try again later."
 
 
 def fetch(path: str, **headers: str):
@@ -255,7 +277,7 @@ def release_images():
         else:
             missing.append(name)
     if missing:
-        raise ValueError(
+        raise MissingImagesError(
             f"main has not published {', '.join(missing)} for this commit. "
             "A new commit needs about an hour, so try again then. If it is "
             "older, check the container image workflow on main."
@@ -273,10 +295,5 @@ def main(*image: str):
 if __name__ == "__main__":
     try:
         main(*sys.argv[1:])
-    except (
-        OSError,
-        RegistryError,
-        subprocess.SubprocessError,
-        ValueError,
-    ) as error:
-        sys.exit(f"Can't find the published images: {error}")
+    except FAILURES as error:
+        sys.exit(f"Can't find the published images: {explain(error)}")

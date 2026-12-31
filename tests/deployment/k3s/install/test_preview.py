@@ -1,6 +1,8 @@
 """The preview shows what an installation would do, and changes nothing."""
 
 import json
+import os
+import platform
 import shutil
 import time
 from pathlib import Path
@@ -149,6 +151,50 @@ def test_install_finds_the_disk_of_images_that_only_root_may_enter(
         "model check": measured,
         "release": measured,
     }
+
+
+@pytest.mark.parametrize("flags", [("--check",), ()])
+@pytest.mark.parametrize("closed", ["..", ".", "models/reranker"])
+def test_the_first_closed_folder_is_named(
+    machine, file, folder, monkeypatch, flags, closed
+):
+    if "reranker" in closed:
+        values = yaml.safe_load(file.read_text())
+        values["models"]["reranker"] = {"enabled": True}
+        file.write_text(yaml.safe_dump(values))
+    model_folder(folder / "models/embedding")
+    (folder / "models/reranker").mkdir()
+    closed = (folder / closed).resolve()
+    real = os.access
+
+    def access(path, mode, **options):
+        # CI runs the tests as root, whom no folder refuses.
+        inside = Path(path).is_relative_to(closed)
+        return not inside and real(path, mode, **options)
+
+    monkeypatch.setattr(os, "access", access)
+    status, _, err = invoke(file, *flags)
+    assert status == 1 and not machine.changes
+    assert f"Your account can't open {closed}. It needs the right to" in err
+
+
+@pytest.mark.parametrize("flags", [("--check",), ()])
+def test_a_folder_that_nothing_uses_may_be_closed(
+    machine, file, folder, monkeypatch, flags
+):
+    model_folder(folder / "models/embedding")
+    unused = [folder / "models/api", folder / "models/reranker"]
+    for path in unused:
+        path.mkdir()
+    real = os.access
+
+    def access(path, mode, **options):
+        if path == folder.parent and mode & os.R_OK:
+            return not flags
+        return path not in unused and real(path, mode, **options)
+
+    monkeypatch.setattr(os, "access", access)
+    assert invoke(file, *flags)[::2] == (0, "")
 
 
 def test_preview_names_the_inaccessible_site_folder(
@@ -348,6 +394,17 @@ def test_check_uses_the_final_web_and_api_settings(machine, file, monkeypatch):
     status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
     assert "Rendered service" in out and "Example Ltd." in out
+
+
+def test_only_an_installation_needs_the_processor_of_the_images(
+    machine, file, monkeypatch
+):
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    status, _, err = invoke(file)
+    assert status == 1 and not machine.programs and not machine.changes
+    assert "this machine is arm64, and the site needs x86_64." in err
+    status, _, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
 
 
 def test_check_needs_helm_even_without_a_cluster(machine, file, monkeypatch):

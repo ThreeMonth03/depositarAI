@@ -40,7 +40,11 @@ from depositarai.catalog.presentation import PublicKey
 from depositarai.ollama import AnswerModelClient
 from depositarai.scope_classifier import scope_messages, scope_schema
 from depositarai.serialization import compact_json, strict_json
-from depositarai.transport.http import HTTPTransport, UrllibTransport
+from depositarai.transport.http import (
+    HTTPTransport,
+    UrllibTransport,
+    connection_advice,
+)
 
 Ask = Callable[[AnswerModelClient], dict[str, Any]]
 TITLE, TEXT = "Rain in Taipei", "Hourly, at 20 stations."
@@ -143,15 +147,16 @@ def fault(
 
     :param roles: the role in the settings, and any other that the model has.
     """
+    address = f"models.{roles[0]}.address"
     for name, ask in (pair for r in roles for pair in QUESTIONS[r].items()):
-        found = _fault(ask, service, transport)
+        found = _fault(ask, service, transport, address)
         left, _ = service.pause()
         if found and 0 < left <= MAX_PAUSE_SECONDS:
             time.sleep(left)
-            found = _fault(ask, service, transport)
+            found = _fault(ask, service, transport, address)
         if "the form of the request" in found and not service.temperature:
             free = replace(service, temperature="none")
-            second = _fault(ask, free, transport)
+            second = _fault(ask, free, transport, address)
             if second != found:  # Some services refuse only our 0.
                 found += (
                     f". Without a temperature, {second or 'it answered'}. "
@@ -162,17 +167,17 @@ def fault(
     return ""
 
 
-def _fault(ask: Ask, service: ModelService, transport: HTTPTransport):
+def _fault(
+    ask: Ask, service: ModelService, transport: HTTPTransport, address: str
+):
     service = replace(service, require_wrapper=True)
     client = ModelTransport("answer", service=service, transport=transport)
     try:
         result = ask(AnswerModelClient(client))
     except SetupError as error:
         return str(error)
-    except TimeoutError:
-        return "the service didn't answer in time"
-    except OSError:
-        return "the search API can't reach the service"
+    except OSError as error:
+        return connection_advice(error, address, "the search API")
     except RecursionError:
         return WRONG_FORM
     if result["status"] == "ok":

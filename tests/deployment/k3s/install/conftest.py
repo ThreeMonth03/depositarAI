@@ -1,6 +1,7 @@
 """Give each test a new machine, and the settings of a site for it."""
 
 import os
+import platform
 import pwd
 import shutil
 import subprocess
@@ -80,6 +81,7 @@ def machine(file, tmp_path):
         ),
         patch.object(subprocess, "run", side_effect=machine.run),
         patch.object(commands, "_probe", return_value=""),
+        patch.object(platform, "machine", return_value="x86_64"),
         patch.object(
             inputs,
             "import_embedding",

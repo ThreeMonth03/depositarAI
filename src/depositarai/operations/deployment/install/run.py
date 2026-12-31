@@ -9,6 +9,7 @@ finished index.
 import argparse
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -118,6 +119,9 @@ def check_site(file: Path, *, preview: bool):
         )
     data = Path(values["storage"]["folder"])
     try:
+        # To lock the folder, an installation also reads those above it.
+        rights = os.X_OK if preview else os.X_OK | os.R_OK
+        models.require_open(*reversed(data.parents), data, rights=rights)
         _require_catalog_for_first_install(values, data)
         models.check_stores(data, values["models"], digest)
     except PermissionError:
@@ -719,6 +723,12 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
                 )
             print(paragraph)
             return
+        processor = platform.machine()
+        _require(
+            processor == "x86_64",
+            f"The processor of this machine is {processor}, "
+            "and the site needs x86_64.",
+        )
         # The Pods run as this user, and nobody else needs the files.
         os.umask(0o077)
         _require(os.getuid(), "start this as yourself, not as root")

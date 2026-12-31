@@ -71,8 +71,11 @@ def _image():
     recipe = recipe_hash.published_recipes()[name]
     try:
         digest = image_registry.published(name, recipe)
-    except (image_registry.RegistryError, OSError, subprocess.SubprocessError):
-        digest = None
+    except image_registry.FAILURES as error:
+        reason = image_registry.explain(error)
+        raise ReleaseError(
+            f"Can't find the published conversation-api image: {reason}"
+        ) from None
     if not digest:
         raise ReleaseError("Check the published conversation-api image")
     return image_registry.reference(name, recipe, digest)

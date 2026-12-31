@@ -409,7 +409,14 @@ def test_the_pod_waits_for_the_slowest_answers():
             Answer(404, b'{"error":{"code":"model_not_found"}}'),
             "has no such model",
         ),
-        (refusal(401), "refused the key (HTTP 401)"),
+        *(
+            (
+                refusal(status),
+                f"refused the key (HTTP {status}). "
+                "Check the key in models.answer.keySecret, and",
+            )
+            for status in (401, 403)
+        ),
         (refusal(404), "has no such address or model"),
         (refusal(429, Retry_After="90"), "no quota left (HTTP 429) and says"),
         (
@@ -430,13 +437,6 @@ def test_the_message_says_what_is_wrong(service, answer, fault):
         check(service, answer)
     assert str(stopped.value).startswith("the test of models.answer failed: ")
     assert SECRET not in str(stopped.value)
-
-
-def test_a_service_that_is_away_or_silent(service):
-    with pytest.raises(ValueError, match="can't reach the service"):
-        check(service, OSError(SECRET))
-    with pytest.raises(ValueError, match="didn't answer in time"):
-        check(service, TimeoutError(SECRET), scope=role(service))
 
 
 def test_a_shared_service_gets_the_forms_of_each_role(service):

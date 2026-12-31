@@ -323,27 +323,51 @@ def test_a_release_names_the_published_image_of_every_recipe(
     }
 
 
-def test_a_registry_that_does_not_answer_gets_one_line(monkeypatch):
-    silent = Mock(side_effect=TimeoutError("timed out"))
-    monkeypatch.setattr("urllib.request.urlopen", silent)
+def answered(text):
+    stream = io.BytesIO(b"HTTP/1.1 200 OK\r\n" + text)
+    response = HTTPResponse(Mock(makefile=lambda _mode: stream))
+    response.begin()
+    return response
+
+
+@pytest.mark.parametrize(
+    ("error", "line"),
+    [
+        (TimeoutError("private"), "ghcr.io didn't answer in time. Check"),
+        (OSError("private"), "the lookup at ghcr.io failed."),
+        # The registry answers, but without a token.
+        (
+            [answered(b'Content-Length: 14\r\n\r\n{"private": 1}')],
+            "the lookup at ghcr.io failed.",
+        ),
+        (
+            HTTPError("", 403, "", Message(), io.BytesIO(b"private")),
+            "ghcr.io refused the request with HTTP 403.",
+        ),
+    ],
+)
+def test_a_registry_that_does_not_answer_gets_one_line(
+    monkeypatch, error, line
+):
+    monkeypatch.setattr("urllib.request.urlopen", Mock(side_effect=error))
     monkeypatch.setattr(sys, "argv", ["image_registry.py"])
-    with pytest.raises(SystemExit, match="published images: timed out"):
+    with pytest.raises(SystemExit) as stopped:
         runpy.run_path(image_registry.__file__, run_name="__main__")
+    message = str(stopped.value)
+    assert message.startswith(f"Can't find the published images: {line}")
+    assert "private" not in message
 
 
 @pytest.mark.parametrize(
     "answer",
     [
-        b"200 OK\r\nContent-Length: 9\r\n\r\n{}",
-        b"200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n{}",
+        b"Content-Length: 9\r\n\r\n{}",
+        b"Transfer-Encoding: chunked\r\n\r\n9\r\n{}",
     ],
     ids=["with a length", "in chunks"],
 )
 def test_a_truncated_answer_is_a_lost_connection(monkeypatch, answer):
-    stream = io.BytesIO(b"HTTP/1.1 " + answer)
-    response = HTTPResponse(Mock(makefile=lambda _mode: stream))
-    response.begin()
-    opened = Mock(return_value=response)
+    opened = Mock(return_value=answered(answer))
     monkeypatch.setattr(image_registry, "urlopen", opened)
     with pytest.raises(OSError, match="broken answer: IncompleteRead"):
         image_registry.fetch("token")
