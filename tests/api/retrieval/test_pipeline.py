@@ -4,10 +4,12 @@ import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore, Event, get_ident
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.retrieval import pipeline
 from depositarai.api.retrieval.pipeline import retrieve_with_embedding
+from depositarai.api.shared import backend_contract
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.backend_contract import CallDeadline
 from depositarai.api.shared.stage_contract import TurnStages
@@ -231,8 +233,7 @@ class PipelineTests(unittest.TestCase):
         class Client(BareIndex):
             def embed(self, queries):
                 entered.set()
-                if not release.wait(2):
-                    raise AssertionError("embedding escaped before release")
+                release.wait()
                 return [[1.0] for _ in queries]
 
             def retrieve(self, query, conditions, branch, vector):
@@ -252,7 +253,7 @@ class PipelineTests(unittest.TestCase):
             try:
                 self.assertTrue(entered.wait(2))
                 with self.assertRaises(BackendTimeout) as caught:
-                    pending.result(timeout=0.5)
+                    pending.result()
                 self.assertIs(error, caught.exception)
                 self.assertFalse(slots.acquire(blocking=False))
             finally:
@@ -274,11 +275,11 @@ class PipelineTests(unittest.TestCase):
                 return [[1.0]]
 
             def retrieve(self, query, conditions, branch, vector):
-                if branch == "lexical":
-                    if not embedding_started.wait(2):
-                        raise AssertionError("embedding was not started")
-                    lexical_started.set()
+                if branch == "lexical" and not embedding_started.wait(2):
+                    raise AssertionError("embedding was not started")
                 calls.append((branch, query, get_ident()))
+                if branch == "lexical":
+                    lexical_started.set()
                 return [("shared", 1.0)]
 
         rows, _, fallback = retrieve_with_embedding(Client(), ["水質"], {}, 20)
@@ -369,7 +370,8 @@ class PipelineTests(unittest.TestCase):
                 self.check_vector_timeout(slow_branch)
 
     def check_vector_timeout(self, slow_branch):
-        entered, release, escaped = Event(), Event(), Event()
+        entered, release = Event(), Event()
+        now = 0.0
         slots = BoundedSemaphore(1)
         calls = []
 
@@ -378,41 +380,44 @@ class PipelineTests(unittest.TestCase):
                 calls.append("embed")
                 if slow_branch == "embed" and not release.is_set():
                     entered.set()
-                    if not release.wait(3):
-                        escaped.set()
+                    release.wait()
                 return [[1.0] for _ in queries]
 
             def retrieve(self, query, conditions, branch, vector):
+                nonlocal now
                 calls.append(branch)
                 if branch == "vector" and not release.is_set():
                     entered.set()
-                    if not release.wait(3):
-                        escaped.set()
-                elif branch == "lexical" and not entered.wait(2):
-                    raise AssertionError("vector work never started")
+                    release.wait()
+                elif branch == "lexical" and not release.is_set():
+                    # Expire only the optional arm, once it owns its slot.
+                    entered.wait()
+                    now = 0.2
                 return [(branch, 1.0)]
 
         client = Client()
-        with (
-            patch.object(pipeline, "_vector_slots", slots),
-            patch.object(pipeline, "_VECTOR_BUDGET_S", 0.2),
-        ):
-            try:
-                deadline = CallDeadline(2)
-                rows, _, fallback = deadline.run(
-                    retrieve_with_embedding, client, ["keyword"], {}, 2
-                )
-                self.assertTrue(entered.is_set())
-                self.assertTrue(fallback)
-                self.assertEqual(["lexical"], [row.id for row in rows])
-                self.assertGreater(deadline.remaining(), 0)
-                self.assertFalse(slots.acquire(blocking=False))
-                _, _, fallback = retrieve_with_embedding(
-                    client, ["keyword"], {}, 2
-                )
-                self.assertTrue(fallback)
-            finally:
-                release.set()
+        clock = SimpleNamespace(monotonic=lambda: now)
+        with patch.object(pipeline, "_vector_slots", slots):
+            with (
+                patch.object(backend_contract, "time", clock),
+                patch.object(pipeline, "_VECTOR_BUDGET_S", 0.2),
+            ):
+                try:
+                    deadline = CallDeadline(2)
+                    rows, _, fallback = deadline.run(
+                        retrieve_with_embedding, client, ["keyword"], {}, 2
+                    )
+                    self.assertTrue(entered.is_set())
+                    self.assertTrue(fallback)
+                    self.assertEqual(["lexical"], [row.id for row in rows])
+                    self.assertGreater(deadline.remaining(), 0)
+                    self.assertFalse(slots.acquire(blocking=False))
+                    _, _, fallback = retrieve_with_embedding(
+                        client, ["keyword"], {}, 2
+                    )
+                    self.assertTrue(fallback)
+                finally:
+                    release.set()
             self.assertTrue(slots.acquire(timeout=2))
             slots.release()
 
@@ -423,7 +428,6 @@ class PipelineTests(unittest.TestCase):
             self.assertFalse(fallback)
             self.assertEqual(["vector"], found["vector"])
             self.assertEqual(["lexical", "vector"], [row.id for row in rows])
-        self.assertFalse(escaped.is_set())
         expected = ["embed", "lexical", "lexical"]
         if slow_branch == "vector":
             expected.append("vector")

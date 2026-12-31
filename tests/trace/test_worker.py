@@ -8,9 +8,11 @@ import unittest
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai import private_io
+from depositarai.trace import worker
 from depositarai.trace.limits import TraceLimits
 from depositarai.trace.store import TraceStore
 from depositarai.trace.worker import TraceSink
@@ -134,6 +136,11 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.sink.enqueue(event()), "queued")
         self.assertEqual(self.sink.enqueue(event(2)), "queue_full")
         self.sink.start()
+        wait_for(
+            lambda: (
+                self.sink.status(IDENTIFIER)["capture_status"] == "incomplete"
+            )
+        )
         self.sink.close()
         exported = self.sink.store.export(IDENTIFIER)
         self.assertFalse(exported["complete"])
@@ -403,6 +410,7 @@ class WorkerTests(unittest.TestCase):
         ):
             self.sink.note_gap(IDENTIFIER, 0, 1, "projection_invalid")
         self.sink.start()
+        wait_for(lambda: (self.root / IDENTIFIER / "manifest.json").exists())
         self.sink.close()
         record = self.sink.store.export(IDENTIFIER)
         self.assertEqual(record["manifest"]["gaps"][0]["turn"], 1)
@@ -440,7 +448,7 @@ class WorkerTests(unittest.TestCase):
             )
 
     @contextmanager
-    def stalled_seal(self):
+    def stalled_seal(self, *, expire: bool):
         """Capture one event, then hold the worker while it seals the trace."""
         self.sink.enqueue(event())
         self.sink.start()
@@ -453,35 +461,42 @@ class WorkerTests(unittest.TestCase):
             save = write if seals else original
             return save(fd, name, raw, **kwargs)
 
-        with patch.object(private_io, "write_file", sealing):
-            yield write
+        now = time.monotonic()
+
+        def wait_for_seal(timeout: float):
+            nonlocal now
+            self.assertEqual(timeout, 0.05)
+            write.entered.wait()
+            if expire:
+                now += timeout
+
+        thread = self.sink._thread
+        with (
+            patch.object(private_io, "write_file", sealing),
+            patch.object(
+                worker, "time", SimpleNamespace(monotonic=lambda: now)
+            ),
+        ):
+            try:
+                with patch.object(thread, "join", wait_for_seal):
+                    self.sink.close(0.05)
+                yield write
+            finally:
+                write.release.set()
+                thread.join()
 
     def test_stalled_seal_keeps_marker_after_bounded_close_expires(self):
-        with self.stalled_seal() as write:
-            closer = threading.Thread(target=lambda: self.sink.close(0.05))
-            closer.start()
-            self.assertTrue(write.entered.wait(STALL_SECONDS))
-            closer.join(STALL_SECONDS)
-            self.assertFalse(closer.is_alive())
+        with self.stalled_seal(expire=True) as write:
             self.assertFalse(write.finished.is_set())
-            write.release.set()
-            self.sink._thread.join(2)
-            self.assertFalse(self.sink._thread.is_alive())
         exported = self.sink.store.export(IDENTIFIER)
         self.assertFalse(exported["complete"])
         self.assertTrue((self.root / IDENTIFIER / ".unsealed.json").exists())
 
     def test_withdraw_during_seal_returns_to_priority_deletion(self):
-        with self.stalled_seal() as write:
-            closer = threading.Thread(target=lambda: self.sink.close(0.5))
-            closer.start()
-            self.assertTrue(write.entered.wait(STALL_SECONDS))
+        with self.stalled_seal(expire=False):
             self.assertEqual(self.sink.revoke(IDENTIFIER, 1), "pending")
             self.assertEqual(
                 self.sink.status(IDENTIFIER)["deletion_status"], "pending"
             )
-            write.release.set()
-            self.wait_for_deletion()
-            closer.join(1)
-            self.assertFalse(closer.is_alive())
+        self.wait_for_deletion()
         self.assertFalse((self.root / IDENTIFIER).exists())

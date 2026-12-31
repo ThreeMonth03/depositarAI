@@ -3,6 +3,7 @@
 import json
 import os
 import unittest
+from contextlib import contextmanager
 from io import StringIO
 from queue import ShutDown
 from threading import Event
@@ -16,6 +17,24 @@ from depositarai.http_server.app_events import (
 from .fixtures import EVENT, records
 
 
+@contextmanager
+def drained(sink: AppEventSink):
+    """Wait for the last drop report before reading the stream."""
+    finished = Event()
+    drain = sink._drain
+
+    def write():
+        try:
+            drain()
+        finally:
+            finished.set()
+
+    with patch.object(sink, "_drain", write), sink.running():
+        yield
+        sink.queue.shutdown()
+        finished.wait()
+
+
 class BlockedStream(StringIO):
     def __init__(self):
         super().__init__()
@@ -24,8 +43,7 @@ class BlockedStream(StringIO):
 
     def write(self, value):
         self.started.set()
-        if not self.release.wait(3):
-            raise TimeoutError
+        self.release.wait()
         return super().write(value)
 
 
@@ -47,10 +65,10 @@ class AppEventTests(unittest.TestCase):
     def test_writer_backpressure_drops_without_waiting(self):
         output = BlockedStream()
         sink = AppEventSink("bff", capacity=2, stream=output)
-        with sink.running():
+        with drained(sink):
             sink.submit(EVENT)
             try:
-                self.assertTrue(output.started.wait(1))
+                output.started.wait()
                 for _ in range(7):
                     sink.submit(EVENT)
                 self.assertEqual(sink.queue.qsize(), 2)
@@ -75,7 +93,7 @@ class AppEventTests(unittest.TestCase):
 
         with patch.object(output, "write", fail_event):
             sink = AppEventSink("bff", stream=output)
-            with sink.running():
+            with drained(sink):
                 sink.submit(EVENT)
         (drop,) = records(output)
         self.assertEqual(drop["app_events_dropped_total"], 1)

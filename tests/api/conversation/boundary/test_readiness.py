@@ -2,11 +2,13 @@
 
 import asyncio
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
 
 from depositarai.api.conversation import app as conversation_app
+from depositarai.api.conversation import engine
 from tests.api.conversation.fixtures.boundary import AdmissionCase
 from tests.support.dataset_fixtures import KEY
 
@@ -24,16 +26,20 @@ class WorkflowAdmissionHTTPTests(AdmissionCase):
         )
         self.addAsyncCleanup(self.client.aclose)
         first = await self.hold_owner("scope")
+        self.entered.clear()
         second = self.queued("b" * 64)
-        async with asyncio.timeout(2):
-            while self.started.count("scope") != 2:
-                await asyncio.sleep(0.001)
-        readiness = await asyncio.wait_for(self.client.get("/readyz"), 2)
+        entered = asyncio.create_task(self.entered.wait())
+        self.addAsyncCleanup(self.stop_owner, entered)
+        await asyncio.wait(
+            {second, entered}, return_when=asyncio.FIRST_COMPLETED
+        )
+        self.assertEqual(2, self.started.count("scope"))
+        readiness = await self.client.get("/readyz")
         self.assertEqual(200, readiness.status_code)
         self.assertFalse(first.done())
         self.assertFalse(second.done())
         self.release.set()
-        for result in await asyncio.wait_for(asyncio.gather(first, second), 2):
+        for result in await asyncio.gather(first, second):
             self.assertEqual(200, result.status_code)
 
     async def test_uncached_readiness_waits_for_the_entire_turn(self):
@@ -60,25 +66,29 @@ class WorkflowAdmissionHTTPTests(AdmissionCase):
         self.tick = 30
         task = await self.hold_owner("scope")
         with patch("depositarai.api.shared.readiness.WAIT_SECONDS", 0.01):
-            response = await asyncio.wait_for(self.client.get("/readyz"), 2)
+            response = await self.client.get("/readyz")
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.headers["retry-after"], "2")
         self.assertEqual(self.started, ["scope"])
         self.release.set()
-        self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
+        self.assertEqual((await task).status_code, 200)
         self.assertEqual((await self.client.get("/readyz")).status_code, 200)
 
     async def test_turn_waits_for_cold_readiness_before_any_stage(self):
         task = await self.hold_owner("ready")
-        turn = self.queued(None)
-        await self.waiting(1)
-        self.assertEqual(self.started, ["ready"])
-        self.release.set()
-        self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
-        response = await asyncio.wait_for(turn, 2)
+        now = asyncio.get_running_loop().time()
+        clock = SimpleNamespace(monotonic=lambda: now)
+        with patch.object(engine, "time", clock):
+            turn = self.queued(None)
+            await self.waiting(1)
+            self.assertEqual(self.started, ["ready"])
+            now += 0.01
+            self.release.set()
+            self.assertEqual((await task).status_code, 200)
+            response = await turn
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.started[:2], ["ready", "scope"])
-        self.assertGreater(response.json()["timing_ms"]["queue"], 0)
+        self.assertEqual(response.json()["timing_ms"]["queue"], 10)
 
     async def test_cached_readiness_stays_cheap_and_does_not_renew_its_age(
         self,
@@ -87,14 +97,14 @@ class WorkflowAdmissionHTTPTests(AdmissionCase):
         self.assertEqual(cached.status_code, 200)
         self.tick = 29
         task = await self.hold_owner("scope")
-        response = await asyncio.wait_for(self.client.get("/readyz"), 2)
+        response = await self.client.get("/readyz")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), cached.json())
         self.assertEqual(self.started, ["scope"])
         self.tick = 30
         with patch("depositarai.api.shared.readiness.WAIT_SECONDS", 0.01):
-            expired = await asyncio.wait_for(self.client.get("/readyz"), 2)
+            expired = await self.client.get("/readyz")
         self.assertEqual(expired.status_code, 503)
         self.assertEqual(self.started, ["scope"])
         self.release.set()
-        self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
+        self.assertEqual((await task).status_code, 200)

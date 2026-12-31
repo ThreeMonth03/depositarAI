@@ -176,10 +176,19 @@ class LoopbackTransportTests(unittest.TestCase):
         entered = threading.Event()
         finished = threading.Event()
         finish = transport._PageConnection.finish
+        clock = Mock(return_value=0.0)
+        result = transport.Future()
+        wait = result.result
+
+        def expire(timeout):
+            self.assertEqual(1, timeout)
+            entered.wait()
+            clock.return_value = 1.0
+            return wait(timeout=0)
 
         def resolve(*_args, **_kwargs):
             entered.set()
-            release.wait(2)
+            release.wait()
             return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("", 80))]
 
         def close(connection):
@@ -189,17 +198,20 @@ class LoopbackTransportTests(unittest.TestCase):
         with (
             patch.object(socket, "getaddrinfo", side_effect=resolve),
             patch.object(socket, "socket") as open_socket,
+            patch.object(transport, "time", SimpleNamespace(monotonic=clock)),
+            patch.object(transport, "Future", return_value=result),
+            patch.object(result, "result", side_effect=expire),
             patch.object(transport._PageConnection, "finish", close),
         ):
             try:
                 with self.assertRaises(MetadataSourceError) as caught:
-                    ckan.fetch_page(None, 1, time.monotonic() + 0.3)
+                    ckan.fetch_page(None, 1, 1.0)
                 self.assertEqual("timeout", caught.exception.code)
                 self.assertTrue(entered.is_set())
                 self.assertFalse(finished.is_set())
             finally:
                 release.set()
-                self.assertTrue(finished.wait(1))
+                finished.wait()
             open_socket.assert_not_called()
 
 
