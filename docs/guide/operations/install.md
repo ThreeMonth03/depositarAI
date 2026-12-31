@@ -4,8 +4,9 @@ This page is for you if you want to try the search with your own CKAN catalog. I
 empty machine to the first search. You need no experience with Kubernetes. Afterwards, only this
 machine can open the site.
 
-**The code has no licence yet.** Before you use it for a site of your own,
-[ask us](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml).
+The code is [free software](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#data-source-and-licence).
+If you change it, your visitors must be able to get your source code. The setting
+[`page.source_code`](another-ckan-site.md) tells them where it is.
 
 Some things don't work yet, so this site is for trying and not for visitors:
 

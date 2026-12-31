@@ -4,6 +4,9 @@ site_description: >-
   search with it, run it on your own machine, and change its code.
 site_url: https://www.threemonth03.com/depositarAI/
 repo_url: https://github.com/ThreeMonth03/depositarAI
+copyright: >-
+  Copyright (C) 2026 the contributors of depositar AI. The texts are under
+  <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
 docs_dir: docs/guide
 # These pages make the Chinese site. See build-handbook.sh.
 exclude_docs: |

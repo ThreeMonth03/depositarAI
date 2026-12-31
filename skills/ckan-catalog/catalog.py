@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Search the downloaded CKAN catalog with Python 3.9 or newer."""
 
 import argparse

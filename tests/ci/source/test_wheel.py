@@ -18,7 +18,7 @@ PACKAGE = Path(depositarai.__file__).parent
 
 
 def test_wheel_contains_exactly_the_tracked_package_files(tmp_path):
-    inputs = ("pyproject.toml", "README.md", PACKAGE)
+    inputs = ("pyproject.toml", "README.md", "LICENSE", PACKAGE)
     names = subprocess.check_output(
         ["git", "ls-files", "-z", "--", *inputs],
         cwd=ROOT,
@@ -44,5 +44,7 @@ def test_wheel_contains_exactly_the_tracked_package_files(tmp_path):
     )
     (wheel,) = tmp_path.glob("*.whl")
     with zipfile.ZipFile(wheel) as archive:
-        packed = {n for n in archive.namelist() if ".dist-info/" not in n}
+        names = archive.namelist()
+    packed = {name for name in names if ".dist-info/" not in name}
     assert packed == expected, "Name data files in pyproject.toml"
+    assert any(name.endswith(".dist-info/licenses/LICENSE") for name in names)

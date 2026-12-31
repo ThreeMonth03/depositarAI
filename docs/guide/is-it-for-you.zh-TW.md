@@ -73,7 +73,7 @@
 
 1. [在自己的電腦上試用網頁](try-it.zh-TW.md)。資料集是虛構的，幾分鐘就能完成。
 2. 閱讀[運作方式](architecture.zh-TW.md)，並了解[訪客的提問會送到哪裡](architecture.zh-TW.md#where-your-question-goes)。
-3. [在 GitHub 上詢問我們](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)能否使用程式碼，因為它尚未採用任何授權條款。請告訴我們你的資料集目錄是哪一個，中文、英文都可以。
-4. 為自己的資料集目錄[安裝網站](operations/install.md)（英文），並試著搜尋。
+3. 為自己的資料集目錄[安裝網站](operations/install.md)（英文），並試著搜尋。程式碼是自由軟體，不需要先徵求我們同意。如果你修改了程式碼，必須讓訪客能取得[你的原始碼](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#data-source-and-licence)（英文）。
+4. 如果你的資料集目錄還缺少什麼功能，請[在 GitHub 上告訴我們](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)，中文、英文都可以。
 
-<!-- English: 94eb61d0a8e4 -->
+<!-- English: 76f0b933de5f -->

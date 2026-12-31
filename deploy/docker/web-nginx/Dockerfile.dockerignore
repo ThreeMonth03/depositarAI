@@ -38,6 +38,7 @@
 !web/src/privacy/zh-tw/*.tsx
 !web/src/search/*.ts
 
+!LICENSE
 !deploy/config/web-nginx/*.conf
 !scripts/ci/install/install-os-packages.sh
 !scripts/ci/install/os-packages/alpine.packages

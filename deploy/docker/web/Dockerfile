@@ -32,6 +32,7 @@ RUN dpkg --purge libsqlite3-0 libncursesw6 \
 RUN --mount=type=bind,from=context-inventory,source=/ctx/src/depositarai,target=/sources \
     cp -a /sources/. /app/depositarai/ \
     && cp /tmp/web.lock /app/depositarai/website_backend/requirements.lock
+COPY LICENSE /usr/share/licenses/depositarai/LICENSE
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 ENV SOURCE_REVISION=$SOURCE_REVISION

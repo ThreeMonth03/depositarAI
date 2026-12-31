@@ -41,6 +41,7 @@ folder.
 | File | What it does | Why it is here |
 | --- | --- | --- |
 | `README.md`, `CONTRIBUTING.md`, `SECURITY.md` | What this is, how to send a change, how to report a security problem | GitHub shows them or links to them. |
+| `LICENSE`, `CITATION.cff` | The licence of the code, and how to cite it | GitHub shows both beside the code. |
 | `AGENTS.md` | Rules for coding agents | They look for it here. |
 | `STYLE.md` | How we write code and pages | No tool needs it here. It is next to `CONTRIBUTING.md`, because the same people read both. |
 | `Makefile` | The commands `make …` | `make` looks in the folder where you type it. |

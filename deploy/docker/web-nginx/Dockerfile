@@ -23,6 +23,7 @@ COPY deploy/config/web-nginx/ /etc/nginx/
 COPY --from=node-base /web/dist /app/web-dist/
 COPY skills/ckan-catalog/SKILL.md /app/web-dist/skills/ckan-catalog/SKILL.md
 COPY skills/ckan-catalog/catalog.py /app/web-dist/skills/ckan-catalog/catalog.py
+COPY LICENSE /usr/share/licenses/depositarai/LICENSE
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 USER 1000:1000

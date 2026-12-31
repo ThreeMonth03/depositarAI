@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: Please cite depositar AI with the version or the commit that you used.
+title: depositar AI
+type: software
+abstract: Search the public datasets of a CKAN site in your own words.
+authors:
+  - name: The contributors of depositar AI
+repository-code: https://github.com/ThreeMonth03/depositarAI
+license: AGPL-3.0-or-later

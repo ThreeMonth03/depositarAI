@@ -42,6 +42,7 @@ src/depositarai/catalog/geometry_budget.py
 !src/depositarai/operations/shared/runtime_probe.py
 
 # Build inputs.
+!LICENSE
 !dependencies/pyproject.toml
 !dependencies/uv.lock
 !scripts/ci/install/install-os-packages.sh

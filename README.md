@@ -65,4 +65,22 @@ The datasets come from [depositar](https://data.depositar.io), a public catalog 
 depositar AI is a project of its own, and depositar doesn't run or endorse it. The page of each
 dataset on depositar has its terms of use.
 
-The code has no licence yet. Ask us before you use it for a site of your own.
+Copyright (C) 2026 the contributors of depositar AI
+
+The code is free software under the [GNU Affero General Public License](LICENSE), version 3 or any
+later version. You may use it, change it and pass it on, also for money. If you pass it on, or offer
+a changed version as a website, you must give people your source code under the same licence. There
+is no guarantee. All our texts, such as the handbook, the other pages in `docs/` and this page, are
+under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The work of others keeps its
+own licence, which stands beside it: [maps](src/depositarai/catalog/geo_data/README.md),
+[place names](src/depositarai/catalog/region_data/README.md),
+[dictionaries](deploy/config/opensearch/dictionary/README.md),
+[packages of the page](web/src/third-party.txt) and
+[models](docs/guide/operations/models.md#what-the-licences-ask). We wrote parts of the code and of
+the texts with AI tools.
+
+**Additional permission under section 7 of the licence, for the files in
+`src/depositarai/reranker`:** you may combine them with PyTorch, Transformers, `regex`, the model's
+own program code and NVIDIA's CUDA libraries, and pass on the combination. Those five parts stay
+under their own terms, and our files stay under the AGPL. If you change our files, you may take this
+permission out.

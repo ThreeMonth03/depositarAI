@@ -199,12 +199,16 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertNotIn("--mount", production)
         self.assertNotIn("--only-group api-test", runtime + production)
         self.assertIn("python -m pip uninstall -y pip", production)
-        # Only the package enters the API.
+        # Only the package and its licence enter the API.
         self.assertEqual(["src/depositarai/"], copy_sources(sources))
-        self.assertEqual([], copy_sources(runtime))
+        self.assertEqual(["LICENSE"], copy_sources(runtime))
         copies = re.findall(r"^COPY .*", runtime + production, re.M)
         self.assertEqual(
-            ["COPY --from=sources /app/depositarai/ /app/depositarai/"], copies
+            [
+                "COPY --from=sources /app/depositarai/ /app/depositarai/",
+                "COPY LICENSE /usr/share/licenses/depositarai/LICENSE",
+            ],
+            copies,
         )
         recipe = image_recipes.reviewed_recipes()["conversation-api"]
         self.assertFalse(
