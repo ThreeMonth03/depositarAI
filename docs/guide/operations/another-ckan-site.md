@@ -121,9 +121,10 @@ more. Then a dataset that is no longer public stays in the search until a nightl
 ## The fields of your site
 
 Before you install, one command shows what the search would take from your site. First open this
-address in a browser, with your own address at the beginning and your `filter`, if you use one, at
-the end. The page has 300 datasets of all ages, because CKAN sorts them by their random IDs. Save it
-as `datasets.json` in your home folder on the machine of the site:
+address in a browser, with your own address at the beginning. If you use a `filter`, add it at the
+end after `&fq=`, for example `&fq=organization:parks`. The command reads all datasets of the saved
+page and doesn't apply the filter itself. The page has 300 datasets of all ages, because CKAN sorts
+them by their random IDs. Save it as `datasets.json` in your home folder on the machine of the site:
 
 ```text
 https://ckan.example.org/data/api/3/action/package_search?rows=300&sort=id+asc

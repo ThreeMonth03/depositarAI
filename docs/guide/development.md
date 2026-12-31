@@ -107,11 +107,13 @@ The first run downloads the container image and the packages, which takes some m
 At the end stands how many tests have `passed`. If some failed, the last lines have the command
 that runs only those again.
 
-You can also name one test yourself. A test of the page has the number of its first line, and a
-Python test has its name:
+You can also name one test yourself. A Python test has its name, and a test of the page has the
+number of its first line. The first command shows this number for the test of our button. Write it
+in place of `NUMBER`:
 
 ```sh
-make test TESTS=web/tests/english-ui.spec.ts:47
+git grep -n 'expansion, and feedback' web/tests
+make test TESTS=web/tests/english-ui.spec.ts:NUMBER
 make test TESTS=tests/test_private_io.py::test_one_process_holds_a_directory
 ```
 
@@ -125,7 +127,8 @@ These are the commands for more tests:
 | `make ci-dev` | The checks that your last commit needs and that run on your machine. Commit everything first, or it stops. |
 
 GitHub runs all checks on your pull request, also those that start containers or need a service
-of GitHub. `make ci-dev` first lists what it leaves to GitHub, and says why.
+of GitHub. It skips them while the pull request is a draft, so click **Ready for review** when you
+want them to run. `make ci-dev` first lists what it leaves to GitHub, and says why.
 
 Some tests also take pictures of the page. To get them, name a new folder. The last line then
 says where they are:

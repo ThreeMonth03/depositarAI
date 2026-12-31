@@ -35,7 +35,9 @@ function citationId(value: unknown): string | null {
     : null;
 }
 
-/** A downloaded citation can be larger than the request body limit. */
+/** Return the ID of the dataset if the text is a downloaded citation of it.
+ * The citation itself can be larger than the request body limit.
+ */
 export function questionForSearch(text: string): string {
   if (text.length > 16_384 || !text.trimStart().startsWith("[")) return text;
   try {

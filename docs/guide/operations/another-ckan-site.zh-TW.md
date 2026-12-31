@@ -107,7 +107,7 @@ CKAN 只尋找訪客輸入的詞。你可以在 CKAN 的搜尋結果下方加上
 
 ## 你的網站有哪些欄位
 
-安裝之前，可以先用一個指令查看搜尋會從你的網站取得哪些內容。請先用瀏覽器開啟下列網址，將開頭換成你自己的網址。如果使用 `filter`，請加在結尾。這一頁有 300 個新舊不一的資料集，因為 CKAN 依隨機產生的 ID 排序。接著將頁面存成 `datasets.json`，放在執行網站的機器上，你的家目錄裡：
+安裝之前，可以先用一個指令查看搜尋會從你的網站取得哪些內容。請先用瀏覽器開啟下列網址，將開頭換成你自己的網址。如果使用 `filter`，請在結尾加上 `&fq=` 和它的內容，例如 `&fq=organization:parks`，因為指令會讀取檔案裡的所有資料集，本身不會篩選。這一頁有 300 個新舊不一的資料集，因為 CKAN 依隨機產生的 ID 排序。接著將頁面存成 `datasets.json`，放在執行網站的機器上，你的家目錄裡：
 
 ```text
 https://ckan.example.org/data/api/3/action/package_search?rows=300&sort=id+asc
@@ -207,4 +207,4 @@ export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
 - 資料集的 ID 必須是小寫，這也是 CKAN 產生的格式。網站以小寫的 ID 查詢資料集，因此不支援其他寫法。
 - 寫入 `fields` 的欄位，會取代 CKAN 網站上名稱相同的欄位，`/catalog.sqlite.gz` 裡的內容也一樣。如果所有路徑都沒有值，這個欄位就是空的。
 
-<!-- English: cff3a7c19f9e -->
+<!-- English: 0851fb87d405 -->
