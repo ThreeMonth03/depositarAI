@@ -37,6 +37,9 @@ class SlotSync(ReleaseCommands):
     def incumbent(self, latest: Mapping[str, Any]):
         if _status(latest) == "deployed":
             return latest
+        # A cut during Helm can leave different versions behind the Service.
+        # Until we identify a slot-only change, keep the maintenance page on.
+        self.halfway = _status(latest) == "pending-upgrade"
         # Only an interrupted slot-sync may follow the running release.
         version = latest["version"] - 1
         previous = self.status("--revision", str(version))

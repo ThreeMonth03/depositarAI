@@ -30,6 +30,35 @@ from .stand_in_commands import (
 
 
 class ReleaseTests(ReleaseFixture):
+    def test_retry_after_a_cut_during_helm_keeps_the_page_on(self):
+        def interrupt(fake):
+            def cut():
+                fake.current = fake.status(
+                    7, "pending-upgrade", NEW, fake.applied
+                )
+                fake.history[7] = fake.current
+                fake.live[refresh_record.API] = deepcopy(fake.applied)
+                fake.upgrade_started.set()
+                raise KeyboardInterrupt
+
+            fake.upgrade = cut
+            self.cut = fake
+
+        self.change = interrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_release("helm-first")
+
+        def reopen(fake):
+            fake.current = self.cut.current
+            fake.history = self.cut.history
+            fake.live = self.cut.live
+
+        self.change = reopen
+        fake, code, _, err = self.run_release("helm-first")
+        self.assertEqual([], fake.mutations)
+        self.assertIn("incumbent Helm status", err)
+        self.assertEqual(release.HALFWAY, code)
+
     def test_a_changed_setting_reaches_the_serving_api_and_the_refresh(self):
         def change(fake):
             for row, limit in (

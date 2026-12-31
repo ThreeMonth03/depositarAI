@@ -173,7 +173,7 @@ class Rollout(SlotSync, RoutedVerification):
             self.check_key(baseline, rendered[API])
             # An earlier release can have ended between Helm and the API.
             self.mixed = _version(old[API]) != _version(baseline)
-            self.halfway = self.mixed
+            self.halfway |= self.mixed
             candidate = self.routed_candidate(baseline, rendered[API])
             if candidate["spec"] != baseline["spec"]:
                 changed[self.routed] = candidate["spec"]
