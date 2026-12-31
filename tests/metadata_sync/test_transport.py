@@ -182,7 +182,7 @@ class LoopbackTransportTests(unittest.TestCase):
 
         def expire(timeout):
             self.assertEqual(1, timeout)
-            entered.wait()
+            self.assertTrue(entered.wait(20))
             clock.return_value = 1.0
             return wait(timeout=0)
 
@@ -193,6 +193,8 @@ class LoopbackTransportTests(unittest.TestCase):
 
         def close(connection):
             finish(connection)
+            if finished.is_set():
+                raise AssertionError("connection closed twice")
             finished.set()
 
         with (
@@ -211,8 +213,10 @@ class LoopbackTransportTests(unittest.TestCase):
                 self.assertFalse(finished.is_set())
             finally:
                 release.set()
-                finished.wait()
+                self.assertTrue(finished.wait(20))
             open_socket.assert_not_called()
+            with self.assertRaisesRegex(MetadataSourceError, "deadline"):
+                wait(timeout=20)
 
 
 class FetchPageTests(unittest.TestCase):

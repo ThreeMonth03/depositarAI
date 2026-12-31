@@ -409,10 +409,15 @@ class WorkerTests(unittest.TestCase):
             "depositarai.trace.worker.time.monotonic", return_value=-1e9
         ):
             self.sink.note_gap(IDENTIFIER, 0, 1, "projection_invalid")
-        self.sink.start()
-        wait_for(lambda: (self.root / IDENTIFIER / "manifest.json").exists())
-        self.sink.close()
-        record = self.sink.store.export(IDENTIFIER)
+        store = self.sink.store
+        with patch.object(store, "gap", wraps=store.gap) as gap:
+            self.sink.start()
+            wait_for(
+                lambda: (self.root / IDENTIFIER / "manifest.json").exists()
+            )
+            self.sink.close()
+            gap.assert_called_once()
+        record = store.export(IDENTIFIER)
         self.assertEqual(record["manifest"]["gaps"][0]["turn"], 1)
 
     def test_shutdown_and_queue_budget_include_stalled_inflight_item(self):
@@ -465,13 +470,15 @@ class WorkerTests(unittest.TestCase):
 
         def wait_for_seal(timeout: float):
             nonlocal now
-            self.assertEqual(timeout, 0.05)
-            write.entered.wait()
+            self.assertEqual(timeout, 0.05 if expire else 0.5)
+            self.assertTrue(write.entered.wait(STALL_SECONDS))
             if expire:
                 now += timeout
 
         thread = self.sink._thread
+        store = self.sink.store
         with (
+            patch.object(store, "seal", wraps=store.seal) as seal,
             patch.object(private_io, "write_file", sealing),
             patch.object(
                 worker, "time", SimpleNamespace(monotonic=lambda: now)
@@ -479,11 +486,14 @@ class WorkerTests(unittest.TestCase):
         ):
             try:
                 with patch.object(thread, "join", wait_for_seal):
-                    self.sink.close(0.05)
+                    self.sink.close(0.05 if expire else 0.5)
+                self.assertTrue(write.entered.is_set())
                 yield write
             finally:
                 write.release.set()
-                thread.join()
+                thread.join(STALL_SECONDS)
+                self.assertFalse(thread.is_alive())
+            seal.assert_called_once()
 
     def test_stalled_seal_keeps_marker_after_bounded_close_expires(self):
         with self.stalled_seal(expire=True) as write:

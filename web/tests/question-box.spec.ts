@@ -159,6 +159,7 @@ test("a recovered answer leaves the other draft in the box", () => {
       draftBox.answer();
     } else {
       received = { text: draftBox.draft.text, agent: draftBox.agent };
+      expect(draftBox.alternate).toBeNull();
     }
     return null;
   }
@@ -166,20 +167,24 @@ test("a recovered answer leaves the other draft in the box", () => {
   expect(received).toEqual(draft);
 });
 
-test("a recovered filter leaves the earlier unanswered text alone", () => {
-  const text = "River";
-  function Page() {
-    const draftBox = useQuestionBox(() => text);
-    if (!draftBox.draft) {
-      draftBox.send({ text }, true);
-      draftBox.putBack();
-      draftBox.sendFilter();
-      draftBox.answer();
-    } else expect(draftBox.draft.text).toBe(text);
-    return null;
-  }
-  renderToStaticMarkup(createElement(Page));
-});
+for (const current of ["River", "River flow"]) {
+  test(`a recovered filter keeps "${current}" in the box`, () => {
+    const text = "River";
+    let value = text;
+    function Page() {
+      const draftBox = useQuestionBox(() => value);
+      if (!draftBox.draft) {
+        draftBox.send({ text }, true);
+        draftBox.putBack();
+        draftBox.sendFilter();
+        value = current;
+        draftBox.answer();
+      } else expect(draftBox.draft.text).toBe(current);
+      return null;
+    }
+    renderToStaticMarkup(createElement(Page));
+  });
+}
 
 test("a question for an agent stays beside the same words for the search", async ({
   page,

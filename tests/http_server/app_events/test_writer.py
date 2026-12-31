@@ -31,8 +31,7 @@ def drained(sink: AppEventSink):
 
     with patch.object(sink, "_drain", write), sink.running():
         yield
-        sink.queue.shutdown()
-        finished.wait()
+    assert finished.wait(20), "event writer never finished"
 
 
 class BlockedStream(StringIO):
@@ -68,9 +67,16 @@ class AppEventTests(unittest.TestCase):
         with drained(sink):
             sink.submit(EVENT)
             try:
-                output.started.wait()
-                for _ in range(7):
-                    sink.submit(EVENT)
+                self.assertTrue(output.started.wait(20))
+                put = sink.queue.put
+
+                def nonblocking(item, block=True, timeout=None):
+                    self.assertFalse(block)
+                    put(item, block=False)
+
+                with patch.object(sink.queue, "put", nonblocking):
+                    for _ in range(7):
+                        sink.submit(EVENT)
                 self.assertEqual(sink.queue.qsize(), 2)
                 self.assertEqual(sink.dropped, 5)
                 self.assertFalse(output.release.is_set())

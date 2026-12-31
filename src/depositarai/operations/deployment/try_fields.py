@@ -1,6 +1,7 @@
-"""Try the settings of a site on datasets that somebody has saved from it.
+"""Try the settings of a site on a saved or invented page.
 
-The functions of the nightly copy read them, but nothing is stored or sent.
+A saved page is read without storing or sending it.
+With --example, the command first writes an invented page and catalog.
 """
 
 import argparse

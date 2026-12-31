@@ -229,6 +229,7 @@ class PipelineTests(unittest.TestCase):
         entered, release = Event(), Event()
         slots = BoundedSemaphore(1)
         error = BackendTimeout("keyword deadline")
+        vector_calls = []
 
         class Client(BareIndex):
             def embed(self, queries):
@@ -241,6 +242,7 @@ class PipelineTests(unittest.TestCase):
                     if not entered.wait(2):
                         raise AssertionError("embedding never started")
                     raise error
+                vector_calls.append(query)
                 raise AssertionError("cancelled vector arm called the index")
 
         with (
@@ -253,13 +255,14 @@ class PipelineTests(unittest.TestCase):
             try:
                 self.assertTrue(entered.wait(2))
                 with self.assertRaises(BackendTimeout) as caught:
-                    pending.result()
+                    pending.result(timeout=20)
                 self.assertIs(error, caught.exception)
                 self.assertFalse(slots.acquire(blocking=False))
             finally:
                 release.set()
             self.assertTrue(slots.acquire(timeout=2))
             slots.release()
+            self.assertEqual([], vector_calls)
 
     def test_keywords_run_while_embedding_is_in_flight(self):
         embedding_started, lexical_started = Event(), Event()
@@ -372,6 +375,7 @@ class PipelineTests(unittest.TestCase):
     def check_vector_timeout(self, slow_branch):
         entered, release = Event(), Event()
         now = 0.0
+        test = self
         slots = BoundedSemaphore(1)
         calls = []
 
@@ -391,16 +395,24 @@ class PipelineTests(unittest.TestCase):
                     release.wait()
                 elif branch == "lexical" and not release.is_set():
                     # Expire only the optional arm, once it owns its slot.
-                    entered.wait()
+                    test.assertTrue(entered.wait(20))
                     now = 0.2
                 return [(branch, 1.0)]
 
         client = Client()
         clock = SimpleNamespace(monotonic=lambda: now)
+        result = pipeline.Future.result
+
+        def check_timeout(future, timeout=None):
+            if not release.is_set():
+                self.assertEqual(0, timeout)
+            return result(future, timeout=timeout)
+
         with patch.object(pipeline, "_vector_slots", slots):
             with (
                 patch.object(backend_contract, "time", clock),
                 patch.object(pipeline, "_VECTOR_BUDGET_S", 0.2),
+                patch.object(pipeline.Future, "result", check_timeout),
             ):
                 try:
                     deadline = CallDeadline(2)

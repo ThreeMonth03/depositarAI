@@ -359,11 +359,15 @@ test("a late extension cannot replace the new search deadline", () => {
     const history = useConversation();
     if (!history.conversation.opened) {
       history.start(session, false);
+      const deadline = session.expiresAt + 60_000;
+      history.extend(history.current()!, deadline);
       const old = history.current()!;
+      expect(old.expiresAt).toBe(deadline);
       history.clear();
       history.start(next, false);
       history.extend(old, session.expiresAt + 120_000);
       expect(history.current()?.session).toBe(next);
+      expect(history.current()?.expiresAt).toBe(next.expiresAt);
     }
     return null;
   }
