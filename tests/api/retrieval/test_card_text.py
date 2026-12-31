@@ -292,6 +292,39 @@ class CardTextTests(CardPresentationFixture):
             self.file_names("河口資料", names, "潮汐"),
         )
 
+    def test_the_file_with_the_most_words_of_the_topic_comes_first(self):
+        names = [
+            "2018_water_level_monthly_mean.csv",
+            "2019_air_pressure.csv",
+            "2019_water_temperature.csv",
+        ]
+        self.assertEqual(
+            [names[2], names[0]],
+            self.file_names("River survey", names, "2019 water temperature"),
+        )
+
+    def test_words_that_a_file_repeats_from_the_title_hide_no_answer(self):
+        names = [
+            "River levels daily depth.csv",
+            "water depth for stations.csv",
+            "River levels weekly depth.csv",
+            "River gauges with their owners.csv",
+        ]
+        for topic, expected in (
+            (
+                "River levels water depth",
+                ["water depth for stations.csv", "daily depth.csv"],
+            ),
+            (
+                "River levels",
+                ["River gauges with their owners.csv", "daily depth.csv"],
+            ),
+        ):
+            with self.subTest(topic=topic):
+                self.assertEqual(
+                    expected, self.file_names("River levels", names, topic)
+                )
+
     def test_only_whole_file_names_with_two_new_words_count(self):
         names = [
             "River levels",

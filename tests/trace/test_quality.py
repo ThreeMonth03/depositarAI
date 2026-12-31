@@ -358,7 +358,9 @@ class QualityTests(unittest.TestCase):
     ):
         store = TraceStore(self.base / "replay")
         bundle = CatalogBundle.load(
-            self.bundle, expected_manifest_sha256=self.manifest
+            self.bundle,
+            expected_manifest_sha256=self.manifest,
+            retain_display=True,
         )
         recorded = event(
             identifier=OTHER, manifest=self.manifest, bundle=bundle
@@ -396,7 +398,7 @@ class QualityTests(unittest.TestCase):
         for key, invalid in (
             ("bundle_id", "f" * 64),
             ("catalog_manifest_sha256", "f" * 64),
-            ("passage_version", 2),
+            ("passage_version", 1),
             ("inputs", [{**replay["inputs"][0], "passage_sha256": "f" * 64}]),
             ("queries", [{"sha256": replay["queries"][0]["sha256"]}]),
         ):

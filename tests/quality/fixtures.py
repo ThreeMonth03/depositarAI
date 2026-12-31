@@ -206,6 +206,7 @@ class ReviewFixture(unittest.TestCase):
             manifest_sha256="b" * 64,
             documents=[dict(result(1, 1.0), dataset_id=key) for key in IDS],
             condition_metadata={key: condition_document() for key in IDS},
+            display={},
         )
 
     def assessed_turn(

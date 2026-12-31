@@ -2,6 +2,7 @@
 
 import copy
 
+from depositarai.api.retrieval.results import card_fields
 from depositarai.api.shared.rerank_replay import (
     PASSAGE_VERSION,
     passage,
@@ -68,7 +69,19 @@ PLANS = {
 
 def replay(topic, manifest, bundle):
     bundle_id = bundle.bundle_id if bundle else "1" * 64
-    text = passage(bundle.documents[0]) if bundle else "Title: 氣候資料"
+    text = "Title: 氣候資料"
+    if bundle:
+        row = bundle.documents[0]
+        key = row["dataset_id"]
+        fields = card_fields(
+            row,
+            bundle.condition_metadata[key],
+            bundle.display.get(key),
+            wanted_formats=None,
+            interval=None,
+            topic=topic,
+        )
+        text = passage({**row, **fields})
     return {
         "bundle_id": bundle_id,
         "catalog_manifest_sha256": manifest,
@@ -288,7 +301,7 @@ def sealed_bundle(test, base):
                 "created_time": "2026",
                 "metadata_created": "2026-01-01T00:00:00",
                 "metadata_modified": "2026-01-02T00:00:00",
-                "resources": [{"format": "CSV"}],
+                "resources": [{"format": "CSV", "name": "daily depth"}],
             }
         )
         + "\n"

@@ -191,6 +191,12 @@ its relevant copies don't count as hidden. If a card has no judgment there, the 
 The record of a shared search doesn't say which cards were folded as copies, so the reports count them
 as shown. It also leaves out `comparison_visible_count`.
 
+For a question with a `relevance_case` in the plan, the check also puts together again what the
+reranker read. A new version of the program can give it another text, for example with the names of
+the files. The check of an older capture then says `incomplete`, and `reranker_replay` lists
+`passage_version`. `--compare` doesn't put this text together, so it still compares an older capture
+with a new one.
+
 ## How we decide on a change
 
 1. Split your questions into two parts. Use the first one as often as you like while you
