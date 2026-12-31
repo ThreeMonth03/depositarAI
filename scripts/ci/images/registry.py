@@ -45,7 +45,7 @@ TRANSIENT = re.compile(
     r"context deadline exceeded|temporary failure in name resolution|"
     r"network is unreachable|"
     # GitHub's registry can deny a layer that it accepted a second earlier.
-    r"unknown blob",
+    r"unknown blob|blob unknown",
     re.IGNORECASE | re.MULTILINE,
 )
 BUILD_REGISTRY_FAILURE = re.compile(
