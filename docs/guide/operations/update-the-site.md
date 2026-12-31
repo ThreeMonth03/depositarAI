@@ -95,8 +95,10 @@ Traefik if your cluster has it.
 ### After the first refresh
 
 The new version still searches the old catalog. The next refresh makes a new one, so [look at its
-result](nightly-refresh.md#see-whether-it-worked) before you rely on something new. Some versions
-change many datasets at once, and then the refresh can stop and keep the old catalog:
+result](nightly-refresh.md#see-whether-it-worked) before you rely on something new. If the refresh
+has never been on, there is nothing to wait for: `install` itself has made the catalog anew if the
+new version needs that. Some versions change many datasets at once, and then the refresh can stop
+and keep the old catalog:
 
 - With `refresh_recipe_changed`, [check both catalogs before you approve deleting the
   previous one](nightly-refresh.md#it-has-paused).
@@ -169,6 +171,8 @@ running=    # the commit of the line with "deployed"
       -- src/depositarai/catalog/build/identity.py
     ```
 
+    - The refresh has never been on. Go on with step 4, because `install` makes the catalog anew if
+      the old version needs that.
     - Only the program is wrong. Keep the serving catalog if the old version can read it.
     - The program and catalog are wrong before the first refresh. The release still uses
       the old catalog. Skip `--use-previous`. If the catalog itself needs rebuilding, use

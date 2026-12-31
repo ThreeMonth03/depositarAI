@@ -7,7 +7,7 @@ import schema from "../src/generated/public-schema.json" with { type: "json" };
 import type { AboutSite } from "../src/generated/public-types";
 import english from "../src/locale-en";
 import chinese from "../src/locale-zh-tw";
-import { readFacts } from "../src/privacy/facts";
+import { type Facts, readFacts, type Service } from "../src/privacy/facts";
 import { catalogAccess, privateAccess, rejectedReply } from "./access-fixture";
 import { ask, submit } from "./ask";
 import { fixture, reply, results } from "./english-fixture";
@@ -81,14 +81,14 @@ for (const [locale, texts] of Object.entries(languages))
 test("the answers follow the logs and the services of the site", () => {
   const facts = readFacts(complete().trace_policy!);
   const days = { questions: 30, access: 30, metrics: 395 };
-  const outside = (work: "answer" | "agents") => [{ work, provider: "Acme" }];
+  const outside = (work: Service["work"]) => [{ work, provider: "Acme" }];
   const words = {
-    en: ["log files", "AI", "Only the people who maintain"],
-    "zh-TW": ["紀錄檔", "AI", "只有網站維護者"],
+    en: ["log files", "AI", "Only the people who maintain", "outside"],
+    "zh-TW": ["紀錄檔", "AI", "只有網站維護者", "外部"],
   };
   for (const [locale, texts] of Object.entries(languages)) {
     const { siteAnswers } = texts("depositar", "depositar AI");
-    const [copy, ai, readers] = words[locale as keyof typeof words];
+    const [copy, ai, readers, away] = words[locale as keyof typeof words];
     expect(siteAnswers({ ...facts, days })["privacy#deletion"]).toContain(copy);
     const period = locale === "en" ? "1 month" : "1 個月";
     expect(siteAnswers({ ...facts, days })["privacy#deletion"]).toContain(
@@ -98,11 +98,18 @@ test("the answers follow the logs and the services of the site", () => {
       expect(
         siteAnswers({ ...facts, days: kept })["privacy#deletion"],
       ).toContain(readers);
-    const processing = (work: "answer" | "agents") =>
-      siteAnswers({ ...facts, services: outside(work) })["privacy#processing"];
-    expect(processing("answer")).toContain(ai);
+    const processing = (services: Facts["services"]) =>
+      siteAnswers({ ...facts, services })["privacy#processing"];
+    expect(processing(outside("answer"))).toContain(ai);
     // An agent can use a service without AI.
-    expect(processing("agents")).not.toContain(ai);
+    expect(processing(outside("agents"))).not.toContain(ai);
+    // Only the summary leaves the site, and the question stays on it.
+    const [here] = processing(null).split(/[.，]/);
+    expect(processing(outside("summary"))).toContain(here);
+    expect(processing(outside("answer"))).not.toContain(here);
+    // Nobody knows yet whether there is a service.
+    expect(processing(undefined)).not.toContain(away);
+    expect(processing(undefined)).not.toContain(here);
   }
 });
 

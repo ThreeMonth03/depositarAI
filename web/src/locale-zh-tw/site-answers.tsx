@@ -2,7 +2,12 @@ import type { ReactNode } from "react";
 
 import { inUnit } from "../duration";
 import limits from "../generated/limits";
-import { mixed, periodOfDays } from "../privacy/facts";
+import {
+  type Facts,
+  mixed,
+  onlySummarize,
+  periodOfDays,
+} from "../privacy/facts";
 import { withNames } from "../privacy/names";
 import type { SiteAnswers } from "../site-answer";
 
@@ -10,6 +15,15 @@ const keptFor = (days: number) => {
   const { amount, unit } = periodOfDays(days);
   return inUnit("zh-TW", amount, unit);
 };
+
+function processing(services: Facts["services"]) {
+  if (services === null)
+    return "提問在這個網站管理的伺服器上處理，不會傳送給外部的 AI 服務。";
+  if (!services) return "目前無法顯示提問在哪裡處理，請避免輸入個人資料。";
+  if (onlySummarize(services))
+    return "提問在這個網站管理的伺服器上處理，只有 AI 摘要由外部的 AI 服務撰寫。該服務可能會收到你的提問，請避免輸入個人資料。";
+  return `提問可能會傳送給外部的${mixed(services) ? "" : " AI "}服務，請避免輸入個人資料。`;
+}
 
 export const siteAnswers: SiteAnswers = (
   site,
@@ -35,10 +49,7 @@ export const siteAnswers: SiteAnswers = (
   "privacy#deletion": days
     ? `搜尋紀錄保存 ${keptFor(days.questions)}，期滿後自動刪除，只有網站維護者和系統管理人員可以查看。產生紀錄的服務另有一份紀錄檔，沒有固定的保存天數。`
     : "搜尋紀錄的保存期限依網站的設定而定，只有網站維護者和系統管理人員可以查看。",
-  "privacy#processing":
-    services === null
-      ? "提問在這個網站管理的伺服器上處理，不會傳送給外部的 AI 服務。"
-      : `提問可能會傳送給外部的${mixed(services) ? "" : " AI "}服務，請避免輸入個人資料。`,
+  "privacy#processing": processing(services),
   "privacy#essentials": operator
     ? withNames`網站由 ${operator.name} 經營。`
     : "這個網站沒有公布經營者。",

@@ -116,6 +116,7 @@ whose data covers 2020 to 2025.
 | `earlier_searches` | The `state` of up to five earlier searches, newest first. Only together with `state`. With them, "back to the butterflies" brings that search back with its filters. |
 | `top_k` | How many cards you want, from 1 to 20. Without it, you get 5. |
 | `context` | The time and place of the asker, for words such as "last year": `{"reference_time": "2026-10-16T08:00:00+00:00", "timezone": "Asia/Taipei"}` |
+| `previous_dataset_ids`, `focused_dataset_id`, `record_question` | What a [question about your cards](#ask-about-the-cards) needs |
 
 A field that isn't in the contract is refused. All fields are in [types.py].
 
@@ -152,6 +153,32 @@ for beside its topic](questions.md#words-that-the-topic-lost). `state` doesn't h
 
 Send the new `state` with `"query": "改成 2022 年"` to change only the year.
 The topic stays 氣候 and `changes.kept.formats` still includes CSV.
+
+### Ask about the cards
+
+Somebody has asked "Who published dataset 1?" and goes on with "When was it updated?" The API knows
+neither your cards nor which one the last answer was about, so send both beside `state`:
+
+```json
+{
+  "query": "When was it updated?",
+  "state": {"topic": "氣候", "time": {"start": "2024", "end": "2024"},
+            "formats": null, "extensions": null, "unapplied_time": null},
+  "previous_dataset_ids": ["00000000-0000-0000-0000-000000000002",
+                           "00000000-0000-0000-0000-000000000003",
+                           "00000000-0000-0000-0000-000000000004"],
+  "focused_dataset_id": "00000000-0000-0000-0000-000000000002"
+}
+```
+
+- `previous_dataset_ids` has the IDs of up to 20 cards in the order of your page. Without them, the
+  API takes the message for a search.
+- `focused_dataset_id` is the `catalog_record_id` of the last reply. A number in the message, such
+  as "dataset 3", counts more.
+- `record_question` is the question before, if the API then asked which dataset is meant (`reason`
+  is `catalog_reference`).
+
+The example site has no model that chooses datasets, so try this on a site of your own.
 
 ## Conditions
 

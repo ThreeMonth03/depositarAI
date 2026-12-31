@@ -122,6 +122,16 @@ def test_changing_the_year_keeps_the_topic_and_format(client):
     }
 
 
+def test_the_question_about_the_cards_says_which_one_it_means(client):
+    first = post(client, example(SEARCH_EXAMPLE))
+    body = example("Ask about the cards")
+    assert body["state"] == first["state"]
+    shown = [card["dataset_id"] for card in first["search"]["cards"]]
+    assert body["previous_dataset_ids"] == shown[:3]
+    assert body["focused_dataset_id"] == shown[0]
+    post(client, body)
+
+
 def test_the_inline_examples(client):
     page = (PAGES / API).read_text()
     fields = {

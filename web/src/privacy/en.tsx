@@ -307,7 +307,7 @@ const outsideInShort = (services: Service[], facts: Facts) => (
 );
 
 const forQuestions = {
-  gets: "the original words of your question, the subject and the filters of your search, and public information about datasets",
+  gets: "the original words of your questions, the subject and the filters of your search, and public information about datasets",
   sent: sentCell("question", "en"),
 };
 const outside = {

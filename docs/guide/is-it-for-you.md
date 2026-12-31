@@ -52,8 +52,9 @@ best of 24 settings, chosen with 150 earlier questions:
 | A whole question in Chinese | 24 | 16 | 23 |
 
 So depositar AI helps most when a visitor doesn't know the words of your catalog. If your visitors
-know them, better settings of CKAN may be enough, for keywords and for whole questions. [All numbers
-and settings](https://github.com/ThreeMonth03/depositarAI/issues/1457) are on GitHub.
+know them, [better settings of CKAN](better-ckan-search.md) may be enough, for keywords and for whole
+questions. [All numbers and settings](https://github.com/ThreeMonth03/depositarAI/issues/1457) are on
+GitHub.
 
 **Whole questions in Chinese.** The last row shows a fault of the version that we asked. One cause
 was that it searched only for the short topic of a question. From the release of December 30 on, the

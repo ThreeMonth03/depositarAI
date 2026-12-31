@@ -74,11 +74,24 @@ def test_the_made_up_log_shows_that_the_timer_deletes(tmp_path):
     install = example("depositarai-k3s-expiry.{", OPENING)
     install = install.replace("cd ~/depositarAI", ":")
     script = 'sudo() { "$@"; }\nsystemctl() { :; }\n' + install
-    result = run(
-        script.replace("/etc/systemd/system", str(tmp_path)),
-        SITE_NAMESPACE="site",
-    )
+    script = script.replace("/etc/systemd/system", str(tmp_path))
+    timer = tmp_path / "depositarai-k3s-expiry.timer"
+    timer.write_text("custom")
+    assert run(script, SITE_NAMESPACE="site").returncode != 0
+    assert timer.read_text() == "custom"
+    timer.unlink()
+    result = run(script, SITE_NAMESPACE="site")
     assert result.returncode == 0, result.stderr
+    # A second time, it leaves the service with the paths added since then.
+    result = run(script, SITE_NAMESPACE="another")
+    assert result.stdout == f"{tmp_path / unit}\n"
+    # A failed listing must never authorize replacing a customized service.
+    service = tmp_path / unit
+    service.write_text(service.read_text() + "# custom\n")
+    before = service.read_bytes()
+    failed = run("ls() { return 2; }\n" + script, SITE_NAMESPACE="another")
+    assert failed.returncode != 0
+    assert service.read_bytes() == before
     (command,) = re.findall(
         "^ExecStart=(.*)$", (tmp_path / unit).read_text(), re.MULTILINE
     )
