@@ -60,6 +60,8 @@ def _questions(
     else:
         subject = models["scope"]
         lines.append(f"It also goes to {subject}, which checks the subject.")
+    if api.get("SEARCH_API_QUESTION_API"):
+        lines.append("Your question model plans each search.")
     if summaries:
         summary = models.get("summary", answer).removesuffix(".")
         lines.append(f"The AI summary comes from {summary}.")

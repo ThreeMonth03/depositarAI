@@ -21,7 +21,12 @@ from depositarai.transport.http import (
 )
 
 from .backend_contract import current_deadline
-from .model_service import ModelService
+from .model_service import (
+    CHAT_ROLES,
+    OPTIONAL_ROLES,
+    ModelService,
+    has_own_model,
+)
 from .model_slots import send_model
 from .service_address import service_address
 from .setup_errors import noted
@@ -43,7 +48,7 @@ class ModelTransport:
         transport: HTTPTransport | None = None,
         on_send: Callable[[bytes], None] | None = None,
     ):
-        if role not in {"scope", "answer", "summary"}:
+        if role not in CHAT_ROLES:
             raise ValueError("invalid model role")
         if keep_alive is not None and (
             type(keep_alive) is not int or keep_alive != -1
@@ -52,11 +57,9 @@ class ModelTransport:
         # Readiness transports retain their original request bytes.
         # Only an explicit production factory opts into dedicated residency.
         self.keep_alive = keep_alive
-        self.service = service or ModelService.from_environment(role)
-        if role == "summary" and not self.service.address:
-            # Without a model of its own, the answer model writes it.
+        if role in OPTIONAL_ROLES and not (service or has_own_model(role)):
             role = "answer"
-            self.service = ModelService.from_environment(role)
+        self.service = service or ModelService.from_environment(role)
         self.role = role
         self.origin = self.service.address or service_address(
             role + "-model", 11434

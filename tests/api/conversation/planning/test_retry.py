@@ -4,8 +4,12 @@ import json
 from unittest.mock import patch
 
 from depositarai.api.conversation import planning
+from depositarai.api.conversation.conversation_backend import (
+    ConversationBackend,
+)
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.retrieval.facets import FacetLabels
+from depositarai.api.shared import model_transport
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.http_server.app_events import AppEventSink
@@ -169,6 +173,42 @@ class ConversationHTTPTests(PlannerHTTPCase):
 
 
 class PlanningBoundaryTests(PlanningCase):
+    def test_a_failed_question_service_leaves_a_plain_search(self):
+        for error in (OSError, TimeoutError):
+            with self.subTest(error=error):
+                sent = []
+
+                def refuse(request, **_limits):
+                    sent.append(request.url)
+                    raise error
+
+                original = self.backend.call
+
+                async def route(operation, payload, timeout):
+                    if operation == "conversation_plan":
+                        return ConversationBackend()._exchange(
+                            operation, json.dumps(payload).encode()
+                        )
+                    return await original(operation, payload, timeout)
+
+                settings = {
+                    "SEARCH_API_QUESTION_ADDRESS": "http://reader.models.svc/v1",
+                    "SEARCH_API_QUESTION_API": "openai",
+                    "SEARCH_API_QUESTION_MODEL": "reader",
+                }
+                with (
+                    patch.dict("os.environ", settings),
+                    patch.object(model_transport, "UrllibTransport") as wire,
+                    patch.object(self.backend, "call", route),
+                ):
+                    wire.return_value.send.side_effect = refuse
+                    reply = self.scripted_turn("氣候", {}, first_search=True)
+                self.assertEqual(reply.status, "degraded")
+                self.assertEqual(reply.state.topic, "氣候")
+                self.assertEqual(
+                    sent, ["http://reader.models.svc/v1/chat/completions"]
+                )
+
     def test_two_failed_plans_leave_the_words_of_the_question(self):
         reply = self.scripted_turn(
             "氣候",

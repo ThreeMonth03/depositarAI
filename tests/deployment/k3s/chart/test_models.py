@@ -412,6 +412,52 @@ class PlaceTests(ModelsCase):
         self.assertIn("nvidia.com/gpu", text)
 
 
+class QuestionTests(ModelsCase):
+    """A service of its own that plans each search."""
+
+    def reader(self, **options):
+        address = "http://reader.models.svc/v1"
+        given = {"provider": "own", "address": address} | options
+        return outside("question", **given)
+
+    def test_the_search_learns_of_it_also_without_the_reranker(self):
+        plain = render(*self.reader(keySecret="reader-key", effort="none"))
+        off = ("--set", "models.reranker.enabled=false")
+        text = render(*off, *self.reader(keySecret="reader-key"))
+        found = containers(text)
+        api = environment(found["conversation-api"])
+        self.assertEqual("some-model", api["SEARCH_API_QUESTION_MODEL"])
+        # Each question still goes to the answer model, which the page names.
+        self.assertEqual(containers(render())["web"], containers(plain)["web"])
+        self.assertIn(
+            "conversation-api-to-question-address",
+            objects(text, "NetworkPolicy"),
+        )
+        self.assertIn("/run/secrets/question_model_key", text)
+        self.assertNotIn("question-model", found)
+        result = validate(text)
+        self.assertEqual(0, result.returncode, result.stdout)
+
+    def test_only_a_service_of_your_own_can_plan(self):
+        for reason, options in (
+            ("at '/models/question/api'", self.reader(api="ollama")),
+            ("at '/models/question/device'", self.reader(device="0")),
+            ("at '/models/question/use'", self.reader(use="answer")),
+            # The privacy page doesn't name this model.
+            ("at '/models/question/provider'", self.reader(provider="Else")),
+            ("provider can't be own", self.reader(address="https://a.test")),
+            ("but address is empty", self.reader(address="")),
+            ("but model is empty", self.reader(model="")),
+            ("but provider is empty", self.reader(provider="")),
+            (
+                "With models.answer: null, leave out",
+                (*self.reader(), "--set", "models.answer=null"),
+            ),
+        ):
+            with self.subTest(options=options):
+                self.assert_refused(reason, *options)
+
+
 class SummaryTests(ModelsCase):
     """A service of its own that writes the summary."""
 

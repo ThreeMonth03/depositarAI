@@ -126,6 +126,13 @@
           "properties": {"use": false}
         },
         "scope": {"$ref": "#/definitions/languageModel"},
+        "question": {
+          "allOf": [{"$ref": "#/definitions/languageModel"}],
+          "properties": {
+            "use": false, "api": {"const": "openai"}, "device": {"const": ""},
+            "provider": {"enum": ["", "own"]}
+          }
+        },
         "summary": {
           "allOf": [{"$ref": "#/definitions/languageModel"}],
           "properties": {

@@ -100,7 +100,7 @@ flowchart TB
             step_agents["<b>AskAgents</b><br>如果有適合的代理，就交給它回答<br>可能在此結束：已回答<br>模型：回答、向量、重排"]:::color0
         end
         subgraph file1["<b>判斷訪客要什麼</b><br>planning.py"]
-            step_plan["<b>PlanSearch</b><br>決定搜尋主題和每個條件的用途<br>可能在此結束：拒絕回答<br>模型：回答"]:::color1
+            step_plan["<b>PlanSearch</b><br>決定搜尋主題和每個條件的用途<br>可能在此結束：拒絕回答<br>模型：理解問題"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>回答關於頁面上資料集的問題<br>模型：回答"]:::color1
         end
         subgraph file2["<b>統計符合你問題的資料集</b><br>catalog_counts.py"]
@@ -318,7 +318,7 @@ def test_both_read_the_long_name(monkeypatch):
 | `ReadMessage` 找出這些詞句 | `read_mentions` | [mentions.py] |
 | 其中，期間、檔案格式、要保留或取消的條件各由一個檔案讀取 | `_times`、`_files`、`kept_fields`、`lifted_fields` | [period_mentions.py]、[file_mentions.py]、[condition_names.py] |
 | `JudgeMessage` 請兩個模型判斷這是不是在找資料 | `classify`、`asks_for` | [scope.py]、[second_opinion.py] |
-| `PlanSearch` 請回答模型決定用途和主題 | `planner_request`、`read_reply` | [ask.py]、[reply.py] |
+| `PlanSearch` 請回答模型決定用途和主題。如果另外設定了理解問題的模型，則由該模型決定 | `planner_request`、`read_reply` | [ask.py]、[reply.py] |
 | `ApplyPlan` 依照用途更新搜尋 | `apply_roles` | [apply.py] |
 
 背後的規則請見[問題如何解讀](reference/questions.md)。月份、縣市、檔案格式等詞語都放在資料夾 [words]，每種語言各有一個子資料夾。要增加或修改詞語，只要編輯這些檔案；`words/en` 裡的註解說明每個檔案的用途。
@@ -367,7 +367,7 @@ def test_both_read_the_long_name(monkeypatch):
 | 名稱 | 呼叫對象 | 函式 |
 | --- | --- | --- |
 | `scope` | 判斷提問是否在找資料的模型，僅限另外設定了這個模型的網站。排隊名額已滿時，同一個模型會改為回答一次第二意見的前四個選項。 | [backend_operations.py] 的 `run`、[second_opinion.py] 的 `subject` |
-| `conversation_…` | 回答模型。`MODEL_TASKS` 列出所有名稱。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
+| `conversation_…` | 回答模型。`MODEL_TASKS` 列出所有名稱。如果另外設定了模型，`conversation_plan` 會呼叫理解問題的模型，`conversation_overview` 會呼叫撰寫摘要的模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
 | `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `retrieve_from_index` |
 | `rerank` | 重排模型 | [backend_operations.py] 的 `run` |
 
@@ -566,4 +566,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: 0aee6e182941 -->
+<!-- English: 9e6f6bab94a1 -->

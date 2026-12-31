@@ -31,6 +31,10 @@ from .service_schema import (
 )
 from .setup_errors import SetupError
 
+# The answer model also does these two, unless the settings name another one.
+OPTIONAL_ROLES = ("question", "summary")
+CHAT_ROLES = ("answer", "scope", *OPTIONAL_ROLES)
+
 KEYS = Path("/run/secrets")
 # Hidden reasoning counts against this limit, also before a one-word answer.
 # Some models always think first and ignore our effort, so it is twice that of
@@ -83,6 +87,12 @@ def server(role: str):
         return ""
     scheme, host, port = parts.groups()
     return f"{host}:{port or (443 if scheme == 'https' else 80)}"
+
+
+def has_own_model(role: str):
+    """Whether the settings give this role a model of its own."""
+    prefix = f"SEARCH_API_{role.upper()}_"
+    return any(os.environ.get(prefix + name) for name in ("API", "ADDRESS"))
 
 
 def checked_by_answer_model():

@@ -338,7 +338,7 @@ def test_the_message_has_the_line_for_the_temperature(monkeypatch):
 
     monkeypatch.setattr(UrllibTransport, "send", strict)
     given = role(Service())
-    for name in ("answer", "scope", "summary"):
+    for name in ("answer", "scope", "summary", "question"):
         with pytest.raises(ValueError) as stopped:
             models.check({name: given}, {}, Pod())
         assert str(stopped.value).endswith(
@@ -397,7 +397,7 @@ def test_the_pod_waits_for_the_slowest_answers():
     """A question can take 90 seconds, and a pause of a minute before."""
     each = 90 + check_model_service.MAX_PAUSE_SECONDS
     asked = check_model_service.QUESTIONS
-    answer = len(asked["answer"]) + len(asked["summary"])
+    answer = sum(len(asked[r]) for r in ("question", "answer", "summary"))
     assert answer * each <= network.ASK_SECONDS
     assert (answer + len(asked["scope"])) * each <= network.POD_SECONDS
 
@@ -437,6 +437,20 @@ def test_the_message_says_what_is_wrong(service, answer, fault):
         check(service, answer)
     assert str(stopped.value).startswith("the test of models.answer failed: ")
     assert SECRET not in str(stopped.value)
+
+
+def test_only_the_question_service_gets_the_two_plans(service):
+    reader = role(service, model="reader", effort="none")
+    check(service, answer=role(service), question=reader)
+    asked = [
+        (body["model"], fields(body).split()[0])
+        for _, _, body in service.requests
+    ]
+    assert asked[-2:] == [("reader", "reply"), ("reader", "topic")]
+    # The answer model gets the rest, and a sample of a summary.
+    assert [name for name, _ in asked[:-2]] == [MODEL] * (FORMS - 1)
+    for _, _, body in service.requests[-2:]:
+        assert body["reasoning_effort"] == "none"
 
 
 def test_a_shared_service_gets_the_forms_of_each_role(service):
@@ -496,7 +510,7 @@ def test_a_service_in_the_cluster_is_asked(monkeypatch, host):
 def test_the_answer_must_plan_a_search(service, content, reason):
     service.answers.append(completion(content))
     asked = model_service.ModelService(service.address + "/v1", MODEL)
-    found = Pod().ask(["answer"], asked)
+    found = Pod().ask(["question", "answer"], asked)
     assert reason in found if reason else not found
     assert len(service.requests) == (1 if reason else FORMS)
 

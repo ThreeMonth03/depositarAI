@@ -2,13 +2,13 @@
 {{- define "depositarai.checkModels" -}}
 {{- $models := .Values.models -}}
 {{- if not $models.answer -}}
-{{- if or $models.scope.address $models.summary .Values.agents.services -}}
+{{- if or $models.scope.address $models.question $models.summary .Values.agents.services -}}
 {{- $_ := set $.faults (cat
     "With models.answer: null, leave out models.scope.address,"
-    "models.summary and the services of agents") true -}}
+    "models.question, models.summary and the services of agents") true -}}
 {{- end -}}
 {{- end -}}
-{{- range $role := list "answer" "scope" "summary" -}}
+{{- range $role := list "answer" "scope" "question" "summary" -}}
 {{- if include "depositarai.unusedModel" (dict "role" $role "models" $models) -}}
 {{- continue -}}
 {{- end -}}

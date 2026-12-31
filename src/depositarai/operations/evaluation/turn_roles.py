@@ -425,7 +425,7 @@ def main(
     args = parser.parse_args(argv)
     turns = list(read_turns(args.turns.read_text("utf-8").split("\n")))
     planner = planner or AnswerModelClient(
-        ModelTransport("answer", keep_alive=-1)
+        ModelTransport("question", keep_alive=-1)
     )
     order = partial(rotated, args.rotate_enums)
     failed = fields = roles = 0

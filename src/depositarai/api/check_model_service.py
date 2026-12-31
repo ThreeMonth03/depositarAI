@@ -108,9 +108,11 @@ _PURPOSE = {
 }
 # Samples of the steps of a search that ask each role.
 QUESTIONS: dict[str, dict[str, Ask]] = {
-    "answer": {
+    "question": {
         "a search": _first_search,
         "a follow-up": _follow_up,
+    },
+    "answer": {
         **_PURPOSE,
         "a translation": _step(
             translation.ENGLISH_PROMPT,
@@ -148,7 +150,8 @@ def fault(
     :param roles: the role in the settings, and any other that the model has.
     """
     address = f"models.{roles[0]}.address"
-    for name, ask in (pair for r in roles for pair in QUESTIONS[r].items()):
+    chosen = [asks for role, asks in QUESTIONS.items() if role in roles]
+    for name, ask in (pair for asks in chosen for pair in asks.items()):
         found = _fault(ask, service, transport, address)
         left, _ = service.pause()
         if found and 0 < left <= MAX_PAUSE_SECONDS:

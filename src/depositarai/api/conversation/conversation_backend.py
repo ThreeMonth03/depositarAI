@@ -24,8 +24,10 @@ from .turn.ask import PlannerRequest, generate
 def plan(payload: Mapping[str, Any]):
     """Return the planner's reply as text; the engine validates it."""
     request = PlannerRequest.model_validate(payload)
+    # Which list a question means isn't part of the plan of a search.
+    role = "answer" if request.which_list else "question"
     result = generate(
-        AnswerModelClient(ModelTransport("answer", keep_alive=-1)), request
+        AnswerModelClient(ModelTransport(role, keep_alive=-1)), request
     )
     return plan_reply(request, result)
 

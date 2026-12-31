@@ -36,7 +36,7 @@ contactPoints:
               {{ .Value }}
               {{ end }}{{
               if and (eq .Name "role")
-              (match "^(answer|scope|summary|rerank|embedding)$" .Value) -}}
+              (match "^(answer|scope|question|summary|rerank|embedding)$" .Value) -}}
               {{ .Name }}: {{ .Value }}
               {{ end }}{{
               if match "^(edge|key|resource|rule|secret|workload)$" .Name -}}

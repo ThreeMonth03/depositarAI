@@ -16,7 +16,10 @@ from depositarai.api.conversation import (
     site_section,
     translation,
 )
-from depositarai.api.conversation.turn.ask import planner_request
+from depositarai.api.conversation.turn.ask import (
+    list_request,
+    planner_request,
+)
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared import (
     backend_contract,
@@ -195,6 +198,28 @@ def test_a_planner_reply_needs_a_finished_envelope(done):
     assert dispatch("conversation_plan", request.model_dump(), model) == {
         "error": "planner_incomplete"
     }
+
+
+def test_only_the_plan_of_a_search_uses_the_question_model(monkeypatch):
+    monkeypatch.setenv("SEARCH_API_QUESTION_API", "openai")
+    monkeypatch.setenv("SEARCH_API_QUESTION_ADDRESS", "https://reader.test/v1")
+    monkeypatch.setenv("SEARCH_API_QUESTION_MODEL", "reader")
+    monkeypatch.setenv("SEARCH_API_QUESTION_EFFORT", "none")
+    model = OurModel('{"reply":' + PLAN_TEXT + "}")
+    request = planner_request("氣候", SearchState(), (), {})
+    reply = dispatch("conversation_plan", request.model_dump(), model)
+    assert json.loads(reply["reply"]) == json.loads(PLAN_TEXT)
+    [(url, body)] = model.requests
+    assert url == "https://reader.test/v1/chat/completions"
+    assert json.loads(body)["reasoning_effort"] == "none"
+    assert json.loads(body)["model"] == "reader"
+    which = list_request("The birds?", "rain", ["birds"])
+    dispatch("conversation_plan", which.model_dump(), model)
+    assert model.requests[1][0] == ADDRESS + "/api/chat"
+    for operation, payload, body, expected in TASKS.values():
+        model = OurModel(json.dumps(expected))
+        assert dispatch(operation, payload, model) == expected
+        assert model.requests == [(ADDRESS + "/api/chat", body)]
 
 
 def test_a_planner_at_the_limit_works_without_a_trace():

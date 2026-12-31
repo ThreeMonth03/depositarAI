@@ -301,7 +301,7 @@ start both with an empty cache. Ctrl+C stops the tool at any time and ends its s
 | `queue` | Nothing. The search waits. |
 | `scope`, `conversation_second_opinion` | Two models judge whether this is a search for data. |
 | `conversation_site_section` | Only for a [question about the site](questions.md#questions-about-the-site): the answer model finds the section that answers it. |
-| `conversation_plan` | The answer model reads the topic and the kind of the message. |
+| `conversation_plan` | The answer model, or the question model if there is one, reads the topic and the kind of the message. |
 | `conversation_translate` | The answer model translates the topic. |
 | `search_retrieve` | The search by words and the search by meaning |
 | `search_condition_states` | The conditions are checked against the catalog. |
@@ -318,7 +318,7 @@ The Helm value `aiConcurrency` has five numbers:
 | --- | --- |
 | `max_inflight_turns` | Searches in the API |
 | `scope_slots`, `scope_ollama_parallel` | Requests to the model for the subject check: sent, and computed |
-| `answer_slots`, `answer_ollama_parallel` | Requests to the answer model: sent, and computed |
+| `answer_slots`, `answer_ollama_parallel` | Requests to the answer model, and to the question model if there is one: sent, and computed |
 
 Requests to models [at the same address][same address] wait in one line, and `answer_slots`
 counts for all of them.

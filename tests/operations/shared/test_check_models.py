@@ -118,6 +118,12 @@ def topic(text, topics=TOPICS):
     return next((topics[word] for word in topics if word in text), None)
 
 
+def test_the_question_model_is_counted_for_itself(monkeypatch):
+    monkeypatch.setenv("SEARCH_API_QUESTION_API", "openai")
+    assert check_models._role("conversation_plan") == "question model"
+    assert check_models._role("conversation_translate") == "answer model"
+
+
 class CheckTests(ServiceCase):
     stand_in = Model
 

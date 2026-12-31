@@ -350,6 +350,30 @@ answer model gives no usable reply, nothing is searched, and the page asks the v
 Nobody has measured how well this works without a model of its own. [The test of the
 models](#test-the-models) gives a first impression.
 
+## Let a small model read the questions
+
+Before each search, a model finds the topic of the question, and says what each year, place and
+format in it is for. Usually the answer model does this. A smaller model of your own can do it
+faster, if it is trained for this step:
+
+```yaml
+models:
+  question:
+    api: openai
+    address: http://small-model.models.svc/v1
+    model: the-name-there
+    provider: own
+```
+
+It takes the settings [from above](#use-a-service-on-the-internet), but `provider` must be `own`,
+because the page **Data and privacy** doesn't name this model. The answer model still gets each
+question in full, because it also judges, translates and answers.
+
+If this model is slow, away or writes nonsense, a first question usually gets a plain search, and a
+follow-up works if it changes nothing but the filters. But the site keeps a decision that it has
+already made about the message, and other follow-ups can end with a request to try again. An older
+version doesn't know this setting, so take it out before you go back to one.
+
 ## Take another model for the summary
 
 The answer model also writes the AI summary. With `models.summary`, a service of its own writes it,
@@ -544,6 +568,7 @@ calls, and `--pause 60` waits a minute between two questions.
 |---|---|
 | Answer model | 4. One more if the search quotes files, or two if it also translates the question for them. One more if the site asks [for a second plan](../reference/questions.md#without-a-usable-answer) |
 | Subject check | 1, or 2 before it refuses a question. None with `use: answer`. |
+| Question model, if you set one | 1, or 2 with a second plan. The answer model then makes no plans. |
 | Model for the summary, if you set one | 1. The answer model then needs one less. |
 
 A free account often allows about a hundred calls a day and a few thousand tokens a minute, for
@@ -566,9 +591,10 @@ summaries got no passages from files in this test, so a search with passages tak
 question can take more, too.
 
 The first `install` needs 6 calls for the answer model, or 7 if it also writes the summary. So does
-each change of its settings or its key. Some services count the 4,096 tokens that a reply may have in
-advance, so each of these calls can take up to 6,000 tokens of a limit per minute. If the service
-then says to wait for up to a minute, `install` does so, once for each question.
+each change of its settings or its key. With a question model, two of them go to that one. Some
+services count the 4,096 tokens that a reply may have in advance, so each of these calls can take up
+to 6,000 tokens of a limit per minute. If the service then says to wait for up to a minute,
+`install` does so, once for each question.
 
 A search doesn't repeat a call that failed. If the service says how long to wait, no search calls it
 before that, or for one hour at most.

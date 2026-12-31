@@ -373,6 +373,23 @@ def test_check_who_receives_the_question(machine, file, shared):
     assert "The AI summary comes from your answer model." in out
 
 
+def test_check_names_the_question_model(machine, file):
+    values = yaml.safe_load(file.read_text())
+    values["models"]["question"] = {
+        "api": "openai",
+        "address": "http://reader.models.svc/v1",
+        "model": "reader",
+        "provider": "own",
+        "effort": "none",
+    }
+    file.write_text(yaml.safe_dump(values))
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    # The answer model still judges each message.
+    assert "Each question goes in full to Example Ltd." in out
+    assert "Your question model plans each search." in out
+
+
 def test_check_uses_the_final_web_and_api_settings(machine, file, monkeypatch):
     render_phase = run._render
     rendered = {

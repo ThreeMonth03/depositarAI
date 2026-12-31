@@ -49,6 +49,7 @@ refused: 拒絕回答
 # Models
 answer: 回答
 embedding: 向量
+question: 理解問題
 reranker: 重排
 scope: 主題模型（scope）
 summary: 摘要

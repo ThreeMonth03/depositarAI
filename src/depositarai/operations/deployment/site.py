@@ -274,6 +274,9 @@ def _language_models(
         "SEARCH_API_SCOPE_ADDRESS"
     ):
         health["scope"] = _component(pods, "scope-model")
+    if env.get("SEARCH_API_QUESTION_API"):
+        # It stays unknown for a service elsewhere.
+        health["question"] = _component(pods, "question-model")
     if not env.get("SEARCH_API_SUMMARY_ADDRESS"):
         health["summary"] = health["answer"]
 

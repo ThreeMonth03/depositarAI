@@ -76,7 +76,8 @@ placement:
 
 # The chart starts four models here. To use a service elsewhere, give its
 # address and leave device empty. For search without a language model,
-# set answer to null and omit summary and scope.address.
+# set answer to null and omit question, summary and scope.address.
+# With question, another model of yours plans each search.
 # To use a separate summary service, keep the reranker on. Set api to
 # openai and give address, model and provider as for answer. Use effort,
 # temperature and keySecret only if needed. See

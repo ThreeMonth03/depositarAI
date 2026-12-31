@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from depositarai.api.shared.model_service import ModelService
+from depositarai.api.shared.model_service import CHAT_ROLES, ModelService
 from depositarai.catalog import embedding
 from depositarai.model_policy import (
     ANSWER_MODEL,
@@ -29,7 +29,6 @@ from depositarai.serialization import strict_json
 from .inputs import MODEL_FOLDER, ROOT, download
 from .network import ModelCheck
 
-ROLES = ("answer", "scope", "summary")
 # The models that we chose, and the name of each role in the probe
 OURS = {"scope": SCOPE_MODEL, "answer": ANSWER_MODEL}
 PROBES = {"scope": "scope", "answer": "planner"}
@@ -327,15 +326,16 @@ def prepare(folder: Path, roles: Sequence[str]):
 
 
 def all_roles(role: str, roles: Mapping[str, Mapping[str, Any]]):
-    """Without a model for the summary, the answer model also writes it."""
-    if role == "answer" and has_summary(roles) and not roles.get("summary"):
-        return [role, "summary"]
-    return [role]
+    """Return this role and those that the answer model also has."""
+    if role != "answer":
+        return [role]
+    optional = ["question"] + ["summary"] * has_summary(roles)
+    return [role, *(name for name in optional if not roles.get(name))]
 
 
 def services(roles: Mapping[str, Mapping[str, Any]], keys: Mapping[str, str]):
     """Yield each role that a service has."""
-    for role in ROLES:
+    for role in CHAT_ROLES:
         model = roles.get(role, {})
         if model.get("api") != "openai":
             continue
@@ -353,7 +353,7 @@ def check(
     roles: Mapping[str, Mapping[str, Any]],
     keys: Mapping[str, str],
     pod: ModelCheck,
-    changed: Container[str] = ROLES,
+    changed: Container[str] = CHAT_ROLES,
 ):
     """Test each changed service, through the search API's network."""
     for role, service in services(roles, keys):
