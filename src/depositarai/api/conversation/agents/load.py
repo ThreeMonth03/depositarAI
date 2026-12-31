@@ -30,6 +30,7 @@ from depositarai.api.conversation.wire.agent_settings import (
 )
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.model_service import read_key
+from depositarai.api.shared.service_schema import lost_field
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.extension import Agent, Service, Step, Tool
 from depositarai.ollama import OPTIONS
@@ -271,9 +272,15 @@ def checked_tool(code: Tool, seconds: float | None):
     if issubclass(code.Input, RootModel):
         raise SettingsError("Input is a RootModel. Write a class Input(Form)")
     try:
-        return LoadedTool(code, seconds, input_form(code.Input))
+        form = input_form(code.Input)
     except RecursionError:
         raise SettingsError("the form Input contains itself") from None
+    if name := lost_field(form):
+        raise SettingsError(
+            f"Input: {name}: a class without fields can't be one of several "
+            "choices, or the entry that a list needs. Give the class a field"
+        )
+    return LoadedTool(code, seconds, form)
 
 
 def _tokens(text: str):

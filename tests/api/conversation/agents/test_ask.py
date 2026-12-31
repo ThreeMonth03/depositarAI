@@ -424,9 +424,15 @@ def test_a_service_wraps_the_choice_and_returns_the_whole_batch():
     assert uses["type"] == "array"
     for tool in uses["items"]["anyOf"]:
         assert tool["additionalProperties"] is False
-        assert tool["properties"]["input"]["additionalProperties"] is False
+        fields = tool["properties"]
+        if fields["tool"]["enum"] == ["hanging"]:
+            assert "input" not in fields
+        else:
+            assert fields["input"]["additionalProperties"] is False
+    del batch["uses"][1]["input"]
     message = {"content": json.dumps({"reply": batch})}
     result = {"choices": [{"message": message, "finish_reason": "stop"}]}
     response = HTTPResponse(200, (), json.dumps(result).encode(), "")
     reply = json.loads(service.reply(asked, response))
+    batch["uses"][1]["input"] = {}
     assert json.loads(reply["message"]["content"]) == batch

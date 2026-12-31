@@ -8,6 +8,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
+from pydantic import Field
 
 from depositarai.api.conversation.agents import load
 from depositarai.api.conversation.agents.use_tool import use_tool
@@ -81,6 +82,20 @@ class Broken(Shout):
 class Endless(Shout):
     class Input(Form):
         child: "Endless.Input | None"
+
+
+class NoField(Form):
+    pass
+
+
+class Choice(Shout):
+    class Input(Form):
+        options: NoField | None
+
+
+class Entries(Shout):
+    class Input(Form):
+        parts: list[NoField] = Field(min_length=1)
 
 
 class Careful(Agent):
@@ -289,6 +304,8 @@ def test_the_form_has_all_fields_and_no_reference():
         (f"{HERE}.WithoutPurpose", "tools.a: the class has no purpose"),
         (f"{HERE}.Slow", "tools.a: seconds: at most 30"),
         (f"{HERE}.Endless", "tools.a: the form Input contains itself"),
+        (f"{HERE}.Choice", "tools.a: Input: options: a class without fields"),
+        (f"{HERE}.Entries", "tools.a: Input: parts: a class without fields"),
     ],
 )
 def test_a_class_that_can_not_work_is_refused(name, words):

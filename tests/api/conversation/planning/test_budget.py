@@ -86,7 +86,8 @@ class PlanningBoundaryTests(PlanningCase):
         self.check_replies(REPLIES)
 
     def test_a_hosted_planner_has_the_same_limit_and_retry(self):
-        wrapped = '{"reply":' + PLAN_TEXT + "}"
+        # The form of a service has no roles when there are none.
+        wrapped = '{"reply":' + PLAN_TEXT.replace(',"roles":{}', "") + "}"
         replies = {
             "used": ("stop", wrapped, ""),
             "complete_at_limit": ("length", wrapped, ""),

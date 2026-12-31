@@ -81,10 +81,12 @@ def planner_reply(
     numbers = {item["phrase"]: key for key, item in conditions.items()}
     named = {
         numbers.get(phrase, phrase): role
-        for phrase, role in plan.get("roles", {}).items()
+        for phrase, role in plan.pop("roles", {}).items()
     }
     roles = dict(named)
-    for key, slot in fields["roles"]["properties"].items():
+    # A model service gets no form for the roles when there are none.
+    slots = fields.get("roles", {"properties": {}})["properties"]
+    for key, slot in slots.items():
         if key not in named:
             offered = [role for role in slot["enum"] if role != "unsure"]
             roles[key] = next(
@@ -98,9 +100,9 @@ def planner_reply(
                 for key, item in conditions.items()
             ]
         )
-    return _checked(
-        with_usual({**plan, "roles": roles}, schema), schema, outside
-    )
+    if "roles" in fields or roles:
+        plan["roles"] = roles
+    return _checked(with_usual(plan, schema), schema, outside)
 
 
 def with_usual(reply: dict[str, Any], schema: Any):

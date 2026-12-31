@@ -27,11 +27,17 @@ from depositarai.api.conversation.wire.types import (
     SearchState,
     TurnRequest,
 )
-from depositarai.api.shared.answer_model import ReplyError
+from depositarai.api.shared.answer_model import ReplyError, closed_object
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.model_transport import ModelTransport
+from depositarai.api.shared.service_schema import (
+    done_reason,
+    service_form,
+    with_empty_fields,
+)
 from depositarai.api.shared.stages import ModelStage
 from depositarai.catalog.presentation import PublicKey
+from depositarai.conditions import fact_question
 from depositarai.ollama import MAX_VISIBLE_CHARS, AnswerModelClient
 from depositarai.scope_classifier import (
     OllamaAdapterError,
@@ -52,7 +58,7 @@ from tests.support.service_forms import (
     strict_reply,
 )
 
-from .test_model_service import completion
+from .test_model_service import PLAN, completion
 
 SERVICE = ModelService(ADDRESS, "test", temperature="none")
 FIRST, RAIN = SearchState(), SearchState(topic="rain")
@@ -133,6 +139,12 @@ def summary(model):
     return [sentence["text"] for sentence in reply["sentences"]]
 
 
+def facts(ask, model):
+    prompt, schema = ask(fact_question.ITEMS)
+    client = AnswerModelClient(ModelTransport("answer", transport=model))
+    return client.generate(prompt, "{}", schema)
+
+
 def of_install(*roles, model):
     if found := check_model_service.fault(roles, SERVICE, model):
         raise ValueError(found)
@@ -170,6 +182,11 @@ KINDS = {
     "install, scope": lambda model: of_install("scope", model=model),
 }
 AGENTS = dict(agent_requests())
+# At night our own model gets these, but their forms suit a service too.
+FACTS = {
+    f"{ask.__name__} of facts": partial(facts, ask)
+    for ask in (fact_question.search, fact_question.check)
+}
 # These steps drop only the part of a reply that breaks a limit.
 CHECK_PARTS = ("translation", "translation into English", "summary")
 
@@ -212,10 +229,10 @@ def full_forms(monkeypatch):
     return forms
 
 
-@pytest.mark.parametrize("kind", KINDS | AGENTS)
+@pytest.mark.parametrize("kind", KINDS | AGENTS | FACTS)
 def test_no_request_has_what_a_service_may_refuse(kind, full_forms):
     model = StrictModel()
-    (KINDS | AGENTS)[kind](model)
+    (KINDS | AGENTS | FACTS)[kind](model)
     assert model.requests
     for _, body in model.requests:
         assert body.keys() == {
@@ -312,6 +329,27 @@ def test_an_agent_corrects_only_a_reply_over_a_limit(full_forms):
     for wrong in ({"uses": [use | {"input": {}}]}, {"uses": [use | {"a": 1}]}):
         with pytest.raises(ReplyError, match="breaks the schema"):
             ask(StrictModel({"reply": wrong}))
+
+
+def test_a_question_without_a_filter_gets_its_plan(full_forms):
+    """The form leaves out the empty roles, and the reader still has them."""
+    for said in ({}, {"roles": {}}):
+        reply = {"topic": "rain", "kind": "new_search", **said}
+        model = StrictModel({"reply": reply})
+        read = KINDS["first plan"](model)
+        assert (read.kind, read.topic) == ("new_search", "rain")
+        assert read.roles == {}
+    [(_, body)] = model.requests
+    form = body["response_format"]["json_schema"]["schema"]
+    for choice in form["properties"]["reply"]["anyOf"]:
+        assert choice["required"] == ["topic", "kind"]
+
+
+def test_a_tool_without_fields_gets_its_call(full_forms):
+    uses = [{"tool": "hanging"}, {"tool": "echo", "input": {"word": "rain"}}]
+    model = StrictModel({"reply": {"uses": uses}})
+    reply = AGENTS["agent with 4 uses"](model)
+    assert reply == {"uses": [uses[0] | {"input": {}}, uses[1]]}
 
 
 @pytest.mark.parametrize("kind", [*CHECK_PARTS, *AGENTS])
@@ -418,3 +456,64 @@ def test_a_tool_of_an_operator_can_use_other_words(written, sent):
     schema = body["response_format"]["json_schema"]["schema"]
     assert schema["properties"] == {"field": sent}
     assert faults(schema) == []
+
+
+EMPTY = {"type": "object", "properties": {}}
+OUTER = closed_object({"inner": EMPTY})
+
+
+@pytest.mark.parametrize(
+    ("written", "sent", "read"),
+    [
+        (EMPTY, None, {}),
+        # Pydantic writes this for a field with any names.
+        ({"type": "object", "additionalProperties": True}, None, {}),
+        ({"$ref": "#/$defs/Empty"}, None, {}),
+        (OUTER, None, {"inner": {}}),
+        ({"type": "array", "items": OUTER}, None, []),
+        ({"anyOf": [OUTER, NOTHING_SAID]}, {"anyOf": [NOTHING_SAID]}, None),
+        ({"anyOf": [EMPTY, EMPTY]}, None, {}),
+    ],
+)
+def test_a_field_with_nothing_to_say_is_only_read(written, sent, read):
+    schema = closed_object({"word": TEXT, "field": written})
+    schema["$defs"] = {"Empty": EMPTY}
+    form = service_form(schema)
+    assert form["properties"] == {
+        "word": TEXT,
+        **({"field": sent} if sent else {}),
+    }
+    assert faults(form) == []
+    reply = {"word": "雨"} | ({"field": None} if sent else {})
+    text = with_empty_fields(json.dumps(reply), schema)
+    assert json.loads(text) == {"word": "雨", "field": read}
+    assert done_reason(text, schema) == "stop"
+
+
+def test_the_reply_as_it_came_must_fit(full_forms):
+    """Its spaces are gone when the empty fields are back."""
+    follow_up = plan("rain", RAIN)
+    good = StrictModel()
+    assert follow_up(good).roles == {}
+    form = good.requests[0][1]["response_format"]["json_schema"]["schema"]
+    assert "reply" not in form["properties"]
+    text = json.dumps(fitting(form))
+    follow_up(StrictModel(text.ljust(MAX_VISIBLE_CHARS)))
+    with pytest.raises(ValueError, match="planner_incomplete"):
+        follow_up(StrictModel(text.ljust(MAX_VISIBLE_CHARS + 1)))
+
+
+@pytest.mark.parametrize("text", ["", "{", '{"word": 1}', "[]", "7"])
+def test_a_reply_of_another_shape_stays_as_it_is(text):
+    schema = {"anyOf": [closed_object({"word": TEXT, "field": EMPTY}), TEXT]}
+    assert with_empty_fields(text, schema) == text
+
+
+def test_our_own_model_still_gets_the_whole_form():
+    model = OurModel(json.dumps(PLAN | {"topic": "rain"}))
+    plan("rain")(model)
+    [(_, body)] = model.requests
+    asked = planning.planner_request("rain", FIRST, (), {})
+    assert json.loads(body)["format"] == asked.reply_schema
+    roles = [c["properties"]["roles"] for c in asked.reply_schema["anyOf"]]
+    assert roles == [closed_object({})] * 2
