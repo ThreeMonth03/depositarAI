@@ -114,7 +114,11 @@ class SlotTests(ReleaseFixture):
         ):
             with self.subTest(field=field):
                 self.change = lambda fake: fake.previous.update({field: value})
-                _, err = self.refused_release("resume-failed", promoted=True)
+                fake, code, _, err = self.run_release(
+                    "resume-failed", promoted=True
+                )
+                self.assertEqual([], fake.mutations)
+                self.assertEqual(release.HALFWAY, code)
                 self.assertIn("incumbent Helm status", err)
 
     def test_a_release_that_changes_during_render_refuses_slot_sync(self):
@@ -179,5 +183,8 @@ class SlotTests(ReleaseFixture):
             ("resume-failed", "incumbent Helm status", False),
         ):
             with self.subTest(mode=mode):
-                _, err = self.refused_release(mode, promoted=promoted)
+                fake, code, _, err = self.run_release(mode, promoted=promoted)
+                self.assertEqual([], fake.mutations)
+                expected = release.HALFWAY if mode.startswith("resume") else 1
+                self.assertEqual(expected, code)
                 self.assertIn(guard, err)

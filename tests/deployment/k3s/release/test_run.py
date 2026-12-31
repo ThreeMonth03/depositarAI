@@ -30,6 +30,52 @@ from .stand_in_commands import (
 
 
 class ReleaseTests(ReleaseFixture):
+    def test_retry_after_helm_and_before_the_api_keeps_the_page_on(self):
+        def change(fake):
+            fake.current = fake.history[7] = fake.status(
+                7, "deployed", NEW, fake.applied
+            )
+            fake.keys["seed-key"] = "bmV3"
+
+        self.change = change
+        fake, code, _, err = self.run_release("helm-first")
+        self.assertEqual([], fake.mutations)
+        self.assertIn("another API key", err)
+        self.assertEqual(release.HALFWAY, code)
+
+    def test_retry_after_a_cut_during_rollback_keeps_the_page_on(self):
+        def interrupt(fake):
+            def cut(_args):
+                fake.history[7] = fake.current
+                fake.current = fake.history[8] = {
+                    **fake.previous,
+                    "version": 8,
+                    "info": {"status": "pending-rollback"},
+                }
+                raise KeyboardInterrupt
+
+            fake.rollback = cut
+            self.cut = fake
+
+        self.change = interrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_release("failed")
+
+        self.retry_after_cut()
+
+    def test_retry_after_helm_failed_before_rollback_keeps_the_page_on(self):
+        def change(fake):
+            fake.current = fake.history[7] = fake.status(
+                7, "failed", NEW, fake.applied
+            )
+            fake.live[refresh_record.API] = deepcopy(fake.applied)
+
+        self.change = change
+        fake, code, _, err = self.run_release("helm-first")
+        self.assertEqual([], fake.mutations)
+        self.assertIn("incumbent Helm status", err)
+        self.assertEqual(release.HALFWAY, code)
+
     def test_retry_after_a_cut_during_helm_keeps_the_page_on(self):
         def interrupt(fake):
             def cut():
@@ -47,7 +93,9 @@ class ReleaseTests(ReleaseFixture):
         self.change = interrupt
         with self.assertRaises(KeyboardInterrupt):
             self.run_release("helm-first")
+        self.retry_after_cut()
 
+    def retry_after_cut(self):
         def reopen(fake):
             fake.current = self.cut.current
             fake.history = self.cut.history
