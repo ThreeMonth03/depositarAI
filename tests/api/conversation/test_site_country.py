@@ -28,7 +28,7 @@ OURS = {
         "be511d78ce1e7b743337c7084e8f7be16da1cef9658502bcc70f3ecabcd0f0e4"
     ),
     "section about the site": (
-        "3140b513ad7142c990023632cc53fd772ef60e8114f93f4ad61f802c2d0ae330"
+        "2abfda6faa12907288196b2b3832d942581eddd3d9428fbe06f8889cce66f93f"
     ),
     "plan": "d6f2a07158ff92f7f4b0f9cc9dc00916722c459db7d56d04dc3f573720ed6f33",
     "plan with every note": (

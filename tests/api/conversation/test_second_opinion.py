@@ -100,11 +100,6 @@ class SecondOpinionTests(ConversationHTTPCase):
         self.backend.opinion = opinion
         return self.send(query=query, **fields).json()
 
-    def ask_about_the_site(self):
-        self.backend.scope = {"decision": "search"}
-        self.backend.opinion = SITE
-        return self.send(query="這個網站收費嗎").json()
-
     def assert_refused(self, value, reason, state=None):
         self.assertEqual(
             ("rejected", reason, MESSAGES[reason]),
@@ -212,20 +207,33 @@ class SecondOpinionTests(ConversationHTTPCase):
                     self.assertNotIn("about_site", value)
                     self.assertNotIn(site_section.OPERATION, self.operations())
 
-    def test_without_a_section_the_site_says_how_to_search(self):
-        for broken in ({}, {"about": "maybe"}, {"about": ["basics"]}):
+    def assert_only_the_subject_check_decides(self, about="basics"):
+        for decision, reason in REFUSALS:
+            value = self.refused_turn(decision, "誰出錢", SITE, about)
+            self.assert_refused(value, reason)
+            self.assertNotIn("about_site", value)
+            self.assertEqual(SECTION_CALLS, self.operations())
+        self.backend.plan = {**PLAN, "topic": "經費"}
+        for query in ("誰出錢", "經費可以只看 CSV 嗎"):
+            value = self.refused_turn("search", query, SITE, about)
+            self.assertEqual("ok", value["status"], value)
+            self.assertNotIn("about_site", value)
+            self.assertIn("conversation_plan", self.operations())
+
+    def test_without_a_section_only_the_subject_check_decides(self):
+        with self.assertNoLogs("depositarai.api.conversation"):
+            self.assert_only_the_subject_check_decides("nothing_fits")
+        for broken in ("maybe", ["basics"], None):
             with (
                 self.subTest(broken=broken),
-                patch.object(self.backend, "site_section", broken),
                 self.assertLogs("depositarai.api.conversation") as logs,
             ):
-                value = self.ask_about_the_site()
-                self.assertEqual("help#usage", value["about_site"])
+                self.assert_only_the_subject_check_decides(broken)
             self.assertIn("conversation_site_section_failed", logs.output[0])
-            self.assertNotIn("收費", logs.output[0])
+            self.assertNotIn("出錢", logs.output[0])
             event = json.loads(logs.records[0].getMessage())
             self.assertEqual("ValidationError", event["kind"])
-            self.assertNotEqual("這個網站收費嗎", event["request_id"])
+            self.assertNotEqual("誰出錢", event["request_id"])
         call = self.backend.call
 
         async def unavailable(operation, payload, timeout):
@@ -238,18 +246,11 @@ class SecondOpinionTests(ConversationHTTPCase):
                 self.subTest(failure=type(failure)),
                 patch.object(self.backend, "call", unavailable),
             ):
-                value = self.ask_about_the_site()
-                self.assertEqual("help#usage", value["about_site"])
+                value = self.refused_turn("out_of_scope", "誰出錢", SITE)
+                self.assert_refused(value, "off_topic")
+                self.assertNotIn("about_site", value)
         self.backend.fail = site_section.OPERATION
-        self.assertEqual("help#usage", self.ask_about_the_site()["about_site"])
-        for decision, _ in REFUSALS:
-            value = self.refused_turn(decision, "這個網站收費嗎", SITE)
-            self.assertEqual("help#usage", value["about_site"])
-        # The filter can be meant, so the planner reads the message.
-        self.backend.plan = {**PLAN, "topic": "潮位"}
-        value = self.refused_turn("search", "潮位可以只看 CSV 嗎", SITE)
-        self.assertEqual("ok", value["status"], value)
-        self.assertIn("conversation_plan", self.operations())
+        self.assert_only_the_subject_check_decides()
 
     def test_a_question_that_names_data_is_searched_all_the_same(self):
         """The scope model allows it, and the message has a filter or an ID."""
@@ -271,6 +272,27 @@ class SecondOpinionTests(ConversationHTTPCase):
                 self.assertEqual(
                     asked, site_section.OPERATION in self.operations()
                 )
+
+    def test_a_filter_alone_cannot_be_page_help(self):
+        self.backend.plan = {**PLAN, "topic": None, "roles": {"CSV": "unsure"}}
+        for query in ("CSV only", "只要 CSV"):
+            with self.subTest(query=query):
+                value = self.refused_turn(
+                    "search", query, SITE, "using_the_page"
+                )
+                self.assertEqual("missing_topic", value["reason"])
+                self.assertNotIn("about_site", value)
+                self.assertNotIn(site_section.OPERATION, self.operations())
+
+    def test_printing_the_list_gets_page_help(self):
+        for decision in ("search", "out_of_scope"):
+            with self.subTest(decision=decision):
+                value = self.refused_turn(
+                    decision, "Can I print the list?", SITE, "using_the_page"
+                )
+                self.assert_refused(value, "off_topic")
+                self.assertEqual("help#page", value["about_site"])
+                self.assertEqual(SECTION_CALLS, self.operations())
 
     def test_a_format_can_be_part_of_a_question_about_the_site(self):
         self.backend.plan = {**PLAN, "topic": "地圖"}
@@ -896,12 +918,14 @@ class SecondOpinionWorkerTests(unittest.TestCase):
     def test_every_section_has_a_name_with_a_rule_and_an_example(self):
         schema = site_section.Reply.model_json_schema()
         names = schema["properties"]["about"]["enum"]
-        self.assertCountEqual(site_section.SECTIONS, names)
+        self.assertCountEqual([*site_section.SECTIONS, "nothing_fits"], names)
         self.assertCountEqual(
             get_args(SitePart), site_section.SECTIONS.values()
         )
+        self.assertIn("Take nothing_fits when", site_section.PROMPT)
         for name in names:
-            self.assertIn(f"\n- {name}: ", site_section.PROMPT)
+            if name in site_section.SECTIONS:
+                self.assertIn(f"\n- {name}: ", site_section.PROMPT)
             example = f' -> {{"about":"{name}"}}\n'
             self.assertIn(example, site_section.PROMPT)
 

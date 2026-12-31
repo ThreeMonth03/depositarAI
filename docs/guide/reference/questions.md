@@ -386,19 +386,23 @@ judgment. The first decision about keeping the words still applies.
 
 "Is this free?" and "Do you save what I type?" ask for no dataset. After `this_site`, a second,
 short request to the answer model finds the section of the help or privacy page that answers the
-question. A message that gets this answer doesn't go on to the planner. Without a usable answer
-within 10 seconds, it is the section about how to search. The page shows a fixed text for this
-section and a link to it. No model writes the text. It stands in `site-answers.tsx`, once for each
-language, and follows the settings of the site: without an outside AI service, for example, it says
-that no question leaves the servers of the site. A section that a site doesn't have gets no link.
+question. A message that gets this answer doesn't go on to the planner. The page shows a fixed text
+for this section and a link to it. No model writes the text. It stands in `site-answers.tsx`, once
+for each language, and follows the settings of the site: without an outside AI service, for example,
+it says that no question leaves the servers of the site. A section that a site doesn't have gets no
+link.
+
+"Who pays for this?" has no section, so the model can answer that nothing fits. Then, and without a
+usable answer within 10 seconds, the decision of the subject check counts: the page refuses the
+message as off topic or unsafe, or the planner reads it.
 
 If the subject check allows a search, the site answers only a first message that names no place,
-period or dataset. For a question about filters, the message can't name any filter: "Can I see only
-CSV?" is searched, and the page asks for a subject. The same happens to a message with a filter if
-no section was found in time. After a search, a question about the site is answered only if the
-subject check refuses it. The list and its filters stay. If the subject check found the message
-unsafe, the answer comes without the button **Search for “…” anyway**, because something else can
-stand beside the harmless question.
+period or dataset. A message that holds only filters, such as "CSV only", gets no such answer: the
+page asks for a subject. For a question about filters, the message can't name any filter: "Can I see
+only CSV?" is searched, and the page asks for a subject, too. After a search, a question about the
+site is answered only if the subject check refuses it. The list and its filters stay. If the subject
+check found the message unsafe, the answer comes without the button **Search for “…” anyway**,
+because something else can stand beside the harmless question.
 
 The sections are `SitePart` in [turn_replies.py], and [site_section.py] says which question belongs
 to which section. The prompt in [second_opinion.py] has no list of them: with one, the model missed

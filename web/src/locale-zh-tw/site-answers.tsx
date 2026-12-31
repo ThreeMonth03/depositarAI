@@ -42,6 +42,8 @@ export const siteAnswers: SiteAnswers = (
     : "這個網站沒有 AI 摘要。",
   "help#results":
     "搜尋結果出現後，按「下載與分享」，可以儲存清單、匯出引用資料，或複製搜尋連結。",
+  "help#page":
+    "按「先前的結果」可以再看那份清單。「回到這個搜尋」會重新搜尋，算一次提問。列印或放大文字時，請使用瀏覽器的功能。沒有網路時無法使用這個網站。",
   "help#limits": `一次搜尋最多可以提問 ${String(limits.searchQuestions)} 次，調整條件也算一次。`,
   "help#catalog": `${features.catalog_file ? "完整目錄可以下載，但不包含資料檔。內容有變更時會重新產生，通常在夜間進行。" : ""}資料集由發布者更新和更正，網站顯示的是目錄上次更新時的內容。`,
   "privacy#records":

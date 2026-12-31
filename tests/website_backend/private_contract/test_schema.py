@@ -73,6 +73,7 @@ reply_cases = pytest.mark.parametrize(
         "degraded",
         "distress",
         "about-site",
+        "page-help",
         "count",
         "count-clarification",
         "agent",
@@ -89,8 +90,9 @@ reply_cases = pytest.mark.parametrize(
 def test_replies_reach_the_frozen_reader(reply, version):
     sent = _sent(reply, version)
     _validate(version, type(reply).__name__, sent)
-    if getattr(reply, "about_site", None):
-        assert ("about_site" in sent) == (version >= 42)
+    if part := getattr(reply, "about_site", None):
+        since = 43 if part == "help#page" else 42
+        assert ("about_site" in sent) == (version >= since)
         page = _page(sent)
         assert page.get("about_site") == sent.get("about_site")
         for invalid in ("help#unknown", None):

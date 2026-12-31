@@ -197,13 +197,14 @@ def _replies():
         log_without_question=True,
         **fields,
     )
-    yield TurnResponse(
-        status="rejected",
-        reason="off_topic",
-        message=coded("off_topic", "No search"),
-        about_site="help#terms",
-        **fields,
-    )
+    for part in ("help#terms", "help#page"):
+        yield TurnResponse(
+            status="rejected",
+            reason="off_topic",
+            message=coded("off_topic", "No search"),
+            about_site=part,
+            **fields,
+        )
     for status in ("ok", "clarification_required"):
         yield TurnResponse(
             status=status,
