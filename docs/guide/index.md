@@ -27,7 +27,8 @@ datasets.
   you can trust the answer.
 - **You run a data catalog.** [Is it for you?](is-it-for-you.md) says what your visitors would
   get, what it needs, and what doesn't work yet. [How it works](architecture.md) follows one
-  question through the site.
+  question through the site. Without any AI, a few settings already [improve the search of CKAN
+  itself](better-ckan-search.md).
 - **You look after a site.** Begin with [the work of an operator](operations.md).
 - **Your site should answer other questions too.** [Add your own agents and
   tools](operations/your-own-agents.md), for example one that knows your opening hours.

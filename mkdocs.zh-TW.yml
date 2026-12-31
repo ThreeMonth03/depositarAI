@@ -34,6 +34,7 @@ nav:
       - 搜尋資料: using-search.md
   - 認識 depositar AI:
       - 適合你的單位嗎？: is-it-for-you.md
+      - 改善 CKAN 內建的搜尋: better-ckan-search.md
       - 運作方式: architecture.md
       - 在自己的電腦上試用: try-it.md
   - 維運:
