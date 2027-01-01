@@ -1,9 +1,9 @@
 name: Issue reports
 
 on:
-  # Only pushes and scheduled runs on main qualify. The job checks out
-  # the default branch commit and uses run metadata to update Issues.
-  # It takes no artifacts from the triggering run. Review by 2027-01-14.
+  # The job runs only after a push or a scheduled run on main. It checks out the
+  # default branch, reads only the data of that run to update an Issue, and
+  # takes none of its artifacts. Review by 2027-01-31.
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [CI, Container image security, Handbook, Install, Main push, Old images]
     types: [completed]
