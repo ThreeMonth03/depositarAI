@@ -61,7 +61,7 @@ results whether you mean the one in Taipei or the one in Keelung. Your other fil
 | Licences | "for commercial use", "CC BY" | "For commercial use" finds datasets with an open licence. depositar decides which licences are open. |
 | Files | "that I can download" | Some datasets have a description, but no file. Their results say so, and this filter leaves them out. |
 | Publisher | "published by Bay Lab", "tides by Bay Lab or East Lab" | Write the full name, or choose it under **More**. If you write "published by" and the catalog doesn't have the name, or several names fit, the site tells you that it left this filter out. |
-| Language | "in English", "Chinese only" | You can write only these two. For another language of the catalog, choose it under **More**. If the publisher names none, the site decides between Chinese and English from the text, and marks it "(inferred)". |
+| Language | "in English", "Chinese only" | In a question, you can name only these two. For another language of the catalog, choose it under **More**. If the publisher names none, the site can often tell Chinese or English from the text, and marks it "(inferred)". |
 
 The page shows the filters above the results, so you can check whether it understood you.
 

@@ -54,8 +54,9 @@ its own, because it is a request of its own.
 [flow.py] has `Piece`, the base class of all steps. A step declares what it takes (`Input`) and what
 it can return (`Output`). `possible_models` names models only for the picture. It doesn't limit which
 ones the step asks. To change the flow, change an arrow in `flow.yaml`, or name another class there.
-When the API starts, it checks that each step gets the type that it takes. [A site can do the
-same](#add-a-step-of-your-own) without a change here.
+An arrow can lead only to a step further down in the list. When the API starts, it checks that each
+step gets the type that it takes. [A site can do the same](#add-a-step-of-your-own) without a change
+here.
 
 The first row of `message` and `literal` names two entries. `entry: {message: read, edit: edit}`
 sends a message to `ReadMessage`, and a changed filter to `EditConditions`. For the picture,
@@ -361,16 +362,17 @@ def test_both_read_the_long_name(monkeypatch):
 1 = 2016 年 (time)   2 = 臺南 (place)   3 = CSV (format)
 ```
 
-It asks the answer model to give each number a role, here `include` for all three, and to name
-the topic, 水質 (water quality). The model never writes a year, a place or a format,
-so it can't invent one.
+It asks the answer model, or the [question
+model](operations/models.md#let-a-small-model-read-the-questions) if the site has one, to give each
+number a role, here `include` for all three, and to name the topic, 水質 (water quality). The model
+never writes a year, a place or a format, so it can't invent one.
 
 | What happens | Function | File |
 | --- | --- | --- |
 | `ReadMessage` finds these phrases | `read_mentions` | [mentions.py] |
 | It reads periods, file formats, and which conditions to keep or lift | `_times`, `_files`, `kept_fields`, `lifted_fields` | [period_mentions.py], [file_mentions.py], [condition_names.py] |
 | `JudgeMessage` asks two models whether this is a search for data | `classify`, `asks_for` | [scope.py], [second_opinion.py] |
-| `PlanSearch` asks the answer model, or the question model if there is one, for the roles and the topic | `planner_request`, `read_reply` | [ask.py], [reply.py] |
+| `PlanSearch` asks the model for the roles and the topic | `planner_request`, `read_reply` | [ask.py], [reply.py] |
 | `ApplyPlan` applies the roles to the search | `apply_roles` | [apply.py] |
 
 [How a question is read](reference/questions.md) explains the rules behind them. The words
@@ -384,8 +386,9 @@ The search API looks for datasets in two ways at the same time: by the same word
 and by a similar meaning. It joins the two lists, and the reranker puts the best
 ones first.
 
-In our example, 2016 and CSV are filters. 臺南 isn't one, because the question doesn't
-say "only Tainan". Datasets that name it come first, and others can follow.
+In our example, 2016 and CSV are filters. 臺南 isn't one, because the question doesn't say "only
+Tainan". So `_area_key` in [edits.py] makes `prefer:67000` of its value `county:67000`, although its
+role is `include`. Datasets that name it come first, and others can follow.
 
 | What happens | Function | File |
 | --- | --- | --- |
@@ -650,6 +653,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/reply.py
 [prompts.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/prompts.py
+[edits.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/edits.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
 [test_vectors.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/refresh/test_vectors.py

@@ -42,7 +42,7 @@
 
 一則訊息會經過幾個步驟。[flow.yaml] 依序列出這些步驟，並寫明每個步驟由哪個類別執行，以及每種結果之後接哪個步驟。摘要是另一個請求，因此有自己的清單。
 
-[flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）和可能傳回的結果（`Output`）。`possible_models` 只用來在流程圖上標示步驟可能詢問的模型，不會限制步驟詢問哪些模型。若要更改流程，請修改 `flow.yaml` 中的連線，或在那裡寫上另一個類別。搜尋 API 啟動時，會檢查每個步驟收到的資料型別是否正確。[網站也可以有自己的步驟](#add-a-step-of-your-own)，不必修改本專案。
+[flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）和可能傳回的結果（`Output`）。`possible_models` 只用來在流程圖上標示步驟可能詢問的模型，不會限制步驟詢問哪些模型。若要更改流程，請修改 `flow.yaml` 中的連線，或在那裡寫上另一個類別。連線只能通往清單中更後面的步驟。搜尋 API 啟動時，會檢查每個步驟收到的資料型別是否正確。[網站也可以有自己的步驟](#add-a-step-of-your-own)，不必修改本專案。
 
 `message` 和 `literal` 的第一列會指定兩個起點。`entry: {message: read, edit: edit}` 會將訊息交給 `ReadMessage`，將條件變更交給 `EditConditions`。畫圖時，`next` 指定每種結果會交給哪個步驟。如果有多種結果，你可以在步驟的類別中用 `usual` 標示一般搜尋會走的路線。以下是另外兩種情況：
 
@@ -311,14 +311,14 @@ def test_both_read_the_long_name(monkeypatch):
 1 = 2016 年（時間）   2 = 臺南（地點）   3 = CSV（格式）
 ```
 
-接著，它請回答模型決定每個號碼的用途，在這個例子裡都是 `include`，並指出主題是「水質」。模型不會自己寫出年份、地點或格式，因此無法捏造條件。
+接著，它請回答模型決定每個號碼的用途，在這個例子裡都是 `include`，並指出主題是「水質」。如果網站另外設定了[理解問題的模型](operations/models.md#let-a-small-model-read-the-questions)（英文），則由該模型決定。模型不會自己寫出年份、地點或格式，因此無法捏造條件。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
 | `ReadMessage` 找出這些詞句 | `read_mentions` | [mentions.py] |
 | 其中，期間、檔案格式、要保留或取消的條件各由一個檔案讀取 | `_times`、`_files`、`kept_fields`、`lifted_fields` | [period_mentions.py]、[file_mentions.py]、[condition_names.py] |
 | `JudgeMessage` 請兩個模型判斷這是不是在找資料 | `classify`、`asks_for` | [scope.py]、[second_opinion.py] |
-| `PlanSearch` 請回答模型決定用途和主題。如果另外設定了理解問題的模型，則由該模型決定 | `planner_request`、`read_reply` | [ask.py]、[reply.py] |
+| `PlanSearch` 請模型決定用途和主題 | `planner_request`、`read_reply` | [ask.py]、[reply.py] |
 | `ApplyPlan` 依照用途更新搜尋 | `apply_roles` | [apply.py] |
 
 背後的規則請見[問題如何解讀](reference/questions.md)。月份、縣市、檔案格式等詞語都放在資料夾 [words]，每種語言各有一個子資料夾。要增加或修改詞語，只要編輯這些檔案；`words/en` 裡的註解說明每個檔案的用途。
@@ -327,7 +327,7 @@ def test_both_read_the_long_name(monkeypatch):
 
 搜尋 API 同時用兩種方式找資料集：一種比對相同的字詞，一種比對相近的意思。兩份結果合併後，再由重排模型把最合適的排到前面。
 
-在這個例子裡，2016 年和 CSV 是篩選條件，臺南則不是，因為問題沒有說「只要臺南」。標明臺南的資料集會排在前面，後面仍可能有其他地方的資料集。
+在這個例子裡，2016 年和 CSV 是篩選條件，臺南則不是，因為問題沒有說「只要臺南」。因此，雖然它的用途是 `include`，[edits.py] 的 `_area_key` 仍會把它的值 `county:67000` 改成 `prefer:67000`。標明臺南的資料集會排在前面，後面仍可能有其他地方的資料集。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
@@ -541,6 +541,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/reply.py
 [prompts.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/prompts.py
+[edits.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/edits.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
 [test_vectors.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/refresh/test_vectors.py
@@ -566,4 +567,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: 9e6f6bab94a1 -->
+<!-- English: a525f128f858 -->

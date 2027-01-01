@@ -71,6 +71,10 @@ you](../operations/nightly-refresh.md#after-a-version-that-fills-a-new-field).
 
 ## Let visitors choose by a field
 
+If your CKAN site has the language or the kind of data in a field with another name, you don't need
+this. [One line in `fields`](../operations/another-ckan-site.md#the-fields-of-your-site) brings the
+values to the filters **Language** and **Data type**.
+
 The conditions of the search are a table in [choices.py]. One entry makes a filter out of a
 field, whether it comes from CKAN or from a step:
 
@@ -86,9 +90,10 @@ Choice(
 Each filter checks the whole dataset, so one file may match the format and another
 may provide the download link.
 
-Also add `map_scale` to the two types at the top of the file. The button, the list with its
-counts, the search, the notices, the help page and the downloaded list read the table, so
-none of them needs a change. The other fields of an entry are optional:
+Also add `map_scale` to the two types at the top of the file, run `make format`, which writes the
+table for the page, and add it to the lists in `web/tests/condition-row.spec.ts`. The button, the
+list with its counts, the search, the notices, the help page and the downloaded list read the table,
+so none of them needs a change. The other fields of an entry are optional:
 
 | Field | What it does |
 | --- | --- |
