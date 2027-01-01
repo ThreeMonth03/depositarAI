@@ -5,6 +5,7 @@ from typing import Any
 from unittest.mock import patch
 
 from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.catalog.formats import format_evidence
 from tests.support.dataset_fixtures import (
     IDS,
     ranked_with_digests,
@@ -46,6 +47,9 @@ class WebHTTPTests(TurnFixture):
                 },
             )
         }
+        for key, files in corpus.items():
+            evidence = [*map(format_evidence, files)]
+            bundle.condition_metadata[key]["resource_evidence"] = evidence
         backend.catalog_answer = {
             "dataset": [],
             "status": "answer",
@@ -191,7 +195,10 @@ class WebHTTPTests(TurnFixture):
             documents=rows,
             by_id={row["dataset_id"]: row for row in rows},
             condition_metadata={
-                row["dataset_id"]: record_metadata(row["title"])
+                row["dataset_id"]: {
+                    **record_metadata(row["title"]),
+                    "resource_evidence": [format_evidence(file)],
+                }
                 for row in rows
             },
         )

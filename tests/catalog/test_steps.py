@@ -6,7 +6,8 @@ import re
 
 import pytest
 
-from depositarai.catalog import policy, steps
+from depositarai.catalog import policy, spatial, steps
+from depositarai.catalog.build import identity
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
@@ -57,6 +58,18 @@ def build(tmp_path, monkeypatch):
 @pytest.fixture
 def build_records(tmp_path):
     return lambda rows: make_bundle(tmp_path, len(rows), overrides=rows)
+
+
+@pytest.mark.parametrize(("version", "town"), [(6, "北投區"), (7, "龍崎區")])
+def test_each_catalog_keeps_the_place_rules_of_its_version(
+    build_records, monkeypatch, version, town
+):
+    monkeypatch.setattr(identity, "RECIPE_VERSION", version)
+    row = {"title": "夢幻湖調查", "notes": "採樣地點：龍崎區。"}
+    built = build_records({1: row})
+    [metadata] = built.condition_metadata.values()
+    [code] = metadata["extent"]["codes"]
+    assert spatial.area_name(code).endswith(town)
 
 
 def test_a_new_step_is_built_and_ready_for_the_search(build, tmp_path):

@@ -275,6 +275,7 @@ class CardPresentationTests(CardPresentationFixture):
         filename_years.assert_called_once_with(
             ["測站 CSV", "歷年資料", "records_2022.csv"],
             document["metadata_modified"],
+            (),
         )
         self.assertEqual([2022], presentation["filename_years"])
 

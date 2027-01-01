@@ -473,8 +473,6 @@ def format_reason(entry: Mapping[str, Any]):
 def format_evidence(
     resource: Mapping[str, Any],
     content_format: str | None = None,
-    *,
-    for_index: bool = False,
 ):
     """Return one resource's format evidence, one entry per source.
 
@@ -482,7 +480,6 @@ def format_evidence(
         ``url`` text.
     :param content_format: ``CSV`` or ``PDF`` when the pinned extractor read
         this resource's content as that format, else None.
-    :param for_index: retain the recipe's original choice of indexed label.
     :return: ``declared`` CKAN text, ``extensions`` (None without a trusted
         file name), ``link`` kind or None, and ``content`` or None.
     """
@@ -502,9 +499,7 @@ def format_evidence(
         "content": content_format,
     }
     declared = canonical_format(result["declared"])
-    # The stored labels belong to the frozen recipe. At serving time the
-    # reader confirms the declaration even against a matching MIME and suffix.
-    if (for_index or content_format != declared) and _format_conflict(
+    if content_format != declared and _format_conflict(
         declared,
         extension_format(extensions),
         mimetype,

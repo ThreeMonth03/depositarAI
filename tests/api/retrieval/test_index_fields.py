@@ -150,7 +150,7 @@ class IndexFilterTests(unittest.TestCase):
 
     def test_map_exact_recall_keeps_named_datasets_inside_and_unknown(self):
         client = IndexClient.__new__(IndexClient)
-        client.bundle = Mock(bundle_id="a" * 64)
+        client.bundle = Mock(bundle_id="a" * 64, recipe_version=7)
         client.excluded = frozenset()
         client.map_area = True
         place = "county:63000"
@@ -600,17 +600,24 @@ class IndexFilterTests(unittest.TestCase):
                 )
 
     def test_opensearch_accepts_the_longest_question(self):
-        for text, pairs, fields in (
-            ("水質", 1, 3),
-            ("word " * 102, 102, 3),
-            ("a " * 256, 256, 3),
-            ("水" * 300, 299, 3),
-            ("水" * 512, 511, 1),
-            ("臺灣河川水質，" * 73, 365, 1),
+        for text, pairs, before, now in (
+            ("水質", 1, 3, 5),
+            ("word " * 102, 102, 3, 5),
+            ("水" * 180, 179, 3, 5),
+            ("水" * 181, 180, 3, 3),
+            ("a " * 256, 256, 3, 3),
+            ("水" * 300, 299, 3, 3),
+            ("水" * 301, 300, 1, 1),
+            ("水" * 512, 511, 1, 1),
+            ("臺灣河川水質，" * 73, 365, 1, 1),
         ):
-            with self.subTest(text=text[:9], length=len(text)):
+            for version, fields in ((6, before), (7, now)):
                 body = compiler.retrieval_query(
-                    text, {}, "a" * 64, branch="lexical"
+                    text,
+                    {},
+                    "a" * 64,
+                    branch="lexical",
+                    recipe_version=version,
                 )
                 [ranked] = body["query"]["bool"]["must"]
                 found = ranked["multi_match"]["fields"]

@@ -228,19 +228,26 @@ def _resolve(
         if kind == "linear" or len(codes) > 1:
             codes = codes & town_pins
         if len(codes) == 1:
-            yield start, end, next(iter(codes))
+            yield start, end, kind, next(iter(codes))
 
 
 def _infer(text: str, field: str):
     areas, trie = _gazetteer()
     derived = {}
     explicit = set()
+    kinds = set()
     for span, anchored in _spans(text, description=field == "notes"):
         normalized = span.replace("台", "臺")
         hits = list(_matches(normalized, trie, anchored=anchored))
         counties = {codes[0] for _, _, kind, codes in hits if kind == "county"}
         explicit.update(counties)
-        for start, end, code in _resolve(normalized, hits, areas, counties):
+        # A town counts here even if several counties have one of this name.
+        if any(kind == "town" for _, _, kind, _ in hits):
+            kinds.add("town")
+        for start, end, kind, code in _resolve(
+            normalized, hits, areas, counties
+        ):
+            kinds.add(kind)
             county_code, county, town_code, town = areas[code]
             derived.setdefault(
                 code,
@@ -253,15 +260,23 @@ def _infer(text: str, field: str):
                     "town": town,
                 },
             )
-    return derived, explicit
+    return derived, explicit, kinds
 
 
-def infer_regions(title: str, notes: str):
-    """Match the title first, then explicit description locations."""
-    derived, explicit = _infer(title, "title")
-    if not derived and len(explicit) <= 1:
-        derived, described = _infer(notes, "notes")
-        explicit.update(described)
+def infer_regions(title: str, notes: str, *, doubt_landmarks: bool = True):
+    """Match the title first, then explicit description locations.
+
+    :param doubt_landmarks: A lake can share its name with one elsewhere. So
+        if the title names a landmark but no town, and the description says
+        that the place is in another town, the description counts.
+    """
+    derived, explicit, kinds = _infer(title, "title")
+    doubtful = doubt_landmarks and kinds == {"place"}
+    if (doubtful or not derived) and len(explicit) <= 1:
+        described, counties, _ = _infer(notes, "notes")
+        if described and derived.keys().isdisjoint(described):
+            derived = described
+            explicit |= counties
     counties = explicit | {
         region["county_code"] for region in derived.values()
     }

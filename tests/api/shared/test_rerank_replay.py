@@ -2,6 +2,7 @@
 
 import unittest
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -147,23 +148,26 @@ class ReplayTests(unittest.TestCase):
         )
         self.addCleanup(built.close)
         row = built.bundle.documents[0]
+        self.assertEqual(("CSV",), row["resource_formats"])
+        # A catalog of recipe 6 still has the other format.
+        row = {**row, "resource_formats": ("XLSX",)}
+        bundle = replace(built.bundle, documents=(row,))
         fields = card_fields(
             row,
-            built.bundle.condition_metadata[UUID_1],
-            built.bundle.display[UUID_1],
+            bundle.condition_metadata[UUID_1],
+            bundle.display[UUID_1],
             wanted_formats={"CSV"},
             interval=None,
         )
-        self.assertEqual(("XLSX",), row["resource_formats"])
         self.assertEqual(["CSV"], fields["resource_formats"])
         text = passage({**row, **fields})
-        record = replay("rain", built.bundle.manifest_sha256, built.bundle)
+        record = replay("rain", bundle.manifest_sha256, bundle)
         record["inputs"][0]["passage_sha256"] = text_sha256(text)
         self.stages["rerank"] = [{"dataset_id": UUID_1}]
         inputs, _ = rebuild_replay(
             record,
             [UUID_1],
-            built.bundle,
+            bundle,
             REVISION,
             stages=self.stages,
             topic=None,

@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 from urllib.parse import unquote, urlsplit
 
-from depositarai.catalog.coverage import filename_periods
+from depositarai.catalog.coverage import filename_periods, filename_years
 from depositarai.catalog.formats import decode_upload, file_urls
 from depositarai.conditions.predicates import (
     queried_file_years,
@@ -80,9 +80,11 @@ def _filenames(
 _FALLBACK_YEAR = str(MAX_FILENAME_YEAR - 1)
 
 
-def _filename_years(names: list[str], modified: str | None):
+def _filename_years(
+    names: list[str], modified: str | None, label_years: Sequence[int]
+):
     # The card lists only named years, even for a range.
-    years = {
+    years = set(label_years) | {
         year
         for span in filename_periods(names, modified or _FALLBACK_YEAR)
         for year in span
@@ -100,6 +102,8 @@ def file_matches_period(
         return False
     first, last = query_years(*interval)
     names = _filenames([file], file_urls(file))
+    if any(first <= y <= last for y in filename_years(names, modified)):
+        return True
     return any(
         start <= last and first <= min(end, MAX_FILENAME_YEAR)
         for start, end in filename_periods(names, modified or _FALLBACK_YEAR)
@@ -109,14 +113,21 @@ def file_matches_period(
 class CardTime(NamedTuple):
     interval: tuple[int, int] | None
     outside_coverage: Sequence[int]
+    # The years in file labels by the rule of the catalog, as the filter
+    # counts them.
+    label_years: Sequence[int] = ()
 
 
-def card_time(projected: Mapping[str, Any], interval: tuple[int, int] | None):
+def card_time(
+    projected: Mapping[str, Any],
+    interval: tuple[int, int] | None,
+    label_years: Sequence[int],
+):
     if interval is None:
-        return CardTime(None, [])
+        return CardTime(None, [], label_years)
     outside = [
         year
         for year in queried_file_years(projected, interval)
         if MIN_FILENAME_YEAR <= year <= MAX_FILENAME_YEAR
     ]
-    return CardTime(interval, outside)
+    return CardTime(interval, outside, label_years)

@@ -80,8 +80,11 @@ years after. If the title says 2020:
 | 2019, 2021, 2022 or 2023 | It can't be known. We keep the dataset, marked "Unconfirmed". |
 | Any other year | It doesn't fit. |
 
-In file names, a year is a number of four digits that stands alone, from 1950 to the
-year after the last change of the dataset. So `v2023a` and `20240320` don't count.
+The name of a file is the label that the publisher gave it, not the name in its link. A
+year there is a number of four digits that stands alone, from 1950 to the year after the
+last change of the dataset. So `v2023a` and `20240320` don't count. For depositar, years of
+the Taiwanese calendar count too, such as 「111年1月」 for 2022. A range gives only its
+first and its last year.
 
 ### Licences
 
@@ -126,6 +129,13 @@ name of a town is known, the whole town must lie inside. If only a part of it do
 unconfirmed. All other searches for a place, such as 「淡水區附近」, compare towns: those of the
 points, and those that the text names.
 
+Sometimes two of these places disagree:
+
+- The title names only a landmark, and the description says that the place is in another town.
+  Then the description counts, because two lakes can have the same name.
+- The text names a town, and all coordinates in the files are in other towns of the county.
+  Then only the county is sure. For a search for a town, the place is unconfirmed.
+
 Coordinates in a file can be wrong, or belong to something else. So a point only counts if
 it lies in Taiwan, and in the county that the record names. We skip a file that uses TWD67,
 because this older system is about 800 metres off. A dataset with more than 20 points
@@ -138,8 +148,13 @@ or plant. A quote from a public file can still contain a coordinate.
 ## Two searches, one list
 
 One search looks for the same words, and the other for a similar meaning. Both use
-the same conditions, and both leave out withdrawn datasets. Then the two lists become
-one:
+the same conditions, and both leave out withdrawn datasets.
+
+The search for words reads the title, the description, the tags, the groups, and what the site
+has read in the files. A word in the title counts more than one in a long description. A
+column called `waterTemp` is also found by "water" and by "temp".
+
+Then the two lists become one:
 
 1. Each search returns its 20 best datasets for each wording of the topic. If a place is a
    condition, each adds up to ten more from this place.

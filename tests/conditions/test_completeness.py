@@ -610,11 +610,11 @@ def test_a_reading_settles_a_disputed_format(another_file):
         doc = bundle.documents[0]
         meta = bundle.condition_metadata[row["id"]]
         display = bundle.display[row["id"]]
-        assert doc["resource_formats"] == ("XLSX",)
+        labels = ["CSV", "XLSX"] if another_file else ["CSV"]
+        assert list(doc["resource_formats"]) == labels
         check = completeness(doc, meta, display)
         assert check["rules"] == 2
         item = check["items"]["formats"]
-        labels = ["CSV", "XLSX"] if another_file else ["CSV"]
         assert (item.state, item.words.en) == ("stated", ", ".join(labels))
         card = catalog_card(
             doc, meta, 1, display=display, wanted_formats={"CSV"}
@@ -625,6 +625,29 @@ def test_a_reading_settles_a_disputed_format(another_file):
             "reason": "read",
             "format": "CSV",
         }
+        card = catalog_card(
+            doc, meta, 1, display=display, wanted_formats={"XLSX"}
+        )
+        assert "format_match" not in card
+
+
+def test_an_archive_is_explained_in_a_search_for_its_content():
+    file = _file("map", format="SHP", url="https://example.org/map.zip")
+    row = dataset(1, resources=[file])
+    with closing(SealedCatalogFixture([row])) as built:
+        card = catalog_card(
+            built.bundle.documents[0],
+            built.bundle.condition_metadata[row["id"]],
+            1,
+            display=built.bundle.display[row["id"]],
+            wanted_formats={"SHP"},
+        )
+    assert card["format_match"] == {
+        "name": "map",
+        "reason": "archive",
+        "format": "ZIP",
+        "declared": "SHP",
+    }
 
 
 def test_a_long_name_on_a_format_match_is_shortened_after_cleaning():

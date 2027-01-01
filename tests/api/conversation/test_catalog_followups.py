@@ -15,12 +15,34 @@ from tests.support.dataset_fixtures import (
     REFUSAL_CALLS,
     in_memory,
 )
-from tests.support.dataset_fixtures import resource as format_evidence
 
 from .fixtures.records import CatalogRecordFixture, resource, selection
 
 
 class CatalogueFollowupTests(CatalogRecordFixture):
+    async def test_a_cited_file_has_the_format_of_its_card(self):
+        """The publisher says CSV. The name and the type both say XLSX."""
+        sheet = resource(1, "daily.xlsx", "CSV")
+        sheet["url"] += ".xlsx"
+        sheet["mimetype"] = (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        self.resources[IDS[1]][:] = [sheet, resource(2, "notes", "PDF")]
+        for question in (
+            "What format is the file of the second dataset?",
+            "第二筆的檔案是什麼格式？",
+        ):
+            reply = await self.turn(question, 2, ids=IDS[:2])
+            self.assertIn("XLSX", reply.message)
+            [link] = reply.catalog_sources
+            self.assertEqual("XLSX", link.format)
+
+    async def test_a_reply_refuses_evidence_for_a_missing_file(self):
+        with patch.object(self, "read_files"):
+            self.resources[IDS[0]].pop()
+            reply = await self.turn("What format is the first file?")
+        self.assertEqual("unavailable", reply.status)
+
     async def test_a_picked_card_answers_the_open_question(self):
         """The number or the title of the card changes nothing else."""
         self.enterContext(patch("asyncio.to_thread", in_memory))
@@ -133,10 +155,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
     async def test_counts_use_all_files_and_respect_the_card_total(self):
         self.enterContext(patch("asyncio.to_thread", in_memory))
         files = self.resources[IDS[0]]
-        evidence = self.bundle.condition_metadata[IDS[0]]["resource_evidence"]
-        for n in range(10):
-            files.append(resource(2, f"Table {n}", "CSV"))
-            evidence.append(format_evidence(declared="CSV"))
+        files += [resource(2, f"Table {n}", "CSV") for n in range(10)]
         self.docs[0]["resource_count"] = len(files)
         question = "How many CSV files does the first dataset have?"
         reply = await self.turn(question)
@@ -152,7 +171,6 @@ class CatalogueFollowupTests(CatalogRecordFixture):
 
         # Nor can a complete list, if it has a file without a format.
         files.append(resource(2, "Table", ""))
-        evidence.append(format_evidence())
         self.docs[0]["resource_count"] = len(files)
         reply = await self.turn(question)
         self.assertIn("16 files", reply.message)
@@ -263,6 +281,19 @@ class CatalogueFollowupTests(CatalogRecordFixture):
         reply = await self.turn("測站點位是什麼格式？")
         self.assertIn(
             "摘自檔案說明 — 測站點位 — 供繪製樣站位置。", reply.message
+        )
+
+    async def test_a_disputed_suffix_ranks_its_description_first(self):
+        self.docs[0]["notes"] = ""
+        self.resources[IDS[0]][1].update(
+            url="https://example.test/map.zip",
+            format="SHP",
+            description="Boundaries of the estuary",
+        )
+        reply = await self.turn("What format is the ZIP file?")
+        self.assertLess(
+            reply.message.index("Boundaries of the estuary"),
+            reply.message.index("供繪製樣站位置"),
         )
 
     async def test_answer_labels_fallback_and_keeps_unlinked_resource_text(
@@ -679,6 +710,7 @@ class CatalogueFollowupTests(CatalogRecordFixture):
             resource(2, "levels 2019", "CSV"),
             resource(3, "levels 2022", "CSV"),
         ]
+        self.read_files()
         self.backend.plan = {"kind": "record_question"}
         request = TurnRequest(
             query="Which CSV is on the first dataset?",

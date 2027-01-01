@@ -52,6 +52,13 @@ _FILE_YEAR = re.compile(r"(?<![0-9A-Za-z])[0-9]{4}(?![0-9A-Za-z])")
 _YEAR_PREFIX = re.compile(r"[0-9]{4}(?![0-9])")
 
 
+def _last_year(modified: Any):
+    """Return the year after the last change, or 0 if that isn't known."""
+    if isinstance(modified, str) and _YEAR_PREFIX.match(modified):
+        return int(modified[:4]) + 1
+    return 0
+
+
 def file_years(names: list[Any], modified: Any) -> tuple[int, ...]:
     """Return the distinct years that resource names show, ascending.
 
@@ -67,9 +74,7 @@ def file_years(names: list[Any], modified: Any) -> tuple[int, ...]:
     """
     if any(not isinstance(name, str) for name in names):
         raise BundleError("condition metadata shape is invalid")
-    if not isinstance(modified, str) or not _YEAR_PREFIX.match(modified):
-        return ()
-    last = int(modified[:4]) + 1
+    last = _last_year(modified)
     found = {int(year) for name in names for year in _FILE_YEAR.findall(name)}
     return tuple(sorted(y for y in found if FIRST_FILE_YEAR <= y <= last))
 
@@ -192,7 +197,50 @@ def _civil_coverage(title: str, last: int):
     return None
 
 
-def filename_periods(names: list[str], modified: str):
+_ROC_JOINT = re.compile(r"\s*(?:[及和與、,]|" + _ROC_TO + r")\s*")
+
+
+def _joined_periods(name: str):
+    joined: list[list[re.Match]] = []
+    end = 0
+    for match in _ROC_PERIOD.finditer(name):
+        if not joined or not _ROC_JOINT.fullmatch(name, end, match.start()):
+            joined.append([])
+        joined[-1].append(match)
+        end = match.end()
+    return joined
+
+
+def _roc_years(name: str):
+    """Yield the years of a file label. A sure year settles the joined ones.
+
+    In 民國111年及112年 the second number alone could also be a count.
+    """
+    for matches in _joined_periods(name):
+        sure = any(_reading(match, name) == "year" for match in matches)
+        for match in matches:
+            if _reading(match, name) == "year" or (
+                sure and not _NOT_A_YEAR.match(name, match.end())
+            ):
+                for number in filter(None, match.group("year", "until")):
+                    yield int(number) + ROC_OFFSET
+
+
+def filename_years(names: list[str], modified: Any) -> tuple[int, ...]:
+    """Return each year that the names mention, in the calendar of the site.
+
+    Unlike a title, a name can mention years that have nothing in common. A
+    range gives only its first and last year.
+    """
+    years = set(file_years(names, modified))
+    if SITE.address == BUILT_IN.address:
+        last = _last_year(modified)
+        found = {year for name in names for year in _roc_years(name)}
+        years |= {y for y in found if FIRST_FILE_YEAR <= y <= last}
+    return tuple(sorted(years))
+
+
+def filename_periods(names: list[str], modified: Any):
     """Keep named years separate unless a title identifies a period."""
     periods = {(year, year) for year in file_years(names, modified)}
     for name in names:
@@ -201,7 +249,7 @@ def filename_periods(names: list[str], modified: str):
         period = title_coverage(title, modified)
         if not period and len(file_years([title], modified)) > 1:
             # A Gregorian range in a filename also counts on the ROC site.
-            period = _civil_coverage(title, int(modified[:4]) + 1)
+            period = _civil_coverage(title, _last_year(modified))
         if period:
             periods.add((int(period["start"][:4]), int(period["end"][:4])))
     return periods
@@ -227,9 +275,8 @@ def title_coverage(title: Any, modified: Any) -> Optional[Mapping[str, str]]:
     """
     if not isinstance(title, str):
         raise BundleError("condition metadata shape is invalid")
-    if not isinstance(modified, str) or not _YEAR_PREFIX.match(modified):
+    if not (last := _last_year(modified)):
         return None
-    last = int(modified[:4]) + 1
     if SITE.address != BUILT_IN.address:
         return _civil_coverage(title, last)
     readings = [(m, _reading(m, title)) for m in _ROC_PERIOD.finditer(title)]

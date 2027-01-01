@@ -105,6 +105,7 @@ def _normalize_records(
             corpus,
             counters,
             files=[entry["index_text"] for entry in enrichment],
+            recipe_version=identity.RECIPE_VERSION,
         )
         fess = normalize.fess_document(
             corpus, counters, resource_context=enrichment

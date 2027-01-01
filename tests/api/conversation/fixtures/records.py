@@ -13,6 +13,7 @@ from depositarai.api.conversation.cues import stated_rank
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.config import Settings
+from depositarai.catalog.formats import format_evidence
 from tests.support.dataset_fixtures import (
     IDS,
     ConversationFixture,
@@ -20,7 +21,6 @@ from tests.support.dataset_fixtures import (
     record_metadata,
     result,
 )
-from tests.support.dataset_fixtures import resource as format_evidence
 
 KAOHSIUNG = "64000"
 SETTINGS = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused"))
@@ -92,13 +92,7 @@ class CatalogRecordFixture(unittest.IsolatedAsyncioTestCase):
             documents=self.docs,
             by_id={row["dataset_id"]: row for row in self.docs},
             condition_metadata={
-                row["dataset_id"]: {
-                    **record_metadata(row["title"]),
-                    "resource_evidence": [
-                        format_evidence(item["url"], item["format"])
-                        for item in self.resources[row["dataset_id"]]
-                    ],
-                }
+                row["dataset_id"]: record_metadata(row["title"])
                 for row in self.docs
             },
         )
@@ -110,6 +104,7 @@ class CatalogRecordFixture(unittest.IsolatedAsyncioTestCase):
             for key, value in self.resources.items()
         }
         self.metadata = corpus.return_value
+        self.read_files()
         self.selection = selection((1, ["format"]))
         backend_call = self.backend.call
 
@@ -132,6 +127,12 @@ class CatalogRecordFixture(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(mock.stop)
         return mock.start()
 
+    def read_files(self):
+        """Say what the names and the links of the files show."""
+        for key, row in self.bundle.condition_metadata.items():
+            files = self.metadata[key]["resources"]
+            row["resource_evidence"] = [*map(format_evidence, files)]
+
     async def turn(
         self,
         query: str,
@@ -141,6 +142,7 @@ class CatalogRecordFixture(unittest.IsolatedAsyncioTestCase):
         plan: dict[str, Any] | None = None,
         **context: Any,
     ):
+        self.read_files()
         self.backend.calls.clear()
         self.backend.plan = plan or about_dataset(query, record)
         request = TurnRequest(

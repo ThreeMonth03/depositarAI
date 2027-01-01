@@ -100,7 +100,9 @@ def card_presentation(
     resource_urls = [file_urls(resource) for resource in resources]
     urls = sorted({url for links in resource_urls for url in links})
     names = _filenames(resources, urls)
-    years = _filename_years(names, document["metadata_modified"])
+    years = _filename_years(
+        names, document["metadata_modified"], time.label_years
+    )
     missing = [
         resource
         for resource, links in zip(resources, resource_urls, strict=True)

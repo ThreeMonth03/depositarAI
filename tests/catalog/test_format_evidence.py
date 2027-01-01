@@ -204,6 +204,11 @@ class FormatEvidenceTests(unittest.TestCase):
         evidence = formats.format_evidence(row)
         self.assertEqual("Lab sheet", formats.display_format(evidence))
 
+    def test_a_reading_can_confirm_the_suffix_instead_of_the_label(self):
+        row = {"format": "CSV", "url": upload("survey.pdf")}
+        evidence = formats.format_evidence(row, "PDF")
+        self.assertEqual("PDF", formats.display_format(evidence))
+
     def test_each_source_is_kept_separately(self):
         self.assertEqual(
             formats.format_evidence(

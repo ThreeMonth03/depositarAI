@@ -157,6 +157,10 @@ class TitleCoverageTests(unittest.TestCase):
         return None if found is None else (found["start"], found["end"])
 
     def test_file_ranges_include_the_interior_but_separate_years_do_not(self):
+        # The ratio is stripped before the range is read. Its numbers
+        # can't make a year beyond the next one count.
+        periods = filename_periods(["2018:2019 2020-2028.csv"], "2024")
+        self.assertNotIn((2020, 2028), periods)
         for join in ("-", "~", "至"):
             with self.subTest(join=join):
                 periods = filename_periods([f"2015{join}2020.csv"], "2024")
@@ -297,6 +301,9 @@ class TitleCoverageTests(unittest.TestCase):
         )
 
     def test_modification_year_bounds_and_text_are_required(self):
+        self.assertEqual(
+            self.coverage("111年度應急工程", "2024-01-01"), ("2022", "2022")
+        )
         for modified in (None, "unknown", "20250601"):
             with self.subTest(modified=modified):
                 self.assertIsNone(title_coverage("111年度應急工程", modified))

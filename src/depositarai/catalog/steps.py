@@ -10,6 +10,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any
 
 from . import coordinates, language, regions, spatial
@@ -33,6 +34,10 @@ class Record:
     recipe_version: int | None = None
     # Why a step left out what it had found. The manifest counts them.
     refused: set[str] = field(default_factory=set)
+
+    def follows(self, version: int):
+        """Tell if the rules of this RECIPE_VERSION apply to the record."""
+        return self.recipe_version is None or self.recipe_version >= version
 
 
 class Step(ABC):
@@ -74,7 +79,9 @@ class Places(Step):
 
     def find(self, record: Record):
         return regions.infer_regions(
-            record.catalog["title"], record.catalog["notes"]
+            record.catalog["title"],
+            record.catalog["notes"],
+            doubt_landmarks=record.follows(7),
         )
 
     def add(self, record: Record):
@@ -130,7 +137,7 @@ class Coordinates(Step):
 
     field = "extent"
     since = 3
-    reasons = ("old_system", "elsewhere", "too_many")
+    reasons = ("old_system", "elsewhere", "too_many", "other_town")
 
     def given(self, catalog: dict[str, Any]):
         # A shape that can't be read still tells that the publisher knew one.
@@ -163,7 +170,16 @@ class Coordinates(Step):
                 if len(found) > MAX_POINTS:
                     self.refuse(record, "too_many")
                     return None
-        return found and spatial.points_extent(found, named)
+        if not found:
+            return None
+        towns = chain.from_iterable(found.values())
+        if named and record.follows(7) and set(named).isdisjoint(towns):
+            # The text names one town and the files another. All that is sure
+            # is the county, because no point outside it has counted.
+            self.refuse(record, "other_town")
+            catalog[County.field] = named[0][:5]
+            return spatial.UNKNOWN
+        return spatial.points_extent(found, named)
 
 
 # The publisher explicitly invites readers to ask for the files.

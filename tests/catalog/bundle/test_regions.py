@@ -190,3 +190,37 @@ class InferredRegionTests(unittest.TestCase):
         self.assertIn("一甲里", names)
         # One is a town, the other stands in the gazetteer once.
         self.assertTrue(names.isdisjoint({"東區", "新竹圍仔"}))
+
+    def test_a_landmark_counts_less_than_the_place_in_the_description(self):
+        there = "採樣地點：臺南市龍崎區。"
+        for title, notes, towns in (
+            ("夢幻湖水質調查", there, ["龍崎區"]),
+            ("夢幻湖及青年公園", there, ["龍崎區"]),
+            ("夢幻湖水質調查", "", ["北投區"]),
+            ("夢幻湖水質調查", "採樣地點：臺北市北投區。", ["北投區"]),
+            ("夢幻湖水質調查", "採樣地點：北投區及淡水區。", ["北投區"]),
+            # Only a clause about the location counts.
+            ("夢幻湖水質調查", "另有臺南市龍崎區的報告。", ["北投區"]),
+            # The title says more than the name of the lake.
+            ("臺北市北投區夢幻湖", there, ["北投區"]),
+            ("夢幻湖及大安區", there, ["北投區"]),
+            ("司馬庫斯調查", there, ["尖石鄉"]),
+            ("臺北市夢幻湖", there, []),
+            ("臺北市及臺南市夢幻湖", there, []),
+            ("夢幻湖", there + "採樣地點：臺北市。", []),
+        ):
+            with self.subTest(title=title, notes=notes):
+                found = regions.infer_regions(title, notes)
+                self.assertEqual(towns, [row["town"] for row in found])
+        [old] = regions.infer_regions(
+            "夢幻湖水質調查", there, doubt_landmarks=False
+        )
+        self.assertEqual("北投區", old["town"])
+        [same] = regions.infer_regions("夢幻湖", "採樣地點：北投區。")
+        self.assertEqual("title", same["source"])
+
+        # A new record without a recipe number uses the latest rule.
+        row = dict(_dataset(), title="夢幻湖", notes=there)
+        _, _, corpus = catalog_metadata.normalize_package(row, {})
+        [place] = corpus["inferred_regions"]
+        self.assertEqual("龍崎區", place["town"])

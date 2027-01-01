@@ -10,8 +10,7 @@ from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import catalog_index
 from depositarai.conditions import index_fields as filters
-from depositarai.operations.catalog import chunks
-from depositarai.serialization import mutable_json
+from depositarai.operations.catalog import chunks, schema, writer
 from tests.metadata_sync.sync_fixture import dataset
 
 INDEX = catalog_index("a" * 64)
@@ -80,6 +79,7 @@ class ProjectionClient:
                             },
                         },
                         **filters.mapping()["properties"],
+                        **dict.fromkeys(schema.LEXICAL_FIELDS, schema.TEXT),
                     }
                 }
             }
@@ -89,32 +89,15 @@ class ProjectionClient:
             url: digest for url, _, digest in bundle.expected_inventory_entries
         }
         for number, row in enumerate(bundle.documents):
-            source = {
-                key: row[key]
-                for key in ("dataset_id", "url", "title", "important_content")
-            }
+            source = writer.source_fields(bundle, row, hashes[row["url"]])
             content = chunks.split(row["content"])
             source.update(
                 {
-                    key: list(row[key])
-                    for key in ("role", "label", "virtual_host")
-                }
-            )
-            source.update(
-                {
-                    "depositar_bundle_id": bundle.bundle_id,
-                    "depositar_document_sha256": hashes[row["url"]],
-                    "content_chunk_status": "done",
                     "content": content,
                     filters.VECTOR_PATH: [
                         {"vector": [1.0] + [0.0] * 767} for _ in content
                     ],
                     "depositar_embedding_reused": False,
-                    "resource_context": mutable_json(row["resource_context"]),
-                    filters.FIELD: filters.metadata(
-                        bundle.condition_metadata[row["dataset_id"]],
-                        bundle.bundle_id,
-                    ),
                 }
             )
             self.rows.append(
