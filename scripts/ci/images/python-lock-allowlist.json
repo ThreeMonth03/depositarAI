@@ -2,9 +2,9 @@
   {
     "image": "reranker",
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-29",
-    "expires": "2027-01-19",
-    "reason": "The reranker interpreter reads the PyTorch wheel directory through a site file. The lock covers the service dependencies. These additional distributions include CUDA libraries, model tools and development packages from the base. Review each exact pin when changing the base and test the model on Pascal.",
+    "reviewed": "2027-01-01",
+    "expires": "2027-01-30",
+    "reason": "The PyTorch 2.14.1 CUDA 12.6 image shares its wheel directory with the isolated reranker through a site file. The Python 3.12 reranker group has 37 distributions and none of these 66 extras. Check the inherited CUDA, model and development wheels against the next base and compare scores on Pascal.",
     "packages": [
       "asttokens==3.0.2",
       "build==1.6.1",
@@ -77,9 +77,9 @@
   {
     "image": "opensearch-search",
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-29",
-    "expires": "2027-01-27",
-    "reason": "The OpenSearch image runs its health check with system Python. The inventory also sees the GPG, libcomps and RPM bindings installed for package management. The health check uses the standard library. Compare the exact distributions again after updating the Amazon Linux packages.",
+    "reviewed": "2027-01-01",
+    "expires": "2027-01-31",
+    "reason": "The fess-opensearch 3.10.1 health probe uses standard library HTTPS and JSON. The system interpreter also sees the GPG, libcomps and RPM bindings. Compare their metadata after the Amazon Linux update, including the Python GPG binding.",
     "packages": [
       "gpg==1.23.2",
       "libcomps==0.1.20",
@@ -89,9 +89,9 @@
   {
     "image": "observability-python",
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-29",
-    "expires": "2027-01-26",
-    "reason": "The chart runs the monitoring scripts with the system Python of the pinned 3.13.18 image. The interpreter also sees pip 26.2.2. There is no application package group for this image. Check the exact pip version and its bundled libraries when the image changes.",
+    "reviewed": "2027-01-01",
+    "expires": "2027-01-27",
+    "reason": "The monitoring image uses Python 3.13.18 slim Bookworm. Its ensurepip version is 26.2.2. The chart starts the monitoring scripts directly and has no application lock group for this interpreter. Recheck the installed pip metadata and vendored libraries on a new digest.",
     "packages": [
       "pip==26.2.2"
     ]

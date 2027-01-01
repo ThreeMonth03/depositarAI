@@ -1,9 +1,9 @@
 [
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-29",
-    "expires": "2027-01-27",
-    "reason": "The chart sets a non-root user and group for each Pod. These findings cover containers that inherit the site identity, which defaults to 1000. The installer sets it to the owner of the files. A change above 10000 needs a check of the mounted files, data and cache permissions.",
+    "reviewed": "2027-01-01",
+    "expires": "2027-01-31",
+    "reason": "The Pod security context sets runAsNonRoot and uses the installer UID and GID, both 1000 in these profiles. The private-files init containers also inherit them. A change above 10000 needs a matching change of ownership for the mounted data and caches.",
     "findings": [
       {
         "id": "KSV-0020",
@@ -159,9 +159,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-29",
-    "expires": "2027-01-14",
-    "reason": "The front machine needs one host port to reach the listener. The chart binds it to a specific IPv4 address and limits ingress to the single address in entry.proxy.frontMachineCIDR. The release configures nginx to require a client certificate and an approved fingerprint. Check those controls when changing the listener.",
+    "reviewed": "2027-01-01",
+    "expires": "2027-01-22",
+    "reason": "The office listener binds a single host port on the configured IPv4 address. The chart requires a single front-machine /32 for ingress. The rendered nginx policy checks the client certificate and its fingerprint. Retest those restrictions when changing the port or listener.",
     "findings": [
       {
         "id": "KSV-0024",
@@ -172,9 +172,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-29",
-    "expires": "2027-01-28",
-    "reason": "The listener inherits the site user and group. It needs access to its TLS files and temporary cache. The Deployment uses Recreate because only one Pod can hold the port. Check the file permissions and plan the interruption with the next listener update.",
+    "reviewed": "2027-01-01",
+    "expires": "2027-01-23",
+    "reason": "The office listener runs nginx under the site UID and GID. Its TLS inputs are read-only and its cache needs write access. Check both with the chosen identity before moving above 10000. The listener uses Recreate because the host port is exclusive.",
     "findings": [
       {
         "id": "KSV-0020",
@@ -190,9 +190,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-29",
-    "expires": "2027-01-12",
-    "reason": "The refresh user creates and removes search Deployments, ConfigMaps and Secrets and switches the search Service. The Role limits Service and notice updates by name. Deployment changes and creation and deletion of Secrets and ConfigMaps cover the whole site namespace. Review these rights and the separate cluster-wide capacity reader before release.",
+    "reviewed": "2027-01-01",
+    "expires": "2027-01-24",
+    "reason": "The nightly refresh builds and retires search slots, so it creates and deletes Deployments, ConfigMaps and Secrets in the namespace of the site. It can change only the named search Service, the list of withdrawals and the notice. Review these rights and the separate capacity reader before the site opens to everybody.",
     "findings": [
       {
         "id": "KSV-0048",
@@ -218,9 +218,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-29",
-    "expires": "2027-01-19",
-    "reason": "The public entry runs APISIX and Anubis from upstream images. Each finding matches one container, profile and digest. Check the new digest against the publisher, scan the image and test the entry before renewing an exception for a replacement.",
+    "reviewed": "2027-01-01",
+    "expires": "2027-01-25",
+    "reason": "The public-edge Pod starts APISIX 3.21.0 Ubuntu and Anubis v1.29.0. The chart fixes both digests. The Anubis v1.29.1 rebuild retains the source dependencies. Check publisher and scan results for any replacement, then test the forwarding and challenge path.",
     "findings": [
       {
         "id": "KSV-0125",
@@ -238,9 +238,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-29",
-    "expires": "2027-01-20",
-    "reason": "The monitoring chart pins Grafana, Alloy, Loki and Prometheus by digest. The registry rule also checks the rendered container and namespace. Check each replacement against its publisher and scan it before reviewing the new finding.",
+    "reviewed": "2027-01-01",
+    "expires": "2027-01-26",
+    "reason": "The monitoring fixtures use Grafana 13.4.1 and Alloy v1.23.0 distroless, Loki 3.7.11 and Prometheus v3.17.0. Each registry finding binds the profile, namespace, workload and digest. Verify each publisher and scan each replacement before accepting a different reference.",
     "findings": [
       {
         "id": "KSV-0125",
@@ -318,9 +318,9 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-29",
-    "expires": "2027-01-20",
-    "reason": "The chart disables automatic token mounting. Alloy gets a read-only projected token at the Kubernetes client path with a requested lifetime of one hour. Its Role allows get, list and watch for Pods and get for Pod logs. The rule reports the mount. Check the rights and token rotation with the next collector update.",
+    "reviewed": "2027-01-01",
+    "expires": "2027-01-27",
+    "reason": "Alloy discovers Pods and reads their logs. Automatic token mounting is off. The chart projects a read-only token with a requested lifetime of 3600 seconds. The Role grants get, list and watch on Pods and get on Pod logs. Check rotation and access when updating Alloy v1.23.0.",
     "findings": [
       {
         "id": "KSV-0036",
