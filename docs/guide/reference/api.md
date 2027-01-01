@@ -10,7 +10,7 @@ Which way you take depends on the site. Most programs need the first one:
 
 | You want to | Use |
 | --- | --- |
-| Work with the datasets in your own program | The whole catalog as one file, `/catalog.sqlite.gz` on the site. No key is needed. The operator decides whether the site [offers this file](../operations/nightly-refresh.md#offer-the-catalog-as-a-file); without it, the address answers 404. A new one comes after a night in which the catalog has changed. The [skill][skill] explains its tables. |
+| Work with the datasets in your own program | The whole catalog as one file, `/catalog.sqlite.gz` on the site. No key is needed. The operator decides whether the site [offers this file](../operations/nightly-refresh.md#offer-the-catalog-as-a-file); without it, the address answers 404. It can do the same for a short time after a dataset was withdrawn. So look at `/catalog` from time to time, and replace your copy when there is a new file. The [skill][skill] explains its tables. |
 | Search on a site that you run yourself | The [interface of the website](website-api.md), from the machine of the site. No puzzle is needed there. |
 | Search on somebody else's site | The page in a browser. Programs can't get in, because the entry asks each browser to solve a puzzle. |
 
@@ -112,6 +112,7 @@ whose data covers 2020 to 2025.
 | `query` | The submitted question, up to 512 characters. The API standardizes characters and removes extra spaces and some invisible formatting. Always needed. |
 | `locale` | Optional page language, `en` or `zh-TW`, for site steps, agent answers and catalog counts. |
 | `state` | The `state` of the last reply, for a [follow-up](#ask-a-follow-up) |
+| `previous_search` | The `retrieval_text` of the last reply. Only together with `state`. |
 | `earlier_topics` | The subjects of up to five earlier searches, newest first, each up to 128 characters. Only together with `state`. With them, the search notices a question about an earlier list. |
 | `earlier_searches` | The `state` of up to five earlier searches, newest first. Only together with `state`. With them, "back to the butterflies" brings that search back with its filters. |
 | `top_k` | How many cards you want, from 1 to 20. Without it, you get 5. |
@@ -436,8 +437,9 @@ The question and its conditions stay out of logs and shared records.
 
 `conversation_contract_version` in `/v1/version` is the number of the contract. During a
 release, the website server of the previous version still asks the new search API for a short
-time. It names its number, and the API answers in the form of that number. `SUPPORTED_CONTRACTS`
-in [version.py] lists the numbers that work. To change a field:
+time. It names its number in `X-Depositar-Turn-Contract`, and the API answers in the form of that
+number. Always send this header, because without it you get an older form. `SUPPORTED_CONTRACTS` in
+[version.py] lists the numbers that work. To change a field:
 
 1. Change the types. For a card, these are `Card` in [schemas.py] and `_card` in
    [results.py], which fills it.

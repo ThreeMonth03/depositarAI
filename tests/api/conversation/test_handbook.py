@@ -5,9 +5,12 @@ import json
 import re
 import runpy
 import shlex
+from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import anyio
 import httpx
 import pytest
 import tomllib
@@ -17,12 +20,15 @@ from uvicorn.main import main
 from depositarai.api.retrieval.schemas import FilterSuggestion
 from tests.support import web_fixture, web_spec_server
 from tests.support.asgi_client import ASGITestClient
+from tests.support.asyncio_support import require_thread_wakeup
 from tests.support.handbook import PAGES, commands_under
 
 API = "../reference/api.md"
+WEBSITE = "../reference/website-api.md"
 SEARCH_EXAMPLE = "Try the search API with invented data"
 FOLLOW = "Ask a follow-up"
 GUIDE = PAGES.parent
+ORIGIN = "http://127.0.0.1:8080"
 ROOT = GUIDE.parents[1]
 
 
@@ -262,15 +268,16 @@ def test_the_demo_uses_the_website_scripts(page, heading):
     assert module == "tests.support.web_spec_server"
 
 
-async def demo(monkeypatch, questions):
-    origin = "http://127.0.0.1:8080"
-    site = web_spec_server.site(web_fixture.website(origin, "http://api"))
+@asynccontextmanager
+async def example_site(monkeypatch):
+    """Yield a client of the website that web_spec_server starts."""
+    site = web_spec_server.site(web_fixture.website(ORIGIN, "http://api"))
     client = httpx.AsyncClient
     async with (
         LifespanManager(web_fixture.conversation()) as api,
         LifespanManager(site) as web,
         client(
-            transport=httpx.ASGITransport(app=web.app), base_url=origin
+            transport=httpx.ASGITransport(app=web.app), base_url=ORIGIN
         ) as browser,
     ):
         transport = httpx.ASGITransport(app=api.app)
@@ -279,7 +286,12 @@ async def demo(monkeypatch, questions):
             "AsyncClient",
             lambda **options: client(transport=transport, **options),
         )
-        headers = {"Origin": origin}
+        yield browser
+
+
+async def demo(monkeypatch, questions):
+    async with example_site(monkeypatch) as browser:
+        headers = {"Origin": ORIGIN}
 
         async def send(path, **body):
             reply = await browser.post(
@@ -344,6 +356,69 @@ def test_the_demo_searches(monkeypatch, page, heading, quote, topic):
     assert fresh["state"]["formats"] is None
     assert overview["status"] == "ok"
     assert overview["sentences"][0]["sources"] == [1, 2]
+
+
+class ThreadTransport(httpx.BaseTransport):
+    """Pass the requests of a program in a thread to the event loop."""
+
+    def __init__(self, browser):
+        self.browser = browser
+
+    def handle_request(self, request):
+        reply = anyio.from_thread.run(self.browser.send, request)
+        return httpx.Response(
+            reply.status_code, headers=reply.headers, content=reply.content
+        )
+
+
+def test_the_program_for_the_website_gets_a_longer_list(
+    monkeypatch, tmp_path, capsys
+):
+    require_thread_wakeup()
+    script = tmp_path / "example.py"
+    program = commands_under(WEBSITE, "The requests of the website", "python")
+    script.write_text(program.replace("http://127.0.0.1:PORT", ORIGIN))
+
+    async def run():
+        async with example_site(monkeypatch) as browser:
+            transport = ThreadTransport(browser)
+            monkeypatch.setattr(
+                httpx, "Client", partial(httpx.Client, transport=transport)
+            )
+            return await anyio.to_thread.run_sync(runpy.run_path, str(script))
+
+    names = asyncio.run(run())
+    result = names["reply"]["result"]
+    assert names["version"] == len(names["steps"])
+    assert result["state"]["formats"]["include"] == ["CSV", "PDF"]
+    cards = result["search"]["cards"]
+    assert len({card["dataset_id"] for card in cards}) == 20
+    shown = [
+        f"{card['dataset_id']} {card['title']} {card['url']}" for card in cards
+    ]
+    # The stand-ins write their logs between these lines, or after them.
+    printed = capsys.readouterr().out.splitlines()
+    assert [line for line in printed if line in shown] == shown
+
+
+def test_the_website_answers_an_error_with_a_code(monkeypatch):
+    shown = json.loads(commands_under(WEBSITE, "When it fails", "json"))
+
+    async def run():
+        async with example_site(monkeypatch) as browser:
+            question = {"query": "找颱風路徑", "version": 0}
+            return [
+                await browser.post(
+                    "/api/turn", json=question, headers={"Origin": origin}
+                )
+                for origin in ("http://example.org", ORIGIN)
+            ]
+
+    foreign, no_token = asyncio.run(run())
+    assert foreign.status_code == 403
+    assert foreign.json() == shown
+    assert no_token.status_code == 401
+    assert no_token.json() == {"error": {"code": "session_required"}}
 
 
 def test_the_readme_searches(client):
