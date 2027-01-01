@@ -17,9 +17,7 @@ from .fixtures import _page, _replies, _sent, _validate, empty_search_reply
 
 @pytest.mark.parametrize("group,count", [("formats_include", 21), ("all", 7)])
 @pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
-def test_empty_search_offers_reach_contract_38_and_later(
-    version, group, count
-):
+def test_empty_search_offers_reach_the_website(version, group, count):
     reply = empty_search_reply()
     offer = {"group": group, "count": count}
     data = reply.model_dump()
@@ -69,20 +67,17 @@ def test_removal_offers_keep_examples_and_large_counts(count, version):
 
 
 @pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
-def test_alternatives_reach_only_readers_that_know_them(version):
+def test_alternatives_reach_the_website(version):
     reply = _with_alternatives()
     search = _sent(reply, version)["search"]
     assert search["alternatives"] == reply.search.alternatives
 
 
-@pytest.mark.parametrize("current", (False, True), ids=("older", "current"))
-def test_alternatives_on_the_browser_page(current):
+def test_alternatives_on_the_browser_page():
     reply = _with_alternatives()
     data = reply.model_dump()
-    shown = _page(data, current=current)["search"]
-    assert shown.get("alternatives") == (
-        reply.search.alternatives if current else None
-    )
+    shown = _page(data)["search"]
+    assert shown["alternatives"] == reply.search.alternatives
     assert shown["facets"] == data["search"]["facets"]
 
 
@@ -180,8 +175,7 @@ def test_invalid_alternatives_cannot_replace_counted_choices(labels):
         TurnResponse.model_validate(data)
 
 
-@pytest.mark.parametrize("current", (False, True), ids=("older", "current"))
-def test_only_pages_with_removal_offers_show_four_suggestions(current):
+def test_the_page_shows_four_suggestions():
     result = empty_search_reply().model_dump()
     search = result["search"]
     search["filter_suggestions"] = [
@@ -199,7 +193,5 @@ def test_only_pages_with_removal_offers_show_four_suggestions(current):
     ):
         conditions.update(place="county:10002", language={"include": ["eng"]})
     reply = TurnResponse.model_validate(result)
-    shown = _page(reply.model_dump(), current=current)["search"]
-    assert shown.get("filter_suggestions") == (
-        search["filter_suggestions"] if current else None
-    )
+    shown = _page(reply.model_dump())["search"]
+    assert shown["filter_suggestions"] == search["filter_suggestions"]

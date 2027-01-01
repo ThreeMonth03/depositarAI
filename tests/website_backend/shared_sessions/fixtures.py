@@ -69,7 +69,6 @@ def previous_turn():
             },
         },
         SETTINGS.key_file,
-        current=True,
     )
     # The website may ignore new fields that the older API reader rejects.
     assert data["search"]["cards"] == public["result"]["search"]["cards"]

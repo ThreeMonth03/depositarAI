@@ -72,7 +72,7 @@ class BusyOverviewTests(PendingOverviewFixture):
             self.assertEqual(status, event.outcome)
             self.assertIsNone(event.sentence_counts)
 
-    async def test_field_is_opt_in_and_follows_the_remapped_rank(self):
+    async def test_field_follows_the_remapped_rank(self):
         request = OverviewRequest(
             query="Water",
             catalog_manifest_sha256="b" * 64,
@@ -92,22 +92,17 @@ class BusyOverviewTests(PendingOverviewFixture):
                 }
             ],
         )
-        for opted_in in (False, True):
-            options = {"include_fields": True} if opted_in else {}
-            reply = await self.summarize(
-                self.pending(request, tuple(IDS[:3])),
-                upstream,
-                FairQueue(1),
-                **options,
-            )
-            expected = {"text": "River levels", "sources": [3]}
-            if opted_in:
-                expected.update(field="column", resource_id=IDS[1])
-            self.assertEqual([expected], reply.data["overview"]["sentences"])
-            self.assertEqual(
-                "en" if opted_in else None,
-                reply.data["overview"].get("output_language"),
-            )
+        reply = await self.summarize(
+            self.pending(request, tuple(IDS[:3])), upstream, FairQueue(1)
+        )
+        expected = {
+            "text": "River levels",
+            "sources": [3],
+            "field": "column",
+            "resource_id": IDS[1],
+        }
+        self.assertEqual([expected], reply.data["overview"]["sentences"])
+        self.assertEqual("en", reply.data["overview"]["output_language"])
 
     async def test_missing_or_unrelated_card_ranks_fail_closed(self):
         for query, ids in (

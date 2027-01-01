@@ -570,8 +570,6 @@ class PublicTracePolicy(PublicTraceMetadata):
     features: PublicFeatures | MISSING = MISSING
     # Missing: this site has no agents.
     agents: list[PublicDataUser] | MISSING = MISSING
-    # Remove after 2027-01-31: open pages still read it. It is operator.email.
-    deletion_contact: str | MISSING = MISSING
     unavailable_reason: (
         Literal["unavailable", "deletion_contact_missing"] | MISSING
     ) = MISSING

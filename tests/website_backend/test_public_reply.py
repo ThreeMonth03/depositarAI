@@ -87,6 +87,7 @@ class PublicReplyTests(unittest.TestCase):
             {
                 "token",
                 "version",
+                "extensions",
                 "expires_in",
                 "max_turns",
                 "trace",
@@ -94,18 +95,11 @@ class PublicReplyTests(unittest.TestCase):
         )
         self.assertNotIn("X-BFF-Revision", self.opened_session.headers)
 
-    def test_extension_counts_require_session_format_two(self):
-        accept = {"Accept": "application/json; depositar-session=2"}
-        opened = self.client.post(
-            "/api/session", json={}, headers={**self.origin, **accept}
-        )
-        self.assertEqual(0, opened.json()["extensions"])
+    def test_a_resumed_search_says_how_often_it_was_extended(self):
         self.assert_public_turn(self.post_turn())
         headers = {**self.origin, "Authorization": "Bearer " + self.token}
-        old = self.client.get("/api/session", headers=headers)
-        self.assertNotIn("extensions", old.json()["resume"])
-        new = self.client.get("/api/session", headers={**headers, **accept})
-        self.assertEqual(0, new.json()["resume"]["extensions"])
+        reply = self.client.get("/api/session", headers=headers)
+        self.assertEqual(0, reply.json()["resume"]["extensions"])
 
     def post_turn(self, *, path: str = "/api/turn"):
         return self.client.post(
@@ -121,7 +115,7 @@ class PublicReplyTests(unittest.TestCase):
             set(value),
             {"version", "result", "context_used", "trace", "interaction"}
             | (
-                {"condition_editor", "condition_tools", "search_versions"}
+                {"condition_editor", "search_versions"}
                 if value["result"]["status"] == "ok"
                 else set()
             ),
@@ -157,9 +151,6 @@ class PublicReplyTests(unittest.TestCase):
         self.assertEqual(search["data_version"], version)
         self.assertNotIn("X-BFF-Revision", response.headers)
         self.assertNotIn("X-Search-Condition-Editor", response.headers)
-        self.assertEqual(
-            value.get("condition_editor"), value.get("condition_tools")
-        )
         return value
 
     def test_recovery_hides_internal_fields_like_a_live_reply(self):

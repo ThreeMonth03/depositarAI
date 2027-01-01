@@ -308,10 +308,10 @@ def _sent(reply, version=None):
     return json.loads(JSONRenderer().render(_respond(reply, headers).data))
 
 
-def _page(sent, *, current=False):
+def _page(sent):
     value = {
         "version": 1,
         "result": sent,
         "context_used": {"reference_date": "2026-01-01", "timezone": "UTC"},
     }
-    return browser_turn(value, SETTINGS.key_file, current=current)["result"]
+    return browser_turn(value, SETTINGS.key_file)["result"]

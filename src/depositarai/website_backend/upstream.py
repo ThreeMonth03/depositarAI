@@ -92,7 +92,6 @@ READ_MARGIN_SECONDS = 3
 @dataclass
 class _TurnBudget:
     end: float
-    version: dict[str, Any] | None = None
 
 
 _budget = ContextVar[_TurnBudget | None]("turn_budget", default=None)
@@ -389,8 +388,6 @@ class Upstream:
         """Name the catalog and the withdrawals that a reply was made from."""
         try:
             version = await self._version()
-            if (budget := _budget.get()) is not None:
-                budget.version = version
             manifest = version["catalog_manifest_sha256"]
             withdrawals = version["eligibility"]["sha256"]
             for digest in (manifest, withdrawals):

@@ -212,6 +212,7 @@ class OverviewRoundTripTests(unittest.TestCase):
         self.assertEqual(
             {
                 "status": "ok",
+                "output_language": "zh-TW",
                 "sentences": [
                     {
                         "text": "〈Water quality and multi-scale landscape "

@@ -121,36 +121,31 @@ export function takeVerificationText(): PendingQuery | PendingDraft | null {
     const stored = sessionStorage.getItem(textKey);
     if (!stored) return null;
     sessionStorage.removeItem(textKey);
-    try {
-      const pending: Partial<
-        PendingQuery & PendingDraft & { consentVersion: string }
-      > = JSON.parse(stored);
-      if (typeof pending?.draft === "string")
-        return {
-          draft: pending.draft,
-          agent: pending.agent,
-          behind: savedAlternate(pending.behind),
-        };
-      if (
-        typeof pending?.query === "string" &&
-        typeof pending.id === "string" &&
-        typeof pending.leftAt === "number" &&
-        Number.isFinite(pending.leftAt)
-      )
-        return {
-          query: pending.query,
-          capture:
-            pending.capture === true &&
-            pending.consentVersion === consentVersion,
-          agent: pending.agent,
-          followUp: savedQuestion(pending.followUp),
-          id: pending.id,
-          leftAt: pending.leftAt,
-        };
-    } catch {
-      // Remove after 2027-03-31: older tabs stored only the text, as a draft.
-    }
-    return { draft: stored };
+    const pending: Partial<
+      PendingQuery & PendingDraft & { consentVersion: string }
+    > = JSON.parse(stored);
+    if (typeof pending?.draft === "string")
+      return {
+        draft: pending.draft,
+        agent: pending.agent,
+        behind: savedAlternate(pending.behind),
+      };
+    if (
+      typeof pending?.query === "string" &&
+      typeof pending.id === "string" &&
+      typeof pending.leftAt === "number" &&
+      Number.isFinite(pending.leftAt)
+    )
+      return {
+        query: pending.query,
+        capture:
+          pending.capture === true && pending.consentVersion === consentVersion,
+        agent: pending.agent,
+        followUp: savedQuestion(pending.followUp),
+        id: pending.id,
+        leftAt: pending.leftAt,
+      };
+    return null;
   } catch {
     return null;
   }

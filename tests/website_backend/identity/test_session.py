@@ -186,7 +186,8 @@ class PublicIdentityHTTPTests(PublicIdentityFixture):
         }
         read = self.client.get("/api/session", headers=read_headers)
         self.assertEqual(read.status_code, 200)
-        self.assertEqual(set(read.json()), {"trace"})
+        self.assertEqual(set(read.json()), {"trace", "resume"})
+        self.assertEqual([], read.json()["resume"]["searches"])
         self.assertFalse(read.json()["trace"]["enabled"])
         self.assertIsNone(read.json()["trace"]["shared_search_id"])
         self.assertEqual(read.json()["trace"]["capture_status"], "disabled")
@@ -198,7 +199,7 @@ class PublicIdentityHTTPTests(PublicIdentityFixture):
             headers=headers,
         )
         self.assertEqual(withdrawn.status_code, 200)
-        self.assertEqual(withdrawn.json(), read.json())
+        self.assertEqual(withdrawn.json(), {"trace": read.json()["trace"]})
         for identity, status in (
             (public_headers(subject=BOB), 410),
             (public_headers(kind="user"), 401),

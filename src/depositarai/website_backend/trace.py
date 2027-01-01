@@ -165,14 +165,7 @@ class SearchTrace:
             else LEGACY_NOTICE_VERSION,
             "retention_days": self.retention_days,
             **self.settings.features,
-            **(
-                {
-                    "operator": asdict(operator),
-                    "deletion_contact": operator.email,
-                }
-                if operator is not None
-                else {}
-            ),
+            **({"operator": asdict(operator)} if operator is not None else {}),
             **(
                 {"unavailable_reason": reason}
                 if replay_consent and public and reason is not None

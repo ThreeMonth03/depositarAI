@@ -81,8 +81,7 @@ def _commit(
     turn: TurnRequest | ConditionEditRequest,
 ):
     query = turn.query
-    # Remove after 2027-03-31: older pages can still open a text count
-    # from contract 39 or a site's own flow.
+    # A site's own flow can offer a text count without a search.
     session.pending_count = (
         result.count_selection
         if session.deletion_status == "none" and result.search is None

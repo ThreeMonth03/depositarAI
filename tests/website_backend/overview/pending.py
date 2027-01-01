@@ -50,7 +50,6 @@ class PendingOverviewFixture(unittest.IsolatedAsyncioTestCase):
         """Ask for the summary of the first turn as the website does."""
         options = {
             "latest": AsyncMock(return_value=session),
-            "include_fields": False,
             "client": "a" * 64,
             "network": None,
             **options,

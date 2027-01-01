@@ -26,7 +26,6 @@ from depositarai.http_server.app_events import AppEventSink, OverviewEvent
 from depositarai.http_server.request_audit import mark_event
 
 from .boundary import problem, upstream_problem
-from .public_reply import current_page
 from .session_limits import MAX_QUESTIONS
 from .session_status import admission_keys, session_token
 from .sessions import Session, SessionError, Sessions
@@ -136,16 +135,11 @@ def _page_ranks_for_sources(request: OverviewRequest, card_ids: Sequence[str]):
 def _overview_sentences(
     result: OverviewResponse,
     page_rank_by_source: Sequence[int],
-    include_fields: bool,
 ):
     return [
         {
             "text": sentence.text,
-            **(
-                sentence.model_dump(include={"field", "resource_id"})
-                if include_fields
-                else {}
-            ),
+            **sentence.model_dump(include={"field", "resource_id"}),
             "sources": [
                 page_rank_by_source[source - 1] for source in sentence.sources
             ],
@@ -216,7 +210,6 @@ class Overviews:
                     session_token(request),
                     request.scope["state"]["owner"],
                 ),
-                include_fields=current_page(request),
                 **admission_keys(request, session, self.admission),
             )
         finally:
@@ -231,7 +224,6 @@ class Overviews:
         event: OverviewEvent,
         *,
         latest: Callable[[], Awaitable[Session]],
-        include_fields: bool,
         client: str,
         network: str | None,
     ):
@@ -291,9 +283,7 @@ class Overviews:
                 self.trace.finish_overview(session, link, request, None)
             raise
         self.trace.finish_overview(session, link, request, result)
-        return _overview_reply(
-            result, page_rank_by_source, version, event, include_fields
-        )
+        return _overview_reply(result, page_rank_by_source, version, event)
 
 
 def _failed_reply(
@@ -313,7 +303,6 @@ def _overview_reply(
     page_rank_by_source: Sequence[int],
     version: int,
     event: OverviewEvent,
-    include_fields: bool,
 ):
     event.sentence_counts = result.counts
     if result.status == "unavailable" or any(
@@ -329,12 +318,10 @@ def _overview_reply(
                 "status": result.status,
                 **(
                     {"output_language": result.output_language}
-                    if include_fields and result.output_language
+                    if result.output_language
                     else {}
                 ),
-                "sentences": _overview_sentences(
-                    result, page_rank_by_source, include_fields
-                ),
+                "sentences": _overview_sentences(result, page_rank_by_source),
             },
         }
     )

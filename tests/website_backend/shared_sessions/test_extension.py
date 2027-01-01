@@ -229,10 +229,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         status = await session_status(request, store, trace, Upstream())
         resume = status.data["resume"]
         self.assertEqual(1, resume["extensions"])
-        old = public_reply("sessionStatus", status.data, request=request)
-        self.assertNotIn("extensions", old["resume"])
-        request.headers["Accept"] = "application/json; depositar-session=2"
-        new = public_reply("sessionStatus", status.data, request=request)
+        new = public_reply("sessionStatus", status.data)
         self.assertEqual(1, new["resume"]["extensions"])
         self.assertEqual(1800.5, resume["expires_in"])
         self.assertEqual(1, resume["version"])
@@ -291,10 +288,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         status = await session_status(
             request, store, SearchTrace(SETTINGS, None), Upstream()
         )
-        old = public_reply("sessionStatus", status.data, request=request)
-        self.assertNotIn("resume", old)
-        request.headers["Accept"] = "application/json; depositar-session=2"
-        new = public_reply("sessionStatus", status.data, request=request)
+        new = public_reply("sessionStatus", status.data)
         self.assertEqual(
             {
                 "version": 1,
