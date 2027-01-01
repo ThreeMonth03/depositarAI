@@ -15,8 +15,9 @@ import yaml
 from depositarai.api.conversation import flow, message, show_flow
 from depositarai.api.conversation.agents import answer, ask
 from depositarai.api.conversation.agents.load import DEFAULT
-from depositarai.operations.agents import cli
+from depositarai.operations.agents import cli, trial
 from depositarai.operations.shared.paths import repository_root
+from tests.support.answer_model import answering
 
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
 HOURS_FLOW = """
@@ -340,6 +341,22 @@ def test_constructor_errors_name_the_class_and_row(folder, run):
     assert "without arguments" not in shown
 
 
+@pytest.mark.parametrize(
+    ("method", "shown"),
+    [("answer", "answer"), ("after_tool", "nothing")],
+)
+def test_check_names_the_methods_that_a_class_replaces(
+    folder, run, method, shown
+):
+    source = folder / "my_code.py"
+    source.write_text(
+        source.read_text().replace("def answer(", f"def {method}(")
+    )
+    code, out = run("check")
+    assert code == 0
+    assert f"   Its class replaces: {shown}\n" in out
+
+
 def test_check_shows_what_the_file_adds(run):
     code, shown = run("check")
     assert code == 0
@@ -647,6 +664,29 @@ def test_a_refused_answer_shows_the_reason_and_the_page(
     assert re.search(why, shown), shown
     assert "No agent answers, so the site goes on without one:" in shown
     assert "page: " in shown.splitlines()[-1]
+
+
+@pytest.mark.parametrize(
+    ("reply", "why"),
+    [("It has PRIVATE.", "the reply is not JSON"), (None, "is cut off")],
+)
+def test_ask_says_what_is_wrong_with_the_reply_of_the_model(
+    run, monkeypatch, reply, why
+):
+    real = cli.Models.dispatch
+
+    def dispatch(self, operation, payload):
+        if operation != ask.STEP:
+            return trial._JUDGED[operation]
+        with answering(reply):
+            return real(self, operation, payload)
+
+    monkeypatch.setattr(cli.Models, "dispatch", dispatch)
+    code, shown = run("ask", "How long is pond?", "--agent", "counter")
+    assert code == 1
+    [line] = [row for row in shown.splitlines() if row.startswith("why: ")]
+    assert line.startswith("why: the agent counter: ") and why in line
+    assert "PRIVATE" not in shown
 
 
 def test_an_answer_that_a_comma_has_cut_is_refused(folder, run):

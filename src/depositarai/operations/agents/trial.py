@@ -14,6 +14,8 @@ from depositarai.api.conversation.agents.catalog_search import (
 )
 from depositarai.api.conversation.agents.load import Extensions
 from depositarai.api.conversation.second_opinion import OPERATION as OPINION
+from depositarai.api.shared.answer_model import ReplyError
+from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.extension import Tool
 from depositarai.operations.shared.check_models import Models
 
@@ -81,7 +83,12 @@ class Trial(Models):
 
     def dispatch(self, operation: str, payload: dict[str, Any]):
         if self.replies is None or operation == "retrieve":
-            return super().dispatch(operation, payload)
+            try:
+                return super().dispatch(operation, payload)
+            except ReplyError as error:
+                # Its words are fixed and never have the reply. Any other
+                # error still becomes "backend unavailable".
+                raise BackendFailure(str(error)) from None
         if operation == STEP:
             return self.replies.pop(0)
         return _JUDGED[operation]
