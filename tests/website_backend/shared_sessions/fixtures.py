@@ -57,7 +57,7 @@ def previous_turn():
         type(current.cards[0].presentation).model_fields.keys() - {"summary"}
     )
     data = _turn_response_data(
-        reply, reply.model_dump(), {TURN_CONTRACT_HEADER: "35"}
+        reply, reply.model_dump(), {TURN_CONTRACT_HEADER: "42"}
     )
     public = browser_turn(
         {
@@ -69,6 +69,7 @@ def previous_turn():
             },
         },
         SETTINGS.key_file,
+        current=True,
     )
     # The website may ignore new fields that the older API reader rejects.
     assert data["search"]["cards"] == public["result"]["search"]["cards"]
@@ -102,10 +103,7 @@ def previous_release(attempt, state):
             "status": "degraded",
             "message": "Example",
             "state": SearchState.model_validate(state).model_dump(),
-            "search": {
-                **plain_search().model_dump(),
-                "api_version": "1-draft",
-            },
+            "search": plain_search().model_dump(),
             "reason": "none",
             "timing_ms": {},
             "revision": "a" * 40,

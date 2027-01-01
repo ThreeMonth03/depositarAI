@@ -57,7 +57,6 @@ class TurnContext(Generic[_Request]):
     _: KW_ONLY
     arrived: float
     network: str | None = None
-    count_pages: bool = field(init=False)
     # The deadline can expire after counting, during the catalog read.
     count_fallback: TurnResponse | None = None
     extensions: "Extensions | None" = None
@@ -96,10 +95,6 @@ class TurnContext(Generic[_Request]):
 
     def __post_init__(self):
         self.locale = self._request.locale
-        self.count_pages = (
-            isinstance(self._request, TurnRequest)
-            and self._request._count_pages
-        )
 
     @property
     def private(self) -> bool:

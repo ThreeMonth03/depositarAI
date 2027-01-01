@@ -39,19 +39,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         self.assertEqual(200, retry.status_code)
         self.assertEqual(1, len(upstream.overviews))
 
-    async def test_failed_version_check_allows_retry_before_dispatch(self):
-        request = self.request("水質", place="near:65000100")
-        session = self.pending(request)
-        upstream = Upstream(SETTINGS)
-        line = FairQueue(1)
-        with patch.object(upstream, "_version", side_effect=UpstreamError):
-            first = await self.summarize(session, upstream, line)
-        self.assertEqual(503, first.status_code)
-        self.assertEqual("unavailable", first.data["error"]["code"])
-        retry = await self.summarize(session, OverviewUpstream(None), line)
-        self.assertEqual(200, retry.status_code)
-
-    async def test_queue_and_version_share_the_browser_allowance(self):
+    async def test_queue_shares_the_browser_allowance(self):
         clock = 0
         sent = []
         line = FairQueue(1)
@@ -64,11 +52,6 @@ class BusyOverviewTests(PendingOverviewFixture):
 
         def exchange(request):
             nonlocal clock
-            if request.method == "GET":
-                clock += 8
-                return httpx.Response(
-                    200, json={"conversation_contract_version": 999}
-                )
             sent.append(
                 (
                     request.extensions["timeout"]["read"],
@@ -97,7 +80,7 @@ class BusyOverviewTests(PendingOverviewFixture):
         ):
             reply = await self.summarize(self.pending(request), upstream, line)
         self.assertEqual(200, reply.status_code)
-        self.assertEqual([(29, "29000")], sent)
+        self.assertEqual([(32, "32000")], sent)
 
     async def test_less_than_a_millisecond_left_sends_nothing(self):
         upstream = Upstream(SETTINGS)

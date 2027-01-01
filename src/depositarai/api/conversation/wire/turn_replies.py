@@ -4,7 +4,6 @@ from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal
 
 from pydantic import (
-    AliasChoices,
     Field,
     PrivateAttr,
     field_validator,
@@ -233,10 +232,8 @@ class TurnResponse(StrictModel):
     # reason unsafe, it may not be searched in spite of the refusal.
     about_site: SitePart | None = OMITTED
     # Log the turn without its question or conditions. See TurnContext.private.
-    # Remove after 2027-03-31: old APIs reply with private.
     log_without_question: bool = Field(
         default=False,
-        validation_alias=AliasChoices("log_without_question", "private"),
         exclude_if=lambda value: not value,
     )
     notice_details: NoticeDetails | None = OMITTED

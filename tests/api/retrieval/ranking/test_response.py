@@ -7,7 +7,6 @@ from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.schemas import (
     RetrievalRequest,
-    RetrievalResponse,
 )
 from depositarai.api.shared.backend import BackendFailure
 from tests.api.retrieval.fixtures.ranking import CSV, RetrievalCase
@@ -51,10 +50,6 @@ class RetrievalTests(RetrievalCase):
                 self.backend.retrieval = retrieval
                 result = await self.search()
                 self.assertEqual(result["api_version"], "1")
-                old = {**result, "api_version": "1-draft"}
-                self.assertEqual(
-                    RetrievalResponse.model_validate(old).api_version, "1"
-                )
                 self.assertTrue(
                     {"answer", "planning_status", "clarification"}.isdisjoint(
                         result

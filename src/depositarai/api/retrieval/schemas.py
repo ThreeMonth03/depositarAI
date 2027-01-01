@@ -738,12 +738,6 @@ class RetrievalResponse(StrictModel):
     _rerank_replay: dict | None = PrivateAttr(default=None)
     _pinned_first: str | None = PrivateAttr(default=None)
 
-    # Remove after 2027-03-31: older retrieval replies used a draft label.
-    @field_validator("api_version", mode="before")
-    @classmethod
-    def read_draft_version(cls, value: object):
-        return "1" if value == "1-draft" else value
-
     @field_validator("facets", mode="before")
     @classmethod
     def expand_selected_facets(cls, value: object, info: ValidationInfo):

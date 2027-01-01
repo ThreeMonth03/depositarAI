@@ -8,8 +8,7 @@ from pydantic_core import ValidationError
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.http_server.views import JSONRenderer
 from depositarai.transport.version import (
-    ALTERNATIVES_VERSION,
-    REMOVAL_OFFERS_VERSION,
+    CONVERSATION_CONTRACT_VERSION,
     SUPPORTED_CONTRACTS,
 )
 
@@ -28,9 +27,7 @@ def test_empty_search_offers_reach_contract_38_and_later(
     reply = TurnResponse.model_validate(data)
     sent = _sent(reply, version)
     _validate(version, "TurnResponse", sent)
-    assert sent["search"].get("filter_suggestions") == (
-        [offer] if version >= REMOVAL_OFFERS_VERSION else None
-    )
+    assert sent["search"]["filter_suggestions"] == [offer]
 
 
 def _with_alternatives():
@@ -68,17 +65,14 @@ def test_removal_offers_keep_examples_and_large_counts(count, version):
     reply = TurnResponse.model_validate(data)
     sent = _sent(reply, version)
     _validate(version, "TurnResponse", sent)
-    if version >= REMOVAL_OFFERS_VERSION:
-        assert sent["search"]["filter_suggestions"] == [offer]
+    assert sent["search"]["filter_suggestions"] == [offer]
 
 
 @pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
 def test_alternatives_reach_only_readers_that_know_them(version):
     reply = _with_alternatives()
     search = _sent(reply, version)["search"]
-    assert search.get("alternatives") == (
-        reply.search.alternatives if version >= ALTERNATIVES_VERSION else None
-    )
+    assert search["alternatives"] == reply.search.alternatives
 
 
 @pytest.mark.parametrize("current", (False, True), ids=("older", "current"))
@@ -94,24 +88,24 @@ def test_alternatives_on_the_browser_page(current):
 
 def test_tight_reply_keeps_cards_and_selected_labels_before_alternatives():
     reply = _with_alternatives()
-    full = _sent(reply, ALTERNATIVES_VERSION)
+    full = _sent(reply, CONVERSATION_CONTRACT_VERSION)
     del full["search"]["alternatives"]
     with patch(
         "depositarai.api.conversation.reply_size.turn_response_budget",
         return_value=len(JSONRenderer().render(full)),
     ):
-        assert _sent(reply, ALTERNATIVES_VERSION) == full
+        assert _sent(reply, CONVERSATION_CONTRACT_VERSION) == full
 
 
 def test_a_short_reply_keeps_the_selected_facet_without_alternatives():
     reply = _with_alternatives()
-    full = _sent(reply, ALTERNATIVES_VERSION)
+    full = _sent(reply, CONVERSATION_CONTRACT_VERSION)
     del full["search"]["alternatives"]
     with patch(
         "depositarai.api.conversation.reply_size.turn_response_budget",
         return_value=len(JSONRenderer().render(full)) - 1,
     ):
-        sent = _sent(reply, ALTERNATIVES_VERSION)
+        sent = _sent(reply, CONVERSATION_CONTRACT_VERSION)
     assert sent["search"]["facets"] == {
         "file_access": [{"selected": 0, "count": 1}]
     }
@@ -126,31 +120,30 @@ def test_alternatives_alone_must_fit_the_reply():
         "depositarai.api.conversation.reply_size.turn_response_budget",
         return_value=1,
     ):
-        assert (
-            "alternatives" not in _sent(reply, ALTERNATIVES_VERSION)["search"]
-        )
+        sent = _sent(reply, CONVERSATION_CONTRACT_VERSION)
+        assert "alternatives" not in sent["search"]
 
 
 def test_a_reply_at_the_limit_keeps_its_alternatives():
     reply = _with_alternatives()
-    full = _sent(reply, ALTERNATIVES_VERSION)
+    full = _sent(reply, CONVERSATION_CONTRACT_VERSION)
     with patch(
         "depositarai.api.conversation.reply_size.turn_response_budget",
         return_value=len(JSONRenderer().render(full)),
     ):
-        assert _sent(reply, ALTERNATIVES_VERSION) == full
+        assert _sent(reply, CONVERSATION_CONTRACT_VERSION) == full
 
 
 def test_selected_facets_alone_must_fit_the_reply():
     data = _with_alternatives().model_dump()
     del data["search"]["alternatives"]
     reply = TurnResponse.model_validate(data)
-    full = _sent(reply, ALTERNATIVES_VERSION)
+    full = _sent(reply, CONVERSATION_CONTRACT_VERSION)
     with patch(
         "depositarai.api.conversation.reply_size.turn_response_budget",
         return_value=len(JSONRenderer().render(full)) - 1,
     ):
-        sent = _sent(reply, ALTERNATIVES_VERSION)
+        sent = _sent(reply, CONVERSATION_CONTRACT_VERSION)
     assert sent["search"]["facets"] == {
         "file_access": [{"selected": 0, "count": 1}]
     }

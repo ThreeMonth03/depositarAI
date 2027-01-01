@@ -76,11 +76,7 @@ from depositarai.http_server.responses import retry_headers
 from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.query_text import message_refusal
 from depositarai.serialization import canonical_json
-from depositarai.transport.version import (
-    CONVERSATION_CONTRACT_VERSION,
-    COUNT_PAGE_VERSION,
-    FOUND_FACTS_VERSION,
-)
+from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 
 from .conversation_backend import ConversationBackend
 from .dataset_check import check_dataset
@@ -93,11 +89,7 @@ from .wire.condition_edits import (
     InvalidCatalogConditionError,
 )
 from .wire.notice_codes import notice_details
-from .wire.older_websites import (
-    downgrade_overview,
-    downgrade_turn,
-    reader_version,
-)
+from .wire.older_websites import downgrade_turn
 from .wire.public_replies import (
     OVERVIEW_COUNTS_HEADER,
     OverviewRequest,
@@ -269,10 +261,8 @@ class CheckDataset(PrivateView):
             asked = DatasetRequest.model_validate(request.data)
         except ValidationError:
             return error_response(422, request.scope["state"]["request_id"])
-        # An older website refuses a field that it doesn't know.
-        found = reader_version(request.headers) >= FOUND_FACTS_VERSION
         reply = await asyncio.to_thread(
-            check_dataset, settings, asked.dataset_id, found=found
+            check_dataset, settings, asked.dataset_id
         )
         if reply.status == "unavailable":
             return Response(
@@ -420,8 +410,6 @@ def _respond(
         if details := notice_details(value):
             data["notice_details"] = details
         data = _turn_response_data(value, data, headers)
-    else:
-        downgrade_overview(data, headers)
     status = 503 if value.status == "unavailable" else 200
     response = Response(data, status=status, headers=retry_headers(status))
     if (
@@ -482,10 +470,6 @@ class Turn(PrivateView):
     ):
         engine = self.engine
         assert engine is not None
-        if isinstance(payload, TurnRequest):
-            payload._count_pages = (
-                reader_version(self.request.headers) >= COUNT_PAGE_VERSION
-            )
         return await engine.turn(
             payload,
             request_id,

@@ -6,7 +6,6 @@ from typing import Annotated, Any, Literal
 from pydantic import (
     AfterValidator,
     Field,
-    PrivateAttr,
     field_validator,
     model_validator,
 )
@@ -302,8 +301,6 @@ InterfaceLocale = Literal["zh-TW", "en"]
 
 class TurnRequest(StrictModel):
     locale: InterfaceLocale | None = OMITTED
-    # The reader's capabilities come from the HTTP header, not the body.
-    _count_pages: bool = PrivateAttr(default=True)
     query: str
     earlier_topics: list[SavedTopic] = Field(
         default_factory=list,

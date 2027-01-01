@@ -151,7 +151,6 @@ class BusyOverviewTests(PendingOverviewFixture):
             "take",
             "queue",
             "latest",
-            "version",
             "request",
             "body",
             "close",
@@ -182,12 +181,6 @@ class BusyOverviewTests(PendingOverviewFixture):
                 await asyncio.sleep(0)
 
         async def exchange(outgoing):
-            if outgoing.method == "GET":
-                cancel("version")
-                await asyncio.sleep(0)
-                return httpx.Response(
-                    200, json={"conversation_contract_version": 999}
-                )
             sent.append(outgoing.url.path)
             cancel("request")
             await asyncio.sleep(0)

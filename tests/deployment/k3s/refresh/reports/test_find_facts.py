@@ -229,7 +229,7 @@ class FindFacts(CatalogFixture):
             eligibility_root=self.root,
             found_facts_root=self.folder,
         )
-        items = check_dataset(settings, dataset, found=True).check.items
+        items = check_dataset(settings, dataset).check.items
         return {
             key: row.found.quote for key, row in items.items() if row.found
         }

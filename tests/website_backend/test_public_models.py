@@ -34,7 +34,6 @@ from depositarai.api.shared.admission import (
 from depositarai.api.shared.stages import StageTrace
 from depositarai.http_server.app_events import EVENT_SESSION_HEADER
 from depositarai.trace.contract import CaptureChoice
-from depositarai.transport.version import COUNT_SELECTION_VERSION
 from depositarai.website_backend.boundary import internal_error, problem
 from depositarai.website_backend.public_models import (
     PublicConditionEditor,
@@ -257,18 +256,8 @@ class PublicModelTests(unittest.TestCase):
             "catalog_manifest_sha256": "a" * 64,
             "eligibility": {"sha256": "b" * 65},
         }
-        with (
-            patch.object(api, "_version", return_value=info),
-            patch.object(api, "_post") as post,
-        ):
+        with patch.object(api, "_version", return_value=info):
             self.assertIsNone(asyncio.run(api.catalog_snapshot()))
-            count = _count()
-            request = ConditionEditRequest(
-                state=count.scope, edit={"op": "repeat"}, count_selection=count
-            )
-            with self.assertRaises(UpstreamError):
-                asyncio.run(api.turn(request.model_dump()))
-        post.assert_not_awaited()
 
     def test_count_recovery_binds_both_digests_in_order(self):
         api = Upstream(SETTINGS)
@@ -292,43 +281,6 @@ class PublicModelTests(unittest.TestCase):
             TurnRequest(
                 query="How many?", state=SearchState(topic="Rain"), **turn
             )
-
-    def test_only_the_latest_contract_can_continue_a_count(self):
-        api = Upstream(SETTINGS)
-        count = _count().model_copy(
-            update={
-                "kind": "years",
-                "translation_failed": True,
-                "added_fields": ["formats"],
-            }
-        )
-        turn = TurnRequest(
-            query="How many?", state=count.scope, previous_count=count
-        ).model_dump()
-        edit = ConditionEditRequest(
-            state=count.scope, edit={"op": "repeat"}, count_selection=count
-        ).model_dump()
-        for version in (39, 40):
-            with (
-                self.subTest(version=version),
-                patch.object(api, "_contract", return_value=version),
-            ):
-                sent = asyncio.run(api._turn_payload(turn))
-                selection = asyncio.run(api._turn_payload(edit))[
-                    "count_selection"
-                ]
-                if version == 39:
-                    self.assertNotIn("previous_count", sent)
-                    self.assertEqual(_count().model_dump(), selection)
-                    self.assertEqual(
-                        _count(), CountSelection.model_validate(selection)
-                    )
-                else:
-                    self.assertEqual(
-                        count.model_dump(), sent["previous_count"]
-                    )
-                    self.assertEqual(count.model_dump(), selection)
-                self.assertEqual(count.model_dump(), edit["count_selection"])
 
     def test_a_filter_change_cannot_reuse_the_old_count(self):
         count = _count()
@@ -388,17 +340,13 @@ class PublicModelTests(unittest.TestCase):
             with self.subTest(result=result):
                 self.assertEqual(whole, needs_same_catalog(result))
 
-    def test_a_count_can_open_at_the_first_supported_contract(self):
+    def test_a_count_reaches_the_api_unchanged(self):
         upstream = Upstream(SETTINGS)
         count = _count()
         request = ConditionEditRequest(
             state=count.scope, edit={"op": "repeat"}, count_selection=count
         )
-        info = {"conversation_contract_version": COUNT_SELECTION_VERSION}
-        with (
-            patch.object(upstream, "_version", AsyncMock(return_value=info)),
-            patch.object(upstream, "_post", AsyncMock()) as post,
-        ):
+        with patch.object(upstream, "_post", AsyncMock()) as post:
             asyncio.run(upstream.turn(request.model_dump()))
         self.assertEqual(
             count.model_dump(), post.await_args.args[1]["count_selection"]

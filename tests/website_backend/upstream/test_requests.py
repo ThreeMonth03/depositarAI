@@ -82,11 +82,8 @@ class TransportTests(TransportFixture):
             "message": "Example",
             "state": {},
             "revision": "a" * 40,
-            "private": True,
-            "search": {
-                **plain_search().model_dump(),
-                "api_version": "1-draft",
-            },
+            "log_without_question": True,
+            "search": plain_search().model_dump(),
         }
 
         def old_api(request: httpx.Request):
@@ -98,18 +95,13 @@ class TransportTests(TransportFixture):
         self.assertIs(result.model_dump()["log_without_question"], True)
         self.assertEqual(result.search.api_version, "1")
         self.assertNotIn("private", result.model_dump())
-        for flag in (True, False):
-            with self.assertRaises(ValueError):
-                TurnResponse.model_validate(
-                    {**old, "log_without_question": flag}
-                )
+        with self.assertRaises(ValueError):
+            TurnResponse.model_validate({**old, "private": True})
 
-        headers = {"X-Depositar-Overview-Publishers": "1"}
-        reply = _turn_response_data(result, result.model_dump(), headers)
-        self.assertTrue(reply["private"])
-        self.assertNotIn("log_without_question", reply)
-        self.assertEqual(reply["search"]["api_version"], "1-draft")
-        headers[TURN_CONTRACT_HEADER] = "34"
+        headers = {
+            "X-Depositar-Overview-Publishers": "1",
+            TURN_CONTRACT_HEADER: "42",
+        }
         self.assertEqual(
             _turn_response_data(result, result.model_dump(), headers),
             result.model_dump(),
