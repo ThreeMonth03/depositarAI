@@ -156,8 +156,8 @@ There is no version yet. Until then, a site follows `main`. A version is a tag s
 4. Push the tag. It starts the trial installation on an empty machine
    ([install.yml](../../.github/workflows/install.yml)), with the images that `main` has published.
    Publish the notes on GitHub only after this trial has passed.
-5. Take the words about `main` out of [SECURITY.md](../../SECURITY.md#supported-versions) when the
-   first version is out.
+5. Take the words about `main` out of [SECURITY.md](../../SECURITY.md#supported-versions) and the
+   [README](../../README.md) when the first version is out.
 6. Save what the next version must still understand. Replace
    `skills/ckan-catalog/previous/catalog.py` with the reader of this version, and its SHA-256 in
    `tests/catalog/test_export.py`. From the first version on, never change

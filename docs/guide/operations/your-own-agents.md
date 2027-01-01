@@ -103,7 +103,9 @@ A tool finds both in `self.services["models"]`, as `address` and `key`.
 
 Many services offer their tools over MCP, the Model Context Protocol. For these you write no Python.
 `agents mcp` asks the server and prints the settings of each tool, for you to copy into
-`extensions.yaml`. Before the first time, define the command `agents` as in [Try it](#try-it):
+`extensions.yaml`. If your file has `services:` or `tools:` already, put the new entries below that
+line, because each name may stand there only once. Before the first time, define the command
+`agents` as in [Try it](#try-it):
 
 ```sh
 agents mcp maps https://maps.example.org/mcp "Example Maps"

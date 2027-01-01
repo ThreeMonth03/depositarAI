@@ -124,7 +124,12 @@ models:
     effort: low
     keySecret: model-key
     provider: Example Models Ltd.
+  scope: {use: answer}        # The service checks the subject too.
+  reranker: {enabled: false}  # No graphics card, and no AI summary.
 ```
+
+Without the last two lines, the site also starts our subject model and the reranker, which need
+[cards of your own](#use-your-own-card-for-the-reranker).
 
 The service then receives:
 
@@ -143,12 +148,12 @@ the date, the time and the time zone of the visitor, and what the tools of the a
 Visitors have to know that before they ask, so the page **Data and privacy** then names the service
 and says what it receives.
 
-If you change from your own model to a service, searches that are open at that moment go on. With
-the next question in such a search, the service also receives its subjects and filters from before
-the change. The visitor wrote them when **Data and privacy** didn't name this service yet. To
-prevent this, [close the site](../operations.md#close-the-site-for-a-day) 40 minutes before the
-change. Each search then has at most 32 minutes left, because nobody can keep it for longer while
-the site is closed.
+<a id="before-a-service-gets-the-questions"></a>If you change to a service, from your own model or
+from no model at all, searches that are open at that moment go on. With the next question in such a
+search, the service also receives its subjects and filters from before the change. The visitor wrote
+them when **Data and privacy** didn't name this service yet. To prevent this, [close the
+site](../operations.md#close-the-site-for-a-day) 40 minutes before the change. Each search then has
+at most 32 minutes left, because nobody can keep it for longer while the site is closed.
 
 1. Put the key into a file with one line, and the file into a Secret. If you follow [Install the
    site](install.md#store-the-key), you have done this already:

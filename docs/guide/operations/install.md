@@ -171,6 +171,9 @@ again:
 KUBECONFIG=~/.kube/config kubectl get nodes
 ```
 
+To see whether k3s encrypts the Secrets, type `sudo "$(command -v k3s)" secrets-encrypt status`. It
+must say `Encryption Status: Enabled`.
+
 If you have closed the ports, try it now from another computer, with the address of your machine in
 place of `my-machine.example`. **It worked if** the answer is `Connection timed out`:
 
@@ -254,7 +257,8 @@ One file has all settings of your site:
 
 ### Store the key
 
-For a site that runs already, [replace the key](models.md#replace-the-key-of-a-model-service).
+If your site runs already and has a key, [replace it](models.md#replace-the-key-of-a-model-service).
+If it never had one, leave out the first line here, because the namespace exists.
 
 ```sh
 kubectl create namespace "$SITE_NAMESPACE"
@@ -340,7 +344,8 @@ Then go to http://127.0.0.1:18083 on this machine.
 ```
 
 With two cards, look for `Search: words, meaning, reranker` and
-`Summary: on (models.reranker.enabled=true)` instead.
+`Summary: on (models.reranker.enabled=true)` instead. Without a language model, the lines are
+`Search: words, meaning (literal search)` and `Summary: off (models.answer: null)`.
 
 To see the status again later, run `python3 scripts/depositarai.py site`. [What works
 now](messages.md#what-works-now) explains them.
@@ -349,7 +354,7 @@ now](messages.md#what-works-now) explains them.
 
 ### Open a way to the site
 
-Only this machine can reach the site, and only while this command runs:
+Only this machine can reach the site, and only while this command runs. Leave its window open:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" port-forward --address=127.0.0.1 \
@@ -363,12 +368,17 @@ machine in place of `my-machine`:
 ssh -N -L 127.0.0.1:18083:127.0.0.1:18083 my-machine
 ```
 
+This one has to run too. If a command says that the address is already in use, something has port
+18083, often the same command in another window. Stop that one, because searches work only at the
+address below.
+
 ### Search
 
 1. Go to `http://127.0.0.1:18083`.
 2. Ask in one sentence for something that your catalog has, for example
    `Which datasets are about street lights?`. Use the subject of a dataset that you know, and the
-   language of its title.
+   language of its title. Without a language model, write only the subject, such as
+   `street lights`, and choose a year or a format above the results.
 3. The first answer can take a minute. You see how the site understood the question, and a list of
    datasets below. Yours should be among the first ten. The list always has some that don't fit.
    Without the reranker, nothing marks them.

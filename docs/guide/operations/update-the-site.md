@@ -16,7 +16,8 @@ Change `~/my-site/site.yaml`. What comes next depends on the setting:
   model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#use-r07-instead).
 - **Everything else**, such as `name`, `country` and `timezone` below `site`, the title below `page`
   or a language model: [start `install` again](install.md#start-the-installation). It keeps the
-  catalog, and the site may stop answering for a minute.
+  catalog, and the site may stop answering for a minute. If a service is to read the questions for
+  the first time, [close the site first](models.md#before-a-service-gets-the-questions).
 
 ## See which release runs
 
@@ -54,8 +55,9 @@ there as `site.yaml`, together with the files that it names.
 ## Get a new version
 
 Only the newest release gets security fixes. First [keep what runs now](#keep-what-runs-now). Then
-[check for retired settings](release.md#retired-settings). These commands take the newest
-release, or `main` until there is a first one, and install it:
+read the [notes of the releases](https://github.com/ThreeMonth03/depositarAI/releases) since your
+version, and [check for retired settings](release.md#retired-settings). These commands take the
+newest release, or `main` until there is a first one, and install it:
 
 ```sh
 cd ~/depositarAI &&
