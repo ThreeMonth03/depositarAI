@@ -132,12 +132,12 @@ geo-maintenance = [
 typecheck = [
     { include-group = "geo-maintenance" },
     { include-group = "lint-ci" },
-    "basedpyright==1.40.2",
+    "basedpyright==1.40.3",
     "nodejs-wheel-binaries==24.19.0",
 ]
 
 coverage-report = [
-    "chardet==7.7.0",
+    "chardet==7.8.0",
     "diff-cover==12.0.0",
     "jinja2==3.1.6",
     "markupsafe==3.0.4",
