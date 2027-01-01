@@ -26,13 +26,11 @@ from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
 
 from . import withdrawal_status
-from .cluster import withdrawal_list
+from .cluster import Cluster, withdrawal_list
 from .file_problems import READ_ERRORS
 
 if TYPE_CHECKING:
     from depositarai.catalog.bundle import CatalogBundle
-
-    from .run import Cluster
 
 FILE = "differences.json"
 # Approval to delete the previous slot lasts 30 hours for this catalog pair.
