@@ -37,6 +37,7 @@ from depositarai.api.shared.model_service import WRONG_FORM, ModelService
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.setup_errors import SetupError
 from depositarai.catalog.presentation import PublicKey
+from depositarai.model_policy import QUESTION_MODEL, QUESTION_MODEL_DIGEST
 from depositarai.ollama import AnswerModelClient
 from depositarai.scope_classifier import scope_messages, scope_schema
 from depositarai.serialization import compact_json, strict_json
@@ -108,9 +109,11 @@ _PURPOSE = {
 }
 # Samples of the steps of a search that ask each role.
 QUESTIONS: dict[str, dict[str, Ask]] = {
-    "answer": {
+    "question": {
         "a search": _first_search,
         "a follow-up": _follow_up,
+    },
+    "answer": {
         **_PURPOSE,
         "a translation": _step(
             translation.ENGLISH_PROMPT,
@@ -148,7 +151,8 @@ def fault(
     :param roles: the role in the settings, and any other that the model has.
     """
     address = f"models.{roles[0]}.address"
-    for name, ask in (pair for r in roles for pair in QUESTIONS[r].items()):
+    chosen = [asks for role, asks in QUESTIONS.items() if role in roles]
+    for name, ask in (pair for asks in chosen for pair in asks.items()):
         found = _fault(ask, service, transport, address)
         left, _ = service.pause()
         if found and 0 < left <= MAX_PAUSE_SECONDS:
@@ -172,14 +176,17 @@ def _fault(
 ):
     service = replace(service, require_wrapper=True)
     client = ModelTransport("answer", service=service, transport=transport)
+    # Of our own models, install asks only this one at an address.
+    pin = (QUESTION_MODEL, QUESTION_MODEL_DIGEST) if client.pinned else ()
     try:
-        result = ask(AnswerModelClient(client))
+        result = ask(AnswerModelClient(client, *pin))
     except SetupError as error:
         return str(error)
     except OSError as error:
         return connection_advice(error, address, "the search API")
-    except RecursionError:
-        return WRONG_FORM
+    except (ValueError, RecursionError):
+        missing = f"the service doesn't have our {QUESTION_MODEL}"
+        return missing if client.pinned else WRONG_FORM
     if result["status"] == "ok":
         return ""
     return {

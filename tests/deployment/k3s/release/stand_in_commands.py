@@ -53,6 +53,7 @@ def deployment(name, image, *, slot="seed", annotations=None, revision=None):
     env = {
         "SEARCH_API_BUNDLE_PATH": "/catalog/seed",
         "SEARCH_API_MANIFEST_SHA256": "c" * 64,
+        "DEPOSITAR_SITE": "",
     }
     if revision:
         env["SOURCE_REVISION"] = revision
@@ -85,6 +86,7 @@ def deployment(name, image, *, slot="seed", annotations=None, revision=None):
                     "containers": [container],
                     "initContainers": [init],
                     "volumes": volumes,
+                    "terminationGracePeriodSeconds": 45,
                 },
             },
         },
@@ -95,9 +97,18 @@ def deployment(name, image, *, slot="seed", annotations=None, revision=None):
     return row
 
 
+def stored(row):
+    """Fill in a default, and drop empty values, as the cluster does."""
+    row["spec"].setdefault("progressDeadlineSeconds", 600)
+    for entry in commands._api_container(row)["env"]:
+        if entry.get("value") == "":
+            del entry["value"]
+    return row
+
+
 def settings(row):
     return {
-        entry["name"]: entry["value"]
+        entry["name"]: entry.get("value")
         for entry in commands._api_container(row)["env"]
     }
 
@@ -164,7 +175,7 @@ class FakeCommands:
         seed = deployment(record.API, OLD, annotations={RESTART: "saved"})
         self.live = {
             record.API: seed,
-            ROUTED: deployment(ROUTED, OLD, slot=SLOT),
+            ROUTED: stored(deployment(ROUTED, OLD, slot=SLOT)),
         }
         routed = self.live[ROUTED]["metadata"]
         routed["annotations"] = {verify.RS_REVISION: "2"}
@@ -179,11 +190,6 @@ class FakeCommands:
             pod["containers"][0]["lifecycle"] = {
                 "preStop": {"sleep": {"seconds": 8}}
             }
-            self.live[ROUTED]["spec"]["template"]["spec"][
-                "terminationGracePeriodSeconds"
-            ] = 45
-        # The cluster has filled in a default that the chart doesn't name.
-        self.live[ROUTED]["spec"]["progressDeadlineSeconds"] = 600
         self.before = deepcopy(self.live[ROUTED])
         self.routed_specs = []
         self.cpu = "2099m" if mode == "low-cpu" else "5"
@@ -519,8 +525,7 @@ class FakeCommands:
         name, value = args[2], operations[-1]["value"]
         if name == ROUTED:
             self.assert_known(self.live[name], operations[:-1])
-            row = {**self.live[name], "spec": deepcopy(value)}
-            row["spec"].setdefault("progressDeadlineSeconds", 600)
+            row = stored({**self.live[name], "spec": deepcopy(value)})
             if "--dry-run=server" in args:
                 return row
             self.mutations.append((name, rollout._api_image(row)))

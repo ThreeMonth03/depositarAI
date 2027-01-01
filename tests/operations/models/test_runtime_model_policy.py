@@ -5,10 +5,13 @@ import unittest
 from unittest.mock import Mock, patch
 
 from depositarai.api.backend_operations import run
+from depositarai.api.conversation.turn.ask import planner_request
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.model_policy import OLLAMA_BASE_URL
 from depositarai.operations.shared.paths import repository_root
 from depositarai.transport.http import HTTPRequest, HTTPResponse
+from tests.support.model_requests import ADDRESS, PLAN_TEXT, OurModel, dispatch
 
 ROOT = repository_root()
 
@@ -147,14 +150,12 @@ class RuntimeModelPolicyTests(unittest.TestCase):
     def test_planner_requests_residency_and_keeps_default_adapters(
         self,
     ):
-        for relative in (
-            "src/depositarai/api/conversation/conversation_backend.py",
-        ):
-            with self.subTest(path=relative):
-                self.assertIn(
-                    'ModelTransport("answer", keep_alive=-1)',
-                    (ROOT / relative).read_text(),
-                )
+        model = OurModel(PLAN_TEXT)
+        request = planner_request("氣候", SearchState(), (), {})
+        dispatch("conversation_plan", request.model_dump(), model)
+        [(url, body)] = model.requests
+        self.assertEqual(url, ADDRESS + "/api/chat")
+        self.assertEqual(json.loads(body)["keep_alive"], -1)
         self.assertIn(
             '"keep_alive": "10m"',
             (ROOT / "src/depositarai/scope_classifier.py").read_text(),

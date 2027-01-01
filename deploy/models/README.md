@@ -6,7 +6,8 @@ runs on [your own card](../../docs/guide/operations/models.md#use-your-own-card-
 [`install`](../../docs/guide/operations/install.md) gets the embedding model by itself. With
 [two cards](../../docs/guide/operations/models.md#use-two-cards-in-one-machine), it also gets the
 answer model. With one card, it can get
-[the model for the subject check](../../docs/guide/operations/models.md#use-our-model-for-the-subject-check).
+[the model for the subject check](../../docs/guide/operations/models.md#use-our-model-for-the-subject-check)
+or [the one for the questions](../../docs/guide/operations/models.md#let-a-small-model-read-the-questions).
 If AI should look for missing entries at night, get [one more model](#model-for-missing-entries).
 
 The page says where our models come from, and how you put them into the folder `models` of
@@ -17,6 +18,7 @@ and no Ollama for them.
 | --- | --- | --- |
 | `api` | Subject check (`scope`), `ministral-3:ac8-r16-q4-k-m` | [Our training](https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b) of Ministral 3 8B |
 | `api` | Answer model, `gpt-oss:20b` | [OpenAI](https://huggingface.co/openai/gpt-oss-20b) |
+| `api` | Question model, `bolt-e4b:question-v1-q4-k-m` | [Our training](#question-model) of [Nemotron 3.5 Bolt E4B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16) by NVIDIA |
 | `api` | Model for missing entries, `gemma4:26b-a4b-it-qat` | [Google](https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf) |
 | `embedding` | Embedding model, `embeddinggemma-2:270m-q8-local` | [Google](https://huggingface.co/google/embeddinggemma-2), in [this text-only file](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/blob/6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf) |
 | `reranker` | Reranker, `llama-nemotron-rerank-1b-v2` | [NVIDIA](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/tree/828765652b05bd439c9789d2a6d093db1caa1443) |
@@ -72,20 +74,19 @@ files go beside those of the answer model, and take 14.4 GB more.
     (
       set -euo pipefail
       umask 077
-      pins=deploy/models/ollama/gemma4/26b-a4b-it-qat
-      source=https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf
-      version=d1c082be9cf3c8a514acf63b8761f4b41935842e
+      model=gemma4/26b-a4b-it-qat
+      page=https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf
+      file=d1c082be9cf3c8a514acf63b8761f4b41935842e/gemma-4-26B_q4_0-it.gguf
       weights=3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d
       config=e76e3cf8f109c01fd5a4a9a9ac776ef6b1b4a7db20b4509964e2a3bbbd944862
       template=b507b9c2f6ca642bffcd06665ea7c91f235fd32daeefdf875a0f938db05fb315
       DOWNLOAD_MAX_SECONDS=7200 bash scripts/ci/install/install-common.sh \
-        "$source/resolve/$version/gemma-4-26B_q4_0-it.gguf" "$weights" \
-        "$api_model_root/blobs/sha256-$weights"
-      cp "$pins.config.json" "$api_model_root/blobs/sha256-$config"
+        "$page/resolve/$file" "$weights" "$api_model_root/blobs/sha256-$weights"
+      cp "deploy/models/ollama/$model.config.json" "$api_model_root/blobs/sha256-$config"
       printf '{{ .Prompt }}' >"$api_model_root/blobs/sha256-$template"
-      manifest=$api_model_root/manifests/registry.ollama.ai/library/gemma4
-      mkdir -p "$manifest"
-      cp "$pins.json" "$manifest/26b-a4b-it-qat"
+      manifest=$api_model_root/manifests/registry.ollama.ai/library/$model
+      mkdir -p "${manifest%/*}"
+      cp "deploy/models/ollama/$model.json" "$manifest"
     )
     ```
 
@@ -98,7 +99,23 @@ files go beside those of the answer model, and take 14.4 GB more.
     ```
 
 `prepare-search-models verify` accepts only the two models from above in this folder, so check it
-before you add this one.
+before you add this one or the question model.
+
+## Question model
+
+[`install`](../../docs/guide/operations/models.md#let-a-small-model-read-the-questions) gets this
+model by itself. If you use `make release`, put it into the folder `api` first, 6.2 GB. Do steps 1
+and 2 [from above](#model-for-missing-entries) with these lines instead of those with the same names:
+
+```bash
+model=bolt-e4b/question-v1-q4-k-m
+page=https://huggingface.co/threemonth03/depositarai-question-reader-nemotron-3.5-bolt-e4b
+file=b156517304cf88b35fd245d953468554120d0dbb/depositarai-question-reader-nemotron-3.5-bolt-e4b-Q4_K_M.gguf
+weights=1efd259690589bb2ec0c90e7916d624698ec5f04dfd1e8b39d8385c34e88619f
+config=eebfca9875e0e7d84a0dfc1b104bba3cafb65ab6ceb9539c1c972b7aa5723b32
+```
+
+[Check the whole folder](#if-something-goes-wrong) before you change the setting.
 
 ## Embedding model
 
@@ -209,8 +226,8 @@ prints nothing if every file is there and intact:
   sha256sum --check --quiet)
 ```
 
-The Pods don't check this. They become ready when Ollama lists the model, and the model for the
-subject check also compares its manifest. So check the folder yourself after each copy.
+The Pods don't check this. They become ready when Ollama lists the model. Those of the models that
+we trained also compare its manifest. So check the folder yourself after each copy.
 
 [Change a model](../../docs/development/MAINTAINING.md#adopt-or-change-a-model) says which other
 places name a model.

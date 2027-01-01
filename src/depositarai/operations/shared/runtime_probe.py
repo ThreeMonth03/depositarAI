@@ -13,6 +13,7 @@ import argparse
 import dataclasses
 import json
 import math
+import sys
 import time
 import urllib.parse
 from collections.abc import Callable, Collection, Mapping
@@ -25,6 +26,8 @@ from depositarai.model_policy import (
     ANSWER_MODEL,
     ANSWER_MODEL_DIGEST,
     OLLAMA_BASE_URL,
+    QUESTION_MODEL,
+    QUESTION_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
     SCOPE_NUM_CTX,
@@ -49,8 +52,20 @@ KEEP_ALIVE = -1
 MODELS = (
     ("scope", SCOPE_MODEL, SCOPE_MODEL_DIGEST, SCOPE_BUDGET_SECONDS),
     ("planner", ANSWER_MODEL, ANSWER_MODEL_DIGEST, PLANNER_BUDGET_SECONDS),
+    (
+        "question",
+        QUESTION_MODEL,
+        QUESTION_MODEL_DIGEST,
+        PLANNER_BUDGET_SECONDS,
+    ),
 )
-ROLES = tuple(role for role, *_ in MODELS)
+# The question model is only on a site that has models.question.
+ROLES = ("scope", "planner")
+HOSTS = {
+    "scope": "scope-model",
+    "planner": "answer-model",
+    "question": "question-model",
+}
 
 
 class ProbeTransport:
@@ -59,10 +74,9 @@ class ProbeTransport:
     """
 
     def __init__(self, role: str):
-        if role not in ROLES:
+        if role not in HOSTS:
             raise ValueError("probe_role_invalid")
-        host = "scope-model" if role == "scope" else "answer-model"
-        self.origin = service_address(host, 11434)
+        self.origin = service_address(HOSTS[role], 11434)
         self.transport = UrllibTransport()
 
     def send(self, request: HTTPRequest, *, timeout: float, max_bytes: int):
@@ -106,8 +120,9 @@ def _payload(role: str):
             "shift": False,
             "keep_alive": KEEP_ALIVE,
         }
+    small = role == "question"
     return {
-        "model": ANSWER_MODEL,
+        "model": QUESTION_MODEL if small else ANSWER_MODEL,
         "messages": [
             {
                 "role": "system",
@@ -124,7 +139,7 @@ def _payload(role: str):
             "additionalProperties": False,
         },
         "options": dict(PLANNER_OPTIONS),
-        "think": "low",
+        "think": False if small else "low",
         "stream": False,
         # No truncate/shift, like the planner's own requests: the server
         # restarts a model whose context-shift setting changes, and the
@@ -168,7 +183,7 @@ def _validate_completion(
     visible = strict_json(message["content"].encode())
     expected = {"decision": "search"} if role == "scope" else {"ready": True}
     if visible != expected or (
-        role == "planner" and type(visible["ready"]) is not bool
+        role != "scope" and type(visible["ready"]) is not bool
     ):
         raise ValueError("probe_visible_invalid")
     for field in (
@@ -369,11 +384,16 @@ def main(roles: Collection[str] = ROLES):
             "status": "blocked",
             "code": "warmup_failed",
         }
-    print(json.dumps(result, sort_keys=True, allow_nan=False))
-    return 0 if result["status"] == "ready" else 1
+    failed = result["status"] != "ready"
+    # install shows only the errors of a command that failed.
+    print(
+        json.dumps(result, sort_keys=True, allow_nan=False),
+        file=sys.stderr if failed else sys.stdout,
+    )
+    return int(failed)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--role", action="append", choices=ROLES)
+    parser.add_argument("--role", action="append", choices=tuple(HOSTS))
     raise SystemExit(main(parser.parse_args().role or ROLES))

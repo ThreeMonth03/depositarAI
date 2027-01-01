@@ -72,7 +72,7 @@ under `warnings`, `stage` and `cause`.
 | --- | --- |
 | `conversation_failed` | There was no search. `stage` says where it stopped. |
 | `conversation_degraded` | The site had no plan, and [`cause`](../operations/alarms.md#many-searches-show-only-plain-results) says why. A first question then gets a plain search if there is room, and a follow-up no search. |
-| `conversation_unplanned` | The answer model gave no usable plan, so the program applied the filters of the message itself. |
+| `conversation_unplanned` | There was no usable plan, so the program applied the filters of the message itself. |
 | `conversation_second_opinion_failed` | The answer model didn't judge the message, so the subject check decided alone. |
 | `conversation_site_section_failed` | The answer model didn't find the section for a [question about the site](questions.md#questions-about-the-site), so the message got the reply that it would get without this request. |
 | `conversation_translation_failed` | The site went on with the words as they were typed, in a search, a count or the files of a dataset. |
@@ -91,7 +91,7 @@ long.
 | `stage` | What failed |
 | --- | --- |
 | `scope` | The subject check. Look at its model. |
-| A name with `conversation_` | A call to the answer model, such as `conversation_plan` for the plan of the search |
+| A name with `conversation_` | A call to a language model, such as `conversation_plan` for the plan of the search |
 | `retrieval_pipeline` | The search with a plan |
 | `plain_search` | The search for the words as typed. The site falls back to it when a first question gets no place in time or no usable plan. |
 | `eligibility_unavailable` | The API couldn't find out which datasets it may show, or read one that it had shown. Look at the catalog and the list of withdrawn datasets. |
@@ -166,8 +166,9 @@ A null verdict gives no evidence of a refusal. A condition edit can succeed with
 
 ### One plan or two
 
-The answer model plans the search. The API counts these calls under `model_calls.planner`,
-for example
+The answer model plans the search, or [the question
+model](../operations/models.md#let-a-small-model-read-the-questions) if the site has one. The API
+counts these calls under `model_calls.planner`, for example
 `{"attempts":2,"queue_ms":1400,"service_ms":3800}`. The two proposals
 together waited 1.4 seconds for a free model and held it for 3.8 seconds.
 `planner_retry_reason` says why the API asked again. It stays `null` if the
@@ -192,7 +193,7 @@ and adds its wait. A missing measurement leaves the corresponding total
 95th percentile of measured planner times and second plans by reason
 (`depositar_planner_retries_total`).
 
-With `scrapeSearchApi`, Grafana also counts what the answer model sent
+With `scrapeSearchApi`, Grafana also counts what the language models sent
 back (`depositar_model_replies_total`), by stage and outcome. If a stage
 asks twice, both replies count. Here, “complete” means that the reply has
 the requested form.

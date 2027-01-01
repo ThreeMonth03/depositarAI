@@ -16,7 +16,10 @@ from depositarai.api.conversation import (
     site_section,
     translation,
 )
-from depositarai.api.conversation.turn.ask import planner_request
+from depositarai.api.conversation.turn.ask import (
+    list_request,
+    planner_request,
+)
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared import (
     backend_contract,
@@ -30,6 +33,7 @@ from depositarai.api.shared.backend_contract import (
 from depositarai.api.shared.model_slots import ModelSlots, current_model_slots
 from depositarai.api.shared.stage_contract import TurnStages
 from depositarai.api.shared.stages import ModelStage, capture_stages
+from depositarai.model_policy import QUESTION_MODEL, QUESTION_MODEL_DIGEST
 from depositarai.ollama import AnswerModelClient
 from depositarai.transport.http import HTTPResponse
 from tests.support.model_requests import (
@@ -195,6 +199,54 @@ def test_a_planner_reply_needs_a_finished_envelope(done):
     assert dispatch("conversation_plan", request.model_dump(), model) == {
         "error": "planner_incomplete"
     }
+
+
+def test_our_question_model_replies_without_thinking(monkeypatch):
+    monkeypatch.setenv("SEARCH_API_QUESTION_API", "ollama")
+    monkeypatch.setattr(
+        model_transport, "service_address", lambda host, _: f"http://{host}"
+    )
+    request = planner_request("氣候", SearchState(), (), {}).model_dump()
+    model = OurModel(PLAN_TEXT)
+    with pytest.raises(ValueError, match="model digest mismatch"):
+        dispatch("conversation_plan", request, model)
+    row = {"name": QUESTION_MODEL, "digest": QUESTION_MODEL_DIGEST}
+    model.models.append(row)
+    reply = dispatch("conversation_plan", request, model)
+    assert json.loads(reply["reply"]) == json.loads(PLAN_TEXT)
+    [(url, body)] = model.requests
+    monkeypatch.delenv("SEARCH_API_QUESTION_API")
+    dispatch("conversation_plan", request, model)
+    old_url, old_body = model.requests[1]
+    assert (url, old_url) == (
+        "http://question-model/api/chat",
+        ADDRESS + "/api/chat",
+    )
+    # Our training and our test sent exactly this request.
+    small = {"model": QUESTION_MODEL, "think": False}
+    assert json.loads(body) == json.loads(old_body) | small
+
+
+def test_only_the_plan_of_a_search_uses_the_question_model(monkeypatch):
+    monkeypatch.setenv("SEARCH_API_QUESTION_API", "openai")
+    monkeypatch.setenv("SEARCH_API_QUESTION_ADDRESS", "https://reader.test/v1")
+    monkeypatch.setenv("SEARCH_API_QUESTION_MODEL", "reader")
+    monkeypatch.setenv("SEARCH_API_QUESTION_EFFORT", "none")
+    model = OurModel('{"reply":' + PLAN_TEXT + "}")
+    request = planner_request("氣候", SearchState(), (), {})
+    reply = dispatch("conversation_plan", request.model_dump(), model)
+    assert json.loads(reply["reply"]) == json.loads(PLAN_TEXT)
+    [(url, body)] = model.requests
+    assert url == "https://reader.test/v1/chat/completions"
+    assert json.loads(body)["reasoning_effort"] == "none"
+    assert json.loads(body)["model"] == "reader"
+    which = list_request("The birds?", "rain", ["birds"])
+    dispatch("conversation_plan", which.model_dump(), model)
+    assert model.requests[1][0] == ADDRESS + "/api/chat"
+    for operation, payload, body, expected in TASKS.values():
+        model = OurModel(json.dumps(expected))
+        assert dispatch(operation, payload, model) == expected
+        assert model.requests == [(ADDRESS + "/api/chat", body)]
 
 
 def test_a_planner_at_the_limit_works_without_a_trace():

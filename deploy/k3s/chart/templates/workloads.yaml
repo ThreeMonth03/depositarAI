@@ -6,6 +6,7 @@
 {{- $groups := dict
   "web" (list "web") "conversation-api" (list "conversation-api")
   "scope-model" (list "scope-model") "answer-model" (list "answer-model")
+  "question-model" (list "question-model")
   "reranker" (list "reranker") "filtered-embedding" (list "filtered-embedding")
   "web-nginx" (list "web-nginx") "session-redis" (list "session-redis")
   "quota-redis" (list "quota-redis") "resource-extractor" (list "resource-extractor")
@@ -224,7 +225,7 @@ spec:
         {{- end }}
         {{- else if eq $name "scope-model" }}
         {{- $_ := set $contract.env "OLLAMA_NUM_PARALLEL" (toString $ai.scope_ollama_parallel) }}
-        {{- else if eq $name "answer-model" }}
+        {{- else if has $name (list "answer-model" "question-model") }}
         {{- $_ := set $contract.env "OLLAMA_NUM_PARALLEL" (toString $ai.answer_ollama_parallel) }}
         {{- else if and (eq $name "reranker") $contract.cards }}
         {{- $cards := splitList "," $contract.cards }}

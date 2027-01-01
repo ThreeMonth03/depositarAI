@@ -69,7 +69,7 @@
 | 入口 | 檢查瀏覽器是否已完成計算題，並限制每位訪客和每個網路的提問次數 |
 | 網站伺服器 | 保留你的搜尋直到到期，並且只把可以公開的內容傳給網頁 |
 | 搜尋 API | 執行上述步驟 |
-| 模型 | 最多四個，各自在獨立的程式裡執行 |
+| 模型 | 最多六個，各自在獨立的程式裡執行 |
 | 搜尋索引 | 開放原始碼的搜尋引擎 OpenSearch，依照字詞或意思尋找資料集 |
 | 每晚更新 | 建立資料集目錄的新副本 |
 
@@ -108,4 +108,4 @@
 - [各個部分持有的密碼，以及可以互相連線的部分](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#passwords-and-network-rules)（英文）
 - [網站的日常維運](operations.zh-TW.md)
 
-<!-- English: c7ce38c1bb04 -->
+<!-- English: f0c0d8aa0f46 -->

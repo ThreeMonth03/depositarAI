@@ -172,6 +172,45 @@ def test_only_other_models_are_asked_again(machine, file):
     assert len(machine.asked) == FORMS + 1
 
 
+def test_a_separate_question_service_is_tested_on_each_change(machine, file):
+    settings = yaml.safe_load(file.read_text())
+    reader = settings["models"]["question"] = {
+        "api": "openai",
+        "address": "http://reader.models.svc/v1",
+        "model": "reader",
+        "effort": "none",
+        "provider": "own",
+        "keySecret": "reader-key",
+    }
+    replace_key(machine, "reader-key", "example")
+    file.write_text(yaml.safe_dump(settings))
+    installed(file)
+    plans = [
+        q for q in machine.questions if q.url.startswith(reader["address"])
+    ]
+    assert len(plans) == 2
+    assert len(machine.questions) == FORMS
+    assert all(json.loads(q.body)["reasoning_effort"] == "none" for q in plans)
+    assert all(
+        dict(q.headers)["Authorization"] == "Bearer example" for q in plans
+    )
+    machine.questions.clear()
+    installed(file)
+    assert not machine.questions
+    replace_key(machine, "reader-key", "changed")
+    installed(file)
+    assert len(machine.questions) == 2
+    assert all(q.url.startswith(reader["address"]) for q in machine.questions)
+    del settings["models"]["question"]
+    file.write_text(yaml.safe_dump(settings))
+    machine.questions.clear()
+    installed(file)
+    assert len(machine.questions) == FORMS
+    assert all(
+        not q.url.startswith(reader["address"]) for q in machine.questions
+    )
+
+
 def test_a_new_setting_without_a_value_asks_nobody(machine, file, monkeypatch):
     installed(file)
     values = machine.all_values()

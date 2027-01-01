@@ -366,6 +366,18 @@ def test_each_server_has_one_slot(monkeypatch, addresses, shared):
     assert slots["summary"].capacity == slots["answer"].capacity == 2
 
 
+def test_question_has_its_own_slot_unless_the_server_is_shared(monkeypatch):
+    address = "https://reader.test/v1"
+    monkeypatch.setenv("SEARCH_API_QUESTION_ADDRESS", address)
+    slots = ModelSlots(answer=2)
+    assert slots._slots["question"] is not slots._slots["answer"]
+    assert slots._slots["question"].capacity == 2
+    monkeypatch.setenv("SEARCH_API_SCOPE_ADDRESS", address)
+    slots = ModelSlots(answer=2)
+    assert slots._slots["question"] is slots._slots["scope"]
+    assert not slots.separate_scope()
+
+
 def test_scrape_describes_the_deadline_once():
     samples = ModelSlots().metrics()
     help_line = "# HELP depositar_model_call_elapsed_seconds "

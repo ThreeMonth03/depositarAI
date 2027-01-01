@@ -54,7 +54,7 @@ spec:
           !object.spec.?automountServiceAccountToken.orValue(true) &&
           object.spec.?initContainers.orValue([]).size() == 0 &&
           object.spec.containers.size() == 1 &&
-          object.spec.containers[0].name in ['scope-model', 'answer-model', 'reranker'] &&
+          object.spec.containers[0].name in ['scope-model', 'answer-model', 'question-model', 'reranker'] &&
           !variables.productHostAccess)) &&
         params.metadata.?labels[?'depositarai-gpu-handoff'].orValue('') == 'approved' &&
         object.spec.?nodeSelector[?'depositarai-gpu-handoff'].orValue('') == 'approved' &&

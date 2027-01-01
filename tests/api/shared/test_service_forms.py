@@ -177,7 +177,7 @@ KINDS = {
     "choice of an agent": choice_of_an_agent,
     "summary": summary,
     "install, answer": lambda model: of_install(
-        "answer", "summary", model=model
+        "question", "answer", "summary", model=model
     ),
     "install, scope": lambda model: of_install("scope", model=model),
 }

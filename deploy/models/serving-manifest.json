@@ -24,6 +24,20 @@
     "model_card": "https://openai.com/index/gpt-oss-model-card/"
   },
   {
+    "name": "bolt-e4b:question-v1-q4-k-m",
+    "role": "question",
+    "developer": "depositarAI Research",
+    "developer_country": "TW",
+    "base_developer": "NVIDIA",
+    "base_developer_country": "US",
+    "upstream_source": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16",
+    "upstream_release": "Nemotron 3.5 Bolt E4B, made from Gemma 4 E4B by Google, merged with our LoRA adapter of rank 16, Q4_K_M",
+    "license": "OpenMDW-1.1",
+    "base_license": "Apache-2.0",
+    "digest": "68c5417779275cdefca5de9a4b87c6bada9214a4fe0fc4a182736d75a9bf36e8",
+    "model_card": "https://huggingface.co/threemonth03/depositarai-question-reader-nemotron-3.5-bolt-e4b"
+  },
+  {
     "name": "gemma4:26b-a4b-it-qat",
     "role": "found-facts",
     "developer": "Google",

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, NamedTuple, TypeVar
 
 from pydantic import ValidationError
 
-from depositarai.api.shared.model_slots import CHAT_ROLES
+from depositarai.api.shared.model_service import CHAT_ROLES
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.query_text import message_refusal
 
@@ -127,7 +127,7 @@ class PlacedPiece(NamedTuple, Generic[_Turn]):
 
 
 _ENTRIES = {"message": TurnRequest, "edit": ConditionEditRequest}
-_ROLES = sorted(CHAT_ROLES | {"embedding", "reranker"})
+_ROLES = sorted((*CHAT_ROLES, "embedding", "reranker"))
 
 
 def _piece(path: object, base: type[Piece[_Turn]]) -> Piece[_Turn]:

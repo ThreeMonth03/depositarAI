@@ -6,6 +6,7 @@ from typing import Any
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
 from depositarai.api.shared.model_replies import record_model_call
 from depositarai.api.shared.model_transport import ModelTransport
+from depositarai.model_policy import QUESTION_MODEL, QUESTION_MODEL_DIGEST
 from depositarai.ollama import AnswerModelClient
 
 from . import (
@@ -21,13 +22,22 @@ from .overview import ask as overview
 from .turn.ask import PlannerRequest, generate
 
 
+def planner_client(role: str = "question"):
+    """Return the client of the model that plans searches."""
+    transport = ModelTransport(role, keep_alive=-1)
+    if transport.role == "question" and transport.pinned:
+        return AnswerModelClient(
+            transport, QUESTION_MODEL, QUESTION_MODEL_DIGEST
+        )
+    return AnswerModelClient(transport)
+
+
 def plan(payload: Mapping[str, Any]):
     """Return the planner's reply as text; the engine validates it."""
     request = PlannerRequest.model_validate(payload)
-    result = generate(
-        AnswerModelClient(ModelTransport("answer", keep_alive=-1)), request
-    )
-    return plan_reply(request, result)
+    # Which list a question means isn't part of the plan of a search.
+    role = "answer" if request.which_list else "question"
+    return plan_reply(request, generate(planner_client(role), request))
 
 
 def plan_reply(request: PlannerRequest, result: dict[str, Any]):

@@ -70,7 +70,7 @@ conversation-api:
     foundFacts: {found-facts: /run/found-facts}
     # The API reads the list of withdrawn datasets from inputs.withdrawals.
     eligibility: /run/eligibility
-# The subject check and the answer model share the Ollama image.
+# The three language models share the Ollama image.
 # The GPU counts below apply only with the device plug-in.
 scope-model: &ollama_gpu
   gpu: 1
@@ -89,7 +89,7 @@ scope-model: &ollama_gpu
   exec:
     - /bin/sh
     - -ec
-    - |
+    - &has_model |
       model=$1
       digest=$2
       manifest="${OLLAMA_MODELS:?}/manifests/registry.ollama.ai/library/${model%:*}/${model#*:}"
@@ -121,10 +121,20 @@ scope-model: &ollama_gpu
     modelCache: {api: /models}
 answer-model:
   <<: *ollama_gpu
-  # Both models run in the same Ollama image, which has this older name.
+  # The image has the name of the first model that ran in it.
   imageKey: scope-model
   gpu: 2
   exec: [ollama, list]
+question-model:
+  <<: *ollama_gpu
+  imageKey: scope-model
+  exec:
+    - /bin/sh
+    - -ec
+    - *has_model
+    - question-model-probe
+    - bolt-e4b:question-v1-q4-k-m
+    - 68c5417779275cdefca5de9a4b87c6bada9214a4fe0fc4a182736d75a9bf36e8
 reranker:
   gpu: 1
   cpu: "8"

@@ -219,6 +219,29 @@ def test_unready_model_is_named_for_its_task(site, capsys, model):
         assert model not in summary
 
 
+def test_the_question_model_is_named_when_it_is_not_ready(site, capsys):
+    site.install = False
+    site.model_env["SEARCH_API_QUESTION_API"] = "ollama"
+    for ready in (False, True):
+        site.health["question-model"] = ready
+        health = report(capsys)["health"]
+        assert (health["question"], health["answer"]) == (ready, True)
+        assert ("question-model" in site_report._search(health)) != ready
+
+
+def test_the_report_does_not_guess_the_readiness_of_a_service(site, capsys):
+    site.install = False
+    site.health["answer-model"] = True
+    assert "question" not in report(capsys)["health"]
+    site.model_env = {
+        "SEARCH_API_QUESTION_API": "openai",
+        "SEARCH_API_QUESTION_ADDRESS": "http://reader.models.svc/v1",
+    }
+    health = report(capsys)["health"]
+    assert health["question"] is None
+    assert health["answer"] is True
+
+
 def test_separate_summary_and_shared_scope(site, capsys):
     site.install = False
     site.health.update(

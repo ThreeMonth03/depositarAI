@@ -1,20 +1,31 @@
 """Check which planner replies cause a second request, and what counts then."""
 
 import json
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from depositarai.api.conversation import planning
+from depositarai.api.conversation.conversation_backend import (
+    ConversationBackend,
+)
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.retrieval.facets import FacetLabels
+from depositarai.api.shared import model_transport
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.http_server.app_events import AppEventSink
+from depositarai.model_policy import QUESTION_MODEL, QUESTION_MODEL_DIGEST
 from tests.support.dataset_fixtures import PLAN, FixtureError
 from tests.support.model_requests import OurModel, dispatch
 
 from .fixtures import CENSUS, PlannerHTTPCase, PlanningCase, planner_requests
 
 UNCHANGED = [MESSAGES["search_unchanged"]]
+
+
+def question_pod():
+    return patch.object(
+        model_transport, "service_address", lambda host, _: f"http://{host}"
+    )
 
 
 def shown_in(messages):
@@ -169,6 +180,69 @@ class ConversationHTTPTests(PlannerHTTPCase):
 
 
 class PlanningBoundaryTests(PlanningCase):
+    def test_a_failed_question_model_leaves_a_plain_search(self):
+        service = {
+            "SEARCH_API_QUESTION_ADDRESS": "http://reader.models.svc/v1",
+            "SEARCH_API_QUESTION_API": "openai",
+            "SEARCH_API_QUESTION_MODEL": "reader",
+        }
+        ours = {"SEARCH_API_QUESTION_API": "ollama"}
+        for error, settings, url in (
+            (OSError, service, "http://reader.models.svc/v1/chat/completions"),
+            (TimeoutError, service, ANY),
+            (OSError, ours, "http://question-model/api/tags"),
+            (TimeoutError, ours, ANY),
+        ):
+            with self.subTest(error=error, settings=settings):
+                sent = []
+
+                def refuse(request, **_limits):
+                    sent.append(request.url)
+                    raise error
+
+                original = self.backend.call
+
+                async def route(operation, payload, timeout):
+                    if operation == "conversation_plan":
+                        return ConversationBackend()._exchange(
+                            operation, json.dumps(payload).encode()
+                        )
+                    return await original(operation, payload, timeout)
+
+                with (
+                    patch.dict("os.environ", settings),
+                    question_pod(),
+                    patch.object(model_transport, "UrllibTransport") as wire,
+                    patch.object(self.backend, "call", route),
+                ):
+                    wire.return_value.send.side_effect = refuse
+                    reply = self.scripted_turn("氣候", {}, first_search=True)
+                self.assertEqual(reply.status, "degraded")
+                self.assertEqual(reply.state.topic, "氣候")
+                # The answer model isn't asked for this plan.
+                self.assertEqual(sent, [url])
+
+    def test_nonsense_from_the_question_model_is_never_a_filter(self):
+        for text in ("", '{"topic":', '{"topic":"氣候"}'):
+            with self.subTest(text=text):
+                model = OurModel(text)
+                model.models = [
+                    {"name": QUESTION_MODEL, "digest": QUESTION_MODEL_DIGEST}
+                ]
+                with (
+                    patch.dict("os.environ", SEARCH_API_QUESTION_API="ollama"),
+                    question_pod(),
+                ):
+                    reply = self.scripted_turn(
+                        "氣候", model, model, first_search=True
+                    )
+                self.assertEqual(reply.status, "degraded")
+                self.assertEqual(reply.state.topic, "氣候")
+                self.assertEqual(
+                    [url for url, _ in model.requests],
+                    ["http://question-model/api/chat"] * 2,
+                )
+
     def test_two_failed_plans_leave_the_words_of_the_question(self):
         reply = self.scripted_turn(
             "氣候",

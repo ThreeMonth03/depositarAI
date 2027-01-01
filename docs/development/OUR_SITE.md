@@ -177,13 +177,14 @@ programs that compute, so also look for open files with `lsof` or `fuser` on the
 devices, as root. **Stop if** one card is in use, or if you can't see the programs of all users.
 
 Then apply the four files in [`deploy/k3s/gpu/`](../../deploy/k3s/gpu): the rule about which Pods
-may use a GPU, the RuntimeClass, the network rule, and the plug-in. The rule lets only the three
-model Pods and the plug-in ask for a GPU. Access to the machine, such as its folders or its network,
+may use a GPU, the RuntimeClass, the network rule, and the plug-in. The rule lets only the Pods of
+our models and the plug-in ask for a GPU. Access to the machine, such as its folders or its network,
 is only for the plug-in. The cluster refuses all other Pods that ask for one of these.
 
 The rule knows the site only in the namespaces `depositarai` and `depositarai-shadow`. If yours has
 another name, write it into the list in `admission.yaml` before you apply the file. Otherwise the
-cluster refuses the model Pods.
+cluster refuses the model Pods. A rule from before `models.question` refuses the Pod of the question
+model, so apply the file again before you use that setting.
 
 ### Give the reranker a second card
 
@@ -255,8 +256,9 @@ from depositarai.secrets import read_secret
 from depositarai.transport.http import HTTPRequest
 
 budget, revision, manifest, documents = sys.argv[1:]
+roles = {"scope", "planner"}
 deadline = time.monotonic() + 45
-pending = {"scope", "planner"}
+pending = set(roles)
 tags = HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ())
 while pending:
     for role in tuple(pending):
@@ -274,7 +276,7 @@ while pending:
     if pending:
         time.sleep(1)
 
-warm = probe_models(budget_seconds=int(budget), parallel=True)
+warm = probe_models(roles=roles, budget_seconds=int(budget), parallel=True)
 print(json.dumps(warm, sort_keys=True))
 if warm["status"] != "ready":
     raise SystemExit("scope or answer warmup failed")
@@ -304,9 +306,12 @@ PY
 | Name | What it is |
 | --- | --- |
 | `GPU_GATE_SECONDS` | The time for everything together |
-| `GPU_WARMUP_SECONDS` | The time in which both models must load, at most 300 |
+| `GPU_WARMUP_SECONDS` | The time in which the language models must load, at most 300 |
 | `EXPECTED_API_SHA` | The commit of the running release |
 | `EXPECTED_MANIFEST`, `EXPECTED_DOCUMENTS` | The catalog and its number of datasets |
+
+If the site has a [question model](../guide/operations/models.md#let-a-small-model-read-the-questions),
+add `"question"` to `roles`.
 
 **Go on only if** the last line is `private API and reranker ready`. If not, look at the Pods of the
 models, or [go back](../guide/operations/release.md#go-back).

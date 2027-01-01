@@ -13,6 +13,7 @@ from depositarai.model_policy import (
     ANSWER_MODEL,
     ANSWER_MODEL_DIGEST,
     OLLAMA_BASE_URL,
+    QUESTION_MODEL,
 )
 from depositarai.transport.http import HTTPRequest, HTTPTransport
 
@@ -90,6 +91,8 @@ class AnswerModelClient:
         transport and completion checks.
         """
         options = {**OPTIONS, "num_predict": max_tokens}
+        if self.model == QUESTION_MODEL:
+            think = False  # We trained it to reply at once.
         body = {
             "model": self.model,
             "messages": [

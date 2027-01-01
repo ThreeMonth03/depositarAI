@@ -27,7 +27,7 @@ from .backend_contract import (
     current_deadline,
 )
 from .model_calls import ModelCalls, current_calls, planning
-from .model_service import server
+from .model_service import CHAT_ROLES, has_own_model, server
 from .service_address import RERANKERS, reranker_service
 from .stages import ReplyOutcome
 
@@ -40,7 +40,6 @@ DRAIN_SECONDS = 5
 UNCONFIRMED_OVERHEAD_SECONDS = 30
 MIN_GENERATION_TOKENS_PER_SECOND = 1
 MAX_FIXED_OUTPUT_TOKENS = 2048
-CHAT_ROLES = {"scope", "answer", "summary"}
 READINESS_WAIT_SECONDS = 4
 MAX_WAITERS = 8
 model_network: ContextVar[str | None] = ContextVar(
@@ -205,9 +204,15 @@ class ModelSlots:
         self.drain_seconds = (
             DRAIN_SECONDS if max(turns, scope, answer) > 1 else 0
         )
+        own = {"question": answer} if has_own_model("question") else {}
         # The first role of a server sets the size of its slot.
         self._slots = _one_per_server(
-            answer=answer, summary=answer, scope=scope, rerank=1, embedding=1
+            answer=answer,
+            **own,
+            summary=answer,
+            scope=scope,
+            rerank=1,
+            embedding=1,
         )
         # Each copy works alone, so the second has a slot of its own.
         self._second_reranker = ModelSlot(1)
@@ -282,8 +287,10 @@ class ModelSlots:
     def separate_scope(self):
         """A shared service would let overflow compete with the answer."""
         scope = self._slots["scope"]
-        return scope is not self._slots["answer"] and (
-            scope is not self._slots["summary"]
+        return all(
+            self._slots.get(role) is not scope
+            for role in CHAT_ROLES
+            if role != "scope"
         )
 
     def _reranker_slot(self, copy: str):

@@ -13,6 +13,8 @@ from depositarai.model_policy import (
     ANSWER_MODEL,
     ANSWER_MODEL_DIGEST,
     OLLAMA_BASE_URL,
+    QUESTION_MODEL,
+    QUESTION_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
 )
@@ -38,14 +40,18 @@ class Clock:
         return self.now
 
 
+PINS = {
+    "scope": (SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+    "planner": (ANSWER_MODEL, ANSWER_MODEL_DIGEST),
+    "question": (QUESTION_MODEL, QUESTION_MODEL_DIGEST),
+}
+
+
 class ModelHTTP:
     def __init__(self, role, clock):
         self.role = role
         self.clock = clock
-        self.model = SCOPE_MODEL if role == "scope" else ANSWER_MODEL
-        self.digest = (
-            SCOPE_MODEL_DIGEST if role == "scope" else ANSWER_MODEL_DIGEST
-        )
+        self.model, self.digest = PINS[role]
         self.ctx = 4096 if role == "scope" else 16384
         self.requests = []
         self.loaded = False
@@ -140,6 +146,18 @@ class RuntimeProbeTests(unittest.TestCase):
         report = self.run_probe(roles=["planner"])
         self.assertEqual(report["status"], "blocked")
         self.assertEqual(report["models"][0]["processor"], "CPU+GPU")
+
+    def test_the_question_model_loads_as_its_searches_need_it(self):
+        self.assertNotIn("question", runtime_probe.ROLES)
+        small = ModelHTTP("question", self.clock)
+        self.transports["question"] = small
+        report = self.run_probe(roles=["question"])
+        self.assertEqual(report["status"], "ready")
+        [sent] = [r.body for r, *_ in small.requests if r.method == "POST"]
+        body = json.loads(sent)
+        self.assertEqual(body["model"], QUESTION_MODEL)
+        self.assertIs(body["think"], False)
+        self.assertEqual(body["options"]["num_ctx"], 16384)
 
     def test_parallel_release_warmup_overlaps_both_fixed_model_requests(self):
         for blocked in (False, True):
@@ -554,6 +572,7 @@ class RuntimeProbeTests(unittest.TestCase):
         ):
             self.assertEqual(runtime_probe.main(), 1)
         printed.assert_called_once()
+        self.assertIs(printed.call_args.kwargs["file"], sys.stderr)
         self.assertEqual(
             json.loads(printed.call_args.args[0]),
             {

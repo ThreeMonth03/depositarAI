@@ -313,18 +313,19 @@ minutes, the last line says what the command waits for.
 The first time, and after you change a service or its key, the command says where the questions of
 visitors will go, and asks that service invented questions about rain. It asks from a Pod that it
 starts for this and removes again. The Pod has the same network rules as the search, so a service
-that passes this test can also be reached by your site. The answer model gets six or seven
-questions, which are samples of what a search asks. A service that only checks the subject gets
-two, and one that only writes the summary gets one.
+that passes this test can also be reached by your site. The answer model gets at most seven
+questions, which are samples of what a search asks, and each other model [one or
+two](models.md#use-a-service-on-the-internet).
 
 If the test fails, a site that already runs keeps its settings. [Messages and
 codes](messages.md#the-installation-stops) says what to do. If a language model runs on [your own
-card](models.md), `install` asks it one question after each release.
+card](models.md), `install` asks it one question after each release. If this one fails, the new
+version still runs.
 
-Then it makes the passwords and certificates, downloads the programs, copies the metadata of your
-catalog, computes the vectors and starts the site. If it stopped while it was changing a site that
-ran, the next start first goes back to the last good state, and then makes the change anew. The list of images also names parts that your settings turn off. They
-don't start.
+Then it makes the passwords and certificates, downloads the models and programs, copies the metadata
+of your catalog, computes the vectors and starts the site. If it stopped while it was changing a site
+that ran, the next start tests the services again, goes back to the last good state, and then makes
+the change anew. The list of images also names parts that your settings turn off. They don't start.
 
 **It worked if** these are the last lines:
 

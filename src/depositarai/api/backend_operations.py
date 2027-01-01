@@ -19,6 +19,8 @@ from depositarai.model_policy import (
     ANSWER_MODEL,
     ANSWER_MODEL_DIGEST,
     OLLAMA_BASE_URL,
+    QUESTION_MODEL,
+    QUESTION_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
     SCOPE_NUM_CTX,
@@ -51,7 +53,7 @@ from .shared.backend_contract import (
     current_deadline,
 )
 from .shared.catalog import public_keys, sealed_bundle, withdrawals
-from .shared.model_service import checked_by_answer_model
+from .shared.model_service import checked_by_answer_model, has_own_model
 from .shared.model_slots import send_model
 from .shared.model_transport import ModelTransport
 from .shared.service_address import (
@@ -225,6 +227,12 @@ def model_residency(*, failed: bool = False):
     }
     if not checked_by_answer_model():
         models["scope"] = (SCOPE_MODEL, SCOPE_MODEL_DIGEST, SCOPE_NUM_CTX)
+    if has_own_model("question"):
+        models["question"] = (
+            QUESTION_MODEL,
+            QUESTION_MODEL_DIGEST,
+            OPTIONS["num_ctx"],
+        )
     samples = []
     for role, expected in models.items():
         prefix = f"SEARCH_API_{role.upper()}_"

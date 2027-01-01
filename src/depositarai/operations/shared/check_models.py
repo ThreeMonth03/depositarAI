@@ -46,7 +46,7 @@ from depositarai.api.shared.catalog import use_empty_catalog
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import (
     checked_by_answer_model,
-    server,
+    has_own_model,
 )
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import (
@@ -159,9 +159,9 @@ class _ScopeTransport(ModelTransport):
 def _role(operation: str):
     if operation == "scope":
         return "subject check"
-    if operation == "conversation_overview" and server("summary"):
-        return "summary model"
-    return "answer model"
+    own = {"conversation_plan": "question", "conversation_overview": "summary"}
+    role = own.get(operation, "answer")
+    return f"{role if has_own_model(role) else 'answer'} model"
 
 
 class Models(ConversationBackend):
@@ -288,7 +288,7 @@ async def ask(question: Question, engine: ConversationEngine, models: Models):
 
 def _fault(question: Question, reply: TurnResponse, summary: bool | None):
     if reply.status not in {"ok", "rejected"}:
-        return "no usable reply from the answer model"
+        return f"no usable reply from the {_role('conversation_plan')}"
     if (reply.status == "ok") != bool(question.topic):
         if question.topic:
             return "refused, although it asks for data"

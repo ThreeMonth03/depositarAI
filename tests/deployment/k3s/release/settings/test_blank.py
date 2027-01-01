@@ -16,6 +16,7 @@ SITE = {
     "models": {
         "answer": SERVICE | {"model": "m", "provider": "Example Ltd."},
         "scope": {"use": "answer"},
+        "question": SERVICE | {"model": "m", "provider": "own"},
         "summary": SERVICE | {"model": "m", "provider": "Example Ltd."},
     },
     "refresh": {"enabled": True},

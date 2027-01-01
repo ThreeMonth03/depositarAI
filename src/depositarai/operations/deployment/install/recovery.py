@@ -78,7 +78,7 @@ def _check_models(
     selected = {
         role
         for role, model in roles.items()
-        if model.get("api") == "openai"
+        if models.is_tested(role, model)
         and (
             _asked(role, roles) != _asked(role, before)
             or model.get("keySecret") in changed

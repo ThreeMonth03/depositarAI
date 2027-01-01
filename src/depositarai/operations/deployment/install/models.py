@@ -10,10 +10,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from depositarai.api.shared.model_service import ModelService
+from depositarai.api.shared.model_service import CHAT_ROLES, ModelService
 from depositarai.catalog import embedding
 from depositarai.model_policy import (
     ANSWER_MODEL,
+    QUESTION_MODEL,
+    QUESTION_WEIGHTS_DIGEST,
+    QUESTION_WEIGHTS_URL,
     SCOPE_MODEL,
     SCOPE_WEIGHTS_DIGEST,
     SCOPE_WEIGHTS_URL,
@@ -29,10 +32,13 @@ from depositarai.serialization import strict_json
 from .inputs import MODEL_FOLDER, ROOT, download
 from .network import ModelCheck
 
-ROLES = ("answer", "scope", "summary")
 # The models that we chose, and the name of each role in the probe
-OURS = {"scope": SCOPE_MODEL, "answer": ANSWER_MODEL}
-PROBES = {"scope": "scope", "answer": "planner"}
+OURS = {
+    "scope": SCOPE_MODEL,
+    "answer": ANSWER_MODEL,
+    "question": QUESTION_MODEL,
+}
+PROBES = {"scope": "scope", "answer": "planner", "question": "question"}
 
 
 def has_summary(roles: Mapping[str, Mapping[str, Any]]):
@@ -43,6 +49,7 @@ def has_summary(roles: Mapping[str, Mapping[str, Any]]):
 PROGRAMS = {
     "answer-model": "answer",
     "scope-model": "scope",
+    "question-model": "question",
     "reranker": "reranker",
     "reranker-2": "reranker",
     "filtered-embedding": "embedding",
@@ -91,6 +98,8 @@ def local(models: Mapping[str, Mapping[str, Any]]) -> list[str]:
     if not models.get("answer"):
         return []
     chosen = {role: models.get(role) or {} for role in OURS}
+    if not chosen["question"]:
+        del chosen["question"]
     return [
         role
         for role, model in chosen.items()
@@ -123,7 +132,8 @@ def _files(
     for role in local(models):
         model = OURS[role]
         raw = preparation.verified_bytes(
-            preparation.pinned_manifest(model), preparation.PINS[model]
+            preparation.pinned_manifest(model),
+            preparation.pinned_digest(model),
         )
         sizes[store / preparation.manifest_path(model)] = len(raw)
         for name, record in preparation._blob_records(raw):
@@ -314,34 +324,53 @@ def prepare(folder: Path, roles: Sequence[str]):
     blobs = store / "blobs"
     for place in (store, blobs):
         place.mkdir(mode=0o700, exist_ok=True)
-    names = [OURS[role] for role in roles]
-    for name in names:
-        print(f"{name} SHA-256 {preparation.PINS[name]}", flush=True)
-    weights = blobs / f"sha256-{SCOPE_WEIGHTS_DIGEST}"
-    if "scope" in roles and not weights.exists():
-        print(
-            "Downloading the model for the subject check, 5.2 GB.", flush=True
-        )
-        download(SCOPE_WEIGHTS_URL, SCOPE_WEIGHTS_DIGEST, weights)
-    preparation.fetch(store, source=weights, names=names)
+    trained = {
+        "scope": (
+            "for the subject check, 5.2 GB",
+            SCOPE_WEIGHTS_URL,
+            SCOPE_WEIGHTS_DIGEST,
+        ),
+        "question": (
+            "for the questions, 6.2 GB",
+            QUESTION_WEIGHTS_URL,
+            QUESTION_WEIGHTS_DIGEST,
+        ),
+    }
+    for role in roles:
+        name, weights = OURS[role], None
+        print(f"{name} SHA-256 {preparation.pinned_digest(name)}", flush=True)
+        if role in trained:
+            purpose, url, digest = trained[role]
+            weights = blobs / f"sha256-{digest}"
+            if not weights.exists():
+                print(f"Downloading the model {purpose}.", flush=True)
+                download(url, digest, weights)
+        preparation.fetch(store, source=weights, names=[name])
 
 
 def all_roles(role: str, roles: Mapping[str, Mapping[str, Any]]):
-    """Without a model for the summary, the answer model also writes it."""
-    if role == "answer" and has_summary(roles) and not roles.get("summary"):
-        return [role, "summary"]
-    return [role]
+    """Return this role and those that the answer model also has."""
+    if role != "answer":
+        return [role]
+    optional = ["question"] + ["summary"] * has_summary(roles)
+    return [role, *(name for name in optional if not roles.get(name))]
+
+
+def is_tested(role: str, model: Mapping[str, Any]):
+    """Whether install asks this model before it changes the site."""
+    ours_elsewhere = role == "question" and bool(model.get("address"))
+    return model.get("api") == "openai" or ours_elsewhere
 
 
 def services(roles: Mapping[str, Mapping[str, Any]], keys: Mapping[str, str]):
     """Yield each role that a service has."""
-    for role in ROLES:
+    for role in CHAT_ROLES:
         model = roles.get(role, {})
-        if model.get("api") != "openai":
+        if not is_tested(role, model):
             continue
         service = ModelService(
             model["address"].rstrip("/"),
-            model["model"],
+            model.get("model", ""),
             model.get("effort", ""),
             keys.get(model.get("keySecret", ""), ""),
             model.get("temperature", ""),
@@ -353,7 +382,7 @@ def check(
     roles: Mapping[str, Mapping[str, Any]],
     keys: Mapping[str, str],
     pod: ModelCheck,
-    changed: Container[str] = ROLES,
+    changed: Container[str] = CHAT_ROLES,
 ):
     """Test each changed service, through the search API's network."""
     for role, service in services(roles, keys):

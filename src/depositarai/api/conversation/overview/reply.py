@@ -47,7 +47,8 @@ class OverviewEngine:
         self.slots = slots if slots is not None else ConcurrencyLimit(1)
         # Without its own service the summary uses the answer model.
         summary = server("summary")
-        shared = not summary or summary in (server("answer"), server("scope"))
+        others = map(server, ("answer", "scope", "question"))
+        shared = not summary or summary in others
         self.turns = (
             turns
             if shared and settings.turn_slots == settings.answer_slots == 1

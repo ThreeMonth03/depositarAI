@@ -2,13 +2,13 @@
 {{- define "depositarai.checkModels" -}}
 {{- $models := .Values.models -}}
 {{- if not $models.answer -}}
-{{- if or $models.scope.address $models.summary .Values.agents.services -}}
+{{- if or $models.scope.address $models.question $models.summary .Values.agents.services -}}
 {{- $_ := set $.faults (cat
     "With models.answer: null, leave out models.scope.address,"
-    "models.summary and the services of agents") true -}}
+    "models.question, models.summary and the services of agents") true -}}
 {{- end -}}
 {{- end -}}
-{{- range $role := list "answer" "scope" "summary" -}}
+{{- range $role := list "answer" "scope" "question" "summary" -}}
 {{- if include "depositarai.unusedModel" (dict "role" $role "models" $models) -}}
 {{- continue -}}
 {{- end -}}
@@ -128,7 +128,8 @@ IPv4
 
 {{/* The workloads and their network rules must omit the same services. */}}
 {{- define "depositarai.unusedModel" -}}
-{{- if or (and (not .models.answer) (ne .role "embedding"))
+{{- if or (not (get .models .role))
+          (and (not .models.answer) (ne .role "embedding"))
           (and (eq .role "summary") (not .models.reranker.enabled)) -}}
 unused
 {{- end -}}
@@ -143,7 +144,10 @@ Without a setting, both stay as they are.
 {{- $contracts := .contracts -}}
 {{- $api := get $contracts "conversation-api" -}}
 {{- $web := get $contracts "web" -}}
-{{- $containers := dict "answer" "answer-model" "scope" "scope-model" "reranker" "reranker" "embedding" "filtered-embedding" -}}
+{{- $containers := dict "answer" "answer-model" "scope" "scope-model" "question" "question-model" "reranker" "reranker" "embedding" "filtered-embedding" -}}
+{{- if not .models.question -}}
+{{- $_ := unset $groups "question-model" -}}
+{{- end -}}
 {{- /* Helm removes a default key when the operator supplies null. */ -}}
 {{- if not .models.answer -}}
 {{- range $role := list "answer" "scope" "reranker" -}}
@@ -185,14 +189,15 @@ Without a setting, both stay as they are.
 {{- range $program := list $contract $api -}}
 {{- $_ := set $program.env "RERANKER_DEVICE" $device -}}
 {{- end -}}
-{{- else if has $role (list "answer" "scope") -}}
+{{- else if ne $role "embedding" -}}
 {{- $_ := set $api.env (printf "SEARCH_API_%s_CPU" (upper $role)) "1" -}}
 {{- end -}}
 {{- end -}}
 {{- /* models.scope.use: answer → SEARCH_API_SCOPE_USE → checked_by_answer_model → _ask_answer_model */ -}}
 {{- range $name := list "use" "api" "address" "model" "effort" "temperature" -}}
 {{- $value := get $model $name -}}
-{{- if and $value (or (ne $name "api") (ne $value "ollama")) -}}
+{{- /* The API of the question model says that there is one. */ -}}
+{{- if and $value (or (ne $name "api") (ne $value "ollama") (eq $role "question")) -}}
 {{- $_ := set $api.env (printf "SEARCH_API_%s_%s" (upper $role) (upper $name)) $value -}}
 {{- end -}}
 {{- end -}}
