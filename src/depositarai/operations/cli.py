@@ -200,7 +200,10 @@ def _index_tls_parser(
     issue.add_argument(
         "--dns-name",
         required=True,
-        help="name of the index in the cluster: opensearch-search",
+        help=(
+            "name of the index in the cluster, opensearch-search. Nothing "
+            "here checks that it is right"
+        ),
     )
     issue.add_argument(
         "--loopback-ip",

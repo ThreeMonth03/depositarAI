@@ -132,6 +132,53 @@ def test_bundle_and_expiry(ca, tmp_path, capsys):
     assert {row["key"] for row in json.loads(report)} == {"root-ca.pem"}
 
 
+ISSUE = "issue-node ca new --dns-name index --loopback-ip ::1"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "cause"),
+    [
+        ("create-ca ca", "directory: expected a new folder"),
+        (ISSUE.replace("::1", "192.0.2.1"), "--loopback-ip: expected"),
+        (ISSUE.replace("::1", "PRIVATE"), "--loopback-ip: expected"),
+        (ISSUE.replace("index", "PRIVATE"), "--dns-name: expected"),
+        (ISSUE.replace("ca", "missing"), "ca: expected your folder"),
+        (ISSUE.replace("new", "ca"), "directory: expected a new folder"),
+        ("bundle ca/node.pem ca/root-ca.pem new", "old: expected the root-ca"),
+        ("bundle ca/root-ca.pem missing new", "new: expected the root-ca"),
+        ("bundle ca/root-ca.pem ca/root-ca.pem ca", "output: expected a new"),
+        (
+            "bundle ca/root-ca.pem ca/root-ca.pem new",
+            "index_tls_duplicate_root",
+        ),
+        ("expiry missing", "input: expected PEM"),
+    ],
+)
+def test_a_failure_names_the_wrong_argument(
+    ca, tmp_path, capsys, arguments, cause
+):
+    action, *others = arguments.split()
+    files = {"ca", "new", "missing"}
+    paths = [
+        str(tmp_path / item) if item.split("/")[0] in files else item
+        for item in others
+    ]
+    assert cli.main(["index-tls", action, *paths]) == 1
+    code, line = capsys.readouterr().err.splitlines()
+    assert code == "index_tls_failed"
+    assert line.startswith(cause)
+    assert "PRIVATE" not in line and str(tmp_path) not in line
+
+
+def test_without_openssl_no_argument_is_blamed(ca, capsys, monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    root = str(ca / opensearch_tls.CA_CERT)
+    assert cli.main(["index-tls", "bundle", root, root, "new"]) == 1
+    assert capsys.readouterr().err == (
+        "index_tls_failed\nopenssl isn't on your PATH\n"
+    )
+
+
 def pod():
     return {
         "kind": "Pod",
