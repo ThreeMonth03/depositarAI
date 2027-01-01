@@ -164,7 +164,8 @@ class NightlyCuts(RefreshFixture):
             patch.object(transport.OpenSearchClient, "request", request),
         ):
             self.assertEqual(
-                "refreshed", self.run_cli("--scheduled")[1]["status"]
+                "refreshed",
+                self.run_cli("--record-scheduled-result")[1]["status"],
             )
         self.tracing = False
 
@@ -242,7 +243,7 @@ class NightlyCuts(RefreshFixture):
         self.run_window()
         self.extent(EXTENT_A)
         self.set_window(day=16)
-        self.run_cli("--scheduled")
+        self.run_cli("--record-scheduled-result")
         old, serving = self.state()["previous"], self.state()["active"]
         for kind in ("configmap", "secret"):
             self.objects[kind, record.api_name(old["slot"])] = {}

@@ -98,7 +98,9 @@ def test_renewed_server_leaves_the_refresh_copy_expiring(
             patch.object(machine, "kubectl_", side_effect=view),
             patch.dict(os.environ, KUBECONFIG=str(server)),
         ):
-            assert refresh.main([str(config), "--scheduled"]) == 0
+            assert (
+                refresh.main([str(config), "--record-scheduled-result"]) == 0
+            )
         publish.assert_called_once_with(
             config, unittest.mock.ANY, scheduled=True
         )

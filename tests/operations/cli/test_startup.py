@@ -183,10 +183,6 @@ class CLIStartupTests(LauncherProbe):
                 for term in terms:
                     self.assertIn(term, output)
 
-    def test_previous_stage_command_uses_the_same_error_dispatch(self):
-        options = cli.parser().parse_args(["sync", "--state-root", "/state"])
-        self.assertEqual("stage-catalog", options.command)
-
     def test_importing_launcher_does_not_expose_a_second_cli_interface(self):
         report = self.run_isolated("import_launcher")
         self.assertEqual({"exposed": [], "loaded": []}, report)

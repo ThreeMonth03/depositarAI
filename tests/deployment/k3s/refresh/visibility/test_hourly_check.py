@@ -24,16 +24,6 @@ from .stand_in_list import (
 
 
 class HourlyCheckTests(VisibilityFixture):
-    def test_the_previous_timer_still_checks_the_catalog(self):
-        with patch.object(
-            visibility, "public_names", return_value=set(CATALOG.values())
-        ):
-            code, output, _ = self.run_cli(
-                "check-visibility", command="k3s-visibility"
-            )
-        self.assertEqual(0, code)
-        self.assertEqual("checked", json.loads(output)["status"])
-
     def test_hourly_check_reports_an_unreadable_certificate_without_secrets(
         self,
     ):

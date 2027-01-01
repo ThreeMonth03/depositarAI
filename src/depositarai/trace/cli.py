@@ -10,7 +10,6 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
 from depositarai.quality.capture import (
     capture_run,
-    expected_manifest,
     load_cases,
 )
 from depositarai.quality.evaluator import evaluate
@@ -37,8 +36,6 @@ def _limits(path: Path | None):
 def _parser():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    # Remove after 2027-03-31: older scripts use --session.
-    identifier = ("--shared-search-id", "--session")
     # Prune shared searches at their recorded expiry, normally seven days.
     for name in ("inspect", "export", "delete", "prune", "quality"):
         command = commands.add_parser(name)
@@ -53,10 +50,14 @@ def _parser():
         )
         if name not in {"inspect", "prune"}:
             command.add_argument(
-                *identifier, required=True, help="ID of the shared search"
+                "--shared-search-id",
+                required=True,
+                help="ID of the shared search",
             )
         elif name == "inspect":
-            command.add_argument(*identifier, help="ID of the shared search")
+            command.add_argument(
+                "--shared-search-id", help="ID of the shared search"
+            )
         if name in {"export", "quality"}:
             command.add_argument(
                 "--output",
@@ -84,7 +85,6 @@ def _parser():
                 "--expected-manifest-sha256",
                 help="SHA-256 of the bundle manifest",
             )
-            command.add_argument("--manifest", help=argparse.SUPPRESS)
     diagnostic = commands.add_parser("replay")
     source = diagnostic.add_mutually_exclusive_group(required=True)
     source.add_argument(
@@ -96,7 +96,9 @@ def _parser():
     diagnostic.add_argument(
         "--limits", type=Path, help="JSON file of storage limits"
     )
-    diagnostic.add_argument(*identifier, help="ID of the shared search")
+    diagnostic.add_argument(
+        "--shared-search-id", help="ID of the shared search"
+    )
     return parser
 
 
@@ -176,10 +178,8 @@ def _execute(args: argparse.Namespace):
 def main(argv: Sequence[str] | None = None):
     parser = _parser()
     args = parser.parse_args(argv)
-    if args.command == "quality":
-        args.expected_manifest_sha256 = expected_manifest(parser, args)
-        if args.expected_manifest_sha256 is None:
-            parser.error("quality requires --expected-manifest-sha256")
+    if args.command == "quality" and args.expected_manifest_sha256 is None:
+        parser.error("quality requires --expected-manifest-sha256")
     try:
         result = _execute(args)
     except (

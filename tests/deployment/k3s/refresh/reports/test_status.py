@@ -161,11 +161,6 @@ def test_refusals_are_readable_as_failures(site, code):
         assert last["status"] == "failed" and last["reason"] == code
 
 
-def test_previous_timer_still_records_a_result(site):
-    site.refresh(ValueError("blocked"), options=("--scheduled",))
-    assert site.check() == "refresh_failed"
-
-
 def test_missing_run_alerts_after_the_next_window(site):
     # A disabled or stopped timer and a killed run all leave no new record.
     site.refresh({"status": "refreshed"})

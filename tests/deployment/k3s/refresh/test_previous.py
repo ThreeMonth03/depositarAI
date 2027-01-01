@@ -95,7 +95,9 @@ class PreviousCatalogTests(RefreshFixture):
         self.extent(EXTENT_A)
         self.assertEqual("unchanged", self.run_cli()[1]["status"])
         self.set_window(day=17)
-        self.assertEqual("unchanged", self.run_cli("--scheduled")[1]["status"])
+        self.assertEqual(
+            "unchanged", self.run_cli("--record-scheduled-result")[1]["status"]
+        )
         self.assertEqual("seed", self.routed)
 
     def test_return_after_correction_cannot_restore_rejected(self):
@@ -113,7 +115,8 @@ class PreviousCatalogTests(RefreshFixture):
             self.assertEqual(0, self.run_cli("--resume")[0])
         self.set_window(day=17)
         self.assertEqual(
-            "catalog_rejected", self.run_cli("--scheduled")[1]["reason"]
+            "catalog_rejected",
+            self.run_cli("--record-scheduled-result")[1]["reason"],
         )
         self.assertEqual("seed", self.routed)
 
@@ -132,7 +135,8 @@ class PreviousCatalogTests(RefreshFixture):
             patch.object(self.cluster, "verify_route"),
         ):
             self.assertEqual(
-                "unchanged", self.run_cli("--scheduled")[1]["status"]
+                "unchanged",
+                self.run_cli("--record-scheduled-result")[1]["status"],
             )
             self.assertEqual("no_previous_catalog", self.leave()[1]["reason"])
 

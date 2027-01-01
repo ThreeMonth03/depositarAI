@@ -378,10 +378,8 @@ def main(argv: Sequence[str] | None = None):
         help="check the certificates, the API and the index, change nothing",
     )
     # Write the scheduled outcome to refresh_status.STATUS_FILE for alarms.
-    # Remove after 2027-03-31: older nightly units use --scheduled.
     mode.add_argument(
         "--record-scheduled-result",
-        "--scheduled",
         action="store_true",
         help="also write down the result for site and the alarms",
     )

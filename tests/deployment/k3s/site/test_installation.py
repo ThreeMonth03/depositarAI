@@ -70,7 +70,7 @@ def test_refresh_settings_outside_the_site_folder(
     site.config = site.config.rename(site.root / "settings.json")
     site.unit.write_text(
         "[Service]\nExecStart=/python -I -B /scripts/depositarai.py "
-        f'k3s-refresh "{site.config}" --scheduled\n'
+        f'k3s-refresh "{site.config}" --record-scheduled-result\n'
     )
     folder = site.root.parent / "site"
     folder.mkdir()

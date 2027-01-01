@@ -42,8 +42,7 @@ CHECK = "check"
 LIST = "list"
 WITHDRAW = "add"
 RESTORE = "remove"
-# Remove after 2027-03-31: old launchers and the reader of differences.json
-# use this spelling. Keep one entry per program across a rollback.
+# The approval file uses these keys across releases and rollbacks.
 COMMAND_ALIASES = {
     CHECK: "check-visibility",
     WITHDRAW: "withdraw-dataset",
@@ -643,11 +642,8 @@ def _arguments():
     actions.add_parser(
         LIST, help="list the withdrawn datasets and what they wait for"
     )
-    for command, alias in COMMAND_ALIASES.items():
-        action = actions.add_parser(
-            command, aliases=[alias], help=ACTION_HELP[command]
-        )
-        action.set_defaults(command=command)
+    for command, help_text in ACTION_HELP.items():
+        action = actions.add_parser(command, help=help_text)
         if command == WITHDRAW:
             dataset = action.add_mutually_exclusive_group(required=True)
             dataset.add_argument("--dataset-id", help="ID of the dataset")

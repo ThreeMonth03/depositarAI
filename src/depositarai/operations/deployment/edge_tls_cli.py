@@ -27,8 +27,7 @@ def _hsts_argument(command: argparse.ArgumentParser):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    # Remove after 2027-03-31: runbooks call the front proxy a VM.
-    front = commands.add_parser("render-front-machine", aliases=["render-vm"])
+    front = commands.add_parser("render-front-machine")
     front.add_argument(
         "--transport",
         choices=tls.TRANSPORTS,
@@ -37,7 +36,6 @@ def main():
     )
     front.add_argument(
         "--front-machine-bind-address",
-        "--vm-bind-address",
         help="IPv4 address of the machine in front in ssh-reverse mode",
     )
     front.add_argument(
@@ -71,13 +69,10 @@ def main():
     )
     inventory = commands.add_parser(
         "inventory-front-machine",
-        aliases=["inventory-vm"],
         help="check certificates and keys on the machine in front",
     )
-    inventory.set_defaults(action="inventory-front-machine")
     inventory.add_argument(
         "--front-machine-dir",
-        "--vm-dir",
         type=Path,
         required=True,
         help="folder of certificates and keys on the front machine",

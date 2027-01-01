@@ -25,8 +25,6 @@ SUMMARIES = {
     "summaries-on-request": "manual",
     "summaries-automatic": "automatic",
 }
-# Remove after 2027-03-31: notes of operators still have these words.
-OLD = {stored: action for action, stored in SUMMARIES.items()}
 UNCONFIRMED = "Check the public address and run the command again."
 LOCKED = "The site folder is locked. Try again later.\n"
 # Nothing on the site's own machine is as fast, because it needs no lock.
@@ -266,12 +264,10 @@ def main():
     )
     parser.add_argument(
         "action",
-        choices=("close", "open", "limit", "normal", *SUMMARIES, *OLD),
+        choices=("close", "open", "limit", "normal", *SUMMARIES),
         metavar="action",
     )
     action = parser.parse_args().action
-    if action in OLD:
-        action = OLD[action]
     for name in ("SITE_NAMESPACE", "HELM_RELEASE"):
         if not os.environ.get(name):
             parser.exit(1, f"Export {name} first.\n")

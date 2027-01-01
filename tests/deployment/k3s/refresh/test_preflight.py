@@ -64,21 +64,21 @@ class PreflightTests(RefreshFixture):
 
     def test_interrupted_night_supersedes_the_last_success_in_preflight(self):
         self.set_window()
-        self.run_cli("--scheduled")
+        self.run_cli("--record-scheduled-result")
         success = refresh_status.last_refresh()["last_success_at"]
         self.set_window(day=16)
         with private_io.locked_directory(self.root):
             self.assertEqual(
                 "product_operation_busy",
-                self.run_cli("--scheduled")[1]["reason"],
+                self.run_cli("--record-scheduled-result")[1]["reason"],
             )
         with (
             patch.object(sync, "sync", side_effect=SystemExit),
             self.assertRaises(SystemExit),
         ):
-            self.run_cli("--scheduled")
+            self.run_cli("--record-scheduled-result")
         self.set_window(day=16, minute=4)
-        self.run_cli("--scheduled")
+        self.run_cli("--record-scheduled-result")
         self.set_window(day=16)
         for _ in range(2):
             last = self.run_cli("--preflight")[1]["last_refresh"]
@@ -86,10 +86,11 @@ class PreflightTests(RefreshFixture):
             self.assertEqual("2026-12-16", last["started_on"])
             self.assertEqual(success, last["last_success_at"])
             self.assertEqual(
-                "already_started", self.run_cli("--scheduled")[1]["reason"]
+                "already_started",
+                self.run_cli("--record-scheduled-result")[1]["reason"],
             )
         self.set_window(day=17)
-        self.run_cli("--scheduled")
+        self.run_cli("--record-scheduled-result")
         self.assertEqual(
             "unchanged",
             self.run_cli("--preflight")[1]["last_refresh"]["status"],
@@ -97,7 +98,7 @@ class PreflightTests(RefreshFixture):
 
     def test_manual_night_does_not_replace_the_last_scheduled_result(self):
         self.set_window()
-        self.run_cli("--scheduled")
+        self.run_cli("--record-scheduled-result")
         last = refresh_status.last_refresh()
         self.set_window(day=16)
         self.run_cli()
