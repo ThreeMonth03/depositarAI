@@ -252,10 +252,29 @@ def _logs(
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--namespace", help="site namespace for kubectl")
-    parser.add_argument("--since-time", help="start time in UTC for Pod logs")
-    parser.add_argument("id", metavar="ID")
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "%(prog)s 5f0c9a4be1d2 --namespace library \\\n"
+            "  --since-time 2026-12-21T08:00:00Z\n"
+            "kubectl logs pod/web-example | %(prog)s 5f0c9a4be1d2\n\n"
+            "It ends with 1 if it skipped logs. Otherwise it ends with 2 if\n"
+            "the ID is unknown or ambiguous, which means that several\n"
+            "requests fit."
+        ),
+    )
+    parser.add_argument(
+        "--namespace", help="read the Pods of this site, with --since-time"
+    )
+    parser.add_argument(
+        "--since-time", help="start of their logs in UTC, with --namespace"
+    )
+    parser.add_argument(
+        "id",
+        metavar="ID",
+        help="the 12 characters that the page shows, or all 32",
+    )
     args = parser.parse_args()
     if not re.fullmatch("[0-9a-f]{12}(?:[0-9a-f]{20})?", args.id):
         parser.error("expected 12 or 32 lowercase hexadecimal digits")

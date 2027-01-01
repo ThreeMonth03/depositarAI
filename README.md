@@ -19,8 +19,10 @@ prefer your own AI assistant, such as Claude Code or Codex, a site can offer
 
 **There is no public site yet.** The one that we run is a private test. You can
 [open the page with invented datasets](#try-it-on-your-machine) in a few minutes, or
-[set up a site for your own catalog](docs/guide/operations/install.md). One person maintains the
-project with the help of AI agents, so nobody can promise you support.
+[try it privately with your own catalog](docs/guide/operations/install.md). A site for visitors
+[needs more](docs/guide/operations/open-to-visitors.md#what-you-need). There is no numbered release
+yet, so use the branch `main`. One person maintains the project with the help of AI agents, so
+nobody can promise you support.
 
 ![The page in Chinese after a search for historical maps and old photos of Tainan, with a summary, filters and the first dataset](docs/guide/images/results.png)
 
@@ -49,7 +51,7 @@ This shows the pages, but no real search. These are the ways to run it:
 | | On your machine, as above | [With your own catalog](docs/guide/operations/install.md) | Our own site |
 | --- | --- | --- | --- |
 | Datasets | A few invented ones | Yours, from a CKAN site with at most 10,000 public datasets [after filtering](docs/guide/operations/another-ckan-site.md#the-size-of-your-site) | Those of [depositar](https://data.depositar.io) |
-| Who reads the questions | Nobody. The answers are prepared. | The AI service that you choose, or a model that you run yourself | Models on our own machine |
+| Who reads the questions | Nobody. The answers are prepared. | The AI service that you choose, or a model that you run yourself. [Without a language model](docs/guide/operations/models.md#search-without-a-language-model), nobody: visitors then choose the filters by hand, and there is no summary. | Models on our own machine |
 | AI summary | Prepared | With the reranker [on a card](docs/guide/operations/models.md#use-your-own-card-for-the-reranker) or [on the CPU](docs/guide/operations/models.md#the-reranker-on-the-cpu) | Yes |
 | What it takes | A few minutes | About an hour of your time, then some hours of computing | Four graphics cards |
 
@@ -70,7 +72,7 @@ The handbook is in [English](https://www.threemonth03.com/depositarAI/) and
 | Change the code | [Make your first change](docs/guide/development.md), [contributing](CONTRIBUTING.md) |
 | Ask a question, or report something that doesn't work | [This form](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml), in English or Chinese |
 | Report a security problem | [The private form](SECURITY.md#report-a-problem) |
-| Look up an interface, a rule or a setting | [The API](docs/guide/reference/api.md) and the pages beside it, [settings](docs/REFERENCE.md) |
+| Look up an interface, a rule or a setting | [The API of the search](docs/guide/reference/api.md), [the requests of the website](docs/guide/reference/website-api.md), [settings](docs/REFERENCE.md) |
 
 ## Data source and licence
 

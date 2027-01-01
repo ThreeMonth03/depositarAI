@@ -5,9 +5,22 @@ FROM ghcr.io/codelibs/fess-opensearch:3.10.1@sha256:d8475fc8e0169c7a266ecd2c8602
 FROM opensearch-base AS opensearch-search
 
 USER root
-# The pinned upstream base predates the Amazon Linux shadow-utils update.
-RUN dnf -y --releasever=2023.12.20261215 upgrade \
-        'shadow-utils-2:4.9-12.amzn2023.0.5' \
+# Use the first AL2023 snapshot with the second expat fix.
+RUN set -- \
+        'expat-2.11.0-1.amzn2023.0.2' \
+        'glibc-2.34-231.amzn2023.0.8' \
+        'glibc-common-2.34-231.amzn2023.0.8' \
+        'glibc-minimal-langpack-2.34-231.amzn2023.0.8' \
+        'gpgme-1.23.2-183.amzn2023' \
+        'krb5-libs-1.21.3-8.amzn2023.0.3' \
+        'libyaml-0.2.5-5.amzn2023.0.3' \
+        'python3-gpg-1.23.2-183.amzn2023' \
+        'sqlite-libs-3.40.0-1.amzn2023.0.10' \
+        'python3-3.9.25-1.amzn2023.0.12' \
+        'python3-libs-3.9.25-1.amzn2023.0.12' \
+    && dnf -y --releasever=2023.12.20261219 upgrade \
+        'shadow-utils-2:4.9-12.amzn2023.0.5' "$@" \
+    && rpm -q "$@" \
     && test "$(rpm -q --qf '%{EPOCHNUM}:%{VERSION}-%{RELEASE}' shadow-utils)" \
         = '2:4.9-12.amzn2023.0.5' \
     && dnf clean all

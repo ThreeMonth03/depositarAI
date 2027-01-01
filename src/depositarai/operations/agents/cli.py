@@ -62,7 +62,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.mcp import McpError
 from depositarai.api.shared.model_service import read_key
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.extension import List, Table, Text
+from depositarai.extension import Agent, List, Table, Text
 from depositarai.operations.shared.agent_files import add_settings, read_files
 from depositarai.operations.shared.check_models import (
     NO_CATALOG,
@@ -212,6 +212,12 @@ def _show_steps(extensions: Extensions):
         print(line)
 
 
+def _replaced(code: Agent):
+    own, names = type(code), ("after_tools", "answer")
+    found = [n for n in names if getattr(own, n) is not getattr(Agent, n)]
+    return ", ".join(found) or "nothing"
+
+
 def check(file: Path, settings: ExtensionSettings, extensions: Extensions):
     print(f"Settings: {file.name}")
     _show_steps(extensions)
@@ -229,6 +235,8 @@ def check(file: Path, settings: ExtensionSettings, extensions: Extensions):
             print(f"   More than once in this list: {', '.join(twice)}")
         if given.tools:
             print(f"   At most {given.steps} uses per message")
+        if given.path:
+            print(f"   Its class replaces: {_replaced(agent.code)}")
     for name, service in settings.services.items():
         runs = "you" if service.provider == OWN else service.provider
         print(f"service {name}: {service.address}, run by {runs}")
@@ -397,7 +405,9 @@ def _parser():
         if name == "ask":
             command.add_argument("--agent", help="skip the choice")
             command.add_argument(
-                "--replies", type=_path, help="what the model says, as YAML"
+                "--replies",
+                type=_path,
+                help="YAML list of replies to use in place of the model's",
             )
     return parser
 

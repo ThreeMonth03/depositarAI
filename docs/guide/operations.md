@@ -6,7 +6,8 @@ you do rarely has its own pages, such as [installing](operations/install.md),
 [certificates](operations/certificates.md), [repairs](operations/recovery.md), and [opening the site
 to visitors](operations/open-to-visitors.md), which takes about a week.
 [Visitor data](operations/visitor-data.md) says what the site keeps about people, and how you
-delete it.
+delete it. You can also measure [how many searches it can take](reference/limits.md#measure-it) and
+[how good its results are](reference/quality.md).
 
 **Start with this command** if you don't know the site well. Type it on the host, in your checkout
 of the code. It changes nothing. The first line finds Helm and a Python that is new enough:

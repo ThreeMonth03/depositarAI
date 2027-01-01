@@ -26,13 +26,11 @@ from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
 
 from . import withdrawal_status
-from .cluster import withdrawal_list
+from .cluster import Cluster, withdrawal_list
 from .file_problems import READ_ERRORS
 
 if TYPE_CHECKING:
     from depositarai.catalog.bundle import CatalogBundle
-
-    from .run import Cluster
 
 FILE = "differences.json"
 # Approval to delete the previous slot lasts 30 hours for this catalog pair.
@@ -359,12 +357,25 @@ def run(config: Mapping[str, Any], accept: str | None = None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", type=Path)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Look at the change first, and then accept its difference:\n\n"
+            "%(prog)s refresh-settings.json\n"
+            "%(prog)s refresh-settings.json --accept 3f9a1c20b7de"
+        ),
+    )
+    parser.add_argument("config", type=Path, help="refresh-settings.json")
     parser.add_argument(
         "--accept",
         metavar="DIFFERENCE",
-        help="let the next runs go on with this difference",
+        help=(
+            f"let the runs of the next {LASTS // timedelta(hours=1)} hours "
+            "go on with this difference. No command takes this back. With "
+            f"{RETIREMENT}, you lose the way back: the next refresh can "
+            "delete the previous catalog, even if its new index then fails"
+        ),
     )
     args = parser.parse_args()
     try:

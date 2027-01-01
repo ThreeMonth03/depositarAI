@@ -1,8 +1,8 @@
 # Try it on your machine
 
-You can open the website on your own machine in a few minutes. It needs no graphics card,
-account or Kubernetes. The datasets are invented, so you see how the pages work, but not how
-well it finds real data. If you have only Git and Python, [try the
+With [the tools below](#what-you-need), you can open the website on your own machine in a few
+minutes. It needs no graphics card, account or Kubernetes. The datasets are invented, so you see how
+the pages work, but not how well it finds real data. If you have only Git and Python, [try the
 tools](#try-the-tools-without-a-website) instead.
 
 ## What you need

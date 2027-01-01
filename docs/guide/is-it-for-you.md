@@ -42,8 +42,8 @@ often it came first:
 **Compared with the search that comes with CKAN.** We asked CKAN's own search the 120 questions,
 too. The two didn't search exactly the same data. CKAN had a copy of the catalog from December 28,
 without the names of the authors. Our site had a newer catalog and also searched excerpts of files.
-With its delivered settings, CKAN had 27 of the right datasets among the first ten. Then we took the
-best of 24 settings, chosen with 150 earlier questions:
+With its delivered settings, CKAN had the right dataset among the first ten for 27 of the 120
+questions. Then we took the best of 24 settings, chosen with 150 earlier questions:
 
 | Kind of question | Number | depositar AI | CKAN with the best settings |
 | --- | ---: | ---: | ---: |
@@ -58,14 +58,14 @@ questions. [All numbers and settings](https://github.com/ThreeMonth03/depositarA
 GitHub.
 
 **Whole questions in Chinese.** The last row shows a fault of the version that we asked. One cause
-was that it searched only for the short topic of a question. From the release of December 30 on, the
-site usually also searches for the other words of the question. We asked 100 new questions without
-this change, with it, and in the same CKAN with its best settings. For the 50 whole questions in
-Chinese, the right dataset came first 35 times without the change, 45 times with it and 47 times in
-CKAN. It was among the first ten 46, 49 and 50 times. So with these settings, CKAN is as good at
-such questions. Over all 100 questions, depositar AI had 98 among the first ten and CKAN 87, again
-because of the questions in other words. We also used these questions to decide about the change,
-which can favor our site. [Our
+was that it searched only for the short topic of a question. The version that our site has run since
+December 30 usually also searches for the other words of the question. We asked 100 new questions
+without this change, with it, and in the same CKAN with its best settings. For the 50 whole
+questions in Chinese, the right dataset came first 35 times without the change, 45 times with it and
+47 times in CKAN. It was among the first ten 46, 49 and 50 times. So with these settings, CKAN is as
+good at such questions. Over all 100 questions, depositar AI had 98 among the first ten and CKAN 87,
+again because of the questions in other words. We also used these questions to decide about the
+change, which can favor our site. [Our
 numbers](https://github.com/ThreeMonth03/depositarAI/issues/1466#issuecomment-8221071636) and [those
 of CKAN](https://github.com/ThreeMonth03/depositarAI/issues/1457#issuecomment-8224803967) are on
 GitHub.
@@ -106,7 +106,9 @@ answer a first question with a [plain search](architecture.md#from-a-question-to
 
 [Install the site](operations/install.md) takes about an hour of your time. After that, the machine
 computes for some hours. You don't need to know Kubernetes. For a site that is open to visitors, you
-do.
+do, and also [a second machine](operations/open-to-visitors.md#what-you-need). If a service on the
+internet reads the questions, first see [how many searches its free account
+allows](operations/models.md#how-much-quota-a-search-needs).
 
 ## What doesn't work yet with another catalog
 

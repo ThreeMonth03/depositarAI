@@ -63,41 +63,8 @@
     "owner": "ThreeMonth03",
     "reviewed": "2027-01-01",
     "expires": "2027-01-21",
-    "reason": "The fess-opensearch 3.10.1 build upgrades only shadow-utils. Amazon Linux 2023.12.20261219 has the RPM fixes. The API sends JSON, and the chart starts no JLine console. The Guava finding requires native Java deserialization. Verify the RPM update with TLS, catalog writes and searches under a new catalog recipe. Check the plugin jars separately.",
+    "reason": "The API sends JSON to fess-opensearch 3.10.1. The Guava finding concerns native Java deserialization. The chart starts no JLine console. Check all five Guava copies for 33.7.2 and the ML plugin for JLine 3.30.15 when the distribution changes.",
     "packages": [
-      {"type": "amazon", "name": "expat", "version": "2.8.3-1.amzn2023.0.1", "advisories": [
-        "CVE-2026-102633", "CVE-2026-113351", "CVE-2026-115506",
-        "CVE-2026-117610", "CVE-2026-118370", "CVE-2026-124317",
-        "CVE-2026-128241", "CVE-2026-137992", "CVE-2026-139881",
-        "CVE-2026-141595", "CVE-2026-141596", "CVE-2026-76641",
-        "CVE-2026-76956", "CVE-2026-77214", "CVE-2026-93990"
-      ]},
-      {"type": "amazon", "name": "glibc", "version": "2.34-231.amzn2023.0.6", "advisories": [
-        "CVE-2026-136270", "CVE-2026-84243"
-      ]},
-      {"type": "amazon", "name": "glibc-common", "version": "2.34-231.amzn2023.0.6", "advisories": [
-        "CVE-2026-136270", "CVE-2026-84243"
-      ]},
-      {"type": "amazon", "name": "glibc-minimal-langpack", "version": "2.34-231.amzn2023.0.6", "advisories": [
-        "CVE-2026-136270", "CVE-2026-84243"
-      ]},
-      {"type": "amazon", "name": "gpgme", "version": "1.23.2-182.amzn2023.0.1", "advisories": [
-        "CVE-2026-129975"
-      ]},
-      {"type": "amazon", "name": "krb5-libs", "version": "1.21.3-8.amzn2023.0.2", "advisories": [
-        "CVE-2026-107364", "CVE-2026-112319", "CVE-2026-112320",
-        "CVE-2026-112321", "CVE-2026-112322", "CVE-2026-112323",
-        "CVE-2026-119079", "CVE-2026-71199", "CVE-2026-71200"
-      ]},
-      {"type": "amazon", "name": "libyaml", "version": "0.2.5-5.amzn2023.0.2", "advisories": [
-        "CVE-2026-44842"
-      ]},
-      {"type": "amazon", "name": "python3-gpg", "version": "1.23.2-182.amzn2023.0.1", "advisories": [
-        "CVE-2026-129975"
-      ]},
-      {"type": "amazon", "name": "sqlite-libs", "version": "3.40.0-1.amzn2023.0.9", "advisories": [
-        "CVE-2026-119586"
-      ]},
       {"type": "jar", "name": "com.google.guava:guava", "version": "32.1.3-jre", "files": [
         "usr/share/opensearch/plugins/opensearch-ml/guava-32.1.3-jre.jar"
       ], "advisories": [
@@ -127,14 +94,6 @@
         "usr/share/opensearch/plugins/opensearch-ml/jline-builtins-3.21.0.jar"
       ], "advisories": [
         "CVE-2026-77422", "CVE-2026-77423"
-      ]},
-      {"type": "amazon", "name": "python3", "version": "3.9.25-1.amzn2023.0.11", "advisories": [
-        "CVE-2026-115791", "CVE-2026-15310", "CVE-2026-15806",
-        "CVE-2026-17084", "CVE-2026-18503", "CVE-2026-19672"
-      ]},
-      {"type": "amazon", "name": "python3-libs", "version": "3.9.25-1.amzn2023.0.11", "advisories": [
-        "CVE-2026-115791", "CVE-2026-15310", "CVE-2026-15806",
-        "CVE-2026-17084", "CVE-2026-18503", "CVE-2026-19672"
       ]}
     ]
   },

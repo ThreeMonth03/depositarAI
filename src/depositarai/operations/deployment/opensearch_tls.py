@@ -5,6 +5,7 @@ import base64
 import json
 import re
 import secrets
+import shutil
 import sys
 from collections.abc import Mapping
 from ipaddress import ip_address
@@ -36,11 +37,19 @@ def create_ca(directory: Path):
         )
 
 
-def _extensions(dns_name: str, loopback_ip: str):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", dns_name):
+def _check_dns(name: str):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", name):
         raise ValueError("index_tls_dns_invalid")
-    if not ip_address(loopback_ip).is_loopback:
+
+
+def _check_loopback(address: str):
+    if not ip_address(address).is_loopback:
         raise ValueError("index_tls_loopback_required")
+
+
+def _extensions(dns_name: str, loopback_ip: str):
+    _check_dns(dns_name)
+    _check_loopback(loopback_ip)
     return (
         "basicConstraints=critical,CA:FALSE\n"
         "keyUsage=critical,digitalSignature,keyEncipherment\n"
@@ -51,16 +60,21 @@ def _extensions(dns_name: str, loopback_ip: str):
     )
 
 
+def _read_ca(ca: Path):
+    with private_io.opened_directory(ca) as descriptor:
+        key = private_io.read_file(
+            descriptor, CA_KEY, mode=0o600, max_bytes=64 * 1024
+        )
+        cert = private_io.read_file(
+            descriptor, CA_CERT, mode=0o600, max_bytes=openssl.CERT_LIMIT
+        )
+    return cert, key
+
+
 def issue_node(ca: Path, directory: Path, *, dns_name: str, loopback_ip: str):
     """Issue a one-year RSA 2048 TLS server and transport peer."""
     extensions = _extensions(dns_name, loopback_ip)
-    with private_io.opened_directory(ca) as descriptor:
-        ca_key = private_io.read_file(
-            descriptor, CA_KEY, mode=0o600, max_bytes=64 * 1024
-        )
-        ca_cert = private_io.read_file(
-            descriptor, CA_CERT, mode=0o600, max_bytes=openssl.CERT_LIMIT
-        )
+    ca_cert, ca_key = _read_ca(ca)
     with openssl.new_directory(directory):
         _sign_node(ca_cert, ca_key, directory, dns_name, extensions)
 
@@ -130,20 +144,22 @@ def read_bounded(path: Path, limit: int):
     return raw
 
 
+def _read_root(path: Path):
+    [pem] = openssl.certificates(read_bounded(path, openssl.CERT_LIMIT))
+    constraints = openssl.run(
+        "x509", "-noout", "-ext", "basicConstraints", data=pem
+    )
+    if b"CA:TRUE" not in constraints:
+        raise ValueError("index_tls_expected_ca")
+    openssl.run(
+        "verify", "-check_ss_sig", "-CAfile", path, "/dev/stdin", data=pem
+    )
+    return pem
+
+
 def build_bundle(old: Path, new: Path, output: Path):
     """Write the distinct old and new roots in transition order."""
-    roots = []
-    for path in (old, new):
-        [pem] = openssl.certificates(read_bounded(path, openssl.CERT_LIMIT))
-        constraints = openssl.run(
-            "x509", "-noout", "-ext", "basicConstraints", data=pem
-        )
-        if b"CA:TRUE" not in constraints:
-            raise ValueError("index_tls_expected_ca")
-        openssl.run(
-            "verify", "-check_ss_sig", "-CAfile", path, "/dev/stdin", data=pem
-        )
-        roots.append(pem)
+    roots = [_read_root(path) for path in (old, new)]
     if (
         len({openssl.run("x509", "-outform", "DER", data=p) for p in roots})
         != 2
@@ -198,6 +214,56 @@ def _expiry_rows(raw: bytes, **identity: str):
     ]
 
 
+def _check_new(path: Path):
+    openssl.private_directory(path.parent)
+    if path.exists():
+        raise FileExistsError
+
+
+FAILURES = (
+    KeyError,
+    OSError,
+    TypeError,
+    ValueError,
+    OverflowError,
+    RecursionError,
+)
+_PRIVATE = "folder with mode 0700, by its full path without links"
+_ROOT = (_read_root, f"the {CA_CERT} of a CA")
+# What each argument must be, and a check that fails if it isn't.
+_ARGUMENTS = {
+    "--dns-name": (_check_dns, "small letters, such as opensearch-search"),
+    "--loopback-ip": (_check_loopback, "an address such as 127.0.0.1"),
+    "ca": (
+        _read_ca,
+        f"your {_PRIVATE}, and {CA_CERT} and {CA_KEY} in it with mode 0600",
+    ),
+    "old": _ROOT,
+    "new": _ROOT,
+    "directory": (_check_new, f"a new folder in your {_PRIVATE}"),
+    "output": (_check_new, f"a new file in your {_PRIVATE}"),
+}
+
+
+def _cause(args: argparse.Namespace, error: Exception):
+    """Name the argument to correct, or else the code of the failed step."""
+    code = str(error)
+    if not shutil.which("openssl"):
+        return "openssl isn't on your PATH"
+    if args.tls_action == "expiry":
+        return "input: expected PEM, or a Secret in JSON with --secret-json"
+    for name, (check, expected) in _ARGUMENTS.items():
+        value = getattr(args, name.strip("-").replace("-", "_"), None)
+        if value is not None:
+            try:
+                check(value)
+            except FAILURES:
+                return f"{name}: expected {expected}"
+    # Only our own codes: another text can hold a private value.
+    own = re.fullmatch("(index_tls|local_tls|private_io)_[a-z_]+", code)
+    return code if own else type(error).__name__
+
+
 def command(args: argparse.Namespace):
     try:
         if args.tls_action == "create-ca":
@@ -212,22 +278,10 @@ def command(args: argparse.Namespace):
         elif args.tls_action == "bundle":
             build_bundle(args.old, args.new, args.output)
         else:
-            print(
-                json.dumps(
-                    expiry_rows(
-                        read_bounded(args.input, MAX_SECRET_JSON),
-                        secret=args.secret_json,
-                    )
-                )
-            )
-    except (
-        KeyError,
-        OSError,
-        TypeError,
-        ValueError,
-        OverflowError,
-        RecursionError,
-    ):
+            raw = read_bounded(args.input, MAX_SECRET_JSON)
+            print(json.dumps(expiry_rows(raw, secret=args.secret_json)))
+    except FAILURES as error:
         print("index_tls_failed", file=sys.stderr)
+        print(_cause(args, error), file=sys.stderr)
         return 1
     return 0

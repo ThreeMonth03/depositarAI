@@ -191,7 +191,9 @@ class Turn:
     """A message, and what the model made of it."""
 
     message: str
-    # "zh" for a message that is mostly Chinese.
+    # The language of the page, which the answer should have, too: on the
+    # English page it is "en", also for the message "河川水溫". Only a request
+    # that doesn't name the page's language goes by the message.
     language: Literal["zh", "en"]
     reply: str
     steps: Sequence[Step] = ()

@@ -49,6 +49,14 @@ COMMAND_ALIASES = {
     WITHDRAW: "withdraw-dataset",
     RESTORE: "restore-dataset",
 }
+ACTION_HELP = {
+    CHECK: "do the hourly check now, which can also change the list",
+    WITHDRAW: "take a dataset out of the search until you bring it back",
+    RESTORE: (
+        "show it again as the catalog has it. This doesn't ask the source, "
+        "so look there first"
+    ),
+}
 # Where to resume when the hourly check hits its time or request limit.
 RESUME = "visibility_resume"
 # Latest confirmations that withdrawn datasets are still missing or private.
@@ -615,25 +623,46 @@ def _message(report: Mapping[str, Any]):
 
 
 def _arguments():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", type=Path)
+    parser = argparse.ArgumentParser(
+        description=(
+            "List the datasets that are taken out of the search, take one "
+            "out,\nor bring it back."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "The file comes first, also before the --help of an action:\n\n"
+            "%(prog)s refresh-settings.json \\\n"
+            "  add --dataset-name roadside-trees\n"
+            "%(prog)s refresh-settings.json \\\n"
+            "  remove --dataset-id ID\n\n"
+            "add prints the ID. Write it down, because remove needs it."
+        ),
+    )
+    parser.add_argument("config", type=Path, help="refresh-settings.json")
     actions = parser.add_subparsers(dest="command", required=True)
     actions.add_parser(
         LIST, help="list the withdrawn datasets and what they wait for"
     )
     for command, alias in COMMAND_ALIASES.items():
-        action = actions.add_parser(command, aliases=[alias])
+        action = actions.add_parser(
+            command, aliases=[alias], help=ACTION_HELP[command]
+        )
         action.set_defaults(command=command)
         if command == WITHDRAW:
             dataset = action.add_mutually_exclusive_group(required=True)
             dataset.add_argument("--dataset-id", help="ID of the dataset")
             dataset.add_argument(
                 "--dataset-name",
-                help="exact name of the dataset in the catalog",
+                help=(
+                    "last part of its address at the source, such as "
+                    "roadside-trees, not its title"
+                ),
             )
         elif command == RESTORE:
             action.add_argument(
-                "--dataset-id", required=True, help="ID of the dataset"
+                "--dataset-id",
+                required=True,
+                help="ID of the dataset, which add and list print",
             )
     return parser.parse_args()
 

@@ -75,7 +75,7 @@ MODULES = {
     ),
     "visitor-data": (
         "depositarai.operations.deployment.release.visitor_data",
-        "record the settings for visitor data, or show those of a day",
+        "print the settings for visitor data, of now or of a day",
     ),
     "withdrawals": (
         "depositarai.operations.deployment.refresh.visibility",
@@ -168,25 +168,60 @@ def _index_tls_parser(
     parser = commands.add_parser(
         "index-tls",
         help="issue and inspect the internal k3s index certificates",
+        description=(
+            "Make the certificates of the search index, or show when they "
+            "end.\n\nThis only writes new files. The site goes on with the "
+            "old ones\nuntil you put the new ones into its Secret."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "%(prog)s create-ca /srv/certificates/index-ca\n"
+            "%(prog)s issue-node /srv/certificates/index-ca \\\n"
+            "  /srv/certificates/node --dns-name opensearch-search \\\n"
+            "  --loopback-ip 127.0.0.1\n\n"
+            "Here, /srv/certificates is yours and has mode 0700. Write full\n"
+            "paths without links."
+        ),
     )
     actions = parser.add_subparsers(dest="tls_action", required=True)
-    actions.add_parser("create-ca").add_argument("directory", type=Path)
-    issue = actions.add_parser("issue-node")
-    issue.add_argument("ca", type=Path)
-    issue.add_argument("directory", type=Path)
+    create = actions.add_parser("create-ca", help="make a CA for ten years")
+    create.add_argument(
+        "directory", type=Path, help="new folder in one with mode 0700"
+    )
+    issue = actions.add_parser(
+        "issue-node", help="make the certificate of the index for one year"
+    )
     issue.add_argument(
-        "--dns-name", required=True, help="DNS name for the node certificate"
+        "ca", type=Path, help="folder of create-ca, with mode 0700"
+    )
+    issue.add_argument(
+        "directory", type=Path, help="new folder in one with mode 0700"
+    )
+    issue.add_argument(
+        "--dns-name",
+        required=True,
+        help=(
+            "name of the index in the cluster, opensearch-search. Nothing "
+            "here checks that it is right"
+        ),
     )
     issue.add_argument(
         "--loopback-ip",
         required=True,
-        help="loopback IP for the node certificate",
+        help="loopback address for the certificate: 127.0.0.1",
     )
-    bundle = actions.add_parser("bundle")
-    for name in ("old", "new", "output"):
-        bundle.add_argument(name, type=Path)
-    expiry = actions.add_parser("expiry")
-    expiry.add_argument("input", type=Path)
+    bundle = actions.add_parser(
+        "bundle", help="put an old and a new CA into one file for a change"
+    )
+    bundle.add_argument("old", type=Path, help="root-ca.pem of the old CA")
+    bundle.add_argument("new", type=Path, help="root-ca.pem of the new CA")
+    bundle.add_argument(
+        "output", type=Path, help="new file in a folder with mode 0700"
+    )
+    expiry = actions.add_parser("expiry", help="show when certificates end")
+    expiry.add_argument(
+        "input", type=Path, help="file with certificates in PEM format"
+    )
     expiry.add_argument(
         "--secret-json",
         action="store_true",

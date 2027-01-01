@@ -17,7 +17,7 @@ export const promisedWords = {
     "shared-record-can-go":
       "如果你同意「協助改進搜尋」，我們會另外保存該次搜尋的原文，最長 3 天。這份紀錄可以要求刪除。",
     "delete-while-active":
-      "搜尋仍有效時，請開啟頁面上方的「已同意提供紀錄」，再按「撤回並刪除紀錄」。網站會停止記錄，並刪除已保存的內容，頁面隨後會顯示紀錄是否已刪除。",
+      "搜尋仍有效時，請開啟頁面上方的「已同意提供紀錄」，再按「撤回並刪除紀錄」。網站會停止記錄，並刪除已保存的內容，頁面隨後會顯示紀錄是否已刪除。一般的搜尋紀錄不會一併刪除。",
     "delete-by-mail":
       "搜尋已過期，或頁面上已經沒有那次搜尋時，請將紀錄編號寄到 privacy@example.test，由我們刪除。編號顯示在同一個位置，請在第一次提問後記下。",
     "records-without-account":
@@ -53,7 +53,7 @@ export const promisedWords = {
     "shared-record-can-go":
       "If you agree to “Help improve search”, we also save the original words of that search, for up to 3 days. You can ask us to delete this record.",
     "delete-while-active":
-      "While the search is active, open “Sharing is on” at the top of the page and select “Stop sharing and delete this record”. The site stops recording and deletes what it has saved. The page then says whether the record is deleted.",
+      "While the search is active, open “Sharing is on” at the top of the page and select “Stop sharing and delete this record”. The site stops recording and deletes what it has saved. The page then says whether the record is deleted. This doesn’t delete the ordinary records of your search.",
     "delete-by-mail":
       "If the search has expired or is no longer on the page, email the record ID to privacy@example.test, and we will delete the record. The ID is shown in the same place, so please note it down after your first question.",
     "records-without-account":

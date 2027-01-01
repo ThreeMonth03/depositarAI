@@ -113,14 +113,32 @@ def show(day: date, namespace: str):
 
 def main():
     parser = argparse.ArgumentParser(
-        epilog="Set SITE_NAMESPACE to see the settings of a day."
+        usage="%(prog)s [-h] (--record NAMESPACE | day)",
+        description=(
+            "Print the settings for visitor data, either of now or of a day."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Keep the line of --record, for example in the journal:\n\n"
+            "%(prog)s --record library |\n"
+            "  systemd-cat -t depositarai-visitor-data\n\n"
+            "A day needs the kept lines on stdin, and SITE_NAMESPACE:\n\n"
+            "%(prog)s 2027-01-20 < kept-lines.jsonl\n\n"
+            "docs/guide/operations/visitor-data.md shows how to read them\n"
+            "from the journal."
+        ),
     )
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("day", nargs="?", type=date.fromisoformat)
+    group.add_argument(
+        "day",
+        nargs="?",
+        type=date.fromisoformat,
+        help="day in UTC, such as 2027-01-20",
+    )
     group.add_argument(
         "--record",
         metavar="NAMESPACE",
-        help="print current visitor data settings for this namespace",
+        help="print the settings of now in one line, and save them nowhere",
     )
     args = parser.parse_args()
     if args.record:

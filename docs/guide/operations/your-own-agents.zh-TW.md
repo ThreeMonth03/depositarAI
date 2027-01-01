@@ -83,7 +83,7 @@ services:
 <a id="tools-of-an-mcp-server"></a>
 ## MCP 伺服器的工具
 
-許多服務透過 MCP（Model Context Protocol）提供工具。使用這類工具不需要撰寫 Python。`agents mcp` 會向伺服器查詢，並列出每個工具的設定，供你複製到 `extensions.yaml`。第一次使用前，請先依照[試用](#try-it)一節定義 `agents` 指令：
+許多服務透過 MCP（Model Context Protocol）提供工具。使用這類工具不需要撰寫 Python。`agents mcp` 會向伺服器查詢，並列出每個工具的設定，供你複製到 `extensions.yaml`。如果檔案裡已經有 `services:` 或 `tools:`，請將新的內容放在原有的那一行下面，因為每個名稱只能出現一次。新工具如果與原有的工具同名，請改掉其中一個名稱。第一次使用前，請先依照[試用](#try-it)一節定義 `agents` 指令：
 
 ```sh
 agents mcp maps https://maps.example.org/mcp "Example Maps"
@@ -240,4 +240,4 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由你的 `Agent` 子類別拒絕：若它的 `answer` 引發 `ValueError`，訊息會交給搜尋。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
 
-<!-- English: 495e7263b92b -->
+<!-- English: 4f1de327ecc0 -->

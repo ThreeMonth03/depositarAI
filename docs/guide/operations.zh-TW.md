@@ -1,6 +1,6 @@
 # 網站的日常維運
 
-本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[修復](operations/recovery.zh-TW.md)、[安裝](operations/install.md)、約需一週的[對外開放](operations/open-to-visitors.md)和[憑證](operations/certificates.md)。網站保存哪些訪客資料，以及如何刪除，詳見[訪客資料](operations/visitor-data.md)。除了修復，這些頁面目前只有英文版。
+本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[修復](operations/recovery.zh-TW.md)、[安裝](operations/install.md)、約需一週的[對外開放](operations/open-to-visitors.md)和[憑證](operations/certificates.md)。網站保存哪些訪客資料，以及如何刪除，詳見[訪客資料](operations/visitor-data.md)。你也可以測量[網站能同時處理多少搜尋](reference/limits.md#measure-it)，以及[搜尋結果的品質](reference/quality.md)。除了修復，這些頁面目前只有英文版。
 
 **如果你還不熟悉這個網站，請先在主機上切換到程式碼的資料夾，並執行以下指令。** 它不會變更任何內容。第一行讓 shell 找得到 Helm 和版本夠新的 Python：
 
@@ -364,4 +364,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。
 
-<!-- English: 8535a204cf92 -->
+<!-- English: 6d03999547ee -->

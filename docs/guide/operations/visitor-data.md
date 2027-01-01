@@ -66,7 +66,9 @@ If this ConfigMap is missing, the page says that it can't show the periods at th
 countries are counted. This happens when the monitoring is older than the site, so [update the
 monitoring](alarms-by-e-mail.md#set-it-up) first. If your site has no monitoring at all, set
 `monitoringKeepsLogs=false`. Set it to `true` before the monitoring gets the log of the first
-search, or the page says that nobody keeps these logs.
+search, or the page says that nobody keeps these logs. This setting changes only the page. What the
+monitoring collects is in its own setting `collectLogs`, which only the [small
+monitoring](monitoring.md) turns off.
 
 ## What was in force
 

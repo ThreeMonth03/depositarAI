@@ -87,8 +87,10 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
         Above the results, you can also filter by {choiceTexts.en.names}, or
         draw an area on the map. If the map can’t load, enter the coordinates of
         the area instead. The site can’t leave out a place, and it can’t measure
-        a distance from one
-        {usesTaiwan && ", as in “within 5 km of Hualien”"}.
+        a distance from a place name
+        {usesTaiwan &&
+          ", as in “within 5 km of Hualien”. Write the coordinates instead, as in “within 5 km of 25.05, 121.5”"}
+        .
       </p>
     </>
   ),
@@ -174,8 +176,9 @@ export const results = (literal?: boolean) => ({
       <p>
         Select “Download and share” to save the list as CSV or JSON, or its
         citations as RIS. The collapsed results are included. “Download
-        citation”, under “Details” in a result, saves a file for programs that
-        manage references, such as Zotero.
+        citation”, under “Details” in a result, saves only that one, as JSON.
+        Programs that manage references, such as Zotero, read both. Neither has
+        the year of publication, so look it up on the source page.
       </p>
       {literal ? (
         <p>

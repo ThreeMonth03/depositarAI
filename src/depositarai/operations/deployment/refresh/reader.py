@@ -21,7 +21,7 @@ from depositarai.operations.metadata_sync import transport
 from depositarai.serialization import strict_json
 
 if TYPE_CHECKING:
-    from .run import Cluster
+    from .cluster import Cluster
 
 NAME = "resource-extractor"
 PORT = 8002

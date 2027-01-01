@@ -41,9 +41,10 @@ Its last button is "Not relevant". Suppose that you want it to be a whole senten
 The texts of the search page, also those of its buttons, stand in two files, one for each
 language: `web/src/locale-en.ts` and `web/src/locale-zh-tw.ts`. The folder of the same name beside
 each holds most texts about datasets, filters, places and the map. (Help and **Data and privacy**
-have files of their own, in `web/src/help` and `web/src/privacy`.) Every text has a name, and the name is the
-same in both languages. So you go from the words on the screen to the name, and from the name to
-the two files.
+have files of their own, in `web/src/help` and `web/src/privacy`. A new section also goes into the
+list in `help/facts.ts` or `privacy/outline.ts`, and into the one in
+`web/tests/tabbed-page.spec.ts`.) Every text has a name, and the name is the same in both languages.
+So you go from the words on the screen to the name, and from the name to the two files.
 
 1. Start a branch:
 
@@ -155,10 +156,13 @@ make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
     uv run --project dependencies --only-group checkout ruff format tests/test_limits.py
     ```
 
-3. Commit, and send the branch to your fork:
+3. Commit, and send the branch to your fork. `git add` also takes the new files in the folders that
+    you name, such as a picture, and the second line shows what the commit will have:
 
     ```sh
-    git commit -am "Make the text of the report button a sentence"
+    git add web
+    git status --short
+    git commit -m "Make the text of the report button a sentence"
     git push -u origin clearer-report-button
     ```
 
@@ -176,8 +180,8 @@ make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
     The English button now says "This isn't relevant".
 
     ## Results
-    The tests in `card-details.spec.ts`, `english-ui.spec.ts` and `feedback.spec.ts` pass. I
-    looked at the button in both languages.
+    With commit 1a2b3c4, the tests in `card-details.spec.ts`, `english-ui.spec.ts` and
+    `feedback.spec.ts` pass. I looked at the button in both languages, but not on a phone.
     ```
 
 The maintainer reads each pull request personally, so the first answer can take some days.
@@ -241,6 +245,7 @@ After a change of `tools.env`, `prepare-ci-image` is red in every pull request f
 | --- | --- | --- |
 | How the page looks or reacts | `web/src/` | `make test TESTS=web/tests/NAME.spec.ts` |
 | Which model reads a question or writes a summary | [Choose the models](operations/models.md). This is a setting, without a change in our code. | [Eight questions to your models](operations/models.md#test-the-models) |
+| The files that visitors save (CSV, JSON, RIS) | `web/src/search/export.ts` | `make test TESTS="web/tests/citation.spec.ts web/tests/result-export.spec.ts"` |
 | How a question is read | [How a question is read](reference/questions.md#change-something) | `make test TESTS=tests/api/conversation` |
 | Which results come first | [How results are ordered](reference/results.md#change-something) | `make test TESTS=tests/api/retrieval` |
 | Which fields a card has | [When the format changes](reference/api.md#when-the-format-changes) | `make test TESTS="tests/api/retrieval tests/website_backend"` |
