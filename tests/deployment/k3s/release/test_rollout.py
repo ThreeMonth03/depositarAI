@@ -35,6 +35,7 @@ from .stand_in_commands import (
     images,
     service,
     settings,
+    stored,
 )
 from .test_capacity import scheduled_pod
 
@@ -220,12 +221,11 @@ class RolloutTests(ReleaseFixture):
 
     def test_an_unchanged_routed_api_needs_no_patch(self):
         def unchanged(fake):
-            fake.live[ROUTED]["spec"] = deepcopy(fake.applied["spec"])
-            catalog = fake.before["spec"]
             fake.live[ROUTED]["spec"] = candidate_spec(
-                fake.live[ROUTED]["spec"], *record.served_catalog(catalog)
+                deepcopy(fake.applied["spec"]),
+                *record.served_catalog(fake.before["spec"]),
             )
-            fake.live[ROUTED]["spec"]["progressDeadlineSeconds"] = 600
+            stored(fake.live[ROUTED])
 
         self.change = unchanged
         fake, _ = self.successful_release("helm-first")

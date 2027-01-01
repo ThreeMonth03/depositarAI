@@ -31,17 +31,40 @@ from .stand_in_commands import (
 
 class ReleaseTests(ReleaseFixture):
     def test_retry_after_helm_and_before_the_api_keeps_the_page_on(self):
-        def change(fake):
-            fake.current = fake.history[7] = fake.status(
-                7, "deployed", NEW, fake.applied
-            )
-            fake.keys["seed-key"] = "bmV3"
+        for changed in ("version", "setting", "model key"):
 
-        self.change = change
-        fake, code, _, err = self.run_release("helm-first")
-        self.assertEqual([], fake.mutations)
-        self.assertIn("another API key", err)
-        self.assertEqual(release.HALFWAY, code)
+            def change(fake, changed=changed):
+                half = deployment(refresh_record.API, OLD)
+                pod = half["spec"]["template"]["spec"]
+                if changed == "version":
+                    half = fake.applied
+                elif changed == "setting":
+                    setting = {"name": "SEARCH_API_SCOPE_USE", "value": "1"}
+                    pod["containers"][0]["env"].append(setting)
+                else:
+                    secret = {"secretName": "new-model-key"}
+                    pod["volumes"].append({"name": "key", "secret": secret})
+                fake.current = fake.history[7] = fake.status(
+                    7, "deployed", OLD, half
+                )
+                fake.keys["seed-key"] = "bmV3"
+
+            with self.subTest(changed=changed):
+                self.change = change
+                fake, code, _, err = self.run_release("helm-first")
+                self.assertEqual([], fake.mutations)
+                self.assertIn("another API key", err)
+                self.assertEqual(release.HALFWAY, code)
+
+    def test_a_restart_by_hand_is_no_half_finished_release(self):
+        def restart(fake):
+            template = fake.live[ROUTED]["spec"]["template"]
+            template["metadata"]["annotations"] = {"restartedAt": "today"}
+
+        self.change = restart
+        _, code, _, err = self.run_release("low-cpu")
+        self.assertIn("scheduler capacity", err)
+        self.assertEqual(1, code)
 
     def test_retry_after_a_cut_during_rollback_keeps_the_page_on(self):
         def interrupt(fake):
@@ -164,8 +187,8 @@ class ReleaseTests(ReleaseFixture):
         fake, code, _, err = self.run_release("failed")
         self.assertEqual(release.HALFWAY, code)
         self.assertIn(
-            "release_rollback=failed (Helm and the search API had different "
-            "versions before this release)",
+            "release_rollback=failed (Helm and the search API didn't match "
+            "before this release)",
             err,
         )
         self.assertEqual({OLD}, images(fake.live[ROUTED]))

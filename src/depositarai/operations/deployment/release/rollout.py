@@ -134,13 +134,6 @@ def _standbys(live: Deployments, active: str | None):
     ]
 
 
-def _version(row: Mapping[str, Any]):
-    env = {
-        item["name"]: item.get("value") for item in _api_container(row)["env"]
-    }
-    return _api_image(row), env.get("SOURCE_REVISION")
-
-
 class Rollout(SlotSync, RoutedVerification):
     def plan(self, rendered: Deployments):
         releases = strict_json(
@@ -171,7 +164,11 @@ class Rollout(SlotSync, RoutedVerification):
             baseline = live[self.routed]
             self.check_routed_deployment(baseline)
             # An earlier release can have ended between Helm and the API.
-            self.mixed = _version(old[API]) != _version(baseline)
+            # Its Pod then differs in the version or in a setting. A restart
+            # by hand changes only an annotation.
+            due = self.routed_candidate(baseline, old[API])
+            pods = [_template(row)["spec"] for row in (due, baseline)]
+            self.mixed = pods[0] != pods[1]
             self.halfway |= self.mixed
             self.check_key(baseline, rendered[API])
             candidate = self.routed_candidate(baseline, rendered[API])

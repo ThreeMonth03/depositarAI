@@ -253,8 +253,7 @@ class Release(Rollout):
         failures = []
         if self.mixed:
             failures.append(
-                "Helm and the search API had different versions before this "
-                "release"
+                "Helm and the search API didn't match before this release"
             )
         if patch:
             try:
