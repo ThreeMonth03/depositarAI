@@ -8,8 +8,8 @@ the years and the file format:
 
 > Find river water quality in Taipei City for 2024, CSV only
 
-You can also write a whole question. A new search looks for its topic, and for the other words in
-it.
+Datasets from Taipei then come first, but [others follow](#narrow-the-results). You can also write a
+whole question. A new search looks for its topic, and for the other words in it.
 
 The site lists up to ten datasets that fit, each with its publisher, its licence and the number
 of its files. Select a title to open the page of the dataset on depositar, where you find the
@@ -61,6 +61,7 @@ results whether you mean the one in Taipei or the one in Keelung. Your other fil
 | Licences | "for commercial use", "CC BY" | "For commercial use" finds datasets with an open licence. depositar decides which licences are open. |
 | Files | "that I can download" | Some datasets have a description, but no file. Their results say so, and this filter leaves them out. |
 | Publisher | "published by Bay Lab", "tides by Bay Lab or East Lab" | Write the full name, or choose it under **More**. If you write "published by" and the catalog doesn't have the name, or several names fit, the site tells you that it left this filter out. |
+| Language | "in English", "Chinese only" | You can write only these two. For another language of the catalog, choose it under **More**. If the publisher names none, the site decides between Chinese and English from the text, and marks it "(inferred)". |
 
 The page shows the filters above the results, so you can check whether it understood you.
 
@@ -81,10 +82,10 @@ In titles and descriptions, a single Chinese character or a very short English w
 
 ## Why a result is "unconfirmed"
 
-Suppose that you ask for data from 2024, and the publisher of a dataset hasn't said which years
-it covers. The dataset may be what you need, so the site doesn't hide it. It puts the dataset
-after those that surely fit, and says why: "No dates given, so we can't tell whether it has data
-from 2024."
+Suppose that you ask for data from 2024, and the publisher of a dataset hasn't said which years it
+covers. The dataset may be what you need, so the site keeps it. It puts the dataset after those that
+surely fit, often behind **Show more** at the end of the list, and says why: "No dates given, so we
+can't tell whether it has data from 2024."
 
 The same can happen with a place. If you draw an area on the map or search within a distance, and a
 dataset names only its district, the site can't know on which side of your line the data lies.
@@ -152,9 +153,9 @@ Only the publisher can improve it, on depositar. The page usually shows the chan
 
 ## How far you can trust the summary
 
-For a list with relevant results, the **AI summary** says in one to three sentences which
-datasets fit best. If you see **Generate AI summary**, press it to ask for one. The number at the
-end of a sentence leads to the dataset. If the sentence speaks about one part of it, such as a
+For a list with relevant results, there can be an **AI summary**. It says in one to three sentences
+which datasets fit best. If you see **Generate AI summary**, press it to ask for one. The number at
+the end of a sentence leads to the dataset. If the sentence speaks about one part of it, such as a
 column name, that part is marked. **Back to AI summary** takes you back. The title, the years and
 the formats come from the catalog. An AI model writes the rest from the description of the dataset.
 
@@ -196,8 +197,9 @@ publisher has the most datasets, or which years they cover.
    fit best. With one to three results, the number counts the further datasets in the catalog that
    fit. Each offer can show one of them as an example, which you can open first.
 2. Use a wider word. If there is nothing about "chlorophyll a", try "water quality".
-3. Look at the end of the list. If there is more, buttons there show weaker matches and load up
-   to ten more results.
+3. Look at the end of the list. **Show more** opens the unconfirmed and weaker matches that you have
+   already. After that, **Show more results** searches again for up to ten more, which counts as a
+   question.
 
 If you see **Email us about a missing dataset** after an empty or weak list, the link opens a draft
 email with the catalog version and, if the search has one, its reference. Your question isn't in it,

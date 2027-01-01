@@ -62,7 +62,8 @@ export function sharing(facts: Facts) {
           While the search is active, open “Sharing is on” at the top of the
           page and select “Stop sharing and delete this record”. The site stops
           recording and deletes what it has saved. The page then says whether
-          the record is deleted.
+          the record is deleted. This doesn’t delete the ordinary records of
+          your search.
         </p>
         {facts.operator ? (
           <p data-promise="delete-by-mail">

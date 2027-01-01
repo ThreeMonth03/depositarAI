@@ -1,6 +1,8 @@
 # 在自己的電腦上試用
 
-你可以在幾分鐘內，於自己的電腦上開啟網頁。不需要顯示卡、帳號或 Kubernetes。資料集是虛構的，因此你可以了解如何操作網頁，但無法得知搜尋真實資料的效果。如果只有 Git 和 Python，可以改為[試用工具](#try-the-tools-without-a-website)。
+準備好[下列工具](#what-you-need)後，幾分鐘就能在自己的電腦上開啟網頁。不需要顯示卡、帳號或 Kubernetes。資料集是虛構的，因此你可以了解如何操作網頁，但無法得知搜尋真實資料的效果。如果只有 Git 和 Python，可以改為[試用工具](#try-the-tools-without-a-website)。
+
+<a id="what-you-need"></a>
 
 ## 事前準備
 
@@ -103,4 +105,4 @@ Matches 2 Uncertain 3
 
 其他指令請見[這個程式的說明](https://github.com/ThreeMonth03/depositarAI/blob/main/skills/ckan-catalog/SKILL.md)（英文）。
 
-<!-- English: 17ff55342d6f -->
+<!-- English: 554c545c5baa -->

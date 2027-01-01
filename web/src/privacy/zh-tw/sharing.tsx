@@ -52,7 +52,7 @@ export function sharing(facts: Facts) {
         </p>
         <h3>撤回與刪除</h3>
         <p data-promise="delete-while-active">
-          搜尋仍有效時，請開啟頁面上方的「已同意提供紀錄」，再按「撤回並刪除紀錄」。網站會停止記錄，並刪除已保存的內容，頁面隨後會顯示紀錄是否已刪除。
+          搜尋仍有效時，請開啟頁面上方的「已同意提供紀錄」，再按「撤回並刪除紀錄」。網站會停止記錄，並刪除已保存的內容，頁面隨後會顯示紀錄是否已刪除。一般的搜尋紀錄不會一併刪除。
         </p>
         {facts.operator ? (
           <p data-promise="delete-by-mail">
