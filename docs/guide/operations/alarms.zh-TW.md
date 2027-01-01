@@ -296,7 +296,7 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 ### Model call overdue or completion uncertain
 
-**意思。** 模型停止回應或發生錯誤：一次呼叫超過時限 15 秒以上，或同一用途在約五分鐘內失敗兩次。API 重新啟動後從零計數，可能漏計前後的失敗。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.md#prepare-the-list)（英文）。
+**意思。** 模型停止回應或發生錯誤：一次呼叫超過時限 15 秒以上，或同一用途在約五分鐘內失敗兩次。API 重新啟動後從零計數，可能漏計前後的失敗。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.zh-TW.md#prepare-the-list)。
 
 **首先，** 在 **Search quality and use** 找出 `role`。[小型監控](monitoring.zh-TW.md)沒有這個儀表板，請[開啟 Prometheus](monitoring.zh-TW.md#see-that-it-works)，輸入以下名稱查詢。比較 `depositar_model_call_elapsed_seconds` 和 `depositar_model_limit_seconds`。`depositar_model_failed_total` 增加表示 API 無法連上伺服器、伺服器回覆錯誤（5xx），或完整回覆在時限過後才送達。`depositar_model_unconfirmed_total` 增加表示沒有收到完整回覆。再查看該模型的伺服器紀錄。
 
@@ -338,7 +338,7 @@ k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）
 
 **意思。** 網站每小時向來源確認一次哪些資料集不再公開，並將它們從搜尋中移除。這項檢查已有三小時沒有成功。
 
-**是否緊急？** 應在當天處理。已改為不公開的資料集可能仍會出現在搜尋結果中。如果你知道是哪一個，請立即[手動移除](withdraw-a-dataset.md)。
+**是否緊急？** 應在當天處理。已改為不公開的資料集可能仍會出現在搜尋結果中。如果你知道是哪一個，請立即[手動移除](withdraw-a-dataset.zh-TW.md)。
 
 **首先，** 在主機上查看這項檢查的紀錄：
 
@@ -353,7 +353,7 @@ sudo journalctl --since "6 hours ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 as_refresh systemctl --user is-enabled depositarai-k3s-{refresh,visibility}.timer
 ```
 
-**如果兩個都是 `disabled`，** 請詢問最近一次發行的人。如果網站已退回舊版，就不要啟用排程。在修正後的版本上線之前，請[手動移除資料集](withdraw-a-dataset.md)。這個告警會持續到那時。
+**如果兩個都是 `disabled`，** 請詢問最近一次發行的人。如果網站已退回舊版，就不要啟用排程。在修正後的版本上線之前，請[手動移除資料集](withdraw-a-dataset.zh-TW.md)。這個告警會持續到那時。
 
 **如果沒有人退回舊版，** 請用下列指令重新啟用排程：
 
@@ -363,9 +363,9 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 **如果仍未解決，** 請在紀錄中尋找下列文字：
 
-- `withdrawal_list_full`：移除清單已滿，無法再加入資料集。請[從清單中刪去一個](withdraw-a-dataset.md#if-it-cant-be-taken-out)。
+- `withdrawal_list_full`：移除清單已滿，無法再加入資料集。請[從清單中刪去一個](withdraw-a-dataset.zh-TW.md#if-it-cant-be-taken-out)。
 - `anomaly`：一次有過多資料集消失，因此檢查沒有變更任何資料。如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)。
-- `k3s_visibility_blocked`：檢查無法完成。`cause` 說明原因，處理方式請參考[這張表](withdraw-a-dataset.md#if-it-cant-be-taken-out)。
+- `k3s_visibility_blocked`：檢查無法完成。`cause` 說明原因，處理方式請參考[這張表](withdraw-a-dataset.zh-TW.md#if-it-cant-be-taken-out)。
 
 <a id="unusual-traffic"></a>
 

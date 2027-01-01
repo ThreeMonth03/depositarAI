@@ -63,6 +63,7 @@ ERROR_PAUSE_SECONDS = 1
 SETTLE_SECONDS = 10
 ORIGIN = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?")
 CODE = re.compile(r"[a-z_]{1,40}")
+REASONS = ("off_topic", "unsafe", "distress", "plan_unavailable")
 OPERATOR_PREFIX = "/_depositar_operator"
 
 
@@ -123,6 +124,7 @@ class Sample:
     code: str
     stages: dict = field(default_factory=dict)
     has_list: bool = False
+    reason: str = ""
 
     @property
     def answered(self):
@@ -231,7 +233,7 @@ class Client:
         overview: bool = False,
         private_diagnostics: bool = False,
         clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], None] | None = None,
         planned_at: float | None = None,
     ):
         self.site, self.stop_at = site, stop_at
@@ -239,7 +241,8 @@ class Client:
         self.patient, self.overview = patient, overview
         self.private_diagnostics = private_diagnostics
         self.api_prefix = OPERATOR_PREFIX if private_diagnostics else ""
-        self.clock, self.sleep = clock, sleep
+        self.clock, self.sleep = clock, sleep or time.sleep
+        self.wait = sleep or budget.halt.wait
         self.planned_at = planned_at
         self.samples: list[Sample] = []
         self.token, self.version, self.max_turns = None, 0, 0
@@ -267,6 +270,9 @@ class Client:
                     break
                 self._pause(outcome)
                 searches += 1
+        except Exception:
+            self.budget.halt.set()
+            raise
         finally:
             self._close()
 
@@ -277,10 +283,7 @@ class Client:
             delay = planned_at - self.clock()
             if delay <= 0:
                 break
-            if self.sleep is time.sleep:
-                self.budget.halt.wait(delay)
-            else:
-                self.sleep(delay)
+            self.wait(delay)
 
     def _request(
         self,
@@ -318,7 +321,15 @@ class Client:
 
     def _close(self):
         if self.token is not None:
-            self._request("session", "DELETE", "/api/session")
+            path = "/api/session"
+            for attempt in range(2):
+                if attempt:
+                    self.sleep(ERROR_PAUSE_SECONDS)
+                reply, _, body = self._request("session", "DELETE", path)
+                if reply.answered and (body or {}).get("status") == "cleared":
+                    break
+            else:
+                self.budget.fail()
             self.token = None
 
     def _turn(self, query: str):
@@ -328,17 +339,18 @@ class Client:
         self.samples.append(sample)
         if sample.answered and value is not None:
             sample.has_list = isinstance(value["result"].get("search"), dict)
+            message = value["result"].get("message")
+            reason = value["result"].get("reason")
+            if isinstance(message, dict):
+                reason = message.get("code")
+            if reason in REASONS and sample.code in ("degraded", "rejected"):
+                sample.reason = " " + reason
             sample.stages = _stages(
                 value, private_diagnostics=self.private_diagnostics
             )
             self.version = value["version"]
-            if (
-                self.overview
-                and sample.code == "ok"
-                and _relevant(value)
-                and self._running()
-            ):
-                self._overview()
+            if self.overview and sample.code == "ok" and _relevant(value):
+                self._overview(sample.started)
             if self.version == 0 or self.version >= self.max_turns:
                 self._close()
         elif sample.status in (200, 401, 409, 410):
@@ -348,12 +360,23 @@ class Client:
             self.budget.fail()
         return sample, retry
 
-    def _overview(self):
-        body = {"version": self.version}
+    def _overview(self, started: float):
+        if not self._running():
+            code = "cut" if self.clock() >= self.stop_at else "interrupted"
+            self.samples.append(Sample("overview", started, 0, 0, code))
+            return
+        body = {"version": self.version, "manual": True}
         sample, _, value = self._request(
             "overview", "POST", "/api/overview", body
         )
         sample.code = _code(sample.status, value, sample.kind)
+        if sample.code == "ok" and value is not None:
+            items = value["overview"].get("sentences")
+            valid = isinstance(items, list) and bool(items)
+            if not valid or value.get("version") != self.version:
+                sample.code = "invalid_response"
+        sample.seconds += sample.started - started
+        sample.started = started
         self.samples.append(sample)
         if sample.failed:
             self.budget.fail()
@@ -361,16 +384,16 @@ class Client:
     def _wait(self, seconds: float):
         remaining = self.stop_at - self.clock()
         if remaining > 0 and not self.budget.halt.is_set():
-            self.sleep(min(seconds, remaining))
+            self.wait(min(seconds, remaining))
 
     def _pause(self, outcome: tuple[Sample, str | None]):
         sample, retry = outcome
-        if sample.status == 429:
-            self._wait(
-                _retry_seconds(retry) if self.patient else FLOOD_PAUSE_SECONDS
-            )
-        elif sample.failed:
+        if sample.failed:
             self._wait(ERROR_PAUSE_SECONDS)
+        elif not self.patient:
+            self._wait(FLOOD_PAUSE_SECONDS)
+        elif sample.status == 429:
+            self._wait(_retry_seconds(retry))
         elif self.think:
             self._wait(self.think)
 
@@ -378,7 +401,9 @@ class Client:
 def _relevant(value: Mapping[str, Any]):
     result = value.get("result")
     search = result.get("search") if isinstance(result, dict) else None
-    return isinstance(search, dict) and bool(search.get("relevant_count"))
+    if not isinstance(search, dict) or not search.get("relevant_count"):
+        return False
+    return "condition_filter_unavailable" not in search.get("warnings", [])
 
 
 def percentile(values: Iterable[float], fraction: float):
@@ -423,7 +448,16 @@ def _slowest_stage(medians: Mapping[str, float]):
     return max(components, key=medians.__getitem__, default=None)
 
 
-def summarize(samples: Sequence[Sample], window: float):
+def _waits(samples: Sequence[Sample]):
+    times = [s.seconds for s in samples]
+    return {
+        "count": len(times),
+        "median": _rounded(statistics.median(times)) if times else None,
+        "p95": _rounded(percentile(times, 0.95)),
+    }
+
+
+def summarize(samples: Sequence[Sample], window: float, overview: bool = True):
     """Return throughput, latency, 429 and degraded ratios, stage medians.
 
     A degraded turn is a plain search the full line answered without the
@@ -435,24 +469,30 @@ def summarize(samples: Sequence[Sample], window: float):
     done = [sample for sample in answered if sample.code != "degraded"]
     busy = sum(sample.status == 429 for sample in turns)
     medians = _stage_medians(done)
+    outcomes = Counter(f"{s.status} {s.code}{s.reason}" for s in turns)
     summary = {
         "turn_attempts": len(turns),
+        "window_seconds": window,
+        "list_seconds": _waits([s for s in answered if s.has_list]),
         "completed": len(done),
-        "non_degraded_replies_per_minute": _rounded(len(done) * 60 / window),
+        "non_degraded_replies_per_minute": (
+            _rounded(len(done) * 60 / window) if window else None
+        ),
         "latency_seconds": _latency(done),
         "rejected_429": busy,
         "rejected_429_ratio": _rounded(busy / len(turns), 3) if turns else 0,
         "degraded": len(plain),
         "degraded_ratio": _rounded(len(plain) / len(turns), 3) if turns else 0,
         "degraded_latency_seconds": _latency(plain),
-        "outcomes": dict(
-            sorted(Counter(f"{s.status} {s.code}" for s in turns).items())
-        ),
+        "outcomes": dict(sorted(outcomes.items())),
         "server_stage_median_ms": medians,
         "slowest_stage": _slowest_stage(medians),
     }
     overviews = [sample for sample in samples if sample.kind == "overview"]
-    if overviews:
+    if overview:
+        summary["summary_seconds"] = _waits(
+            [s for s in overviews if s.answered and s.code == "ok"]
+        )
         summary["overviews"] = dict(
             sorted(Counter(f"{s.status} {s.code}" for s in overviews).items())
         )
@@ -467,10 +507,17 @@ def _window(samples: Sequence[Sample], started: float, duration: float):
 def run_clients(clients: Sequence[Client], budget: Budget):
     """Run the clients in threads; return False if the error limit hit."""
     threads = [threading.Thread(target=client.run) for client in clients]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    except KeyboardInterrupt:
+        budget.halt.set()
+        for thread in threads:
+            if thread.ident is not None:
+                thread.join()
+        raise
     return not budget.halt.is_set()
 
 
@@ -491,8 +538,9 @@ def _arrival_row(client: Client, started: float, planned: float):
         "outcome": "skipped",
         "reply_seconds": None,
         "list_seconds": None,
-        "summary_seconds": None,
     }
+    if client.overview:
+        row["summary_seconds"] = None
     if not client.samples:
         return row
     session, *replies = client.samples
@@ -506,6 +554,9 @@ def _arrival_row(client: Client, started: float, planned: float):
         row["list_seconds"] = row["reply_seconds"]
     if client.private_diagnostics and replies:
         row["server_stage_ms"] = reply.stages
+    if len(replies) == 2:
+        summary = replies[1]
+        row["summary_outcome"] = f"{summary.status} {summary.code}"
     if len(replies) == 2 and replies[1].code == "ok":
         overview = replies[1]
         row["summary_seconds"] = _rounded(
@@ -527,7 +578,7 @@ def measure_arrivals(
     options: Mapping[str, Any],
     budget: Budget,
     clock: Callable[[], float],
-    sleep: Callable[[float], None],
+    sleep: Callable[[float], None] | None,
 ):
     burst, steady = _arrival_counts(*options["arrivals"])
     duration = options["duration"]
@@ -564,7 +615,7 @@ def measure_arrivals(
         for client, planned in zip(clients, plans, strict=True)
     ]
     counts = Counter(row["outcome"] for row in rows)
-    return {
+    report = {
         "arrivals": rows,
         "outcomes": dict(counts),
         "reply_seconds_by_outcome": {
@@ -575,8 +626,10 @@ def measure_arrivals(
             for outcome in counts
         },
         "list_seconds": _arrival_times(rows, "list_seconds"),
-        "summary_seconds": _arrival_times(rows, "summary_seconds"),
     }
+    if options["overview"]:
+        report["summary_seconds"] = _arrival_times(rows, "summary_seconds")
+    return report
 
 
 def measure_levels(
@@ -584,12 +637,12 @@ def measure_levels(
     options: Mapping[str, Any],
     budget: Budget,
     clock: Callable[[], float],
-    sleep: Callable[[float], None],
+    sleep: Callable[[float], None] | None,
 ):
     report = {}
     for index, level in enumerate(options["levels"]):
         if index:
-            sleep(SETTLE_SECONDS)
+            (sleep or time.sleep)(SETTLE_SECONDS)
         started = clock()
         clients = [
             Client(
@@ -606,9 +659,9 @@ def measure_levels(
         ]
         complete = run_clients(clients, budget)
         samples = [sample for client in clients for sample in client.samples]
-        report[str(level)] = summarize(
-            samples, _window(samples, started, options["duration"])
-        )
+        duration = options["duration"] if complete else clock() - started
+        window = _window(samples, started, duration)
+        report[str(level)] = summarize(samples, window, options["overview"])
         if not complete:
             break
     return report
@@ -619,7 +672,7 @@ def measure_flood(
     options: Mapping[str, Any],
     budget: Budget,
     clock: Callable[[], float],
-    sleep: Callable[[float], None],
+    sleep: Callable[[float], None] | None,
 ):
     started = clock()
     common = {
@@ -632,14 +685,26 @@ def measure_flood(
     }
     flood = Client(site, patient=False, **common)
     probe = Client(site, offset=1, think=options["think"], **common)
-    run_clients([flood, probe], budget)
+    complete = run_clients([flood, probe], budget)
+    duration = options["duration"] if complete else clock() - started
     return {
         name: summarize(
             client.samples,
-            _window(client.samples, started, options["duration"]),
+            _window(client.samples, started, duration),
+            options["overview"],
         )
         for name, client in (("flood", flood), ("probe", probe))
     }
+
+
+def _ai_summary(site: _SiteRequest):
+    status, _, raw = site("GET", "/trace-policy.json", None, None)
+    policy = _decode(raw) or {}
+    features = policy.get("features", {"ai_summary": True})
+    flag = features.get("ai_summary") if isinstance(features, dict) else None
+    if status == 200 and "available" in policy and isinstance(flag, bool):
+        return flag
+    raise ValueError("Cannot read the site's summary setting.")
 
 
 def measure(
@@ -647,15 +712,19 @@ def measure(
     options: Mapping[str, Any],
     *,
     clock: Callable[[], float] = time.monotonic,
-    sleep: Callable[[float], None] = time.sleep,
+    sleep: Callable[[float], None] | None = None,
 ):
     """Run the selected scenarios and return a report without secrets."""
     budget = Budget(options["max_errors"])
+    available = _ai_summary(site)
+    options = {**options, "overview": available and options["overview"]}
     scheduled = options.get("arrivals") is not None
     keys = ["scenario", "duration", "overview", "max_errors"]
+    keys.append("private_diagnostics")
     keys.extend(["arrivals"] if scheduled else ["levels", "think"])
     report = {
         "tool": "measure_search_capacity",
+        "ai_summary": available,
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "stage_timing": (
             "private_diagnostics"
@@ -771,8 +840,9 @@ def parse_arguments(argv: Sequence[str] | None = None):
     )
     parser.add_argument(
         "--overview",
-        action="store_true",
-        help="also request the AI overview, as the website does",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="request AI summaries when available (default)",
     )
     parser.add_argument(
         "--private-diagnostics",
@@ -804,6 +874,9 @@ def parse_arguments(argv: Sequence[str] | None = None):
 def main(argv: Sequence[str] | None = None):
     args = parse_arguments(argv)
     options = vars(args)
+    if args.output is not None and args.output.exists():
+        print("Choose a new report file.", file=sys.stderr)
+        return 1
     if args.arrivals is None:
         runs = len(args.levels) if args.scenario != "flood" else 0
         runs += args.scenario != "levels"
@@ -828,7 +901,11 @@ def main(argv: Sequence[str] | None = None):
         os.environ.get("SEARCH_LOAD_COOKIE"),
         args.ca_file,
     )
-    report = measure(site, options)
+    try:
+        report = measure(site, options)
+    except (OSError, ValueError, http.client.HTTPException):
+        print("Cannot read the site's summary setting.", file=sys.stderr)
+        return 1
     text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output is None:
         sys.stdout.write(text)

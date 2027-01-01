@@ -1,7 +1,10 @@
 """Check how a full queue handles condition edits and plain searches."""
 
 import asyncio
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from depositarai.api.conversation import engine
 from tests.api.conversation.fixtures.boundary import AdmissionCase
 
 
@@ -43,9 +46,22 @@ class WorkflowAdmissionHTTPTests(AdmissionCase):
     async def test_wait_deadline_checks_the_subject_before_plain_search(self):
         self.line.wait_seconds = 0.01
         task = await self.hold_owner("scope")
-        response = await asyncio.wait_for(self.turn("b" * 64), 2)
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+
+        def expire():
+            nonlocal now
+            now += self.line.wait_seconds
+
+        # Advance only after the waiter has armed its deadline.
+        self.line.observe = lambda event: loop.call_soon(expire)
+        with (
+            patch.object(loop, "time", lambda: now),
+            patch.object(engine, "time", SimpleNamespace(monotonic=loop.time)),
+        ):
+            response = await self.turn("b" * 64)
         self.assert_plain(response)
-        self.assertGreaterEqual(response.json()["timing_ms"]["queue"], 10)
+        self.assertEqual(response.json()["timing_ms"]["queue"], 10)
         self.assertEqual(self.started, ["scope", "scope", "retrieve"])
         self.release.set()
         self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)

@@ -242,7 +242,12 @@ class ReleaseTests(ReleaseFixture):
     @unittest.skipUnless(shutil.which("helm"), "local Helm required")
     def test_helm_knows_the_options_of_each_command(self):
         # This release changes the catalog in Helm, fails and goes back.
-        fake, *_ = self.run_release("failed", promoted=True)
+        fake, code, _, err = self.run_release("failed", promoted=True)
+        self.assertEqual(1, code)
+        self.assertIn("release_rollback=ok", err)
+        self.assertEqual(
+            ["api", "helm", "api-restored", "seed-rollout"], fake.order
+        )
         actions = {"list", "status", "template", "upgrade", "rollback"}
         ours = [args for args, _ in fake.calls if args[0] in actions]
         self.assertEqual(actions, {args[0] for args in ours})

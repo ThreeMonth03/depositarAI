@@ -243,12 +243,18 @@ Do this only on a site that you may load, while nobody else uses it:
 
 ```sh
 python3 scripts/depositarai.py measure-search-capacity \
-  --origin "$test_origin" --overview --output "$capacity_report"
+  --origin "$test_origin" --output "$capacity_report"
 ```
 
 First, more and more visitors search without a break. Then one visitor floods the site
-while another one searches normally. The command says beforehand how long this can
-take, and stops after too many unexpected errors.
+while another one searches normally. If the site writes AI summaries, each visitor waits
+for them too. The command says beforehand how long this can take, and stops after too
+many unexpected errors.
+
+To compare two settings, run it three times with `--scenario levels --levels 1,2,4`: with
+the old setting, the new one, and the old one again. The first and the last run show how
+much the times differ by themselves, so only what lies outside of both counts. Look at the
+lists and at the summaries, because a setting can speed up one and slow down the other.
 
 Use `--arrivals 2,3` instead for two visitors at the start and three evenly spaced
 through the run. Each asks once. In a 60-second run, the last three arrive at 15, 30
@@ -264,6 +270,7 @@ the planned arrival, so a late start counts too.
 | `outcome` | `full` for a normal reply, `plain` for a plain search, `busy` for a busy site, `refusal` for another refusal, `error` for a failure or `skipped` if the visitor got no reply and no session code |
 | `reply_seconds` | Seconds to the reply, including refusals and errors |
 | `list_seconds`, `summary_seconds` | Seconds to the list and to the summary, each from the planned arrival. A missing result has `null`. |
+| `summary_outcome` | The status and the code of the reply about the summary. With `0 cut`, the time of the run was over before the tool could ask, and with `0 interrupted`, the run had stopped early. |
 | `server_stage_ms` | Milliseconds per step with `--private-diagnostics` when the visitor got a search reply |
 
 `outcomes` counts visitors by outcome. `reply_seconds_by_outcome` gives the median
@@ -274,6 +281,7 @@ For the run with increasing numbers of visitors and the flood, look at these fie
 
 | In the report | What it tells you |
 | --- | --- |
+| `list_seconds`, `summary_seconds` | How many visitors got a list and a summary, and how long after they had sent the search. Plain results count as a list. `overviews` also counts the summaries that failed, and those that the tool didn't ask for: `0 cut` or `0 interrupted`. |
 | `non_degraded_replies_per_minute` | Valid turn replies per minute, including refusals. Both this rate and `completed` exclude degraded replies. |
 | `latency_seconds` | How long they took, with the wait: the middle one (`p50`), 95 of 100 (`p95`), and the longest |
 | `degraded_ratio`, `rejected_429_ratio` | How many got plain results, and how many were refused |
@@ -282,7 +290,7 @@ For the run with increasing numbers of visitors and the flood, look at these fie
 
 The quotas count here too. To see the time of each step, use the private address of the
 website with `--url`, and add `--private-diagnostics`. When you compare two versions,
-start both with an empty cache.
+start both with an empty cache. Ctrl+C stops the tool at any time and ends its searches first.
 
 ### Where the time goes
 

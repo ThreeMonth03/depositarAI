@@ -20,7 +20,8 @@ name that a file got when you downloaded it works too. The dataset that has this
 If more than three datasets have a file of that name, the site searches for its words instead.
 
 You can also ask about the site itself, for example "Is this free?" or "How do I export
-citations?" It answers in one or two sentences, with a link to the page that says more.
+citations?" If it finds the answer in its own pages, it gives you one or two sentences, usually with
+a link to the page that says more.
 
 The site keeps your questions, and some sites also send them to an AI service of another company.
 [What happens to your question](#what-happens-to-your-question) says more.
@@ -255,11 +256,11 @@ open. If its monitoring collects them, they stay there for up to 365 days. The p
 site also write them into log files. Older files are deleted about two days after the last entry.
 The newest one stays until it is full or its program is replaced, so it has no fixed limit.
 
-Before the site keeps your question, it masks the usual forms of e-mail addresses, the numbers of
-Taiwanese IDs and residence permits, Taiwanese telephone numbers that begin with “0”, and those that
-begin with “+”. If its operator has chosen so, the site also keeps your own words. It can't
-recognize names, postal addresses and other telephone numbers, so please leave them out. Only the
-people who maintain the site and its server can read these records.
+In these records, the site masks the usual forms of e-mail addresses, the numbers of Taiwanese IDs
+and residence permits, Taiwanese telephone numbers that begin with “0”, and those that begin with
+“+”. If its operator has chosen so, it also keeps your own words, and until your search expires, it
+always holds them. It can't recognize names, postal addresses and other telephone numbers, so please
+leave them out. Only the people who maintain the site and its server can read these records.
 
 If you turn on **Help improve search**, the site also records your whole next search in your own
 words, without masking anything. It deletes this record after seven days, or earlier if you ask for

@@ -118,9 +118,8 @@ A record of more than 1 MiB is too big. If a page of the source has more than 8 
 `stage-catalog` asks for smaller ones, down to a single record. It stops if it has to leave out
 more than 5 records and more than 2% of all.
 
-Always use the same folder, because `stage-catalog` compares each result with the last one. After a
-change in how the catalog is built, it can't read the old bundle any more, so start with
-a new folder.
+Always use the same folder, because `stage-catalog` compares each result with the last one, even if
+you have changed how the catalog is built. Start with a new one only if it can't read the old bundle.
 
 - `--snapshot FILE` reads a JSONL file that you have, without the network.
 - `--cache-ttl-seconds 3600` uses the last download again if it is at most an hour old.

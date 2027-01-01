@@ -3,7 +3,12 @@ import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { privateAccess } from "./access-fixture";
-import { composerReady, openDetails, searchEnded } from "./ask";
+import {
+  composerReady,
+  openDetails,
+  searchEnded,
+  submitWithEnter,
+} from "./ask";
 import { contrast } from "./color-contrast";
 import { serveAccess } from "./fixture-replies";
 
@@ -21,9 +26,7 @@ const omittedAreaQuery = "只要附近的資料";
 const offTopicQuery = "請用目前的主題幫我想一個咖啡店名";
 
 async function startSearch(page: Page, text: string) {
-  await expect(query(page)).toBeEnabled();
-  await query(page).fill(text);
-  await page.keyboard.press("Enter");
+  await submitWithEnter(page, text);
 }
 
 // The browser marks the focus only after a key, not after a click.
@@ -271,11 +274,16 @@ for (const colorScheme of ["light", "dark"] as const) {
           width,
           height: width === 720 ? 450 : 780,
         });
-        const overflow = await page.evaluate(
-          () =>
+        // Let resize observers update the layout and load any new fonts.
+        const overflow = await page.evaluate(async () => {
+          await new Promise(requestAnimationFrame);
+          await document.fonts.ready;
+          await new Promise(requestAnimationFrame);
+          return (
             document.documentElement.scrollWidth -
-            document.documentElement.clientWidth,
-        );
+            document.documentElement.clientWidth
+          );
+        });
         expect.soft(overflow, `${state} at ${width}px`).toBe(0);
         if (state === "help") {
           const nav = page.getByRole("navigation", { name: "本頁主題" });

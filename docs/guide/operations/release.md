@@ -463,9 +463,10 @@ memory end. If a release changes the saved format, visitors may need to start ag
 
 ## When the image of a model changes
 
-Release the image on its own, so that you know the cause if something changes. Before the release,
-search for three things that you know, and note the first five datasets of each. After the release,
-search for the same again.
+Release the image together with other changes only if you have compared it with the old one
+beforehand, as below, and can set it back alone. Otherwise, release it on its own, so that you know
+the cause if something changes. Before the release, search for three things that you know, and note
+the first five datasets of each. After the release, search for the same again.
 
 **Look:** the same datasets should come first, in the same order. If they don't, [go
 back](#go-back). We compare each new image with the old one more closely before we recommend it.

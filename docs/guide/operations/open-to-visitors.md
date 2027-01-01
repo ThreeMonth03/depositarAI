@@ -12,8 +12,9 @@ Three things that you should know:
   that is no longer public, also at weekends. Try this once before you let everybody in.
 - This setup has only been tried on a restricted network. It still needs a trial with visitors
   from the open internet and with a site from `install`.
-- If a service on the internet runs your language models, it gets every question of your visitors.
-  The page **Data and privacy** [names the service](visitor-data.md#what-visitors-can-read-about-it).
+- If a service on the internet runs your language models, it gets the questions of your visitors. One
+  that writes only the AI summary may get them too. The page **Data and privacy** [names the
+  service](visitor-data.md#what-visitors-can-read-about-it).
 
 ## What you need
 
@@ -79,16 +80,25 @@ these files have to stay small, and a full one has to be gone after two days:
 3. Run `settings` again. **Go on only if** the first five values are the same as before and the two
     limits are `10Mi` and `3`.
 
-4. Turn on the timer that deletes the older files. The line with `sed` writes the namespace of your
-    site into it. In `depositarai_*`, the underscore separates the namespace from the Pod name:
+4. Turn on the timer that deletes the older files. **If this only prints a path,** the machine has
+    that file already. If it is the service, go on with step 5 if its `ExecStart` covers your site,
+    your monitoring and Traefik, or only add what is missing below. If it is the timer, look which
+    program it starts. The line with `sed` writes the namespace of your site into the service. In
+    `depositarai_*`, the underscore separates the namespace from the Pod name:
 
     ```sh
-    cd ~/depositarAI
-    sudo install -m 0644 deploy/systemd/depositarai-k3s-expiry.{service,timer} /etc/systemd/system/
-    sudo sed -i "s|/pods/depositarai_|/pods/${SITE_NAMESPACE}_|" \
-      /etc/systemd/system/depositarai-k3s-expiry.service
-    sudo systemctl daemon-reload
-    sudo systemctl enable --now depositarai-k3s-expiry.timer
+    cd ~/depositarAI && : "${SITE_NAMESPACE:?}" &&
+      unit=/etc/systemd/system/depositarai-k3s-expiry.service &&
+      timer=${unit%.service}.timer &&
+      { if [ -e "$unit" ] || [ -L "$unit" ]; then echo "$unit"; false
+        elif [ -e "$timer" ] || [ -L "$timer" ]; then echo "$timer"; false
+        fi; } &&
+      sudo install -m 0644 deploy/systemd/depositarai-k3s-expiry.{service,timer} \
+        /etc/systemd/system/ &&
+      sudo sed -i "s|/pods/depositarai_|/pods/${SITE_NAMESPACE}_|" \
+        /etc/systemd/system/depositarai-k3s-expiry.service &&
+      sudo systemctl daemon-reload &&
+      sudo systemctl enable --now depositarai-k3s-expiry.timer
     ```
 
     If your monitoring runs in a namespace of its own, the timer must clean that one too. Write its

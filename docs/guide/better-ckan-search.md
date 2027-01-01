@@ -67,9 +67,13 @@ of none, so the numbers beside results and filters say little. The index grew by
       <str name="qf">name^4 title^2 tags^2 groups^2 text
         title_zh^2 text_zh text_one^0.2 text_three^0.5</str></lst>
     END
-    grep -q '"invariants"><str name="mm">1' solrconfig.xml ||
-      echo 'Not finished. Put the lines from <lst> to </lst> into your /select handler by hand.' )
+    grep -q '"invariants"><str name="mm">1' solrconfig.xml || {
+      echo 'Not finished. Put the lines from <lst> to </lst> into your /select handler by hand.'
+      exit 1; } )
     ```
+
+    `Stopped` and `Already here` mean that nothing has changed. After `Not finished`, first do what it
+    says, and then step 3.
 
 3. Load the settings, and let CKAN fill the index again, with your own address and paths. If Solr
    refuses them, you see an error, and the old settings stay. Until the end, results are partial:

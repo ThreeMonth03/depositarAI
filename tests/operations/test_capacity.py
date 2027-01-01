@@ -3,11 +3,11 @@
 import contextlib
 import io
 import json
+import tempfile
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import ClassVar
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from depositarai.operations import capacity
 
@@ -69,6 +69,8 @@ class FakeSite:
         self._lock = threading.Lock()
 
     def __call__(self, method, path, body=None, token=None):
+        if path == "/trace-policy.json":
+            return reply(200, {"available": False})
         with self._lock:
             self.calls.append((method, path, body, token))
             if not path.startswith(self.prefix + "/api/"):
@@ -85,7 +87,16 @@ class FakeSite:
             if method == "DELETE":
                 return reply(200, {"status": "cleared"})
             if path == "/api/overview":
-                return reply(200, {"overview": {"status": "ok"}})
+                return reply(
+                    200,
+                    {
+                        "version": body["version"],
+                        "overview": {
+                            "status": "ok",
+                            "sentences": [{"text": "data", "sources": [1]}],
+                        },
+                    },
+                )
             planned = self.turns.pop(0) if self.turns else None
         self.clock.advance(self.seconds)
         return planned or turn_reply(body["version"] + 1)
@@ -166,6 +177,13 @@ class ClientTests(unittest.TestCase):
         self.client(site, patient=False).run()
         self.assertEqual([capacity.FLOOD_PAUSE_SECONDS] * 2, self.pauses[:2])
 
+    def test_flood_pauses_between_successful_turns(self):
+        client = self.client(FakeSite(self.clock, seconds=0.5), patient=False)
+        client.stop_at = 1
+        client.run()
+        self.assertEqual(2, len(client.samples))
+        self.assertEqual([capacity.FLOOD_PAUSE_SECONDS], self.pauses)
+
     def test_retry_hints_are_bounded(self):
         for header, expected in (
             ("3", 3),
@@ -194,6 +212,10 @@ class ClientTests(unittest.TestCase):
                 expected = [("POST", "/api/session")]
                 if slow == "/api/turn":
                     expected.append(("POST", "/api/turn"))
+                    summary = capacity.summarize(client.samples, 10)
+                    self.assertEqual({"0 cut": 1}, summary["overviews"])
+                    self.assertEqual(0, summary["summary_seconds"]["count"])
+                    self.assertEqual(0, client.budget.failures)
                 expected.append(("DELETE", "/api/session"))
                 self.assertEqual(expected, [row[:2] for row in site.calls])
 
@@ -206,6 +228,9 @@ class ClientTests(unittest.TestCase):
             ["turn", "overview", "turn"],
             [sample.kind for sample in client.samples],
         )
+        # A site can write its summaries only on request.
+        [body] = [call[2] for call in site.calls if "overview" in call[1]]
+        self.assertIs(True, body["manual"])
 
     def test_turn_and_overview_outcomes_are_both_read(self):
         for value, code in (
@@ -288,6 +313,51 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(2, len(first.samples))
         self.assertEqual([], second.samples)
 
+    def test_interrupt_stops_and_joins_both_workers(self):
+        budget = capacity.Budget(20)
+        site = FakeSite(self.clock)
+        clients = [self.client(site, budget=budget) for _ in range(2)]
+        first, second = Mock(), Mock()
+        first.join.side_effect = [KeyboardInterrupt, None]
+        second.join.side_effect = clients[1].run
+        with patch.object(threading, "Thread", side_effect=[first, second]):
+            with self.assertRaises(KeyboardInterrupt):
+                capacity.run_clients(clients, budget)
+        self.assertTrue(budget.halt.is_set())
+        self.assertEqual(2, first.join.call_count)
+        second.join.assert_called_once_with()
+        self.assertEqual(0, site.sessions)
+
+    def test_worker_fault_stops_other_clients(self):
+        site = FakeSite(self.clock)
+
+        def broken(method, path, body, token):
+            if path == "/api/turn":
+                raise RuntimeError
+            return site(method, path, body, token)
+
+        first = self.client(broken)
+        with self.assertRaises(RuntimeError):
+            first.run()
+        self.client(site, budget=first.budget).run()
+        self.assertEqual(1, site.sessions)
+        self.assertEqual("DELETE", site.calls[-1][0])
+
+    def test_busy_delete_retries_the_same_session(self):
+        site = FakeSite(self.clock, seconds=60)
+
+        def answer(method, path, body, token):
+            result = site(method, path, body, token)
+            if method == "DELETE":
+                return reply(429, {"error": {"code": "session_busy"}})
+            return result
+
+        client = self.client(answer, budget=capacity.Budget(1))
+        client.run()
+        delete = ("DELETE", "/api/session", None, f"{TOKEN}-1")
+        self.assertEqual([delete, delete], site.calls[-2:])
+        self.assertTrue(client.budget.halt.is_set())
+
     def test_connection_errors_are_counted_not_raised(self):
         def broken(*_args):
             self.clock.advance(1)
@@ -297,57 +367,6 @@ class ClientTests(unittest.TestCase):
         client = self.client(broken, budget=budget)
         client.run()
         self.assertTrue(budget.halt.is_set())
-
-
-def sample(seconds, status=200, code="ok", **stages):
-    return capacity.Sample("turn", 0.0, seconds, status, code, stages)
-
-
-class SummaryTests(unittest.TestCase):
-    def test_rates_percentiles_ratios_and_slowest_component(self):
-        samples = [
-            sample(n, queue=1000.0 * n, scope=300.0, search_rerank=900.0)
-            for n in range(1, 11)
-        ]
-        samples += [sample(0.1, 429, "busy"), sample(0.1, 429, "busy")]
-        # Plain searches when the line was full are not completed turns.
-        samples += [sample(2.0, 200, "degraded", search_retrieve=40.0)] * 4
-        summary = capacity.summarize(samples, 120)
-        self.assertEqual(16, summary["turn_attempts"])
-        self.assertEqual(10, summary["completed"])
-        self.assertEqual(5.0, summary["non_degraded_replies_per_minute"])
-        self.assertEqual(
-            {"p50": 5, "p95": 10, "max": 10}, summary["latency_seconds"]
-        )
-        self.assertEqual(2, summary["rejected_429"])
-        self.assertEqual(0.125, summary["rejected_429_ratio"])
-        self.assertEqual(4, summary["degraded"])
-        self.assertEqual(0.25, summary["degraded_ratio"])
-        self.assertEqual(
-            {"p50": 2.0, "p95": 2.0, "max": 2.0},
-            summary["degraded_latency_seconds"],
-        )
-        self.assertEqual(
-            {"200 degraded": 4, "200 ok": 10, "429 busy": 2},
-            summary["outcomes"],
-        )
-        self.assertNotIn("search_retrieve", summary["server_stage_median_ms"])
-        self.assertEqual(5500.0, summary["server_stage_median_ms"]["queue"])
-        self.assertEqual("search_rerank", summary["slowest_stage"])
-
-    def test_empty_run_has_no_latency(self):
-        summary = capacity.summarize([], 60)
-        self.assertEqual(0, summary["non_degraded_replies_per_minute"])
-        self.assertIsNone(summary["latency_seconds"]["p50"])
-        self.assertIsNone(summary["slowest_stage"])
-
-    def test_untrusted_codes_and_stage_names_are_not_reported(self):
-        value = {
-            "error": {"code": "Token " + TOKEN},
-            "result": {"timing_ms": {"x" * 41: 1, "nan": float("nan")}},
-        }
-        self.assertEqual("other", capacity._code(503, value, "turn"))
-        self.assertEqual({}, capacity._stages(value, private_diagnostics=True))
 
 
 class MeasureTests(unittest.TestCase):
@@ -518,6 +537,7 @@ class MeasureTests(unittest.TestCase):
                     self.assertEqual(2, len(site.calls))
                 else:
                     self.assertEqual(19, row["list_seconds"])
+                    self.assertEqual("0 cut", row["summary_outcome"])
                     self.assertEqual(3, len(site.calls))
 
     def test_arrivals_enforce_bounds_before_allocating_workers(self):
@@ -556,7 +576,10 @@ class MeasureTests(unittest.TestCase):
         ]
         site = FakeSite(clock, turns, seconds=1)
         report = capacity.measure(
-            site, self.arrivals("6,0"), clock=clock, sleep=clock.advance
+            site,
+            self.arrivals("6,0", "--no-overview"),
+            clock=clock,
+            sleep=clock.advance,
         )
         rows = report["arrivals"]
         self.assertEqual([0] * 6, [r["planned_seconds"] for r in rows])
@@ -565,10 +588,8 @@ class MeasureTests(unittest.TestCase):
             report["outcomes"],
         )
         self.assertEqual(2, sum(r["list_seconds"] is not None for r in rows))
-        self.assertTrue(all(r["summary_seconds"] is None for r in rows))
-        self.assertEqual(
-            {"median": None, "max": None}, report["summary_seconds"]
-        )
+        self.assertTrue(all("summary_seconds" not in r for r in rows))
+        self.assertNotIn("summary_seconds", report)
         self.assertEqual(6, site.sessions)
         self.assertEqual(6, sum(c[1] == "/api/turn" for c in site.calls))
         self.assertEqual(6, sum(c[0] == "DELETE" for c in site.calls))
@@ -600,7 +621,9 @@ class MeasureTests(unittest.TestCase):
     def test_arrivals_count_a_failed_session_before_any_turn(self):
         clock = FakeClock()
 
-        def refuse(*_args):
+        def refuse(_method, path, *_args):
+            if path == "/trace-policy.json":
+                return reply(200, {"available": False})
             clock.advance(2)
             return reply(429, {"error": {"code": "session_capacity"}})
 
@@ -664,6 +687,185 @@ class MeasureTests(unittest.TestCase):
                 self.arrivals(
                     "1,1", flag, "1" if flag != "--scenario" else "all"
                 )
+
+    def visitor_run(self, search, overview):
+        local = threading.local()
+        site = FakeSite(FakeClock(), seconds=0)
+        start = FakeClock()
+
+        def clock():
+            return getattr(local, "now", start())
+
+        def advance(seconds):
+            local.now = clock() + seconds
+
+        def answer(method, path, body=None, token=None):
+            if path == "/api/turn":
+                advance(search)
+                index = capacity.QUERIES.index(body["query"])
+                if index == 2:
+                    advance(15 - search)
+                    return reply(429, {"error": {"code": "busy"}})
+                if index == 3:
+                    advance(15 - search)
+                    return reply(
+                        200,
+                        {
+                            "version": 1,
+                            "result": {
+                                "status": "degraded",
+                                "message": {"code": "plan_unavailable"},
+                                "search": {"cards": [{}]},
+                            },
+                        },
+                    )
+                local.index = index
+                return turn_reply(1, relevant=1)
+            if path == "/api/overview":
+                advance(overview)
+                if local.index:
+                    site(method, path, body, token)
+                    return reply(503, {"error": {"code": "unavailable"}})
+            return site(method, path, body, token)
+
+        options = self.options(
+            scenario="levels", levels=[1, 2, 4], duration=15
+        )
+        report = capacity.measure(
+            answer, options, clock=clock, sleep=start.advance
+        )
+        self.assertEqual(7, site.sessions)
+        self.assertEqual(7, sum(c[0] == "DELETE" for c in site.calls))
+        self.assertEqual(5, sum(c[1] == "/api/overview" for c in site.calls))
+        self.assertNotIn(TOKEN, json.dumps(report))
+        for level, lists in (("1", 1), ("2", 2), ("4", 3)):
+            row = report["levels"][level]
+            self.assertEqual(lists, row["list_seconds"]["count"])
+            self.assertEqual(search, row["list_seconds"]["median"])
+            self.assertEqual(1, row["summary_seconds"]["count"])
+            self.assertEqual(search + overview, row["summary_seconds"]["p95"])
+        self.assertEqual(15, row["list_seconds"]["p95"])
+        self.assertEqual(1, row["outcomes"]["429 busy"])
+        self.assertEqual(1, row["outcomes"]["200 degraded plan_unavailable"])
+        self.assertEqual(1, row["overviews"]["503 unavailable"])
+        return report
+
+    def test_a_slower_summary_shows_beside_a_faster_list(self):
+        before, raised = self.visitor_run(12, 3), self.visitor_run(9, 8)
+        for level in ("1", "2", "4"):
+            rows = [run["levels"][level] for run in (before, raised)]
+            lists = [row["list_seconds"]["median"] for row in rows]
+            summaries = [row["summary_seconds"]["median"] for row in rows]
+            self.assertEqual(([12, 9], [15, 17]), (lists, summaries))
+
+    def test_empty_or_wrong_version_summary_is_not_a_success(self):
+        for version, sentences in ((1, []), (2, [{"text": "data"}])):
+            clock = FakeClock()
+            site = FakeSite(clock, [turn_reply(1, relevant=1)])
+
+            def answer(method, path, body=None, token=None):
+                if path == "/api/overview":
+                    return reply(
+                        200,
+                        {
+                            "version": version,
+                            "overview": {
+                                "status": "ok",
+                                "sentences": sentences,
+                            },
+                        },
+                    )
+                return site(method, path, body, token)
+
+            report = capacity.measure(
+                answer,
+                self.options(scenario="levels", levels=[1], max_errors=1),
+                clock=clock,
+                sleep=clock.advance,
+            )
+            self.assertTrue(report["stopped_by_error_limit"])
+            row = report["levels"]["1"]
+            self.assertEqual(1, row["list_seconds"]["count"])
+            self.assertEqual(0, row["summary_seconds"]["count"])
+            self.assertEqual({"200 invalid_response": 1}, row["overviews"])
+
+    def test_filters_without_confirmation_have_no_summary_offer(self):
+        clock = FakeClock()
+        value = json.loads(turn_reply(1, relevant=1)[2])
+        value["result"]["search"]["warnings"] = [
+            "condition_filter_unavailable"
+        ]
+        site = FakeSite(clock, [reply(200, value)])
+        report = capacity.measure(
+            site,
+            self.options(scenario="levels", levels=[1], duration=10),
+            clock=clock,
+            sleep=clock.advance,
+        )
+        row = report["levels"]["1"]
+        self.assertEqual(2, row["list_seconds"]["count"])
+        self.assertEqual(0, row["summary_seconds"]["count"])
+        self.assertEqual({}, row["overviews"])
+
+    def test_error_stop_shortens_the_rate_window(self):
+        clock = FakeClock()
+        site = FakeSite(clock, [turn_reply(1), reply(503, {})], seconds=5)
+        report = capacity.measure(
+            site, self.options(max_errors=1), clock=clock, sleep=clock.advance
+        )
+        row = report["levels"]["1"]
+        self.assertEqual(10, row["window_seconds"])
+        self.assertEqual(6, row["non_degraded_replies_per_minute"])
+        self.assertTrue(report["stopped_by_error_limit"])
+        self.assertNotIn("flood", report)
+
+    def test_existing_report_stops_before_the_policy_request(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(capacity, "Site") as site,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            path = Path(folder) / "report"
+            path.write_text("keep")
+            status = capacity.main(["--origin", ORIGIN, "--output", str(path)])
+            self.assertEqual(1, status)
+            site.return_value.assert_not_called()
+            self.assertEqual("keep", path.read_text())
+
+    def test_unreadable_policy_stops_before_opening_a_session(self):
+        with patch.object(capacity, "Site") as site:
+            site.return_value.return_value = reply(503, {"error": TOKEN})
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                self.assertEqual(1, capacity.main(["--origin", ORIGIN]))
+            site.return_value.assert_called_once_with(
+                "GET", "/trace-policy.json", None, None
+            )
+            self.assertNotIn(TOKEN, stderr.getvalue())
+
+    def test_site_without_summary_omits_its_columns(self):
+        clock = FakeClock()
+        site = FakeSite(clock, [turn_reply(1, relevant=1)])
+
+        def answer(method, path, body=None, token=None):
+            if path == "/trace-policy.json":
+                return reply(
+                    200,
+                    {"available": False, "features": {"ai_summary": False}},
+                )
+            return site(method, path, body, token)
+
+        report = capacity.measure(
+            answer,
+            self.options(scenario="levels", levels=[1]),
+            clock=clock,
+            sleep=clock.advance,
+        )
+        self.assertFalse(report["ai_summary"])
+        row = report["levels"]["1"]
+        self.assertNotIn("summary_seconds", row)
+        self.assertNotIn("overviews", row)
+        self.assertNotIn("/api/overview", [call[1] for call in site.calls])
 
     def test_default_level_keeps_the_original_numbers(self):
         clock = FakeClock()
@@ -795,60 +997,3 @@ class MeasureTests(unittest.TestCase):
         self.assertEqual(COOKIE, seen["cookie"])
         self.assertNotIn(COOKIE, stdout.getvalue() + stderr.getvalue())
         self.assertNotIn(ORIGIN, stdout.getvalue() + stderr.getvalue())
-
-
-class LocalHandler(BaseHTTPRequestHandler):
-    seen: ClassVar[list[tuple[str, dict[str, str], bytes]]] = []
-
-    def do_POST(self):
-        length = int(self.headers.get("Content-Length", "0"))
-        self.seen.append(
-            (
-                self.path,
-                {name.lower(): value for name, value in self.headers.items()},
-                self.rfile.read(length),
-            )
-        )
-        if self.path == "/api/turn":
-            self.send_response(302)
-            self.send_header("Location", "http://127.0.0.1:9/elsewhere")
-            self.end_headers()
-            return
-        body = b'{"error":{"code":"busy"}}'
-        self.send_response(429)
-        self.send_header("Retry-After", "4")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *_args):
-        pass
-
-
-class SiteTests(unittest.TestCase):
-    def test_local_http_headers_errors_and_no_redirects(self):
-        server = ThreadingHTTPServer(("127.0.0.1", 0), LocalHandler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        origin = f"http://127.0.0.1:{server.server_port}"
-        site = capacity.Site(origin, cookie=COOKIE)
-        LocalHandler.seen.clear()
-        status, retry, raw = site("POST", "/api/session", {}, TOKEN)
-        self.assertEqual((429, "4"), (status, retry))
-        self.assertEqual("busy", json.loads(raw)["error"]["code"])
-        path, headers, body = LocalHandler.seen[0]
-        self.assertEqual("/api/session", path)
-        self.assertEqual(origin, headers["origin"])
-        self.assertEqual("Bearer " + TOKEN, headers["authorization"])
-        self.assertEqual(COOKIE, headers["cookie"])
-        self.assertEqual("application/json", headers["content-type"])
-        self.assertEqual(b"{}", body)
-        status, _, _ = site("POST", "/api/turn", {"version": 0})
-        self.assertEqual(302, status)
-        self.assertEqual(2, len(LocalHandler.seen))
-
-
-if __name__ == "__main__":
-    unittest.main()

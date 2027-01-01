@@ -24,7 +24,7 @@ from typing import Any, Protocol
 from urllib.parse import urljoin
 
 from depositarai import private_io
-from depositarai.catalog import resources
+from depositarai.catalog import resources, steps
 from depositarai.catalog.build import normalize
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
@@ -454,6 +454,42 @@ def _memory(root: str | Path):
             save(final=True)
 
 
+def _corpus(bundle_path: str | Path, manifest_sha256: str):
+    lines = enrichment.catalog_lines(bundle_path, manifest_sha256, CORPUS)
+    return {row["dataset_id"]: row for row in map(json.loads, lines)}
+
+
+def _changed_records(
+    bundle: CatalogBundle,
+    before: Mapping[str, Mapping[str, Any]],
+    after: Mapping[str, Mapping[str, Any]],
+):
+    """Return the datasets that the source has added or changed.
+
+    :param bundle: The catalog that the site uses, with its file texts.
+    """
+    found = {step.field for step in steps.STEPS}
+    with_texts = {
+        row["dataset_id"]
+        for row in bundle.documents
+        if row["resource_context"]
+    }
+
+    def given(row: Mapping[str, Any] | None):
+        # A step can fill its field from the files, such as an area from their
+        # coordinates. The new catalog doesn't have the file texts yet. An
+        # edit at the source still counts, because it changes the date too.
+        if row is None or row["dataset_id"] not in with_texts:
+            return row
+        return {key: row[key] for key in row.keys() - found}
+
+    return {
+        identifier
+        for identifier, row in after.items()
+        if given(row) != given(before.get(identifier))
+    }
+
+
 class PendingExtraction:
     """The step for ``stage-catalog``. The refresh goes on if it fails."""
 
@@ -548,12 +584,9 @@ class PendingExtraction:
         self.counts["waiting"] = len(due)
         if not due:
             return
-        before = enrichment.catalog_lines(path, bundle.manifest_sha256, CORPUS)
-        after = enrichment.catalog_lines(*new, CORPUS)
-        corpus = {row["dataset_id"]: row for row in map(json.loads, after)}
-        changed = {
-            json.loads(line)["dataset_id"] for line in set(after) - set(before)
-        }
+        before = _corpus(path, bundle.manifest_sha256)
+        corpus = _corpus(*new)
+        changed = _changed_records(bundle, before, corpus)
         # A file with another hash has lost its text already, but the corpus
         # doesn't have the hash.
         for row in bundle.documents:
@@ -562,7 +595,7 @@ class PendingExtraction:
                 changed.add(row["dataset_id"])
         # A dataset with a new text gets all its vectors again. The refresh
         # gives up at 5 % of the datasets or 200 changes, so stay below that.
-        room = min(max(len(after) // 25, LEAST), 160) - len(changed)
+        room = min(max(len(corpus) // 25, LEAST), 160) - len(changed)
         if room <= 0:
             raise StoppedError("many_changes")
         if time.monotonic() + START_SECONDS > self.deadline:

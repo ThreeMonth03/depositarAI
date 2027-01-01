@@ -38,11 +38,11 @@ of Issues, sub-issues and PRs. Read [STYLE.md](STYLE.md) for code and documentat
   #811 and scheduled updates to #894. The coordinator squash-merges after
   required CI passes.
 - Accept an image update after its merge, because the site runs only images that
-  `main` built and signed. A general image (nginx, Redis, OpenSearch, API) goes
-  with the next release. A model image (Ollama, reranker, embedding) gets a release of
-  its own and must give the same answers before and after it. Until then, the PR
-  says that it waits for acceptance; add the result there. If it fails, go back
-  to the previous release and revert the update on `main`.
+  `main` built and signed. It goes with the next release. A model image (Ollama,
+  reranker, embedding) may do so only if it was compared with the old one on the same
+  questions, within limits written down before, and can be set back alone. Until then,
+  the PR says that it waits; add the result there. If it fails, go back to the previous
+  image and revert the update on `main`.
 
 ## Implement and adjust
 

@@ -342,6 +342,7 @@ class RuntimeImportGateTests(unittest.TestCase):
             self.assertEqual(active.read_bytes(), previous)
             with (
                 patch.object(gateway, "_nginx") as nginx,
+                patch.object(gateway, "_workers", return_value={"7"}),
                 patch.object(gateway, "_wait_for_release") as wait,
             ):
                 gateway.switch("second")
@@ -350,7 +351,7 @@ class RuntimeImportGateTests(unittest.TestCase):
             self.assertEqual(
                 [args.args[0] for args in nginx.call_args_list], ["-t", "-s"]
             )
-            wait.assert_called_once_with("second")
+            wait.assert_called_once_with("second", {"7"})
 
     def test_product_ci_builds_gate_the_image_before_source_bind_tests(
         self,

@@ -198,14 +198,29 @@ class GatewaySwitchFixture:
     def _reload(self):
         self._nginx("-s", "reload", "-c", f"{ROUTE_ROOT}/active.conf")
 
+    def _workers(self):
+        # The fixture runs one nginx worker under the master in its own
+        # container. A reload overlaps the two generations of workers.
+        result = self.compose(
+            "exec",
+            "-T",
+            "web-nginx",
+            "sh",
+            "-c",
+            "master=$(cat /tmp/nginx.pid) && "
+            'cat "/proc/$master/task/$master/children"',
+        )
+        return set(result.stdout.split())
+
     def switch(self, revision):
         """Reload the same gateway toward a ready fixture website server."""
         self._write_route("candidate.conf", revision)
         self._nginx("-t", "-c", f"{ROUTE_ROOT}/candidate.conf")
         self._write_route("active.conf", revision)
         try:
+            previous = self._workers()
             self._reload()
-            self._wait_for_release(revision)
+            self._wait_for_release(revision, previous)
         except (
             AssertionError,
             OSError,
@@ -217,11 +232,15 @@ class GatewaySwitchFixture:
             raise
         self.revision = revision
 
-    def _wait_for_release(self, revision):
+    def _wait_for_release(self, revision, previous):
         deadline = time.monotonic() + 5
         while (remaining := deadline - time.monotonic()) > 0:
             try:
-                if self._served_revision(min(remaining, 1)) == revision:
+                # A new private connection can reach the new worker while
+                # APISIX still has a pooled TLS connection to the old one.
+                if previous.isdisjoint(self._workers()) and (
+                    self._served_revision(min(remaining, 1)) == revision
+                ):
                     return
             except (OSError, HTTPException, ValueError):
                 # A draining Nginx worker can close an accepted connection.

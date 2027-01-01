@@ -35,6 +35,7 @@ from depositarai.transport.http import (
     ResponseLengthError,
     ResponseTooLargeError,
 )
+from tests.support.asyncio_support import expire_after
 
 ROLES = {
     "scope": "scope",
@@ -698,22 +699,7 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         self.runners.add(("ready", "probe"))
         self.runners.finish("ready", "probe")
 
-        async def expire_after_connect(future, *, timeout):
-            await self.runners.started("conversation_plan", "late")
-            return await asyncio.wait_for(future, timeout=0)
-
-        # Expire the caller only after the model has accepted the request.
-        with patch.object(
-            backend_module,
-            "asyncio",
-            SimpleNamespace(
-                get_running_loop=asyncio.get_running_loop,
-                wait_for=expire_after_connect,
-                TimeoutError=asyncio.TimeoutError,
-            ),
-        ):
-            with self.assertRaises(BackendTimeout):
-                await self.launch("conversation_plan", "late")
+        await self.expire_connected_call()
 
         slot = self.backend.model_slots._slots["answer"]
         self.assertEqual(1, slot._active)
@@ -726,21 +712,32 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         self.runners.finish("conversation_plan", "late")
         await self.until(lambda: slot._active == 0)
 
+    async def expire_connected_call(self):
+        def connected():
+            return self.runners.started("conversation_plan", "late")
+
+        with (
+            patch.object(backend_module, "asyncio", expire_after(connected)),
+            self.assertRaises(BackendTimeout),
+        ):
+            await self.launch("conversation_plan", "late")
+
     async def test_timeout_does_not_release_until_reply_and_error_releases(
         self,
     ):
         self.backend = FakeRunnerBackend(
             turn_slots=2, scope_slots=1, answer_slots=1
         )
-        active = self.launch("conversation_plan", "late", timeout=0.2)
-        await self.runners.started("conversation_plan", "late")
-        with self.assertRaises(BackendTimeout):
-            await active
-        queued_timeout = self.launch(
-            "conversation_overview", "queued-timeout", timeout=0.1
-        )
-        with self.assertRaises(BackendTimeout):
-            await queued_timeout
+        await self.expire_connected_call()
+        with (
+            patch.object(
+                backend_module,
+                "asyncio",
+                expire_after(lambda: self.waiters("answer", 1)),
+            ),
+            self.assertRaises(BackendTimeout),
+        ):
+            await self.launch("conversation_overview", "queued-timeout")
         failure = self.launch("conversation_translate", "error")
         self.runners.errors.add(("conversation_translate", "error"))
         await self.waiters("answer", 1)
@@ -881,14 +878,13 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
             "depositarai.api.shared.model_slots", level="WARNING"
         ) as events:
             async with turns.claim("first", "net-a"):
-                active = self.launch(
-                    "conversation_overview", "timed-out", timeout=0.2
-                )
+                # The transport raises on connection. Let it report its
+                # timeout before inspecting the recorded start.
+                with self.assertRaises(BackendTimeout):
+                    await self.launch("conversation_overview", "timed-out")
                 await self.runners.started(
                     "conversation_overview", "timed-out"
                 )
-                with self.assertRaises(BackendTimeout):
-                    await active
             async with turns.claim("second", "net-b"):
                 following = self.launch("conversation_plan", "next", "net-b")
                 await self.runners.started("conversation_plan", "next")

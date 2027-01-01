@@ -38,7 +38,7 @@
 | 完整的英文問句 | 16 | 16 | 16 |
 | 完整的中文問句 | 24 | 16 | 23 |
 
-因此，訪客不知道資料集的用詞時，depositar AI 的幫助最大。如果你的訪客熟悉這些用詞，無論輸入關鍵字或完整的問句，調整 CKAN 的設定可能就已足夠。[完整的數字與設定](https://github.com/ThreeMonth03/depositarAI/issues/1457)公開在 GitHub（英文）。
+因此，訪客不知道資料集的用詞時，depositar AI 的幫助最大。如果你的訪客熟悉這些用詞，無論輸入關鍵字或完整的問句，[調整 CKAN 的設定](better-ckan-search.zh-TW.md)可能就已足夠。[完整的數字與設定](https://github.com/ThreeMonth03/depositarAI/issues/1457)公開在 GitHub（英文）。
 
 **完整的中文問句。** 上表最後一列顯示當時版本的缺點，原因之一是它只搜尋問句的簡短主題。從 12 月 30 日發布的版本起，網站通常也會尋找問句裡的其他字詞。我們用 100 個新問題測試修改前後的網站，以及上述採用最佳設定的 CKAN。其中 50 題是完整的中文問句，正確的資料集排在第一筆的次數，修改前為 35 次，修改後為 45 次，CKAN 為 47 次；出現在前十筆的次數依序為 46、49 和 50 次。因此，採用這些設定的 CKAN 同樣能處理好這類問句。以全部 100 題計算，depositar AI 有 98 題的正確資料集在前十筆，CKAN 有 87 題，差距同樣來自用詞不同的問題。我們也根據這些問題的結果決定採用這項修改，因此比較結果可能對我們的網站較有利。[我們的數字](https://github.com/ThreeMonth03/depositarAI/issues/1466#issuecomment-8221071636)和 [CKAN 的數字](https://github.com/ThreeMonth03/depositarAI/issues/1457#issuecomment-8224803967)公開在 GitHub（英文）。
 
@@ -68,7 +68,7 @@
 
 ## 其他資料集目錄目前的限制
 
-你的資料集目錄必須使用 CKAN，也就是許多公開資料平台採用的軟體，而且篩選後最多有 10,000 個資料集。你需要準備一個簡短的設定檔，寫明它的網址和欄位名稱，做法詳見[連接其他 CKAN 網站](operations/another-ckan-site.md)（英文）。目前有下列限制：
+你的資料集目錄必須使用 CKAN，也就是許多公開資料平台採用的軟體，而且篩選後最多有 10,000 個資料集。你需要準備一個簡短的設定檔，寫明它的網址和欄位名稱，做法詳見[連接其他 CKAN 網站](operations/another-ckan-site.zh-TW.md)。目前有下列限制：
 
 - **無法讀取其他網址的檔案。** 網站每晚會讀取部分 CSV 和 PDF 檔案的內容，但僅限存放在 CKAN 網站本身的檔案。
 - **只認得臺灣的地名。** 訪客可以在地圖上框選範圍，但網站不認得其他國家的城市名稱。
@@ -80,4 +80,4 @@
 3. 為自己的資料集目錄[安裝網站](operations/install.md)（英文），並試著搜尋。程式碼是自由軟體，不需要先徵求我們同意。如果你修改了程式碼，必須讓訪客能取得[你的原始碼](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#data-source-and-licence)（英文）。
 4. 如果你的資料集目錄還缺少什麼功能，請[在 GitHub 上告訴我們](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)，中文、英文都可以。
 
-<!-- English: f8dd05df1fd2 -->
+<!-- English: 329226e43479 -->

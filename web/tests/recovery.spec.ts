@@ -119,185 +119,193 @@ test("invalid successful session replies never allocate a turn or arm an invalid
   ]) {
     changed = invalid;
     calls.length = 0;
-    await submit(page, "河川水質");
+    await askForError(page, "河川水質");
     await expect(activeAlert(page)).toContainText("網站沒有收到你的問題");
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
     ).toBeEnabled();
     expect(calls).toEqual(["POST /api/session"]);
     await newSearch(page).click();
+    await expect(activeAlert(page)).toHaveCount(0);
+    await expect(page.locator(".message")).toHaveCount(0);
   }
   expect(errors).toEqual([]);
 });
 
-test("malformed successful turns keep prior results and require an explicit new search", async ({
-  page,
-}) => {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  const invalidResults = [
-    {
-      ...reply,
-      version: 2,
-      result: {
-        ...reply.result,
-        // conditions-v1: null means no format filter; a bare array is legacy.
-        state: { ...reply.result.state, formats: ["CSV"] },
+const invalidResults = [
+  {
+    ...reply,
+    version: 2,
+    result: {
+      ...reply.result,
+      // conditions-v1: null means no format filter; a bare array is legacy.
+      state: { ...reply.result.state, formats: ["CSV"] },
+    },
+  },
+  { ...reply, version: "2" },
+  { ...reply, version: 1 },
+  { ...reply, version: 2, context_used: null },
+  { ...reply, version: 2, result: null },
+  {
+    ...reply,
+    version: 2,
+    result: {
+      ...reply.result,
+      state: { ...reply.result.state, time: { start: 2024, end: null } },
+    },
+  },
+  {
+    ...reply,
+    version: 2,
+    result: {
+      ...reply.result,
+      search: {
+        ...reply.result.search,
+        cards: [{ ...reply.result.search.cards[0], title: {} }],
       },
     },
-    { ...reply, version: "2" },
-    { ...reply, version: 1 },
-    { ...reply, version: 2, context_used: null },
-    { ...reply, version: 2, result: null },
-    {
-      ...reply,
-      version: 2,
-      result: {
-        ...reply.result,
-        state: { ...reply.result.state, time: { start: 2024, end: null } },
+  },
+  ...[
+    undefined,
+    null,
+    { start: "2024", end: "2024", status: "estimated" },
+    { start: null, end: null, status: "complete" },
+    { start: null, end: null, status: "invalid" },
+    { start: "2024", end: "2024", status: "partial" },
+    { start: "2024", end: null, status: "absent" },
+    { start: 2024, end: null, status: "partial" },
+    { start: "", end: null, status: "partial" },
+    { start: "2024", end: null, status: "partial", source: "title" },
+    { start: "2024", end: "2024", status: "complete", source: "file" },
+  ].map((temporal_coverage) => ({
+    ...reply,
+    version: 2,
+    result: {
+      ...reply.result,
+      search: {
+        ...reply.result.search,
+        cards: [{ ...reply.result.search.cards[0], temporal_coverage }],
       },
     },
-    {
-      ...reply,
-      version: 2,
-      result: {
-        ...reply.result,
-        search: {
-          ...reply.result.search,
-          cards: [{ ...reply.result.search.cards[0], title: {} }],
-        },
-      },
+  })),
+  ...[{}, { code: 7, text: "說明" }].map((notice) => ({
+    ...reply,
+    version: 2,
+    result: { ...reply.result, notices: [notice] },
+  })),
+  {
+    ...reply,
+    version: 2,
+    result: { ...reply.result, timing_ms: { total: "unknown" } },
+  },
+  { ...reply, version: 2, result: { ...reply.result, timing_ms: {} } },
+  {
+    ...reply,
+    version: 2,
+    result: {
+      ...reply.result,
+      search: { ...reply.result.search, warnings: {} },
     },
-    ...[
-      undefined,
-      null,
-      { start: "2024", end: "2024", status: "estimated" },
-      { start: null, end: null, status: "complete" },
-      { start: null, end: null, status: "invalid" },
-      { start: "2024", end: "2024", status: "partial" },
-      { start: "2024", end: null, status: "absent" },
-      { start: 2024, end: null, status: "partial" },
-      { start: "", end: null, status: "partial" },
-      { start: "2024", end: null, status: "partial", source: "title" },
-      { start: "2024", end: "2024", status: "complete", source: "file" },
-    ].map((temporal_coverage) => ({
-      ...reply,
-      version: 2,
-      result: {
-        ...reply.result,
-        search: {
-          ...reply.result.search,
-          cards: [{ ...reply.result.search.cards[0], temporal_coverage }],
-        },
-      },
-    })),
-    ...[{}, { code: 7, text: "說明" }].map((notice) => ({
-      ...reply,
-      version: 2,
-      result: { ...reply.result, notices: [notice] },
-    })),
+  },
+  ...[
+    {},
+    { time: null, place: null, formats: ["CSV"] },
     {
-      ...reply,
-      version: 2,
-      result: { ...reply.result, timing_ms: { total: "unknown" } },
+      time: null,
+      place: null,
+      formats: { mode: "any", include: [1], exclude: [] },
     },
-    { ...reply, version: 2, result: { ...reply.result, timing_ms: {} } },
     {
-      ...reply,
-      version: 2,
-      result: {
-        ...reply.result,
-        search: { ...reply.result.search, warnings: {} },
-      },
+      time: null,
+      place: null,
+      formats: { mode: "one", include: ["CSV"], exclude: [] },
     },
-    ...[
-      {},
-      { time: null, place: null, formats: ["CSV"] },
-      {
-        time: null,
-        place: null,
-        formats: { mode: "any", include: [1], exclude: [] },
+    {
+      time: null,
+      place: null,
+      formats: { mode: "any", include: [], exclude: [] },
+    },
+    {
+      time: {
+        start: "2024",
+        end: "2024",
+        field: "publication",
+        relation: "overlaps",
+        endpoints: "inclusive",
       },
-      {
-        time: null,
-        place: null,
-        formats: { mode: "one", include: ["CSV"], exclude: [] },
-      },
-      {
-        time: null,
-        place: null,
-        formats: { mode: "any", include: [], exclude: [] },
-      },
-      {
-        time: {
-          start: "2024",
-          end: "2024",
-          field: "publication",
-          relation: "overlaps",
-          endpoints: "inclusive",
-        },
-        place: null,
-        formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
-      },
-    ].map((applied_conditions) => ({
-      ...reply,
-      version: 2,
-      result: {
-        ...reply.result,
-        search: { ...reply.result.search, applied_conditions },
-      },
-    })),
-  ];
-  let invalid: unknown = null;
-  let sessions = 0;
-  const turns: { version: number; token: string | undefined }[] = [];
-  await page.route("**/api/**", (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (path === "/api/access") return sendAccess(route, privateAccess);
-    if (path === "/api/session") {
-      if (request.method() === "POST") sessions++;
-      return route.fulfill({
-        json: {
-          ...session,
-          token: `session-${sessions}`,
-        },
+      place: null,
+      formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
+    },
+  ].map((applied_conditions) => ({
+    ...reply,
+    version: 2,
+    result: {
+      ...reply.result,
+      search: { ...reply.result.search, applied_conditions },
+    },
+  })),
+];
+
+// Each reply takes three searches, so all of them in one test can run out of
+// time on a slow machine.
+for (let first = 0; first < invalidResults.length; first += 8) {
+  const part = invalidResults.slice(first, first + 8);
+  test(`malformed successful turns keep prior results and require an explicit new search, from ${first + 1}`, async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    let invalid: unknown = null;
+    let sessions = 0;
+    const turns: { version: number; token: string | undefined }[] = [];
+    await page.route("**/api/**", (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === "/api/access") return sendAccess(route, privateAccess);
+      if (path === "/api/session") {
+        if (request.method() === "POST") sessions++;
+        return route.fulfill({
+          json: {
+            ...session,
+            token: `session-${sessions}`,
+          },
+        });
+      }
+      turns.push({
+        version: request.postDataJSON().version,
+        token: request.headers().authorization,
       });
+      return route.fulfill({
+        json: turns.length === 2 ? invalid : reply,
+      });
+    });
+    await page.goto("/");
+    for (const changed of part) {
+      invalid = changed;
+      sessions = 0;
+      turns.length = 0;
+      await ask(page, "河川水質");
+      await expect(page.locator(".result-card:visible")).toHaveCount(1);
+      await submit(page, "河川水質");
+      await expect(activeAlert(page)).toContainText("無法讀取回覆");
+      await expect(page.locator(".result-card:visible")).toHaveCount(1);
+      await expectDecision(page);
+      expect(turns).toHaveLength(2);
+      expect(sessions).toBe(1);
+      await newSearch(page).click();
+      await expect(page.locator(".result-card")).toHaveCount(0);
+      await ask(page, "河川水質");
+      await expect(page.locator(".result-card:visible")).toHaveCount(1);
+      expect(turns).toEqual([
+        { version: 0, token: "Bearer session-1" },
+        { version: 1, token: "Bearer session-1" },
+        { version: 0, token: "Bearer session-2" },
+      ]);
+      expect(errors).toEqual([]);
+      await newSearch(page).click();
     }
-    turns.push({
-      version: request.postDataJSON().version,
-      token: request.headers().authorization,
-    });
-    return route.fulfill({
-      json: turns.length === 2 ? invalid : reply,
-    });
   });
-  await page.goto("/");
-  for (const changed of invalidResults) {
-    invalid = changed;
-    sessions = 0;
-    turns.length = 0;
-    await ask(page, "河川水質");
-    await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    await submit(page, "河川水質");
-    await expect(activeAlert(page)).toContainText("無法讀取回覆");
-    await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    await expectDecision(page);
-    expect(turns).toHaveLength(2);
-    expect(sessions).toBe(1);
-    await newSearch(page).click();
-    await expect(page.locator(".result-card")).toHaveCount(0);
-    await ask(page, "河川水質");
-    await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    expect(turns).toEqual([
-      { version: 0, token: "Bearer session-1" },
-      { version: 1, token: "Bearer session-1" },
-      { version: 0, token: "Bearer session-2" },
-    ]);
-    expect(errors).toEqual([]);
-    await newSearch(page).click();
-  }
-});
+}
 
 for (const end of ["the website", "the timer"] as const)
   test(`text that was typed stays in the box when ${end} ends the search`, async ({

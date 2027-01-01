@@ -30,7 +30,7 @@ chooses a year, a format and other conditions above the results. A new search cl
 A site like this doesn't have:
 
 - translation of the topic, or conditions that a visitor writes into the sentence
-- answers about datasets, and the AI summary
+- answers about datasets or about the site itself, and the AI summary
 - agents, but your own [search steps](../reading-the-code.md#add-a-step-of-your-own) can stay
 - searches that visitors share with you to improve the site
 - the check for messages of people who want to hurt themselves. They get a search like any other.

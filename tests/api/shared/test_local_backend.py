@@ -29,6 +29,7 @@ from depositarai.api.shared.backend_contract import (
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.resources import canonical_dataset_url, resource_url
+from tests.support.asyncio_support import expire_after
 from tests.support.dataset_fixtures import report
 
 
@@ -174,9 +175,14 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
             return {"late": True}
 
         try:
-            with self.assertRaises(BackendTimeout):
-                await StubBackend(adapter).call("scope", {}, 0.1)
-            await asyncio.wait_for(heartbeat.wait(), 0.1)
+            with (
+                patch.object(
+                    backend_module, "asyncio", expire_after(heartbeat.wait)
+                ),
+                self.assertRaises(BackendTimeout),
+            ):
+                await StubBackend(adapter).call("scope", {}, 4)
+            self.assertTrue(heartbeat.is_set())
             self.assertFalse(finished.is_set())
         finally:
             release.set()

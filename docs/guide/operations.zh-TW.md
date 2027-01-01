@@ -49,7 +49,7 @@ python3 scripts/depositarai.py site
 | `scope` | 判斷訊息是否在找資料的[小型模型](reference/questions.md#when-a-message-is-refused)（英文） |
 | `filtered-embedding` | 比較意思所用的向量模型 |
 | `shadow` | 網站本身，例如網路規則 `shadow-dns`。它不是測試用的複本。 |
-| `eligibility` | [已移除的資料集](operations/withdraw-a-dataset.md)清單（英文） |
+| `eligibility` | [已移除的資料集](operations/withdraw-a-dataset.zh-TW.md)清單 |
 | `visibility` | 每小時的檢查 |
 | `trace` | [訪客分享給你的搜尋](operations/visitor-data.md#let-visitors-share-a-search)（英文） |
 | `profile` | [每晚更新](operations/nightly-refresh.md#files-of-new-datasets)從檔案讀到的內容（英文） |
@@ -258,7 +258,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ## 立即移除某個資料集
 
-**如果情況緊急，** 請先[停止對外服務](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）。接著執行一個指令，就能[將資料集移出搜尋](operations/withdraw-a-dataset.md)（英文），約一分鐘後生效。指令需要資料集的名稱，也就是它在來源網站的網址的最後一段。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果[每晚更新](#what-runs-when)正在執行，則須等到更新結束。
+**如果情況緊急，** 請先[停止對外服務](operations/open-to-visitors.md#shut-visitors-out-at-once)（英文）。接著執行一個指令，就能[將資料集移出搜尋](operations/withdraw-a-dataset.zh-TW.md)，約一分鐘後生效。指令需要資料集的名稱，也就是它在來源網站的網址的最後一段。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果[每晚更新](#what-runs-when)正在執行，則須等到更新結束。
 
 如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。不過，如果其他程式正在使用同一個鎖，檢查就會略過這一次，檢查也可能失敗。因此遇到重要的資料集時，請自行搜尋確認。如果仍找得到，就使用上述指令。未啟用每晚更新的網站也能使用這個指令。這類網站沒有每小時的檢查，因此所有不應出現的資料集都須由你自行移除。
 
@@ -359,7 +359,7 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 請趁對方還能回答問題時完成交接。
 
 1. **找出以對方帳號執行的程式。** `site` 會顯示執行每晚更新的帳號。在主機和前置機器上執行 `ls /var/lib/systemd/linger`，可以列出哪些帳號的排程和通道不需要登入就會執行。請保留這類帳號，因為相關的程式和檔案都需要它。只要更換密碼和 SSH 金鑰即可。
-2. **接手對方保管的內容。** 包括[設定、金鑰和清單](operations/recovery.zh-TW.md#what-to-keep-elsewhere)，以及 Healthchecks 和模型服務的帳號。執行 `as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" list` 時，[手動移除的資料集](operations/withdraw-a-dataset.md)會標示為 `manual`，請向對方問清楚移除的原因。
+2. **接手對方保管的內容。** 包括[設定、金鑰和清單](operations/recovery.zh-TW.md#what-to-keep-elsewhere)，以及 Healthchecks 和模型服務的帳號。執行 `as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" list` 時，[手動移除的資料集](operations/withdraw-a-dataset.zh-TW.md)會標示為 `manual`，請向對方問清楚移除的原因。
 3. **停用原有的存取權限。** 刪除對方的其他帳號和 SSH 金鑰。kubeconfig 的複本最長一年內仍然有效，因此須[關閉 6443 連接埠](operations/install.md#close-the-ports)，不讓其他機器連線。如果對方能讀取 `private` 資料夾，請[更換網站的金鑰](#change-a-key)。接著更換[模型服務的金鑰](operations/models.md#replace-the-key-of-a-model-service)和 [ping key](operations/alarms-by-e-mail.zh-TW.md#change-the-ping-key)。如果對方持有某個 CA 的私鑰，也要[更換這個 CA](operations/certificates.md#replace-a-ca)。
 4. **[修改](operations/release.md#change-a-setting) `operator.email`。** 只有在原本填寫對方的信箱時才需要。
 5. **確認你能獨自操作。** 執行 `site`，再取得並歸還站台鎖。隔天早上[查看四項檢查](operations/alarms.zh-TW.md#read-both-checks)。

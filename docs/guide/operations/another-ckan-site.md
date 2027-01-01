@@ -115,7 +115,8 @@ into `filter`, and add it to the address of the page, for example `&fq=organizat
 
 The hourly check reads the names of all public datasets of the site, also with a filter, and at most
 100,000. `install` tries this before the first copy, and warns if it doesn't work or if there are
-more. Then a dataset that is no longer public stays in the search until the night.
+more. Then a dataset that is no longer public stays in the search until a nightly refresh ends with
+`refreshed`, or until you [take it out](withdraw-a-dataset.md).
 
 ## The fields of your site
 

@@ -192,6 +192,7 @@ class FakeCommands:
         self.mutations = []
         self.calls = []
         self.order = []
+        self.upgrade_started = Event()
         self.api_ready = Event()
         self.helm_finished = Event()
         self.endpoint_reads = 0
@@ -268,7 +269,11 @@ class FakeCommands:
             return self.slot_sync(args)
         if "--dry-run=server" in args:
             return self.preview()
-        return self.upgrade()
+        try:
+            return self.upgrade()
+        finally:
+            # A refused upgrade may never publish a revision.
+            self.upgrade_started.set()
 
     @staticmethod
     def values(args):
@@ -349,6 +354,7 @@ class FakeCommands:
         self.live[record.API]["spec"]["template"]["metadata"][
             "annotations"
         ].update(release._annotations(self.applied))
+        self.upgrade_started.set()
         waits = self.mode in {"api-first", "failed", "both-fail"}
         if waits and not self.api_ready.wait(4):
             return False
@@ -599,6 +605,9 @@ class ReleaseFixture(unittest.TestCase):
             self.change(fake)
 
         def advance(seconds):
+            # The controller can poll 50 times before the worker runs once.
+            # Only advance the clock after Helm publishes or refuses.
+            fake.upgrade_started.wait()
             fake.clock_offset += seconds
 
         if mode == "slow-endpoint":

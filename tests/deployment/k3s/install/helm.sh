@@ -19,7 +19,7 @@ helm_by_hand() { # Helm goes back to what the version before stored, and forward
   search
 }
 
-crash() { # Helm doesn't wait for a StatefulSet that keeps crashing, and our text says so.
+crash() { # A StatefulSet keeps crashing. Our text names the cause, also if Helm waits to the end.
   # Without the probe, the program counts as ready until it ends, and Helm may stop waiting then.
   local chart=$HOME/crash image
   names
@@ -39,6 +39,6 @@ crash() { # Helm doesn't wait for a StatefulSet that keeps crashing, and our tex
   cat "$HOME/error"
   (cd "$checkout" && PYTHONPATH=src "$checks" -B -m \
     depositarai.operations.deployment.release.helm_errors < "$HOME/error" 2>&1) |
-    grep --line-regexp 'not ready. status: Failed'
+    grep --line-regexp --regexp='not ready. status: Failed' --regexp='context deadline exceeded'
   kubectl delete namespace crash
 }

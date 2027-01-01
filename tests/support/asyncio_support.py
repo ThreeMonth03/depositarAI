@@ -1,7 +1,26 @@
 """Check that a worker can wake the asyncio loop before waiting for it."""
 
+import asyncio
 import socket
 import threading
+from collections.abc import Awaitable, Callable
+from types import SimpleNamespace
+from typing import Any
+
+
+def expire_after(started: Callable[[], Awaitable[object]]):
+    """Let the worker reach the test barrier before the caller times out."""
+
+    async def wait_for(future: asyncio.Future[Any], *, timeout: float):
+        assert timeout > 0
+        await started()
+        return await asyncio.wait_for(future, timeout=0)
+
+    return SimpleNamespace(
+        get_running_loop=asyncio.get_running_loop,
+        wait_for=wait_for,
+        TimeoutError=asyncio.TimeoutError,
+    )
 
 
 def require_thread_wakeup():

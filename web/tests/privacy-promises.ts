@@ -264,7 +264,7 @@ export const wordsWithService = {
         "masked-before-saving":
           "Before we save them, we mask the usual forms of email addresses, the numbers of Taiwanese IDs and residence permits, Taiwanese phone numbers that begin with “0”, and phone numbers that begin with “+”. Other phone numbers can stay readable, for example those without an area code. Names and street addresses are never masked, so please don’t enter them. What an outside service gets isn’t masked either.",
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your questions, the subject and the filters of your search, and public information about datasets.",
         ],
         "outside-service-rules":
           "The question isn’t masked first, so please don’t enter personal data. The rules of Example Models decide how this content is used there and how long it is kept. See Outside AI services.",
@@ -299,7 +299,7 @@ export const wordsWithService = {
       scope: "Example University",
       words: {
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your questions, the subject and the filters of your search, and public information about datasets.",
           "The site also uses the AI service of Example University to check whether your question is about data. This service gets the original words of your question, the subject of your search and any dataset IDs found in your question.",
         ],
         "rules-of-the-service":
@@ -320,7 +320,7 @@ export const wordsWithService = {
       scope: "Example Models",
       words: {
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your questions, the subject and the filters of your search, and public information about datasets.",
         ],
       },
       rows: [
@@ -353,7 +353,7 @@ export const wordsWithService = {
       summary: null,
       words: {
         "outside-service": [
-          "The search and the AI summary run on servers that we manage. The site also uses the AI service of Example Models to understand your question. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "The search and the AI summary run on servers that we manage. The site also uses the AI service of Example Models to understand your question. This service gets the original words of your questions, the subject and the filters of your search, and public information about datasets.",
         ],
       },
       rows: [["question", "Example Models"]],
@@ -369,7 +369,7 @@ export const wordsWithService = {
       scope: "Example Models",
       words: {
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question. This service gets the original words of your questions, the subject and the filters of your search, and public information about datasets.",
           "The site also uses the AI service of Example University to write the AI summary. This service gets the original words of your question, or the subject of your search with a place that you named, and public information about datasets.",
         ],
         "rules-of-the-service":
@@ -523,7 +523,7 @@ export const wordsWithAgents = {
       providers: [["Example Models"], ["Example Models"]],
       words: {
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your questions, the subject and the filters of your search, and public information about datasets.",
           "“Unit converter” and “Postcodes” can use the service of Example Models, which can get your message, the message before it and the subject of your search, or parts of them, and also the day, the time and the time zone where you are, even if you get no answer.",
         ],
       },
