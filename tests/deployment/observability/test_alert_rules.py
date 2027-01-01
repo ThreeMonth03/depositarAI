@@ -149,9 +149,9 @@ class AlertRuleTests(RenderedChart):
                 "gpu_expected": "1x24",
                 "off_gpu": "0 stale 0x22",
             },
-            # An earlier release of the API, and an API that started again.
             "scope": {
-                "age_seconds": "0 20 0x22",
+                "call_elapsed_seconds": "0 20 0x22",
+                "failed_total": "0x24",
                 "unconfirmed_total": "0 1 2 2x22",
             },
             "rerank": {

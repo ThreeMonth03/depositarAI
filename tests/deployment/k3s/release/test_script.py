@@ -152,10 +152,10 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         "Strict"
     )
     values = json.loads((tmp_path / "commands.log.values").read_text())
-    assert values["images"] == {"office-origin": "own@sha256:pin"}
+    assert values["images"] == {"frontMachineListener": "own@sha256:pin"}
     assert values["nameOverride"] == "depositarai-shadow"
     assert values["inputs"] == {"notice": "own"}
-    assert values["eligibility"] == {"metricsRelease": "own"}
+    assert values["monitoringAccess"] == {"release": "own"}
     assert values["refresh"] == {"firstSlot": "seed"}
     assert "notice" not in values
     assert f"{REVISION} after {INSTALLED}\n/kubeconfig\n" in result.stdout

@@ -1,6 +1,6 @@
 """Move site overrides before Helm supplies defaults."""
 
-# Remove after 2027-03-31.
+# Remove after 2027-03-31: site files and options can still use old names.
 from __future__ import annotations
 
 from copy import deepcopy

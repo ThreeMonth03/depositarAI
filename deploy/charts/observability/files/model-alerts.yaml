@@ -23,17 +23,13 @@ groups:
               range: false
               # Five minutes plus the 15s scrape interval in config.yaml.
               # Count whole events. Extrapolation can turn one into two.
-              # Remove both "or" after 2027-03-31: an earlier release of the API
-              # reports depositar_model_age_seconds and no failed calls.
               expr: >-
-                (((depositar_model_call_elapsed_seconds
-                or depositar_model_age_seconds) - depositar_model_limit_seconds
+                ((depositar_model_call_elapsed_seconds - depositar_model_limit_seconds
                 > bool 15) +
                 (depositar_model_unconfirmed_total -
                 min_over_time(depositar_model_unconfirmed_total[315s]) +
                 (depositar_model_failed_total -
-                min_over_time(depositar_model_failed_total[315s])
-                or 0 * depositar_model_unconfirmed_total)
+                min_over_time(depositar_model_failed_total[315s]))
                 >= bool 2)) > bool 0
         labels:
           severity: critical

@@ -253,10 +253,6 @@ class ModelSlots:
                     (
                         f"depositar_model_call_elapsed_seconds{label} "
                         f"{now - started}\n",
-                        # Remove after 2027-03-31: the alarm of an older
-                        # monitoring reads this name.
-                        f"depositar_model_age_seconds{label} "
-                        f"{now - started}\n",
                         f"depositar_model_limit_seconds{label} "
                         f"{expires - started}\n",
                         f"depositar_model_unconfirmed_total{label} "
