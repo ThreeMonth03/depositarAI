@@ -13,7 +13,7 @@ from .stand_in_site import EXTENT_A, RefreshFixture
 
 
 class NewRecipeTests(RefreshFixture):
-    """The site has a catalog of recipe 6, and the program builds recipe 7."""
+    """The site has a catalog of recipe 6, and the program a newer one."""
 
     seed_producer = policy.recipe_source_identity(6)
 
@@ -39,7 +39,7 @@ class NewRecipeTests(RefreshFixture):
         self.set_window()
         code, result = self.run_cli()
         self.assertEqual((0, "refreshed"), (code, result["status"]))
-        self.assertEqual(7, self.bundle.recipe_version)
+        self.assertEqual(identity.RECIPE_VERSION, self.bundle.recipe_version)
         self.assertEqual(1, len(self.embedding_inputs))
         self.assertEqual(len(self.rows) - 1, result["reused_documents"])
         active = self.state()["active"]

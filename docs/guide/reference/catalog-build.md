@@ -42,7 +42,7 @@ class Scale(Step):
     """The scale of a map, such as 1:25000."""
 
     field = "inferred_scale"
-    since = 8  # the new RECIPE_VERSION
+    since = 9  # the new RECIPE_VERSION
 
     def given(self, catalog):
         return False
