@@ -70,7 +70,7 @@ def _journal(root: Path):
 
 
 # Remove after 2027-03-31: the original installer left the refresh
-# outside storage.folder and the first release drops refresh.root.
+# outside storage.folder.
 def separate_refresh(
     folder: Path, config: Path | None, installed: str | None, namespace: str
 ) -> Path | None:

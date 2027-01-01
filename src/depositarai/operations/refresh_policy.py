@@ -43,9 +43,6 @@ _NEEDS_NEW_INDEX = {
     "catalog_embedding_identity_changed",
     # Too many datasets in this build need new vectors.
     "catalog_datasets_to_embed_limit",
-    # Remove after 2027-03-31: older reports count the datasets that
-    # needed new vectors under the following name.
-    "catalog_shadow_cache_miss_limit",
 }
 # Only fixed codes may pass from the scheduled result to the site command.
 PAUSE_REASONS = (

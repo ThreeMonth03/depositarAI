@@ -116,11 +116,8 @@ def test_manual_runs_do_not_change_the_record(site, options):
     assert site.check() == "refresh_failed"
 
 
-@pytest.mark.parametrize(
-    "code",
-    ["catalog_datasets_to_embed_limit", "catalog_shadow_cache_miss_limit"],
-)
-def test_the_alert_says_when_the_index_needs_rebuilding(site, code):
+def test_the_alert_says_when_the_index_needs_rebuilding(site):
+    code = "catalog_datasets_to_embed_limit"
     assert site.refresh(CatalogBuildError(code)) == 1
     record = json.loads(site.status_file.read_bytes())
     assert record["reason"] == code

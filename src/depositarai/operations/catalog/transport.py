@@ -47,11 +47,6 @@ TOTAL_SECONDS = 600
 OFF_INDEX = "/depositar-authorization-probe/_search"
 SECURITY = "/_plugins/_security/api/"
 QUERY_USERS = f"{QUERY_USER}_{DIRECT_INDEX_ID}"
-# Remove after 2027-03-31: an older installation made a user with a fixed name.
-OLD_USER_PATHS = tuple(
-    f"{SECURITY}{kind}/{QUERY_USER}"
-    for kind in ("rolesmapping", "internalusers", "roles")
-)
 
 
 class TransportError(ValueError):
@@ -179,7 +174,6 @@ def _operation(
         or method == "DELETE"
         and (
             _query_security_resource(path)
-            or path in OLD_USER_PATHS
             or path == f"/{retired_index}"
             and retired_index is not None
         )
