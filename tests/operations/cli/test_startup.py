@@ -150,6 +150,8 @@ class CLIStartupTests(LauncherProbe):
                     "CKAN site",
                 ),
             ),
+            ("k3s-difference", ("30 hours", "lose the way back")),
+            ("withdrawals", ("file comes first", "add --dataset-name")),
             (
                 "entry",
                 (
