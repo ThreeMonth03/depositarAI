@@ -1,11 +1,13 @@
-"""Try the settings of a site on datasets that somebody has saved from it.
+"""Try the settings of a site on a saved or invented page.
 
-The functions of the nightly copy read them, but nothing is stored or sent.
+A saved page is read without storing or sending it.
+With --example, the command first writes an invented page and catalog.
 """
 
 import argparse
 import math
 import re
+import sqlite3
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence, Set
 from contextlib import suppress
@@ -29,7 +31,7 @@ from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.serialization import compact_json, strict_json
 from depositarai.site import SITE, has_value, read_site
 
-from . import site_yaml
+from . import example_catalog, site_yaml
 from .install.catalog import show_losses, usable_fields
 
 _SCHEMA = strict_json((settings.CHART / "values.schema.json").read_bytes())
@@ -308,18 +310,41 @@ def _saved(file: Path):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Show what the search takes from the datasets of a site."
+        description="Show what the search takes from the datasets of a site.",
+        usage="%(prog)s [-h] settings page | --example FOLDER",
     )
     parser.add_argument(
-        "settings", type=Path, help="site.yaml, the settings of the site"
+        "settings",
+        nargs="?",
+        type=Path,
+        help="site.yaml, the settings of the site",
     )
     parser.add_argument(
-        "page", type=Path, help="reply of package_search, saved from CKAN"
+        "page",
+        nargs="?",
+        type=Path,
+        help="reply of package_search, saved from CKAN",
+    )
+    parser.add_argument(
+        "--example",
+        type=Path,
+        metavar="FOLDER",
+        help="write a page and a catalog of an invented site to a new folder, "
+        "and try this page",
     )
     options = parser.parse_args()
+    example, page = options.example, options.page
+    if (example and options.settings) or not (example or page):
+        parser.error("give site.yaml and a saved page, or only --example")
     try:
-        site = site_yaml.read_settings(options.settings).get("site")
-        settings.restart_with_site(site)
-        return _report(*_saved(options.page))
-    except (OSError, ValueError) as error:
+        if example:
+            settings.restart_with_site(example_catalog.SITE)
+            example_catalog.write_example(example)
+            page = example / "datasets.json"
+            print(f"Wrote datasets.json and catalog.sqlite to {example}.\n")
+        else:
+            site = site_yaml.read_settings(options.settings).get("site")
+            settings.restart_with_site(site)
+        return _report(*_saved(page))
+    except (OSError, ValueError, sqlite3.Error) as error:
         parser.exit(1, f"{error}\n")

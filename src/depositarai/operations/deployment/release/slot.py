@@ -35,16 +35,21 @@ class SlotSync(ReleaseCommands):
 
     # The running release may precede a failed attempt to sync the selector.
     def incumbent(self, latest: Mapping[str, Any]):
-        if _status(latest) == "deployed":
+        status = _status(latest)
+        if status == "deployed":
             return latest
+        # A failed upgrade or an interrupted rollback can also leave different
+        # versions behind the Service. Only a verified slot sync clears this.
+        self.halfway = True
         # Only an interrupted slot-sync may follow the running release.
+        _require(
+            self.slot and status in {"failed", "pending-upgrade"},
+            "incumbent Helm status",
+        )
         version = latest["version"] - 1
         previous = self.status("--revision", str(version))
         _require(
-            self.slot
-            and _status(latest) in {"failed", "pending-upgrade"}
-            and previous["version"] == version
-            and _status(previous) == "deployed",
+            previous["version"] == version and _status(previous) == "deployed",
             "incumbent Helm status",
         )
         self.resume = latest

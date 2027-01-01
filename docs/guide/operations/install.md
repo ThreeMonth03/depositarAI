@@ -221,14 +221,18 @@ One file has all settings of your site:
    **[See which fields your site has](another-ckan-site.md#the-fields-of-your-site), too.** If the
    descriptions of your datasets aren't in `notes`, and you don't say where they are, the search
    knows almost only the titles.
-3. Under `models`, write the address, the name of the model and who runs the service. [Use a service
-   on the internet](models.md#use-a-service-on-the-internet)
-   says which addresses are allowed. [The table of the
-   services](models.md#what-we-know-about-each-service) has examples, and what we know about
-   `effort` and `temperature`. You need nothing else from that page now. The model must be able to
-   reply in a JSON schema. It does all the work of a language model here, and the comments in the
-   file say which other entries there are. The page **Data and privacy** of your site names the
-   service and says what it gets.
+3. **To do without a language model,** replace the whole `models` section with
+   `models: {answer: null}`, and go straight to [Install](#install). You need no service and no key.
+   [Search without a language model](models.md#search-without-a-language-model) says what your site
+   then can't do.
+
+    **To use a service,** write its address, the name of the model and who runs it under `models`.
+    [Use a service on the internet](models.md#use-a-service-on-the-internet) says which addresses are
+    allowed. [The table of the services](models.md#what-we-know-about-each-service) has examples, and
+    what we know about `effort` and `temperature`. You need nothing else from that page now. The model
+    must be able to reply in a JSON schema. It does all the work of a language model here, and the
+    comments in the file say which other entries there are. The page **Data and privacy** of your site
+    names the service and says what it gets.
 
     **To run the answer model and reranker here**, follow [Use two cards in one
     machine](models.md#use-two-cards-in-one-machine) and go straight to [Install](#install).
@@ -304,7 +308,7 @@ python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 After that, `Computing` shows how far the vectors have come. If nothing new appears for some
-minutes, the machine is downloading images, or it waits for the index.
+minutes, the last line says what the command waits for.
 
 The first time, and after you change a service or its key, the command says where the questions of
 visitors will go, and asks that service invented questions about rain. It asks from a Pod that it

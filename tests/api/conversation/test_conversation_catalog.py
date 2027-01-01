@@ -481,17 +481,24 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
         def read_labels(settings: Settings):
             self.assertEqual(self.settings, settings)
-            self.assertTrue(release.wait(2))
+            release.wait()
             return facet_bundle(labels)
 
         async def preload():
             engine = FacetLabels(self.settings)
             task = engine.start_preload()
             try:
-                await asyncio.wait_for(engine.wait_for_preload(), 2)
+                with patch(
+                    "depositarai.api.retrieval.facets.asyncio.wait_for",
+                    wraps=asyncio.wait_for,
+                ) as wait:
+                    async with asyncio.timeout(20):
+                        await engine.wait_for_preload()
+                    wait.assert_awaited_once()
+                self.assertFalse(task.done())
             finally:
                 release.set()
-            await asyncio.wait_for(task, 2)
+            await asyncio.wait_for(task, 20)
             result = {
                 "cards": [{"dataset_id": IDS[0]}],
                 "applied_conditions": {},

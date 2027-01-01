@@ -1,5 +1,6 @@
 """Check and prepare the models here, and test each service elsewhere."""
 
+import os
 import re
 import subprocess
 from collections.abc import Callable, Container, Iterator, Mapping, Sequence
@@ -173,6 +174,19 @@ def _check_embedding(folder: Path, digest: str):
         )
 
 
+def require_open(*folders: Path, rights: int = os.X_OK):
+    """Name the first of these folders that is closed to this account.
+
+    Later, an error names only the last part of a path, or a file is missing.
+    """
+    for path in folders:
+        if path.is_dir() and not os.access(path, rights):
+            raise ValueError(
+                f"Your account can't open {path}. "
+                "It needs the right to read and to enter this folder."
+            )
+
+
 def check_stores(
     folder: Path, models: Mapping[str, Mapping[str, Any]], digest: str
 ):
@@ -180,7 +194,9 @@ def check_stores(
 
     :param digest: the SHA-256 of the manifest of the embedding model.
     """
-    downloads = local(models) or not (folder / MODEL_FOLDER).exists()
+    api = [folder / "models/api"] if local(models) else []
+    require_open(folder / "models", folder / MODEL_FOLDER, *api)
+    downloads = api or not (folder / MODEL_FOLDER).exists()
     if downloads and (folder / "models").is_dir():
         # The downloads refuse a folder that others can change, but only later.
         with model_source.open_source_root(folder / "models"):
@@ -210,6 +226,7 @@ def missing_files(folder: Path, rows: Sequence[Mapping[str, Any]]) -> str:
     )
     [files] = [row["model_files"] for row in models if "model_files" in row]
     place = folder / "models/reranker"
+    require_open(place)
     if place.is_dir():
         print("Checking the reranker's files.", flush=True)
     names = [
@@ -347,6 +364,9 @@ def check(
             print(f"Each question of a visitor will go to {host}.")
         print(f"Testing the model of {role}.", flush=True)
         if fault := pod.ask(all_roles(role, roles), service):
-            if "key" in fault and roles[role].get("keySecret"):
-                fault += f" (models.{role}.keySecret)"
+            if "refused the key" in fault:
+                fault += (
+                    f". Check the key in models.{role}.keySecret, and whether "
+                    "it may use this model."
+                )
             raise ValueError(f"the test of models.{role} failed: {fault}")

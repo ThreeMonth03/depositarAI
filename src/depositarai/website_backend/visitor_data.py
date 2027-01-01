@@ -130,8 +130,10 @@ def _monitoring(path: Path, data: bytes | None):
         if data is None:
             with path.open("rb") as handle:
                 data = handle.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            return None
         return _monitoring_values(strict_json(data))
-    except (OSError, ValueError, RecursionError):
+    except (OSError, ValueError):
         return None
 
 

@@ -1,5 +1,6 @@
 """Check access and origin before a guest can allocate a session."""
 
+from depositarai.website_backend.origin import OPERATOR_PREFIX
 from tests.support.web_support import ALICE, ORIGIN, public_headers
 
 from .fixtures import PublicIdentityFixture
@@ -92,6 +93,13 @@ class PublicIdentityHTTPTests(PublicIdentityFixture):
             self.assertEqual(response.status_code, 403)
         self.assertEqual(self.store.items, {})
         self.assertEqual(self.upstream.calls, [])
+
+    def test_a_guest_gets_no_reply_for_operators(self):
+        response = self.client.post(
+            OPERATOR_PREFIX + "/api/session", json={}, headers=self.headers
+        )
+        self.assertEqual(404, response.status_code)
+        self.assertEqual(self.store.items, {})
 
     def test_non_post_bodies_do_not_bypass_origin_or_identity_checks(self):
         for method, path in (

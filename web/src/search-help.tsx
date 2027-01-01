@@ -120,7 +120,7 @@ export function useHelpNavigation() {
     }
   }
 
-  return { showHelp, helpPath, helpLink, openHelp, returnToSearch };
+  return { showHelp, helpLink, openHelp, returnToSearch };
 }
 
 export function SearchHelp({
@@ -139,6 +139,7 @@ export function SearchHelp({
   const examples = examplesFor(m, features.literal_search);
   return (
     <TabbedPage
+      isHelp
       title={m.help}
       hasSearch={hasSearch}
       returnToSearch={returnToSearch}

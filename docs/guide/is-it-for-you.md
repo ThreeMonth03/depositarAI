@@ -28,8 +28,9 @@ can [add your own agents and tools](operations/your-own-agents.md).
 
 ## How good the results are
 
-For each question of these tests, one dataset was the right one before we asked. We counted how
-often it was among the first ten results, and how often it came first:
+AI models wrote all the questions below, not people. For each question of these tests, one dataset
+was the right one before we asked. We counted how often it was among the first ten results, and how
+often it came first:
 
 | Questions to our own site | Among the first ten | In first place |
 | --- | ---: | ---: |
@@ -83,8 +84,8 @@ This shows that a site can work with other models, but 30 questions are too few 
 better. [The numbers of each model](operations/models.md#how-good-the-models-of-two-services-were)
 also show where they made mistakes.
 
-AI models wrote all these questions, not people. They also judged the results of the four catalogs
-and of the three models. We don't know yet how often real visitors find what they need.
+AI models also judged the results of the four catalogs and of the three models. We don't know yet
+how often real visitors find what they need.
 
 ## What it needs
 

@@ -16,7 +16,7 @@ import {
 } from "./search-help";
 import { SearchNotice } from "./search-notice";
 import { progressPhase, SearchProgress } from "./search-progress";
-import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
+import { BrandMark, SiteFooter, SiteHeader } from "./site-chrome";
 import { TraceChoice } from "./trace-choice";
 import { Transcript } from "./transcript";
 
@@ -26,8 +26,7 @@ const PrivacyPage = lazy(() => import("./privacy/page"));
 
 function SearchApp() {
   const m = useMessages();
-  const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
-    useHelpNavigation();
+  const { showHelp, helpLink, openHelp, returnToSearch } = useHelpNavigation();
   const composer = useRef<Composer>(null);
   const search = useSearchSession(showHelp, () => composer.current?.getText());
   const {
@@ -123,6 +122,7 @@ function SearchApp() {
         </a>
         <SiteHeader
           hasBrand={hasConversation}
+          help={{ ref: helpLink, onClick: openHelp }}
           mainAction={showReset && resetButton()}
         >
           {access.status === "ready" && (
@@ -140,14 +140,6 @@ function SearchApp() {
               withdraw={search.withdrawTrace}
             />
           )}
-          <a
-            className="pill help-link"
-            href={siteHref(helpPath)}
-            ref={helpLink}
-            onClick={openHelp}
-          >
-            {m.help}
-          </a>
         </SiteHeader>
         <div className="site-notice-slot">
           {siteNotice && (
@@ -259,7 +251,7 @@ function SearchApp() {
             </div>
           </div>
         </main>
-        <SiteFooter hasSearch={hasConversation} hasHelp={false} />
+        <SiteFooter hasSearch={hasConversation} />
       </div>
       {showHelp && (
         <SearchHelp

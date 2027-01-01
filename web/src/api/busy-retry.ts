@@ -12,16 +12,20 @@ export type BusyWait = {
   attempts: number;
 };
 
-export function withJitter(
-  delayMs: number,
-  maxExtraMs = Infinity,
-  retries = 0,
-  rate = false,
-  polling = false,
-): number {
-  const spread = rate ? RATE_SPREAD_MS : Math.min(delayMs / 4, 500);
-  const extra = Math.min(spread * 2 ** (polling ? 0 : retries), maxExtraMs);
+const spreadFor = (delayMs: number) => Math.min(delayMs / 4, 500);
+
+export function withJitter(delayMs: number, extra = spreadFor(delayMs)) {
   return delayMs + Math.floor(Math.random() * extra);
+}
+
+export function withinBudget(
+  delayMs: number,
+  deadline: number,
+  spread = spreadFor(delayMs),
+) {
+  const slack = deadline - performance.now() - delayMs;
+  // Leave room for timer delivery when the server's hint barely fits.
+  return slack <= 0 ? null : withJitter(delayMs, Math.min(spread, slack / 2));
 }
 
 export function wait(
@@ -66,25 +70,14 @@ export function manualRetryUntil(error: unknown): number | null {
   return seconds === undefined ? null : Date.now() + seconds * 1000;
 }
 
-/** Seconds to wait after a `busy` reply that didn’t count, else null. */
-export function busyRetryAfter(error: unknown): number | null {
-  if (
-    !(error instanceof ApiError) ||
-    error.status !== 429 ||
-    error.code !== "busy" ||
-    error.charged
-  )
-    return null;
-  return Math.max(error.retryAfterSeconds ?? 2, 1);
+function unchargedLimit(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 429 && !error.charged;
 }
 
-function rateRetryAfter(error: unknown, polling: boolean) {
-  return !polling &&
-    error instanceof ApiError &&
-    error.status === 429 &&
-    error.code === "rate_limited" &&
-    !error.charged
-    ? (error.retryAfterSeconds ?? 2)
+/** Seconds to wait after a `busy` reply that didn’t count, else null. */
+export function busyRetryAfter(error: unknown): number | null {
+  return unchargedLimit(error) && error.code === "busy"
+    ? Math.max(error.retryAfterSeconds ?? 2, 1)
     : null;
 }
 
@@ -92,6 +85,12 @@ type RetryRules = {
   getRetryAfter?: (error: unknown) => number | null;
   polling?: boolean;
 };
+
+function rateRetryAfter(error: unknown, polling: boolean) {
+  return !polling && unchargedLimit(error) && error.code === "rate_limited"
+    ? (error.retryAfterSeconds ?? 2)
+    : null;
+}
 
 /** Milliseconds until the next try, or null if there is none. */
 function retryDelay(
@@ -105,10 +104,8 @@ function retryDelay(
   const hint = rate ?? getRetryAfter(error);
   if (hint === null || retries >= attempts) return null;
   const baseMs = hint * 1000;
-  const slackMs = deadline - performance.now() - baseMs;
-  if (slackMs <= 0) return null;
-  // Leave room for timer delivery when the server's hint barely fits.
-  return withJitter(baseMs, slackMs / 2, retries, rate !== null, polling);
+  const spread = rate === null ? spreadFor(baseMs) : RATE_SPREAD_MS;
+  return withinBudget(baseMs, deadline, spread * 2 ** (polling ? 0 : retries));
 }
 
 /** The caller that waits for a reply. */

@@ -360,8 +360,7 @@ def catalog_view(settings: WebSettings):
                 html.encode(), headers={"Content-Security-Policy": policy}
             )
 
-        async def head(self, request: Request):
-            return await self.get(request)
+        head = get
 
     return CatalogView
 
@@ -373,8 +372,7 @@ def _source_view(settings: WebSettings):
         async def get(self, request: Request):
             return HttpResponseRedirect(settings.source_address)
 
-        async def head(self, request: Request):
-            return await self.get(request)
+        head = get
 
     return SourceView
 
@@ -462,7 +460,7 @@ def create_app(
 
         async def post(self, request: Request):
             payload = UserOverview.model_validate(request.data)
-            if payload.suppressed(request) or settings.literal_search:
+            if payload.suppressed(request):
                 # Old pages already hide this answer. Keep the one-use offer.
                 return problem(409, "overview_unavailable")
             store = backend(request)

@@ -40,7 +40,9 @@ uv run --project dependencies --only-group checkout npm --prefix web run dev
 
 Open the address after `Listening on`, and search for `coastal erosion data for 2024, CSV only`.
 [Try it on your machine](https://www.threemonth03.com/depositarAI/try-it/) says what you should
-see, and what this doesn't show.
+see, and what this doesn't show. With only Python 3.12 or newer, you can also [try the tools
+without a website](docs/guide/try-it.md#try-the-tools-without-a-website), for example to see what
+the search would take from your own CKAN site.
 
 This shows the pages, but no real search. These are the ways to run it:
 

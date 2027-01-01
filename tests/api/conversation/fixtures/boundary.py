@@ -226,8 +226,9 @@ class AdmissionCase(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.stop_owner, task)
         entered = asyncio.create_task(self.entered.wait())
         self.addAsyncCleanup(self.stop_owner, entered)
-        await asyncio.wait(
-            {task, entered}, return_when=asyncio.FIRST_COMPLETED
-        )
+        async with asyncio.timeout(20):
+            await asyncio.wait(
+                {task, entered}, return_when=asyncio.FIRST_COMPLETED
+            )
         self.assertTrue(self.entered.is_set(), f"owner missed {operation}")
         return task

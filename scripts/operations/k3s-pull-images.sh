@@ -20,6 +20,7 @@ fi
 kubectl delete "${pod[@]}" --ignore-not-found --request-timeout=60s
 "${store[@]}" guard "$K3S_IMAGE_STORE" \
   kubectl create "${scope[@]}" -f "$work/pull.json"
+echo 'Waiting for the images. The download can take up to 30 minutes.'
 if ! kubectl wait "${pod[@]}" --timeout=30m \
   --for=jsonpath='{.status.phase}'=Succeeded; then
   kubectl describe "${pod[@]}" >&2

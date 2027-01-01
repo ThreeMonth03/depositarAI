@@ -126,11 +126,15 @@ test("the help link and browser Back restore the live search, draft, and scroll"
     await expect(page.locator('[data-value="clock"]')).toHaveText(
       "2026 年 10 月 14 日",
     );
-    const tabs = page.getByRole("navigation").getByRole("link");
+    const tabs = page
+      .getByRole("navigation", { name: "本頁主題" })
+      .getByRole("link");
     await tabs.last().click();
     await expect(page).toHaveURL("/help#catalog");
-    await tabs.first().click();
+    // It loads nothing, or the search behind Help would be lost.
+    await link.click();
     await expect(page).toHaveURL("/help#usage");
+    await expect(tabs.first()).toHaveAttribute("aria-current", "location");
     if (returnBy === "link")
       await page.getByRole("link", { name: "返回搜尋" }).click();
     else {

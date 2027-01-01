@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import ssl
 import tempfile
 import threading
 import unittest
@@ -80,6 +81,15 @@ class SharedHTTPTransportTests(unittest.TestCase):
         self.assertTrue(caught.exception.__suppress_context__)
         self.assertIsNone(caught.exception.__cause__)
         transport._opener.open.assert_called_once()
+
+    def test_a_reset_still_says_that_the_server_hung_up(self):
+        transport = self.transport(self.response())
+        reset = urllib.error.URLError(ConnectionResetError("private"))
+        transport._opener.open.side_effect = reset
+        with self.assertRaisesRegex(
+            ConnectionError, "^Ollama transport failed$"
+        ):
+            transport.send(self.request, timeout=1, max_bytes=64)
 
     def test_a_timeout_keeps_its_meaning_without_disclosing_the_cause(self):
         for wrapped in (False, True):
@@ -563,11 +573,15 @@ class SecureConnectionTests(unittest.TestCase):
 
     def test_an_unknown_certificate_is_refused_before_any_request(self):
         connected = mock.Mock()
-        with self.assertRaisesRegex(OSError, "^Ollama transport failed$"):
+        with self.assertRaisesRegex(
+            ssl.SSLError, "^Ollama transport failed$"
+        ) as refused:
             UrllibTransport(on_connect=connected).send(
                 self.request, timeout=5, max_bytes=1024
             )
         connected.assert_not_called()
+        # Callers read a ValueError as a wrong reply.
+        self.assertNotIsInstance(refused.exception, ValueError)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import tempfile
+import threading
 import unittest
 from collections.abc import Awaitable
 from dataclasses import replace
@@ -168,11 +169,11 @@ class WebsiteRouteTests(unittest.TestCase):
         replacement = notice | {"kind": "degraded", "text": "搜尋較慢。"}
         project("..two", json.dumps(replacement).encode())
         self.assertEqual(replacement, access())
+        clock.now.return_value = datetime(2030, 1, 15, 14, tzinfo=timezone.utc)
+        self.assertIsNone(access())
         project(
             "..empty", json.dumps(notice | {"end": notice["start"]}).encode()
         )
-        self.assertIsNone(access())
-        clock.now.return_value = datetime(2030, 1, 15, 14, tzinfo=timezone.utc)
         self.assertIsNone(access())
         clock.now.return_value = datetime(2030, 1, 15, 12, tzinfo=timezone.utc)
         full = json.dumps(notice).encode().ljust(site_notice.MAX_BYTES)
@@ -190,6 +191,19 @@ class WebsiteRouteTests(unittest.TestCase):
         self.assertEqual(notice, access())
         key.unlink()
         self.assertIsNone(access())
+
+    def test_an_expired_search_goes_without_another_request(self):
+        now, reaped, sleep = [0], threading.Event(), asyncio.sleep
+        store = Sessions(ttl=1, clock=lambda: now[0])
+        store.create()
+        now[0], reap = 1, store.reap
+        self.enterContext(patch.object(asyncio, "sleep", lambda _: sleep(0)))
+        with (
+            patch.object(store, "reap", lambda: (reap(), reaped.set())),
+            ASGITestClient(create_app(SETTINGS, FakeUpstream(), store)),
+        ):
+            self.assertTrue(reaped.wait(10))
+            self.assertEqual({}, store.items)
 
     def test_shutdown_clears_ram_sessions(self):
         self.store.create()

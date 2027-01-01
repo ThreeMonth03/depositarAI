@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { MAX_QUERY_LENGTH } from "../src/search/question-texts";
 import { privateAccess } from "./access-fixture";
 import {
   composerReady,
@@ -9,7 +10,7 @@ import {
   searchEnded,
   submitWithEnter,
 } from "./ask";
-import { contrast } from "./color-contrast";
+import { contrast, paletteColor } from "./color-contrast";
 import { serveAccess } from "./fixture-replies";
 
 test.describe.configure({ mode: "parallel" });
@@ -740,3 +741,134 @@ test("the empty composer leaves Stop waiting clear at 200% text", async ({
     )
     .toBe(true);
 });
+
+const places = {
+  "zh-TW": {
+    main: "主選單",
+    about: "關於本站",
+    help: "使用說明",
+    language: "English",
+    box: "搜尋或追問",
+  },
+  en: {
+    main: "Main",
+    about: "About this site",
+    help: "Help",
+    language: /中文/,
+    box: "Search or ask a follow-up",
+  },
+};
+const dataset = "/dataset/00000000-0000-0000-0000-000000000001";
+
+/** The link to the page itself looks like every other chosen control. */
+async function checkCurrent(page: Page, link: Locator, isCurrent: boolean) {
+  if (isCurrent) await expect(link).toHaveAttribute("aria-current", "page");
+  else await expect(link).not.toHaveAttribute("aria-current");
+  const [fill, line] = isCurrent
+    ? ["--tint", "--accent"]
+    : ["--surface", "--line-strong"];
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const background = await paletteColor(page, fill);
+    await expect(link).toHaveCSS("background-color", background);
+    const border = await paletteColor(page, line);
+    await expect(link).toHaveCSS("border-color", border);
+    await expect(link).toHaveCSS("border-width", "1px");
+  }
+}
+
+/** Where the parts of the header stand, and the gaps between its links. */
+const headerRow = (page: Page) =>
+  page.evaluate(() => {
+    const shown = (selector: string) =>
+      [...document.querySelectorAll(selector)]
+        .map((part) => part.getBoundingClientRect())
+        .filter(({ height }) => height);
+    const links = shown(".header-actions > :not(.sr-only)");
+    const root = document.documentElement;
+    return {
+      extra: root.scrollWidth - root.clientWidth,
+      middles: shown(".site-header :is(a, summary, button.locale-toggle)").map(
+        ({ top, height }) => Math.round(top + height / 2),
+      ),
+      gaps: links
+        .slice(1)
+        .map(({ left }, i) => Math.round(left - links[i].right))
+        .filter((gap) => gap >= 0),
+    };
+  });
+
+for (const [locale, names] of Object.entries(places))
+  test(`Help and the other links have the same places on every page (${locale})`, async ({
+    page,
+  }) => {
+    await serveAccess(page);
+    for (const path of ["/", "/help", "/privacy", dataset]) {
+      await page.goto(`${path}?lang=${locale}`);
+      const { main, about, help, language } = names;
+      const menu = page
+        .getByRole("banner")
+        .getByRole("navigation", { name: main, exact: true });
+      const link = page.getByRole("link", { name: help, exact: true });
+      await expect(link).toHaveCount(1);
+      const isHelp = path === "/help";
+      await expect(link).toHaveAttribute(
+        "href",
+        `/help?lang=${locale}${isHelp ? "#usage" : ""}`,
+      );
+      await checkCurrent(page, link, isHelp);
+      await expect(menu.locator("[aria-current]")).toHaveCount(isHelp ? 1 : 0);
+      const items = menu.locator(":scope > :is(a, button)");
+      await expect(items.nth(-2)).toHaveAccessibleName(help);
+      await expect(items.last()).toHaveAccessibleName(language);
+      const links = page.getByRole("contentinfo").getByRole("link");
+      await expect(links).toHaveCount(3);
+      await expect(
+        page
+          .getByRole("contentinfo")
+          .getByRole("navigation", { name: about, exact: true })
+          .getByRole("link"),
+      ).toHaveCount(3);
+      for (const width of [320, 360, 375, 768, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        const { extra, middles, gaps } = await headerRow(page);
+        expect(extra, `${path} on ${width} pixels`).toBe(0);
+        expect(
+          [...new Set(gaps)],
+          `${path} on ${width} pixels: ${gaps.join()}`,
+        ).toEqual([width > 320 ? 8 : 4]);
+        // The home page also has the choice about records there.
+        if (path !== "/" || width > 320)
+          expect(
+            new Set(middles).size,
+            `${path} on ${width} pixels: ${middles.join()}`,
+          ).toBe(1);
+      }
+    }
+  });
+
+for (const [locale, { box }] of Object.entries(places))
+  test(`the question box has a label of its own (${locale})`, async ({
+    page,
+  }) => {
+    await serveAccess(page);
+    await page.goto(`/?lang=${locale}`);
+    const field = page.getByRole("search").getByRole("textbox");
+    await expect(field).toHaveAccessibleName(box);
+    expect(
+      await field.evaluate((element: HTMLTextAreaElement) =>
+        [...element.labels].map((label) => label.textContent),
+      ),
+    ).toEqual([box]);
+    // Only a screen reader needs it beside the placeholder.
+    await expect(page.locator("label[for=search-input]")).toHaveCSS(
+      "clip-path",
+      "inset(50%)",
+    );
+    await field.fill("a".repeat(MAX_QUERY_LENGTH + 1));
+    await expect(field).toHaveAccessibleName(box);
+    const error = page.locator("#query-length-error");
+    await expect(field).toHaveAccessibleDescription(await error.innerText());
+    await field.fill("a");
+    await expect(field).toHaveAccessibleDescription("");
+  });

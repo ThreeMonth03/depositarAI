@@ -122,6 +122,15 @@ class NativePublicBoundaryTests(unittest.TestCase):
             ],
         )
 
+    def test_a_request_for_another_host_opens_no_search(self):
+        response = self.client.post(
+            NATIVE_PUBLIC_PREFIX + "/api/session",
+            headers={**self.headers, "Host": "other.example.test"},
+            json={},
+        )
+        self.assertEqual(421, response.status_code)
+        self.assertFalse(self.store.items)
+
     def test_mixed_public_route_version_is_an_explicit_rejection(self):
         path = NATIVE_PUBLIC_PREFIX.replace("/v1", "/v2") + "/api/access"
         response = self.client.get(path, headers=self.headers)

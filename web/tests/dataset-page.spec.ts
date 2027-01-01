@@ -119,3 +119,24 @@ test("a result leads to the page of its dataset", async ({ page }) => {
   await opened.getByRole("link", { name: "搜尋資料集" }).click();
   await expect(opened).toHaveURL("/?lang=zh-TW");
 });
+
+test("a long name without a logo leaves one row to the links", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(address(1, "zh-TW"));
+  const brand = page.locator(".wordmark");
+  await brand.evaluate((link) => {
+    const name = document.createElement("span");
+    name.textContent = "研究資料".repeat(10);
+    link.replaceChildren(name);
+  });
+  await expect(brand).toBeVisible();
+  const links = page.getByRole("banner").getByRole("navigation").locator("a");
+  await expect(links).toHaveCount(3);
+  const tops = await links.evaluateAll((all) =>
+    all.map((link) => link.getBoundingClientRect().top),
+  );
+  expect(new Set(tops).size).toBe(1);
+  await expect(links.last()).toBeInViewport({ ratio: 1 });
+});

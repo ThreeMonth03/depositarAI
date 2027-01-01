@@ -47,6 +47,12 @@ test("a retry keeps the limit chosen before the map changed", () => {
   expect(selected.topK).toBe(10);
 });
 
+test("a retry before the first POST still names its agent", () => {
+  const retry = { text: "3 feet", topK: 10, agent: "units" };
+  const next = newAttempt(retry.text, [], { retry });
+  expect(next.agent).toBe("units");
+});
+
 test("restoring a search uses its own map area for the result limit", () => {
   const state = results().state;
   const mapped = { ...state, place: "county:63000" };
@@ -96,6 +102,8 @@ test("a gateway failure without a code cannot confirm a failed turn", () => {
   expect(retryFor([], attempt, unknown)?.query.confirmedFailure).toBe(false);
   const refused = new ApiError(503, "upstream_unavailable");
   expect(retryFor([], attempt, refused)?.query.confirmedFailure).toBe(true);
+  const timeout = new ApiError(504, "upstream_unavailable");
+  expect(retryFor([], attempt, timeout)?.query.confirmedFailure).toBe(true);
 });
 
 test("a question that can’t go out again as it is returns to the box", () => {

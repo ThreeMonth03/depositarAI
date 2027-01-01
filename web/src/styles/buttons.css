@@ -77,8 +77,9 @@ summary.pill {
   background: var(--subtle);
 }
 
-/* Open, or chosen. Nobody can choose it twice, but it isn't gray for that. */
-.pill:is([aria-expanded="true"], [aria-pressed="true"]),
+/* Open, chosen, or the page itself. Nobody can choose it twice, but it isn't
+   gray for that. */
+.pill:is([aria-current="page"], [aria-expanded="true"], [aria-pressed="true"]),
 [open] > .pill {
   border-color: var(--accent);
   color: var(--ink);

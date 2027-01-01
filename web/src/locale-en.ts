@@ -372,6 +372,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   traceRetryWithdrawal: "Try again",
   traceWithdraw: "Stop sharing and delete this record",
   traceCheckDeletion: "Check deletion status",
+  headerRegion: "Main",
+  footerRegion: "About this site",
   homeLink: `${siteTitle} home`,
   backToSearch: "Back to search",
   pageTopics: "Topics on this page",

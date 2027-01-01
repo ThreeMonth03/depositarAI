@@ -53,8 +53,11 @@ class RollbackTests(ReleaseFixture):
         self.assertIn(("upgrade", NEW), fake.mutations)
 
     def test_failed_upgrade_rolls_back_to_sync_and_restores_drain(self):
-        fake, code, _, err = self.run_release("failed", promoted=True)
+        fake, code, out, err = self.run_release("failed", promoted=True)
         self.assertEqual(1, code)
+        waits = "Waiting for the Pods of the site, for up to 5 minutes.\n"
+        waits += "Rolling back, for up to 300 seconds.\n"
+        self.assertIn(waits, out)
         self.assertIn("release_rollback=ok", err)
         self.assertIn(("helm", ["rollback", "fixture", "7"]), fake.mutations)
         self.assertEqual(9, fake.current["version"])

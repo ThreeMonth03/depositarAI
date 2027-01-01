@@ -142,6 +142,15 @@ export function coverageLabel(coverage: TemporalCoverage, relation?: string) {
 
 export type AppliedConditions = SearchConditions | null | undefined;
 
+/** A preferred place affects order but doesn't filter the list. */
+export function appliedFields(applied: AppliedConditions) {
+  return conditionFields.filter(
+    (field) =>
+      applied?.[field] &&
+      (field !== "place" || !isAreaPreference(applied.place)),
+  );
+}
+
 type SearchConditionChip = ConditionChip & { value: string };
 
 function markInferredLanguages(

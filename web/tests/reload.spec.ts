@@ -586,25 +586,23 @@ test("withdrawal between reads wins over the recovered turn", async () => {
     capture_status: "revoked",
     deletion_status: "complete",
   };
+  const resume = { version: 1, expires_in: 1200, max_turns: 20, searches: [] };
   globalThis.fetch = async (_url, init) =>
     Response.json(
       new Headers(init?.headers).has("X-Search-Turn")
         ? {
             version: 1,
             context_used: { reference_date: "2026-12-25", timezone: "UTC" },
-            result: results(),
+            result: {
+              ...results(),
+              search: null,
+              catalog_count: true,
+              count_version: 1,
+            },
             search_versions: [1],
             trace: recording,
           }
-        : {
-            trace: withdrawn,
-            resume: {
-              version: 1,
-              expires_in: 1200,
-              max_turns: 20,
-              searches: [],
-            },
-          },
+        : { trace: withdrawn, resume },
     );
   try {
     const saved = await resumeSearch(
@@ -617,6 +615,7 @@ test("withdrawal between reads wins over the recovered turn", async () => {
     );
     expect(saved?.reply?.trace).toEqual(withdrawn);
     expect(saved?.reply?.search_versions).toBeUndefined();
+    expect(saved?.reply?.result.count_version).toBeUndefined();
   } finally {
     globalThis.fetch = original;
   }

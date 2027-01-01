@@ -197,6 +197,7 @@ test("only a single reported pair in the original question can be removed", () =
     "2024 water quality data",
   );
   expect(view("找「水質」資料", ["水質"])).toBe("找水質資料");
+  expect(view('Find " rain " data', ["rain"])).toBe("Find  rain  data");
   expect(view(question, [])).toBeUndefined();
   expect(view(question, ["river study", "water"])).toBeUndefined();
   expect(view(question, ["river"])).toBeUndefined();
@@ -432,6 +433,9 @@ test("only conditioned results can be all unconfirmed", () => {
   const unconfirmed = () =>
     selectTurns([message]).results.get("1")?.filters.unconfirmed;
   expect(unconfirmed()).toBe(true);
+  list.cards[0].condition_status = "match";
+  expect(unconfirmed()).toBe(false);
+  list.cards[0].condition_status = "unknown";
   list.applied_conditions = null;
   expect(unconfirmed()).toBe(false);
 });
@@ -562,6 +566,9 @@ test("summary links belong to visible turns with a finished summary", () => {
   const open = selectTurns([first, second], new Set([first.id])).results;
   expect(open.get("first")?.summaryLink).toBe("#overview-first");
   expect(open.get("second")?.summaryLink).toBe("#overview-second");
+  const longer = { ...second, expandedResults: "added" as const };
+  const replaced = selectTurns([first, longer], new Set([first.id]));
+  expect(replaced.results.get(first.id)?.summaryLink).toBeUndefined();
   const waiting = { ...second, overview: { state: "loading" as const } };
   expect(
     selectTurns([waiting]).results.get("second")?.summaryLink,

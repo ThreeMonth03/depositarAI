@@ -152,6 +152,9 @@ function SearchComposer({
           else if (search.canSubmit()) submit(field);
         }}
       >
+        <label className="sr-only" htmlFor="search-input">
+          {label ?? m.composerInput}
+        </label>
         <TextareaAutosize
           ref={input}
           id="search-input"
@@ -180,7 +183,6 @@ function SearchComposer({
             if (event.repeat || wasComposing) return;
             event.currentTarget.form?.requestSubmit();
           }}
-          aria-label={label ?? m.composerInput}
           aria-invalid={tooLong || undefined}
           aria-describedby={tooLong ? "query-length-error" : undefined}
           placeholder={placeholder}

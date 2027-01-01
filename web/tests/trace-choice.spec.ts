@@ -971,7 +971,6 @@ test("reading about the data doesn’t end a shared search", async ({ page }) =>
   await page.locator(".help-link").click();
   await expect(page).toHaveURL("/help");
   await opensBeside(footer("資料與隱私"), "/privacy");
-  await opensBeside(footer("使用說明"), "/help");
   await page.goBack();
   await expect(page.locator(".trace-id")).toHaveCount(1);
   await expect(completedReplies(page)).toHaveCount(1);

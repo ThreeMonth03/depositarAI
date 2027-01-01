@@ -17,6 +17,7 @@ import {
   retryWhileBusy,
   wait,
   type Waiting,
+  withinBudget,
   withJitter,
 } from "./busy-retry";
 import { consentVersion, requestSession, type Session } from "./endpoints";
@@ -328,10 +329,10 @@ async function waitForLookup(
   deadline: number,
   signal?: AbortSignal,
 ) {
-  const delay = recoveryDelay(error, SWITCH_RETRY_INITIAL_MS / 1000) * 1000;
-  const slack = deadline - performance.now() - delay;
-  if (slack <= 0) throw new UnconfirmedTurn(error);
-  await wait(withJitter(delay, slack / 2), signal, deadline);
+  const seconds = recoveryDelay(error, SWITCH_RETRY_INITIAL_MS / 1000);
+  const delay = withinBudget(seconds * 1000, deadline);
+  if (delay === null) throw new UnconfirmedTurn(error);
+  await wait(delay, signal, deadline);
   if (performance.now() >= deadline) throw new UnconfirmedTurn(error);
 }
 

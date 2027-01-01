@@ -1,16 +1,17 @@
 import { AgentResults } from "./agents";
 import type { TurnResult } from "./api/endpoints";
-import { conditionFields, safeDatasetUrl } from "./api/endpoints";
+import { safeDatasetUrl } from "./api/endpoints";
 import { fileTitle } from "./card-facts";
 import type { SubmitEdit } from "./condition-editor";
 import { type RestoreAction, UndoChange } from "./earlier-results";
 import { FoldoutLabel } from "./foldout-label";
 import type { PlaceChoice } from "./generated/public-types";
 import { getMessages, useMessages } from "./locale";
-import { areaLabel, isAreaPreference } from "./map-area";
+import { areaLabel } from "./map-area";
 import { OutsideLink } from "./new-tab";
 import { ResourceLanding } from "./result-cards";
 import {
+  appliedFields,
   conditionChanges,
   gaps,
   stateParts,
@@ -266,12 +267,7 @@ function AboutResult({
     return <p className="result-context condition-caption">{caption}</p>;
   const counts = search.condition_counts;
   const wanted = applied
-    ? conditionFields
-        .filter(
-          (field) =>
-            applied[field] &&
-            (field !== "place" || !isAreaPreference(applied.place)),
-        )
+    ? appliedFields(applied)
         .map((field) => wantedLabel(field, applied))
         .filter(Boolean)
         .join(m.listSeparator)

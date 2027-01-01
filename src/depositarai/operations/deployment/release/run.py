@@ -375,6 +375,8 @@ class Release(Rollout):
         self.halfway = True
         self.stop_standbys(live)
         self.failure = "Helm failed"
+        limit = f"for up to {HELM_WAIT_SECONDS // 60} minutes"
+        print(f"Waiting for the Pods of the site, {limit}.", flush=True)
         # The rollback of a release needs an earlier one.
         alone = () if previous else ("--rollback-on-failure",)
         try:
