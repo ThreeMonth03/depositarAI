@@ -42,6 +42,8 @@ export const siteAnswers: SiteAnswers = (
     : "This site has no AI summary.",
   "help#results":
     "When you see the results, select “Download and share” to save the list, export the citations or copy a link to the search.",
+  "help#page":
+    "Select “Earlier results” to see that list again. “Go back to this search” searches again and counts as one question. To print the page or make the text larger, use your browser’s own functions. The site doesn’t work without a network.",
   "help#limits": `One search allows up to ${String(limits.searchQuestions)} questions. Each change of a filter counts as one.`,
   "help#catalog": `${features.catalog_file ? "You can download the full catalog, without the data files. When it changes, the site writes a new file, usually at night. " : ""}Publishers update and correct their datasets, and this site shows them as they were at its last update.`,
   "privacy#records":

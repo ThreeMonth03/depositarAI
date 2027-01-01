@@ -5,6 +5,7 @@ import pytest
 from depositarai.transport.version import (
     ABOUT_SITE_VERSION,
     CONVERSATION_CONTRACT_VERSION,
+    PAGE_HELP_VERSION,
     SUPPORTED_CONTRACTS,
     TURN_LOCALE_VERSION,
     verify_ready,
@@ -15,6 +16,7 @@ READY = {"ready": True, "documents": 7}
 
 def test_a_new_contract_keeps_the_current_reader():
     assert ABOUT_SITE_VERSION == 42
+    assert PAGE_HELP_VERSION == 43
     assert SUPPORTED_CONTRACTS[-1] == CONVERSATION_CONTRACT_VERSION
     assert SUPPORTED_CONTRACTS[3:] == tuple(
         range(TURN_LOCALE_VERSION, CONVERSATION_CONTRACT_VERSION + 1)

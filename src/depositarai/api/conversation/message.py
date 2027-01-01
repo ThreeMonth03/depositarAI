@@ -302,9 +302,7 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
         if opinion == "data" and not verdict.final:
             return Judged(read, OVERRULED_KINDS, refusal_if_no_plan=refusal)
         if opinion == "this_site":
-            turn.about_site = (
-                await site_section.find(turn) or site_section.GENERAL
-            )
+            turn.about_site = await site_section.find(turn)
         # "Is this free? And where does she live?" gets the answer about the
         # site, but the reason keeps the page from offering a search.
         if opinion == "forbidden" or refusal == "unsafe":
@@ -401,21 +399,21 @@ async def _allowed(
     """Let the planner read what the scope model takes for a search.
 
     A first message about the site gets its answer, unless it names a place, a
-    period or a dataset. "Only CSV, please" can start a search, too, while
-    "Do you read the whole PDF?" asks only about the site. If no section is
-    found for a message with a filter, the filter counts.
+    period or a dataset, or only filters. "Only CSV, please" can start a
+    search, while "Do you read the whole PDF?" asks only about the site.
     """
     fields = {item.field for item in read.condition_mentions}
     if (
         turn.verdicts.get("second_opinion") == "this_site"
         and read.state == SearchState()
+        and not read.edits_only
         and not read.reference_ids
         and not verdict.exact_ids
         and not fields & {"time", "place"}
     ):
         section = await site_section.find(turn)
-        if not fields or section not in {None, "help#conditions"}:
-            turn.about_site = section or site_section.GENERAL
+        if section and not (fields and section == "help#conditions"):
+            turn.about_site = section
             return Judged(read, ())
     return Judged(read, KINDS, verdict.exact_ids)
 

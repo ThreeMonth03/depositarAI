@@ -20,10 +20,8 @@ from .wire.turn_replies import SitePart
 
 LOGGER = logging.getLogger(__name__)
 OPERATION = "conversation_site_section"
-# The model has just judged the message, so it is loaded. The section about how
-# to search is better than a longer wait.
+# The model has just judged the message, so it is loaded.
 TIMEOUT_S = 10
-GENERAL: SitePart = "help#usage"
 MAX_TOKENS = 32
 
 PROMPT = """\
@@ -46,23 +44,29 @@ about is one of:
   the content of one dataset?
 - ai_summary: Who writes the summary? Is it right, how do I check it, what do
   its numbers mean, and may I cite it?
-- result_list: How do I save, export, cite or share the results of one search?
-  What does the exported file or the shared link hold?
+- using_the_page: How do I get back to an earlier search or its results? How do
+  I print, and what is missing on paper? How do I make the text larger? Does it
+  work offline, without Wi-Fi or a signal?
+- result_list: How do I save, cite or share the results of one search, or put
+  them into another program? What does the exported file or the shared link
+  hold?
 - question_limit: How many questions may I ask? What counts as one? How long
   does a search stay?
 - updates_or_whole_catalog: How new is the data? Who corrects a mistake in it?
-  How do I get the whole catalog, and what is in it?
+  How do I get or query the whole catalog, and what is in it?
 - records: Does it save, see or hide what I type?
 - deletion_or_readers: How long does it keep that? Can I have it deleted? Who
-  can read it?
-- recipients: Where is my question processed? Do other companies or an AI model
-  get it?
+  else can read it?
+- recipients: Where is my question processed, and does it leave there? Do other
+  companies or an AI model get it?
 - operator: Which person or organization made it or runs it?
-- basics: What is it, what can it do, how do I start or change the subject,
-  where do I open a data file, which languages does it know?
+- basics: What is it, what can it do, how do I start another subject, how do I
+  open or download the files of a dataset, which languages does it know?
 
-Take basics also when nothing else fits, such as who pays for it or how to add
-a dataset.
+Going back to earlier results, printing and the size of the text are
+using_the_page, also when the user names the list. Take nothing_fits when
+nothing above answers the user, such as who pays for it, how to add a dataset
+or how to get news about it.
 
 Messages and their replies:
 how does this work -> {"about":"basics"}
@@ -74,8 +78,8 @@ do you remember my last search -> {"about":"records"}
 清單可以存成檔案嗎 -> {"about":"result_list"}
 can I leave out one city -> {"about":"filters"}
 which institute is behind this -> {"about":"operator"}
-who pays for this -> {"about":"basics"}
-我想把自己的資料放上來 -> {"about":"basics"}
+who pays for this -> {"about":"nothing_fits"}
+我想把自己的資料放上來 -> {"about":"nothing_fits"}
 you never open the files, do you -> {"about":"reading_of_files"}
 再改一次年份會用掉次數嗎 -> {"about":"question_limit"}
 where can I open the data file -> {"about":"basics"}
@@ -95,6 +99,13 @@ which AI reads what I write -> {"about":"recipients"}
 我打的姓名會被看到嗎 -> {"about":"records"}
 可以問第三筆資料的內容嗎 -> {"about":"reading_of_files"}
 which licence do the files have -> {"about":"cost_or_licence"}
+字太小了看不清楚 -> {"about":"using_the_page"}
+how do I put this page on paper -> {"about":"using_the_page"}
+剛才那份清單跑去哪了 -> {"about":"using_the_page"}
+可以訂閱最新消息嗎 -> {"about":"nothing_fits"}
+what does your logo mean -> {"about":"nothing_fits"}
+back to the search from before -> {"about":"using_the_page"}
+where is the print button -> {"about":"using_the_page"}
 """
 
 # The model chooses better between plain names than between addresses.
@@ -106,6 +117,7 @@ Subject = Literal[
     "reading_of_files",
     "ai_summary",
     "result_list",
+    "using_the_page",
     "question_limit",
     "updates_or_whole_catalog",
     "records",
@@ -121,6 +133,7 @@ SECTIONS: Mapping[Subject, SitePart] = {
     "reading_of_files": "help#contents",
     "ai_summary": "help#summary",
     "result_list": "help#results",
+    "using_the_page": "help#page",
     "question_limit": "help#limits",
     "updates_or_whole_catalog": "help#catalog",
     "records": "privacy#records",
@@ -135,7 +148,7 @@ class Message(StrictModel):
 
 
 class Reply(StrictModel):
-    about: Subject
+    about: Literal[Subject, "nothing_fits"]
 
 
 def generate(payload: Mapping[str, Any]):
@@ -156,12 +169,16 @@ def generate(payload: Mapping[str, Any]):
 
 
 async def find(turn: TurnContext) -> SitePart | None:
-    """Return the section, or None if the model gives no usable answer."""
+    """Return the section, or None if none fits or the request fails.
+
+    The message then gets the reply that it would get without this request.
+    """
     try:
         reply = await turn.call(
             OPERATION, {"message": turn.request.query}, TIMEOUT_S
         )
-        return SECTIONS[Reply.model_validate(reply).about]
+        about = Reply.model_validate(reply).about
+        return None if about == "nothing_fits" else SECTIONS[about]
     except (BackendFailure, Busy, TimeoutError, ValueError) as error:
         log_diagnostic(
             LOGGER,

@@ -22,6 +22,7 @@ const pages = {
         "contents",
         "summary",
         "results",
+        "page",
         "terms",
         "limits",
       ],

@@ -74,7 +74,7 @@ under `warnings`, `stage` and `cause`.
 | `conversation_degraded` | The site had no plan, and [`cause`](../operations/alarms.md#many-searches-show-only-plain-results) says why. A first question then gets a plain search if there is room, and a follow-up no search. |
 | `conversation_unplanned` | The answer model gave no usable plan, so the program applied the filters of the message itself. |
 | `conversation_second_opinion_failed` | The answer model didn't judge the message, so the subject check decided alone. |
-| `conversation_site_section_failed` | The answer model didn't find the section for a [question about the site](questions.md#questions-about-the-site), so the page told how to search. If the message names a filter and the subject check allowed a search, the planner read it instead. |
+| `conversation_site_section_failed` | The answer model didn't find the section for a [question about the site](questions.md#questions-about-the-site), so the message got the reply that it would get without this request. |
 | `conversation_translation_failed` | The site went on with the words as they were typed, in a search, a count or the files of a dataset. |
 | `retrieval_degraded` | With `vector` as the `stage`, the search by meaning failed, so only the words counted. The embedding model or the index gave no usable answer in time, or had no place left. With `rerank`, the reranker failed, so the two searches chose the order. |
 | `reranker_copy_failed` | One of two copies of the reranker didn't sort its part of a search. `copy` names it, and `kind` the error. If the other one did this part in time, the search lost nothing. |

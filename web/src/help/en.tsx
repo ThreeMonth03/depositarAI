@@ -85,8 +85,9 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
       )}
       <p>
         Above the results, you can also filter by {choiceTexts.en.names}, or
-        draw an area on the map. The site can’t leave out a place, and it can’t
-        measure a distance from one
+        draw an area on the map. If the map can’t load, enter the coordinates of
+        the area instead. The site can’t leave out a place, and it can’t measure
+        a distance from one
         {usesTaiwan && ", as in “within 5 km of Hualien”"}.
       </p>
     </>
@@ -192,6 +193,39 @@ export const results = (literal?: boolean) => ({
     </>
   ),
 });
+
+export const page = {
+  id: "page",
+  heading: "Use this page",
+  content: (
+    <Table
+      head={["What you want", "How"]}
+      rows={[
+        [
+          "Return to an earlier list",
+          "Scroll up and select “Earlier results”. “Go back to this search” searches again and counts as one question. It also works after a reload. After “New search”, the earlier lists are gone.",
+        ],
+        [
+          "Share a search",
+          "Select “Download and share”, then “Copy link to this search”. The address in your browser doesn’t contain your search.",
+        ],
+        ["Save the list", "Select “Download and share”, then CSV or JSON."],
+        [
+          "Print",
+          "Use your browser’s print function. Collapsed results aren’t printed, so select “Show more” first.",
+        ],
+        [
+          "Make the text larger",
+          "Use your browser’s zoom, for example with Ctrl and +, or ⌘ and + on a Mac.",
+        ],
+        [
+          "Work without a network",
+          "The site doesn’t work without a network. Download or print the list first.",
+        ],
+      ]}
+    />
+  ),
+};
 
 export const terms = (literal?: boolean) => ({
   id: "terms",

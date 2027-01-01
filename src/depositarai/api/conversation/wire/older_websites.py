@@ -1,6 +1,6 @@
 """Rewrite a reply for a website that still runs an older version.
 
-Remove the rules for contracts 32 to 41 after 2027-03-31, with their numbers
+Remove the rules for contracts 32 to 42 after 2027-03-31, with their numbers
 in transport/version.py. The contract header and reader_version stay, because
 the next change needs them. The app also asks reader_version, to leave out
 work that an older website has no use for.
@@ -20,6 +20,7 @@ from depositarai.transport.version import (
     FORMAT_MATCH_VERSION,
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
+    PAGE_HELP_VERSION,
     PLACE_CHOICES_VERSION,
     PLACE_RELATION_VERSION,
     REMOVAL_OFFERS_VERSION,
@@ -101,6 +102,14 @@ _NEWER_FIELDS = (
 )
 
 
+def _drop_newer_fields(data: dict[str, Any], version: int):
+    for field, since in _NEWER_FIELDS:
+        if version < since:
+            data.pop(field, None)
+    if version < PAGE_HELP_VERSION and data.get("about_site") == "help#page":
+        del data["about_site"]
+
+
 def downgrade_turn(data: dict[str, Any], headers: Mapping[str, str]):
     version = reader_version(headers)
     search = data.get("search") or {}
@@ -108,9 +117,7 @@ def downgrade_turn(data: dict[str, Any], headers: Mapping[str, str]):
         _without_publishers(search)
     _downgrade_selection(data, version)
     _downgrade_offers(search, version)
-    for field, since in _NEWER_FIELDS:
-        if version < since:
-            data.pop(field, None)
+    _drop_newer_fields(data, version)
     if version >= TURN_LOCALE_VERSION:
         return
     if data["reason"] == "catalog_count":

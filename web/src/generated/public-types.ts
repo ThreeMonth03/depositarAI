@@ -217,6 +217,7 @@ export type AboutSite =
   | "help#contents"
   | "help#summary"
   | "help#results"
+  | "help#page"
   | "help#limits"
   | "help#catalog"
   | "privacy#records"

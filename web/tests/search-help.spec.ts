@@ -11,6 +11,7 @@ import startSite from "../src/generated/site";
 import { examplesFor, getMessages, setSite } from "../src/locale";
 import english from "../src/locale-en";
 import chinese from "../src/locale-zh-tw";
+import { readFacts } from "../src/privacy/facts";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { submit } from "./ask";
 import { serveAccess } from "./fixture-replies";
@@ -56,6 +57,29 @@ test("literal help and recovery describe a search without follow-ups", () => {
     ).not.toMatch(/follow|asking|提問|追問/);
   } finally {
     setSite(startSite);
+  }
+});
+
+test("the help on using the page names the buttons as they are", () => {
+  for (const texts of [english, chinese]) {
+    const m = texts("depositar", "depositar AI");
+    const { content } = m
+      .helpPage({ usesTaiwan: true })[0]
+      .sections.find(({ id }) => id === "page")!;
+    const help = renderToStaticMarkup(content);
+    for (const button of [
+      m.previousResults(),
+      m.restoreSearch,
+      m.newSearch.slice(2),
+      m.downloadShare,
+      m.copyLink,
+      m.showMore,
+    ])
+      expect(help).toMatch(new RegExp(`[“「]${button}[”」]`));
+    // Only one of the two ways back costs a question.
+    const answer = m.siteAnswers(readFacts(null))["help#page"];
+    for (const text of [help, answer])
+      expect(text).toMatch(/counts as one question|算一次提問/);
   }
 });
 
