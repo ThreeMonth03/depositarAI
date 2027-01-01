@@ -126,8 +126,6 @@ a certificate had ended, Helm knows only the revisions since then.
     - Its `depositarai-catalog-slot` isn't `ACTIVE_SLOT`, or the last command prints no slot.
     - The API container in that revision has another image than `GOOD_API_IMAGE`.
     - The models, the index or the volumes of Redis don't fit that revision any more.
-    - Its values have no `operator` and the [deletion contact](recovery.md#check-the-deletion-contact)
-      is missing. Put the entry back first.
 
     Then release the older commit, or [repair the
     refresh](recovery.md#finish-an-interrupted-refresh) first.

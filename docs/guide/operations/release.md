@@ -409,35 +409,8 @@ Delete these settings from your file before you update.
 | --- | --- |
 | `cutover.enabled`, `cutover.gpuEnabled`, `cutover.redisEnabled` | Delete the switches. They have no effect. |
 | `storage.className`, `route.enabled` | Delete both settings. |
-| `refresh.root` | Delete the chart setting. Install supplies the folder. For a release by hand, keep `REFRESH_ROOT` in the [commands](../operations.md#names-in-the-commands). |
-| `refresh.capacityReader`, `eligibility.writer`, `notice.writer` | Set [`refresh.user`](nightly-refresh.md#rights-in-the-cluster) to the Kubernetes user of the nightly refresh. This account reads capacity and writes withdrawals. |
 
 <!-- Remove after 2027-03-31: the release no longer reads these settings. -->
-
-## Once: say who runs the site
-
-This is only for a site that was installed before `operator` was a setting of the chart.
-
-1. [Update the monitoring](alarms-by-e-mail.md#set-it-up) with this commit. It then tells the
-   website for how many days it keeps its data.
-2. Put `operator.name` and `operator.email` into a file, and add it to `ARGS` in the next
-   release, as in [Change a setting](#change-a-setting).
-3. The address for deletions used to be `trace-deletion-contact` in the Secret `site-notice`. The
-   website doesn't read it any more, but without it, the Pod `web` of the release before doesn't
-   start if visitors can share searches there. So delete this entry only after the release that
-   follows.
-
-Before going back, [check the deletion contact](recovery.md#check-the-deletion-contact).
-
-<!-- Remove after 2027-03-31: every site that needs this step has done it. -->
-
-## Once: confirm that old logs are deleted
-
-This is only for a site with a public entry. [See that the timer for the old logs
-works](visitor-data.md#see-that-it-is-deleted), and add `--set logCleanupConfirmed=true` to the next
-release, as in [Change a setting](#change-a-setting). The chart refuses the release without it.
-
-<!-- Remove after 2027-03-31: every site that needs this step has done it. -->
 
 ## Tell visitors about the work
 

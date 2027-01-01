@@ -493,9 +493,11 @@ See [the machine in front of the site](../guide/operations/machine-in-front.md).
 That page has all steps for it, and [another one](../guide/operations/tunnel.md) those for the
 tunnel.
 
-`office_retention_steps` is a Bash script in our private notes. It makes the checks under
-[Take the maintenance page off](../guide/operations/machine-in-front.md#take-the-maintenance-page-off),
-and ends with an error if one fails. So on the machine in front, take the page off with this:
+`office_retention_steps` is a Bash script in our private notes. On the machine in front, it makes
+check 2 of [Take the maintenance page
+off](../guide/operations/machine-in-front.md#take-the-maintenance-page-off). First run the same file
+on the machine of the site for check 3, and make check 1 on a visitor's computer. It ends with an
+error if a check fails.
 
 ```bash
 bash -se < "$office_retention_steps" && rm -- "$EDGE_TLS_VM_DIR/maintenance"
@@ -559,78 +561,3 @@ the shared searches is a user unit, read it with `systemctl --user cat` as its a
 It prints four units and the path of each Python. Read all lines of the units too, because a unit
 can name a folder in its arguments or in `ExecStopPost`. If `/releases/` and `/release-tools/` stand
 nowhere, delete both folders and what this section says about them.
-
-### The search user of the first installation
-
-Do this once, after the first release of a commit from December 25, 2026 or later. The installation
-used to make a search user with a fixed name. Today every index has one of its own, and nothing else
-deletes the old one.
-
-Set the [names in the commands](../guide/operations.md#names-in-the-commands), take the site lease,
-and set `REFRESH_CONFIG` to the [settings file of the
-refresh](../guide/operations/nightly-refresh.md#check-it-without-running-it). This deletes the user
-and its role:
-
-```bash
-peer=$(kubectl --namespace "$SITE_NAMESPACE" get pod opensearch-search-0 \
-  --output 'jsonpath={.status.podIP}')
-as_refresh python3 -B - "$REFRESH_CONFIG" "$peer" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-from depositarai.operations.catalog.transport import OLD_USER_PATHS, OpenSearchClient
-from depositarai.secrets import read_secret
-
-settings = json.loads(Path(sys.argv[1]).read_text())
-client = OpenSearchClient(
-    sys.argv[2],
-    Path(settings["ca"]).read_bytes(),
-    read_secret(Path(settings["admin_password"])),
-)
-for path in OLD_USER_PATHS:
-    print(client.request("DELETE", path)[0])
-PY
-```
-
-It prints three numbers. 200 means deleted, and 404 means that there was nothing to delete. Then
-search on the site, and give back the lease.
-
-### Going back to a commit from before the end of 2026
-
-If the old chart has no `nameOverride`, go back by hand as below. A release
-keeps the Pod label `depositarai-shadow` on our site. Monitoring selects both
-that name and `depositarai` in the product namespace.
-
-<!-- Remove after 2027-03-31: nobody goes back that far any more. -->
-
-- [Take out by hand](../guide/operations/withdraw-a-dataset.md) each dataset that must stay hidden.
-  The earlier version shows it again as soon as the source says that it is public, even with the old
-  text.
-- Keep a copy of `files.json` from the refresh root. The earlier version forgets which files it has
-  tried. It also refuses `reread_per_night`, so use the settings of that time.
-- [Look at the date of the refresh
-  certificate](../guide/operations/k3s-update.md#4-see-that-it-worked) yourself. The earlier version
-  doesn't warn you.
-- The earlier version may print no `Result:`. `release_receipt` at the end then means that it runs.
-- If the commit has no `scripts/operations/k3s-release-tools.sh`, this host can't release it any
-  more. Undo the change on `main` and release that. Until then, you can [go back by
-  hand](../guide/operations/release-by-hand.md#go-back-by-hand).
-- If its `deploy/k3s/chart/values.yaml` has no `operator`, but `helm get values` shows one for the
-  site, its chart refuses this setting. So go back by hand too.
-- If that file has a `cutover`, its chart refuses the names that the site stores now. Go back by hand
-  here too. `helm rollback` brings back the old names together with the old version. The old
-  version can't list the shared records if one of them is from the newer one, so read them with the
-  newer checkout until they expire. A page that is still open has to be loaded again.
-- If that file has an `antibotStore`, it needs a Secret whose name newer releases don't keep. Take
-  the newest one, and add it to `ARGS` in both commands with `make release` as
-  `--set inputs.antibotStore=` and the name without `secret/`:
-
-    ```sh
-    kubectl --namespace "$SITE_NAMESPACE" get secrets --sort-by .metadata.creationTimestamp \
-      --output name | grep antibot-store
-    ```
-
-  Older releases made these Secrets. You can delete one when no revision in `helm history` needs it.
-- Names and folders were different then. Before you run any other command of that version, read its
-  own guide: `git show "$COMMIT:docs/guide/operations.md"`.
