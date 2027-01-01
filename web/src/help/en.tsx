@@ -84,11 +84,6 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
         </p>
       )}
       <p>
-        “For commercial use” finds datasets with an open licence. Many datasets
-        name no licence, and a single file can have terms of its own. Read them
-        on the source page before you use the data.
-      </p>
-      <p>
         Above the results, you can also filter by {choiceTexts.en.names}, or
         draw an area on the map. The site can’t leave out a place, and it can’t
         measure a distance from one
@@ -194,6 +189,22 @@ export const results = (literal?: boolean) => ({
           before sending it. Their results may differ.
         </p>
       )}
+    </>
+  ),
+});
+
+export const terms = (literal?: boolean) => ({
+  id: "terms",
+  heading: "Cost and licences",
+  content: (
+    <>
+      <p>Searching is free, and you don’t need an account.</p>
+      <p>
+        {!literal &&
+          "“For commercial use” finds datasets with an open licence. "}
+        Many datasets name no licence, and a single file can have terms of its
+        own. Read them on the source page before you use the data.
+      </p>
     </>
   ),
 });

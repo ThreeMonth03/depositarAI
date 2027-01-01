@@ -5,6 +5,9 @@ import type { ComponentProps } from "react";
 export const besideSearch = (hasSearch: boolean) =>
   hasSearch ? { target: "_blank", rel: "noopener" } : {};
 
+/** The sign of a link that opens in a new tab. */
+export const NewTab = () => <span aria-hidden="true"> ↗</span>;
+
 /** A link to a page of another site. */
 export function OutsideLink({ children, ...link }: ComponentProps<"a">) {
   return (

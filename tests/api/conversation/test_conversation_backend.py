@@ -13,6 +13,7 @@ from depositarai.api.conversation import (
     conversation_backend,
     file_quotes,
     second_opinion,
+    site_section,
     translation,
 )
 from depositarai.api.conversation.turn.ask import planner_request
@@ -73,6 +74,18 @@ TASKS = {
         ),
         {"asks_for": "data"},
     ),
+    "section of the site": (
+        "conversation_site_section",
+        {"message": MESSAGE},
+        request_body(
+            site_section.PROMPT,
+            {"message": MESSAGE},
+            site_section.Reply.model_json_schema(),
+            {"role": "assistant", "content": " "},
+            max_tokens=32,
+        ),
+        {"about": "records"},
+    ),
     "translation": (
         "conversation_translate",
         {"topic": "coral reef"},
@@ -113,6 +126,12 @@ TASKS = {
 
 def test_a_measurement_knows_every_task():
     assert conversation_backend.MODEL_TASKS.keys() == set(get_args(ModelStage))
+
+
+def test_the_site_section_sends_only_the_question():
+    with patch.object(site_section, "ask") as ask, pytest.raises(ValueError):
+        site_section.generate({"message": MESSAGE, "search": "earlier topic"})
+    ask.assert_not_called()
 
 
 @pytest.mark.parametrize(

@@ -2,6 +2,7 @@ import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 
 import { inDistress } from "./api/decode-replies";
+import type { TurnResult } from "./api/endpoints";
 import { withReference } from "./api/errors";
 import type { SubmitEdit } from "./condition-editor";
 import { HelpLines, HelpNote, helpText, searchHasHelp } from "./crisis-lines";
@@ -38,6 +39,7 @@ import { undoTarget } from "./search/turn-views";
 import { SearchButton } from "./search-button";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import { CountAnswer, Results } from "./search-results";
+import { SiteAnswer, type SitePages } from "./site-answer";
 
 /** The link to a search. A search about somebody in distress has none. */
 function linkOf(
@@ -226,6 +228,10 @@ function EditQuestion({
   );
 }
 
+/** Whether other words could help. A question about the site needs none. */
+const isOffTopic = ({ status, message, about_site }: TurnResult) =>
+  status === "rejected" && hasNoticeCode(message, "off_topic") && !about_site;
+
 function ReplyActions({
   source,
   previous,
@@ -239,8 +245,7 @@ function ReplyActions({
   const result = source.result;
   if (!result || previous.role !== "user") return null;
   const override = result.search_anyway;
-  const offTopic =
-    result.status === "rejected" && hasNoticeCode(result.message, "off_topic");
+  const offTopic = isOffTopic(result);
   return (
     <>
       {result.answer && (
@@ -287,14 +292,20 @@ function ReplyActions({
 function MessageText({
   text,
   source: { role, result },
+  sitePages,
   children,
 }: {
   text: string;
   source: SearchMessage;
+  sitePages: SitePages;
   children: ReactNode;
 }) {
   const m = useMessages();
   if (!text) return null;
+  if (result?.about_site)
+    return (
+      <SiteAnswer about={result.about_site} otherwise={text} {...sitePages} />
+    );
   const count = result?.catalog_count && countParts(text);
   if (count)
     return (
@@ -333,6 +344,7 @@ function TurnBody({
   hasEarlierResults,
   disabled,
   editConditions,
+  sitePages,
 }: {
   source: SearchMessage;
   view?: ResultView;
@@ -344,6 +356,7 @@ function TurnBody({
   hasEarlierResults: boolean;
   disabled: boolean;
   editConditions: SubmitEdit;
+  sitePages: SitePages;
 }) {
   const m = useMessages();
   const text = turnText(source, earlier, m, view);
@@ -356,7 +369,7 @@ function TurnBody({
         <TurnHeading {...{ source, current, view }} />
       )}
       {showHelpNote && <HelpNote />}
-      <MessageText text={text} source={source}>
+      <MessageText text={text} source={source} sitePages={sitePages}>
         {editButton}
       </MessageText>
       {restore && earlier && (
@@ -390,6 +403,7 @@ type TranscriptProps = Actions & {
   filterWait: number;
   literal?: boolean;
   operatorEmail?: string;
+  sitePages: SitePages;
   turns: ReturnType<typeof selectTurns>;
   setOpenResults: Dispatch<SetStateAction<Set<string>>>;
   versions: number[];
@@ -409,6 +423,7 @@ type TranscriptProps = Actions & {
 export function Transcript({
   literal,
   operatorEmail,
+  sitePages,
   turns,
   setOpenResults,
   versions,
@@ -598,6 +613,7 @@ export function Transcript({
             hasEarlierResults={hasEarlierResults}
             disabled={disabled}
             editConditions={editConditions}
+            sitePages={sitePages}
           />
           {current && previous && (
             <ReplyActions

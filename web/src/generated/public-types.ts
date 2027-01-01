@@ -209,6 +209,20 @@ export type Value3 = string;
 export type Date1 = string;
 export type Text7 = string;
 export type Text8 = string;
+export type AboutSite =
+  | "help#usage"
+  | "help#conditions"
+  | "help#terms"
+  | "help#no-results"
+  | "help#contents"
+  | "help#summary"
+  | "help#results"
+  | "help#limits"
+  | "help#catalog"
+  | "privacy#records"
+  | "privacy#deletion"
+  | "privacy#processing"
+  | "privacy#essentials";
 export type CatalogCount = true;
 export type CountVersion = number;
 export type Place1 = string;
@@ -761,6 +775,7 @@ export interface PublicInteraction {
 export interface PublicTurnResult {
   status: Status3;
   message: Message;
+  about_site?: AboutSite;
   catalog_count?: CatalogCount;
   count_version?: CountVersion;
   state: PublicState;

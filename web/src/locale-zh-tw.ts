@@ -6,7 +6,9 @@ import * as help from "./help/zh-tw";
 import { datasets } from "./locale-zh-tw/datasets";
 import { filters, spaced } from "./locale-zh-tw/filters";
 import { map } from "./locale-zh-tw/map";
+import { seePage, siteAnswers } from "./locale-zh-tw/site-answers";
 import { areaLabel } from "./map-area";
+import type { Facts } from "./privacy/facts";
 import { withNames } from "./privacy/names";
 import type { NoticeCatalog } from "./search/notices";
 import {
@@ -326,6 +328,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   pageTopics: "本頁主題",
   helpPage: (facts: Omit<HelpFacts, "site">) =>
     helpPage(help, { site, ...facts }),
+  siteAnswers: (facts: Facts) => siteAnswers(site, facts),
+  seePage,
   privacyTitle: "資料與隱私",
   sourceCode: "原始碼",
   queryLength: (max: number) => `每次請輸入 ${max} 個字以內。`,

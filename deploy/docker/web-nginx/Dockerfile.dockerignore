@@ -30,7 +30,9 @@
 !web/src/help/*.ts
 !web/src/help/*.tsx
 !web/src/locale-en/*.ts
+!web/src/locale-en/*.tsx
 !web/src/locale-zh-tw/*.ts
+!web/src/locale-zh-tw/*.tsx
 !web/src/privacy/*.json
 !web/src/privacy/*.ts
 !web/src/privacy/*.tsx

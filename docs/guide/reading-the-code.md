@@ -441,7 +441,7 @@ calls `LocalBackend.call` in [backend.py], which runs the work in a thread.
 
 | Name | Goes to | Function |
 | --- | --- | --- |
-| `scope` | The [subject check](reference/questions.md#when-a-message-is-refused). When the line is full, the same model reads the four choices of the second opinion once. | `run` in [backend_operations.py], `subject` in [second_opinion.py] |
+| `scope` | The [subject check](reference/questions.md#when-a-message-is-refused). When the line is full, the same model reads the first four choices of the second opinion once. | `run` in [backend_operations.py], `subject` in [second_opinion.py] |
 | `conversation_…` | Answer model. `MODEL_TASKS` lists the names. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
 | `retrieve` | OpenSearch and the embedding model | `retrieve_from_index` in [index.py] |
 | `rerank` | Reranker | `run` in [backend_operations.py] |

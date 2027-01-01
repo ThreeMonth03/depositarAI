@@ -366,7 +366,7 @@ def test_both_read_the_long_name(monkeypatch):
 
 | 名稱 | 呼叫對象 | 函式 |
 | --- | --- | --- |
-| `scope` | 判斷提問是否在找資料的模型，僅限另外設定了這個模型的網站。排隊名額已滿時，同一個模型會改為回答一次第二意見的四個選項。 | [backend_operations.py] 的 `run`、[second_opinion.py] 的 `subject` |
+| `scope` | 判斷提問是否在找資料的模型，僅限另外設定了這個模型的網站。排隊名額已滿時，同一個模型會改為回答一次第二意見的前四個選項。 | [backend_operations.py] 的 `run`、[second_opinion.py] 的 `subject` |
 | `conversation_…` | 回答模型。`MODEL_TASKS` 列出所有名稱。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
 | `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `retrieve_from_index` |
 | `rerank` | 重排模型 | [backend_operations.py] 的 `run` |
@@ -566,4 +566,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: 8d5719ec54e9 -->
+<!-- English: 0aee6e182941 -->

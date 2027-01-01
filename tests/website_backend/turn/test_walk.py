@@ -88,6 +88,7 @@ class Answer(NamedTuple):
     reply: dict[str, Any]
     # How many datasets were withdrawn by then.
     withdrawn: int
+    edition: int
 
 
 class SmallCatalog(ConversationFixture):
@@ -115,6 +116,7 @@ class SmallCatalog(ConversationFixture):
         )
         self.datasets = dict(zip(metadata, DATASETS, strict=True))
         self.withdrawn: set[str] = set()
+        self.edition = 0
 
     def find(self, payload: dict[str, Any], _settings: Any):
         found = report(payload["query"], 0, conditions=payload["conditions"])
@@ -149,7 +151,7 @@ class SmallCatalog(ConversationFixture):
         return self.withdrawn.isdisjoint(ids)
 
     async def snapshot(self):
-        return "b" * 64, f"{len(self.withdrawn):064x}"
+        return f"{self.edition:064x}", f"{len(self.withdrawn):064x}"
 
 
 class Visit(stateful.RuleBasedStateMachine):
@@ -185,6 +187,7 @@ class Visit(stateful.RuleBasedStateMachine):
             "/api/session", json={}, headers={"Origin": ORIGIN}
         )
         token = opened.raise_for_status().json()["token"]
+        self.site.headers["Accept"] = "application/json; depositar-session=2"
         self.site.headers["Authorization"] = "Bearer " + token
         self.version, self.search = 0, Search("")
         # The searches that the page links to, by the number of their answer.
@@ -215,7 +218,9 @@ class Visit(stateful.RuleBasedStateMachine):
         assert reply.status_code == 200, reply.text
         self.version += 1
         withdrawn = len(self.catalog.withdrawn)
-        self.last = Answer(body, headers, reply.json(), withdrawn)
+        self.last = Answer(
+            body, headers, reply.json(), withdrawn, self.catalog.edition
+        )
         self.check_withdrawn(reply)
         assert self.last.reply["version"] == self.version
         result = self.last.reply["result"]
@@ -289,14 +294,23 @@ class Visit(stateful.RuleBasedStateMachine):
             saved["version"]: in_years(saved["state"])
             for saved in resume["searches"]
         } == {version: old.state() for version, old in self.links.items()}
-        assert self.last.reply["search_versions"] == [*self.links]
+        assert self.last.reply.get("search_versions", []) == [*self.links]
 
     @stateful.precondition(lambda self: self.last is not None)
     @stateful.invariant()
     def a_lost_answer_comes_back(self):
         reply = self.site.client.get("/api/session", headers=self.last.headers)
         self.check_withdrawn(reply)
-        if self.last.withdrawn == len(self.catalog.withdrawn):
+        result = self.last.reply["result"]
+        counted = result.get("catalog_count") or (
+            self.search.is_count and result["search"] is not None
+        )
+        if counted and self.catalog.edition != self.last.edition:
+            assert reply.json() == {
+                "status": "committed",
+                "version": self.version,
+            }
+        elif self.last.withdrawn == len(self.catalog.withdrawn):
             assert reply.json() == self.last.reply
 
     def ask(self, search: Search, query: str, **plan: Any):
@@ -410,6 +424,23 @@ class Visit(stateful.RuleBasedStateMachine):
         assert result["search"] is None
         title = self.catalog.bundle.by_id[self.cards[0]]["title"]
         assert title in result["message"]["text"]
+
+    @stateful.rule()
+    def ask_about_the_site(self):
+        self.catalog.scope = {"decision": "out_of_scope"}
+        self.catalog.opinion = {"asks_for": "this_site"}
+        self.catalog.site_section = {"about": "cost_or_licence"}
+        result = self.send(self.search, query="這個網站收費嗎")
+        assert result["about_site"] == "help#terms"
+        assert result["search"] is None
+        self.check_changes(result, self.search)
+        self.catalog.scope = {"decision": "search"}
+        self.catalog.opinion = {"asks_for": "nothing"}
+
+    @stateful.precondition(lambda self: self.last is not None)
+    @stateful.rule()
+    def change_catalog_before_recovery(self):
+        self.catalog.edition += 1
 
     @stateful.precondition(has_searched)
     @stateful.rule()

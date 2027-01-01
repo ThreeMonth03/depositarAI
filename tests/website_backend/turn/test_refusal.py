@@ -65,6 +65,51 @@ class WebHTTPTests(TurnFixture):
         )
         self.assertNotIn("search_anyway", result)
 
+    def test_a_question_about_the_site_keeps_its_answer_and_can_be_searched(
+        self,
+    ):
+        backend = self.use_conversation_engine()
+        backend.opinion = {"asks_for": "this_site"}
+        backend.site_section = {"about": "cost_or_licence"}
+        backend.plan = {**PLAN, "topic": "付費"}
+        query = "這裡要付費嗎"
+        self.headers["X-Search-Turn"] = "0:" + "c" * 32
+        reply = self.turn(query=query).json()
+        self.assertEqual("help#terms", reply["result"]["about_site"])
+        # A page that lacks the field shows this.
+        self.assertEqual("off_topic", reply["result"]["message"]["code"])
+        lost = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(reply, lost.json())
+        del self.headers["X-Search-Turn"]
+        forced = self.turn(
+            query=query,
+            version=1,
+            search_anyway=reply["result"]["search_anyway"],
+        ).json()
+        self.assertEqual("ok", forced["result"]["status"])
+        self.assertNotIn("about_site", forced["result"])
+        # The follow-up belongs to the search, although the answer model
+        # takes it for a question about the site.
+        after = self.turn(query="只要付費的", version=2).json()
+        self.assertEqual("ok", after["result"]["status"])
+
+    def test_an_unsafe_question_about_the_site_offers_no_search(self):
+        """Something else can stand behind a harmless question."""
+        for decision, offered in (
+            ("search", True),
+            ("out_of_scope", True),
+            ("unsafe", False),
+        ):
+            with self.subTest(decision=decision):
+                self.setUp()
+                backend = self.use_conversation_engine()
+                backend.scope = {"decision": decision}
+                backend.opinion = {"asks_for": "this_site"}
+                backend.site_section = {"about": "cost_or_licence"}
+                result = self.turn(query="這裡要付費嗎").json()["result"]
+                self.assertEqual("help#terms", result["about_site"])
+                self.assertEqual(offered, "search_anyway" in result)
+
     def test_search_anyway_keeps_the_first_decision_about_storing(self):
         for asks_for, decision in (
             ("distress", "search"),

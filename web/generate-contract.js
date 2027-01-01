@@ -37,6 +37,7 @@ function definitionsForValidators() {
     $defs.Label.properties.kind,
     $defs.Labels.properties.explanation,
     $defs.PublicCardNote.properties.condition,
+    $defs.PublicTurnResult.properties.about_site,
   ]) {
     delete code.enum;
     delete code.const;

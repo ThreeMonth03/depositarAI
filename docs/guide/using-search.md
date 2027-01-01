@@ -19,6 +19,9 @@ If you know the name of a file, write only the complete name, such as "water_qua
 name that a file got when you downloaded it works too. The dataset that has this file comes first.
 If more than three datasets have a file of that name, the site searches for its words instead.
 
+You can also ask about the site itself, for example "Is this free?" or "How do I export
+citations?" It answers in one or two sentences, with a link to the page that says more.
+
 The site keeps your questions, and some sites also send them to an AI service of another company.
 [What happens to your question](#what-happens-to-your-question) says more.
 

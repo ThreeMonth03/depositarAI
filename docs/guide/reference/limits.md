@@ -292,6 +292,7 @@ start both with an empty cache.
 | --- | --- |
 | `queue` | Nothing. The search waits. |
 | `scope`, `conversation_second_opinion` | Two models judge whether this is a search for data. |
+| `conversation_site_section` | Only for a [question about the site](questions.md#questions-about-the-site): the answer model finds the section that answers it. |
 | `conversation_plan` | The answer model reads the topic and the kind of the message. |
 | `conversation_translate` | The answer model translates the topic. |
 | `search_retrieve` | The search by words and the search by meaning |

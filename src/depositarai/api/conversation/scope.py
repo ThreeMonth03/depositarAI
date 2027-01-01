@@ -30,6 +30,7 @@ DECISIONS: dict[str, Decision] = {
     "data": "search",
     "nothing": "out_of_scope",
     "forbidden": "unsafe",
+    "this_site": "out_of_scope",
 }
 
 

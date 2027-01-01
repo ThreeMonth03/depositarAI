@@ -9,6 +9,8 @@ import type {
 } from "../src/generated/public-types";
 import startSite from "../src/generated/site";
 import { examplesFor, getMessages, setSite } from "../src/locale";
+import english from "../src/locale-en";
+import chinese from "../src/locale-zh-tw";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { submit } from "./ask";
 import { serveAccess } from "./fixture-replies";
@@ -22,6 +24,21 @@ test("literal examples follow the catalog and its page settings", () => {
     expect(examplesFor(m, true)).toEqual(m.searchExamples);
   } finally {
     setSite(startSite);
+  }
+});
+
+test("only a site with filters offers a licence filter in Help", () => {
+  for (const [texts, filter] of [
+    [english, "For commercial use"],
+    [chinese, "可以商用"],
+  ] as const) {
+    const m = texts("River Archive", "Search");
+    for (const literal of [false, true]) {
+      const sections = m.helpPage({ literal, usesTaiwan: true })[0].sections;
+      const terms = sections.find(({ id }) => id === "terms");
+      const text = renderToStaticMarkup(terms!.content);
+      expect(text.includes(filter)).toBe(!literal);
+    }
   }
 });
 

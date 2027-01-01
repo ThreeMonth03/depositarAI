@@ -7,8 +7,10 @@ import { helpPage } from "./help/facts";
 import { datasets } from "./locale-en/datasets";
 import { filters } from "./locale-en/filters";
 import { map } from "./locale-en/map";
+import { seePage, siteAnswers } from "./locale-en/site-answers";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
+import type { Facts } from "./privacy/facts";
 import type { NoticeCatalog } from "./search/notices";
 import {
   excludedNames,
@@ -375,6 +377,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   pageTopics: "Topics on this page",
   helpPage: (facts: Omit<HelpFacts, "site">) =>
     helpPage(help, { site, ...facts }),
+  siteAnswers: (facts: Facts) => siteAnswers(site, facts),
+  seePage,
   privacyTitle: "Data and privacy",
   sourceCode: "Source code",
   queryLength: (max: number) => `Use ${max} characters or fewer.`,

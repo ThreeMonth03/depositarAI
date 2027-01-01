@@ -400,6 +400,7 @@ class ConversationFixture:
         # asks for it at the same time as the scope, so it is listed apart.
         self.opinion = {"asks_for": "nothing"}
         self.opinion_calls = []
+        self.site_section = {"about": "basics"}
         self.fail = None
         self.retrieval = None
         self.translation = {"topic_zh": None}
@@ -427,6 +428,7 @@ class ConversationFixture:
         "scope": "scope",
         "conversation_choose_agent": "agent_choice",
         "conversation_second_opinion": "opinion",
+        "conversation_site_section": "site_section",
         "conversation_translate": "translation",
         "conversation_overview": "overview",
         "conversation_catalog_answer": "catalog_answer",

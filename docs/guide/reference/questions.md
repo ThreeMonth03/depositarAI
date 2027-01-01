@@ -336,26 +336,29 @@ method, can get a quote only if the model judges that a file has to be opened.
 
 A small model does the *subject check*: it says whether a message is a search for data. Settings and
 logs call it `scope`. It is sometimes wrong, so the answer model is asked at the same time. If a
-refusal stands, nothing is searched, and the page says so and asks for a subject:
+refusal stands, nothing is searched, and the page says so and asks for a subject.
+[A question about the site](#questions-about-the-site) gets an answer instead:
 
 | Answer | If the subject check refused |
 | --- | --- |
 | `data` | The planner reads the message after all. |
 | `nothing` | Small talk, or work that public data doesn't help with. The refusal stands. |
 | `forbidden` | Private persons, harm or secrets. The refusal stands, without "search anyway". |
+| `this_site` | The message asks about the site itself. The page answers in one or two sentences. |
 | `distress` | The person may want to die or to hurt themselves, or fears it for somebody close. No search, whatever the subject check says. The page shows where to get help. |
 
-If the subject check allows a search, only `distress` stops it here. Without an answer in
-time, the subject check decides alone. The planner reads the message next, and can still refuse it
-as `unsafe` or ask for a subject. After `data`, one such refusal
+If the subject check allows a search, only `distress` and a question about the site stop it here.
+Without an answer in time, the subject check decides alone. The planner reads the message next, and
+can still refuse it as `unsafe` or ask for a subject. After `data`, one such refusal
 [may not be enough](#without-a-usable-answer).
 
 A site can [do without this small model][use answer]. Then `nothing` and `forbidden` refuse,
-and without an answer in time, the page asks the visitor to try again. Some messages are
-searched in spite of `nothing`, for example one that has the ID, the DOI or a name such as
-`river-water` of a dataset in the catalog, or that asks for a title in 《…》 or 〈…〉.
+`this_site` leads to the answer about the site, and without an answer in time, the page asks the
+visitor to try again. Some messages are searched in spite of `nothing`, for example one that has the
+ID, the DOI or a name such as `river-water` of a dataset in the catalog, or that asks for a title in
+《…》 or 〈…〉.
 
-When the line is full, the separate subject model gets the four choices above, once.
+When the line is full, the separate subject model gets the choices above without `this_site`, once.
 It has two seconds, including the wait for the model. `data` leads to a plain search, and so does
 `nothing` for a message that asks for a title in 《…》 or 〈…〉. For a message with only conditions,
 `nothing` gives `busy`. With any other answer, nothing is searched. Without a separate model or a
@@ -378,6 +381,28 @@ distress, it says **I was looking for datasets**. The page offers it as long as 
 no search yet, and after distress only for the first message. The visitor explicitly asks to search
 it. The scope model can still refuse it as unsafe. A site with only the answer model skips a second
 judgment. The first decision about keeping the words still applies.
+
+### Questions about the site
+
+"Is this free?" and "Do you save what I type?" ask for no dataset. After `this_site`, a second,
+short request to the answer model finds the section of the help or privacy page that answers the
+question. A message that gets this answer doesn't go on to the planner. Without a usable answer
+within 10 seconds, it is the section about how to search. The page shows a fixed text for this
+section and a link to it. No model writes the text. It stands in `site-answers.tsx`, once for each
+language, and follows the settings of the site: without an outside AI service, for example, it says
+that no question leaves the servers of the site. A section that a site doesn't have gets no link.
+
+If the subject check allows a search, the site answers only a first message that names no place,
+period or dataset. For a question about filters, the message can't name any filter: "Can I see only
+CSV?" is searched, and the page asks for a subject. The same happens to a message with a filter if
+no section was found in time. After a search, a question about the site is answered only if the
+subject check refuses it. The list and its filters stay. If the subject check found the message
+unsafe, the answer comes without the button **Search for “…” anyway**, because something else can
+stand beside the harmless question.
+
+The sections are `SitePart` in [turn_replies.py], and [site_section.py] says which question belongs
+to which section. The prompt in [second_opinion.py] has no list of them: with one, the model missed
+people in distress.
 
 ## Without a usable answer
 
@@ -431,6 +456,9 @@ with the real one, and compare how many end with the right search:
 [prompts.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/prompts.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [words]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/words
+[turn_replies.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/wire/turn_replies.py
+[site_section.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/site_section.py
+[second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
 [choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py
 [entry_lines.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/entry_lines.py
 [file_quotes.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/file_quotes.py

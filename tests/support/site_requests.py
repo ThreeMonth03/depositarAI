@@ -50,6 +50,10 @@ INPUTS = {
         "conversation_second_opinion",
         {"message": "water", "search": None},
     ),
+    "section about the site": (
+        "conversation_site_section",
+        {"message": "water"},
+    ),
     "plan": plan(),
     "plan with every note": plan(**dict.fromkeys(NOTES, True)),
     **{f"plan again, {why}": plan(second_try=why) for why in SECOND_TRIES},

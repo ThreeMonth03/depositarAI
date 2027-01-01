@@ -4,6 +4,7 @@
   },
   "question": {
     "conversation_second_opinion": ["question", "topic"],
+    "conversation_site_section": ["question"],
     "conversation_plan": [
       "question",
       "topic",

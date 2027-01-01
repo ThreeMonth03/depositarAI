@@ -12,7 +12,7 @@ import {
   useLocale,
   useMessages,
 } from "./locale";
-import { besideSearch, OutsideLink } from "./new-tab";
+import { besideSearch, NewTab, OutsideLink } from "./new-tab";
 
 export function siteHref(path: string) {
   if (!getRequestedLocale()) return path;
@@ -147,8 +147,6 @@ export function SiteHeader({
     </header>
   );
 }
-
-const NewTab = () => <span aria-hidden="true"> ↗</span>;
 
 export function SiteFooter({
   hasSearch = false,
