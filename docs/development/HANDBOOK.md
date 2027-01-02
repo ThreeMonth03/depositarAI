@@ -81,3 +81,26 @@ Choose a question that shows cards and a summary, and that isn't in your
 [questions for measuring](../guide/reference/quality.md). The script writes
 `results.png` and stops if it reaches 300 KB. Look for private data in the picture before you
 commit it.
+
+## Record the video
+
+The video on the first page shows one search on our own site, in seven scenes. Record it again
+when the pages look different:
+
+```sh
+bash scripts/ci/install/install-npm.sh web
+(cd web && npx playwright install chromium)
+videos=$(mktemp -d)
+node web/acceptance/demo-video.mjs "$BASE_URL" "$videos" en &&
+  node web/acceptance/demo-video.mjs "$BASE_URL" "$videos" zh-TW &&
+  echo "Watch both videos in $videos"
+```
+
+Each run takes some minutes. It writes `demo.webm` and the picture that stands there before the
+start, `demo.png`, or the same with `.zh-TW` in the name. Both need the fonts Inter and Noto Sans
+TC. At the end, the script prints when each caption begins. It fails if the video is longer than one
+minute, or a file is too large. If a step fails, `failed.png` shows the page at that moment.
+
+The question and the captions are at the beginning of the script. Another question needs a list
+with a summary, two datasets with dates, and one without. Watch both videos before you commit
+them: is each caption true for what the page shows, and is there no private data?

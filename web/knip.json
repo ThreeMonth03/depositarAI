@@ -2,6 +2,7 @@
   "entry": [
     "src/main.tsx",
     "src/startup-recovery.ts",
+    "acceptance/demo-video.mjs",
     "acceptance/readme-screenshots.mjs",
     "generate-contract.js",
     "tests/*.spec.ts"
