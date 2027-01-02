@@ -705,10 +705,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.evaluate(() => window.scrollTo(0, 0));
       // A short summary keeps its place while the pointer is over the list.
       await page.mouse.move(0, 0);
-      // On a phone, one line is left, and that isn't worth a move.
       await expect(results.locator(".overview")).toHaveAttribute(
         "data-reserved",
-        String(device === "mobile"),
+        "false",
       );
       const resultPosition = await results.boundingBox();
       const followUpPosition = await composer.boundingBox();

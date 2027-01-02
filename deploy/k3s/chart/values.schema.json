@@ -269,7 +269,7 @@
         "session_global": {},
         "session_window_seconds": {},
         "abuse_allowlist": {},
-        "observability_access": {},
+        "observability_access": {"type": "boolean"},
         "tightened_quotas": {
           "type": "object",
           "additionalProperties": false,

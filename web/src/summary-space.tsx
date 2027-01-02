@@ -75,21 +75,27 @@ const summaryPlace = ".overview[data-reserved]";
 function isRead(list: Element | null) {
   const space = list?.querySelector(summaryPlace);
   if (!list || !space) return false;
-  return space.getBoundingClientRect().bottom > 0 && !isInUse(list, space);
+  const { activeElement } = document;
+  const hasFocus =
+    list.contains(activeElement) && !space.contains(activeElement);
+  const isInView = space.getBoundingClientRect().bottom > 0;
+  return isInView && !hasFocus && !isInUse(list, space);
 }
 
-/** How much of the place for the summary is empty below its text. */
+/** The height of the place for the summary that is empty below its buttons. */
 function emptyPlace(space: Element) {
-  const text = space.querySelector(".overview-preview");
   const footer = space.querySelector(".overview-footer");
-  if (!text || !footer) return undefined;
+  if (!footer) return undefined;
   const { paddingBlockEnd } = getComputedStyle(space);
   const end =
     space.getBoundingClientRect().bottom - parseFloat(paddingBlockEnd);
-  const height = end - footer.getBoundingClientRect().bottom;
-  const line = text.querySelector(".overview-text") ?? text;
-  const lines = height / parseFloat(getComputedStyle(line).lineHeight);
-  return { height, lines };
+  return end - footer.getBoundingClientRect().bottom;
+}
+
+/** Whether what is above the list can come down instead. */
+function canKeepList(space: Element) {
+  const empty = emptyPlace(space) ?? 0;
+  return empty > 0 && window.scrollY >= empty;
 }
 
 type Wait = (space: Element, list: Element, done: () => void) => () => void;
@@ -103,28 +109,23 @@ const untilPointerLeaves: Wait = (space, list, done) => {
   };
 };
 
-const untilOutOfSight: Wait = (space, _list, done) => {
-  const sight = new IntersectionObserver(([{ isIntersecting }]) => {
-    if (!isIntersecting) done();
-  });
-  sight.observe(space);
+const untilListCanStay: Wait = (space, _list, done) => {
+  const look = () => {
+    if (canKeepList(space)) done();
+  };
+  window.addEventListener("scroll", look, { passive: true });
   return () => {
-    sight.disconnect();
+    window.removeEventListener("scroll", look);
   };
 };
 
 /** What the rest of this place has to wait for before it goes. */
-function reasonToWait(
-  space: Element,
-  list: Element,
-  empty: ReturnType<typeof emptyPlace>,
-) {
+function reasonToWait(space: Element, list: Element) {
   if (!isInUse(list, space)) return undefined;
-  // What is above the list can come down instead.
-  if (empty && window.scrollY >= empty.height) return undefined;
+  if (canKeepList(space)) return undefined;
   if (canHover()) return untilPointerLeaves;
-  // An empty place is worse than a list that moves once.
-  return empty && untilOutOfSight;
+  // An empty place without buttons is worse than a list that moves once.
+  return space.querySelector(".overview-footer") ? untilListCanStay : undefined;
 }
 
 /**
@@ -142,12 +143,10 @@ export function useSummarySpace(
     const list = panel.current;
     const space = list?.querySelector(summaryPlace);
     if (loading || !reserved || !list || !space) return undefined;
-    const empty = emptyPlace(space);
-    if (empty && empty.lines <= 1.1) return undefined;
     const release = () => {
       setReserved(false);
     };
-    const wait = reasonToWait(space, list, empty);
+    const wait = reasonToWait(space, list);
     if (wait) return wait(space, list, release);
     release();
     return undefined;

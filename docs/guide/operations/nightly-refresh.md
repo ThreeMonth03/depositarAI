@@ -585,7 +585,8 @@ can't be used, and more than 2 % of all, the refresh fails.
 the example settings say. The refresh runs as your account, and its root is the folder of the site.
 
 - **Off:** write `refresh: {enabled: false}` into your settings, and start `install`. If visitors can
-  come in, add `withdrawals: manual`. The site keeps
+  come in, add `withdrawals: manual` under `refresh`. If AI [looks for missing
+  entries](#let-ai-look-for-missing-entries), also set `foundFacts: ""` under `inputs`. The site keeps
   its last catalog, and you can still [withdraw a dataset](withdraw-a-dataset.md) yourself.
 - **On again:** write `refresh: {enabled: true}`, and start `install`. If the site is from the time
   before there was this setting, first type the last two commands of [Install

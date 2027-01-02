@@ -7,6 +7,8 @@ MAX_EXTENSIONS = LIMITS["searchExtensions"]
 WARNING_SECONDS = LIMITS["searchWarningSeconds"]
 MAX_QUESTIONS = LIMITS["searchQuestions"]
 SESSION_CAPACITY = 1000
+# A class often has one address. Still, a few networks must not fill the store.
+NETWORK_SESSION_CAPACITY = SESSION_CAPACITY // 20
 # A search whose texts would take more than this can't be saved.
 MAX_SESSION_STATE_BYTES = 20 * 1024
 # Each attempt needs 32 hex digits and a separator in the Redis record.

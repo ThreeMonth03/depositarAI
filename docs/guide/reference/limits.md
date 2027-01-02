@@ -175,8 +175,10 @@ A visitor can ask for more time in the last two minutes. The store refuses if mo
 half its places are in use. Each extension keeps the same place and question count.
 A search lasts at most three hours.
 
-An open conversation keeps its place until it expires, even if nobody searches in it. But if a
-visitor opens more than the store allows, the one not used for the longest time ends.
+An open conversation keeps its place until it expires or the visitor starts a new search, even if
+nobody searches in it. If a visitor opens more than the store allows, one that isn't in use ends,
+usually the one that would expire first. One network can have 50 of the 1,000 places. So a higher
+`entryPolicy.session_per_network` alone isn't enough for a larger group.
 `session_capacity` means that the store refused a new search or an extension.
 The hourly quotas count new conversations.
 
@@ -227,6 +229,7 @@ These limits protect the machine. A change of them needs a new release. The file
 | `PLAIN_SEARCH_CAPACITY`, `PLAIN_WAIT_SECONDS` | Plain searches and the public wait | `api/shared/admission.py` |
 | `CROWDED_CHECK_SECONDS` | Time for the short subject check | `api/conversation/message.py` |
 | `SESSION_CAPACITY` | Conversations at the same time | `website_backend/session_limits.py` |
+| `NETWORK_SESSION_CAPACITY` | Conversations of one network at the same time | `website_backend/session_limits.py` |
 | `TURN_DEADLINE_S` | One search, with the wait | `api/shared/admission.py` |
 | `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
 | `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/overview.py` |

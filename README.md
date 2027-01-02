@@ -103,7 +103,9 @@ own program code and NVIDIA's CUDA libraries, and pass on the combination. Those
 under their own terms, and our files stay under the AGPL. If you change our files, you may take this
 permission out.
 
-**Two models that we trained further are public, too,** under the Apache License 2.0:
+**Three models that we trained further are public, too.** The first two are under the Apache License
+2.0, and the third is under [OpenMDW 1.1 and the Apache License
+2.0](docs/guide/operations/models.md#what-the-licences-ask):
 
 - The [request filter](https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b)
   says whether a message asks for data. Our own site uses it, and [so can
@@ -111,3 +113,7 @@ permission out.
 - The [search model](https://huggingface.co/threemonth03/Llama-depositarai-dataset-search-embeddinggemma-2)
   finds descriptions of datasets by their meaning. In our whole search, it was slightly worse than
   the model without our training, perhaps by chance. So we don't use it.
+- The [question model](https://huggingface.co/threemonth03/depositarai-question-reader-nemotron-3.5-bolt-e4b)
+  reads a question and plans its search. In a test, it needed about a fifth of the time of gpt-oss
+  20B. Our own site uses it, and [so can
+  yours](docs/guide/operations/models.md#let-a-small-model-read-the-questions).

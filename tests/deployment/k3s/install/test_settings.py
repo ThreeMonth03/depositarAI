@@ -1,6 +1,7 @@
 """Wrong, old, empty and repeated settings in site.yaml."""
 
 import json
+import re
 
 import pytest
 import yaml
@@ -10,6 +11,7 @@ from depositarai.operations.deployment.install import inputs, nightly
 from depositarai.operations.deployment.release import settings
 from depositarai.operations.deployment.release.retired_settings import RENAMES
 from tests.deployment.k3s.chart.render import CHART
+from tests.support.handbook import PAGES
 
 from .stand_in_machine import (
     BASE_MANIFEST,
@@ -309,6 +311,31 @@ def test_the_search_for_missing_entries_needs_the_night_and_a_card(
     code, _, err = invoke(file, "--check")
     assert (code == 0) == right, err
     assert ("For inputs.foundFacts" in err) != right
+
+
+def test_the_rollback_settings_turn_off_both_nightly_jobs(
+    machine, refresh_config
+):
+    file = refresh_config
+    values = yaml.safe_load(file.read_text())
+    values["models"] = {
+        "answer": {"device": "0"},
+        "scope": {"use": "answer"},
+        "reranker": {"enabled": False},
+    }
+    values["inputs"] = {"foundFacts": "cache", "catalogDownload": "cache"}
+    file.write_text(yaml.safe_dump(values))
+    assert invoke(file, "--check")[0] == 0
+    page = (PAGES / "update-the-site.md").read_text()
+    step = page.split("## Go back to the version before")[1].split("5. ")[0]
+    changes = re.findall(r"`(\w+: \{[^}]+\})`", step)
+    for part, options in yaml.safe_load("\n".join(changes)).items():
+        values[part].update(options)
+    file.write_text(yaml.safe_dump(values))
+    code, _, err = invoke(file, "--check")
+    assert code == 0, err
+    assert values["refresh"]["enabled"] is False
+    assert values["inputs"]["catalogDownload"] == "cache"
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])
