@@ -24,7 +24,10 @@ prefer your own AI assistant, such as Claude Code or Codex, a site can offer
 yet, so use the branch `main`. One person maintains the project with the help of AI agents, so
 nobody can promise you support.
 
-![The page in Chinese after a search for historical maps and old photos of Tainan, with a summary, filters and the first dataset](docs/guide/images/results.png)
+[![The page after a search for data about coral reefs, with a summary, filters and the first dataset](docs/guide/images/demo.png)](https://www.threemonth03.com/depositarAI/)
+
+Select the picture to watch this search in the handbook. The video takes one minute and has no
+sound.
 
 ## Try it on your machine
 

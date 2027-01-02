@@ -2,9 +2,11 @@
 
 depositar AI 協助你尋找公開的研究資料。你可以用日常用語描述需求，中文或英文都可以。網站會列出符合的資料集，以簡短的摘要說明內容，並附上連結。
 
-![搜尋臺南歷史地圖與老照片後的頁面，顯示摘要、條件和第一個資料集](images/results.png)
+<video controls preload="none" width="1280" height="816" poster="images/demo.zh-TW.png" src="images/demo.zh-TW.webm" aria-label="用一分鐘示範搜尋珊瑚礁資料，沒有聲音：提問、AI 摘要、沒有寫日期的資料集、兩筆資料集的比較、完整度說明、引用資料、資料集的連結">
+<a href="images/demo.zh-TW.webm"><img src="images/demo.zh-TW.png" alt="搜尋珊瑚礁資料後的頁面，顯示摘要、條件和第一個資料集"></a>
+</video>
 
-圖中是中文網頁，另有英文版。
+影片長約一分鐘，沒有聲音。畫面來自我們的內部測試，並剪掉了等待的時間。這次搜尋和摘要實際花了約 10 秒。
 
 一般的搜尋框只尋找你輸入的詞。depositar AI 還能找到以其他說法或另一種語言描述的資料集，也能理解「2015 到 2020 年」和「只要 CSV」。
 
@@ -24,4 +26,4 @@ depositar AI 協助你尋找公開的研究資料。你可以用日常用語描�
 
 如果有疑問或發現問題，歡迎[在 GitHub 上告訴我們](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)，中文、英文都可以。
 
-<!-- English: d8c61bcfd8ef -->
+<!-- English: d5bae77ccecc -->

@@ -12,7 +12,7 @@ Tainan from 2016, only CSV". Three steps turn it into a search:
 
 ```text
 1. A program finds the conditions    1 = 2016 年   2 = 臺南   3 = CSV
-2. The answer model gives them roles new_search, 1 = include, 2 = include,
+2. A model gives them roles          new_search, 1 = include, 2 = include,
                                      3 = only, topic = 水質
 3. A program applies the roles       2016, Tainan first, only CSV, topic 水質
 ```
@@ -410,7 +410,7 @@ people in distress.
 
 ## Without a usable answer
 
-The site can ask the answer model once more:
+The site can ask the model that plans the search once more:
 
 - If the site would search your first question as written after an unusable count, it asks
   once for a search plan and uses it only with a subject or filter from your question.

@@ -76,13 +76,14 @@ of them, one of the first five results fitted. For 8 more, one fitted in part. [
 country](https://github.com/ThreeMonth03/depositarAI/issues/1449#issuecomment-8201830497) are on
 GitHub, too. Your visitors still see a page in Chinese or English.
 
-**With other language models.** Our site reads questions and writes summaries with gpt-oss 20B, but a
-service on the internet can do this, too. On December 30 and 31, we asked 30 invented questions with
-gpt-oss 20B, with Gemini 3.5 Flash-Lite at Google and with gpt-oss 120B at Groq. Both services ran
-with free accounts. Two AI judges agreed that each model understood at least 28 of the questions.
-This shows that a site can work with other models, but 30 questions are too few to say which one is
-better. [The numbers of each model](operations/models.md#how-good-the-models-of-two-services-were)
-also show where they made mistakes.
+**With other language models.** In December, our site read questions and wrote summaries with
+gpt-oss 20B, but a service on the internet can do this, too. On December 30 and 31, we asked 30
+invented questions with gpt-oss 20B, with Gemini 3.5 Flash-Lite at Google and with gpt-oss 120B at
+Groq. Both services ran with free accounts. Two AI judges agreed that each model understood at least
+28 of the questions. This shows that a site can work with other models, but 30 questions are too few
+to say which one is better. [The numbers of each
+model](operations/models.md#how-good-the-models-of-two-services-were) also show where they made
+mistakes.
 
 AI models also judged the results of the four catalogs and of the three models. We don't know yet
 how often real visitors find what they need.
@@ -94,10 +95,10 @@ Both sizes are for one Linux machine (x86-64) with k3s, a small version of Kuber
 | Part | To try it, without a graphics card | Our own site |
 | --- | --- | --- |
 | Language models | A service on the internet, which then gets the full text of every question, or models of your own. [Without any](operations/models.md#search-without-a-language-model), visitors choose the filters by hand and get no summary. | Our models, on this machine |
-| Graphics cards | None. The example leaves out the reranker and the AI summary. You can run the reranker on the CPU, but it is slow there. | Four from NVIDIA. No card used more than about 7 GB of its memory, even when eight people asked at once. |
-| Processor | 4 cores | 10.5 cores always reserved, 2.5 more during an update, and up to 43 when all models are busy |
-| Memory | 16 GB | 72 GB, and 2 GB more during an update |
-| Disk | 60 GB | About 70 GB: 22 for the models, 12 for the programs, and 35 for the search index and the sessions. Earlier versions of the catalog need some more, which we haven't measured. |
+| Graphics cards | None. The example leaves out the reranker and the AI summary. You can run the reranker on the CPU, but it is slow there. | Four from NVIDIA. No card used more than about 8.2 GiB of its memory, even when several people asked at once. |
+| Processor | 4 cores | 11.5 cores always reserved, 2.5 more during an update, and at most 59 when everything is busy |
+| Memory | 16 GB | 108 GiB reserved, and 2 GiB more during an update. About 13 GiB were in use when a few people searched. |
+| Disk | 60 GB | About 75 GB: 28 for the models, 12 for the programs, and 35 for the search index and the sessions. Earlier versions of the catalog need some more, which we haven't measured. |
 
 We test the smaller size every week with invented datasets. Sizes in between may work, but we haven't
 tried them. A site answers one question at a time unless you allow more, and three more can wait.

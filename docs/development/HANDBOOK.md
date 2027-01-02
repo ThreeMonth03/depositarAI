@@ -69,15 +69,34 @@ If the workflow fails, the old pages stay, and an Issue tells you. Open the fail
 and choose **Re-run all jobs**. **Re-run failed jobs** can publish older pages, because it doesn't
 build them again.
 
-## Take the picture of the README
+## Record the video
+
+The video on the first page shows one search on our own site, in seven scenes. The README has the
+picture that stands there before the start. Record both again when the pages look different:
 
 ```sh
 bash scripts/ci/install/install-npm.sh web
 (cd web && npx playwright install chromium)
-node web/acceptance/readme-screenshots.mjs "$BASE_URL" docs/guide/images "$DEMO_QUERY" zh-TW
+videos=$(mktemp -d)
+node web/acceptance/demo-video.mjs "$BASE_URL" "$videos" en &&
+  node web/acceptance/demo-video.mjs "$BASE_URL" "$videos" zh-TW &&
+  echo "Watch both videos in $videos"
 ```
 
-Choose a question that shows cards and a summary, and that isn't in your
-[questions for measuring](../guide/reference/quality.md). The script writes
-`results.png` and stops if it reaches 300 KB. Look for private data in the picture before you
-commit it.
+Each run takes some minutes. It writes `demo.webm` and the picture that stands there before the
+start, `demo.png`, or the same with `.zh-TW` in the name. Both need the fonts Inter and Noto Sans
+TC. At the end, the script prints when each caption begins. It fails if the video is longer than one
+minute, or a file is too large. If a step fails, `failed.png` shows the page at that moment.
+
+The question and the captions are at the beginning of the script. Another question needs a list
+with a summary, two datasets with dates, and one without. Don't take one of your
+[questions for measuring](../guide/reference/quality.md). The description check of the dataset
+without dates must show no **Period**, and you must be able to compare the first two datasets of
+the list and to download a citation for the first.
+
+Watch both videos: is each caption true for what the page shows, and is there no private data? Only
+then copy the four files:
+
+```sh
+cp "$videos"/demo{,.zh-TW}.{webm,png} docs/guide/images/
+```

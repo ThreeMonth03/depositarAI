@@ -56,7 +56,7 @@ const sharedRules = {
 for (const file of [
   "../deploy/edge-tls/vm-maintenance.js",
   "../scripts/ci/runner/node-test-proof.mjs",
-  "acceptance/readme-screenshots.mjs",
+  "acceptance/demo-video.mjs",
   "src/api/errors.ts",
   "tests/english-fixture.ts",
 ]) {

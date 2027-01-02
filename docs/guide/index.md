@@ -4,9 +4,12 @@ depositar AI finds public research data for you. You write what you need in your
 Chinese or English. It lists the datasets that fit, says in a short summary what they contain,
 and links to each one.
 
-![The page after a search for historical maps and old photos of Tainan, with a summary, filters and the first dataset](images/results.png)
+<video controls preload="none" width="1280" height="816" poster="images/demo.png" src="images/demo.webm" aria-label="One search for data about coral reefs, in one minute and without sound: the question, the AI summary, a dataset without dates, two datasets side by side, the page about a description, the citation, and the link to the dataset">
+<a href="images/demo.webm"><img src="images/demo.png" alt="The page after a search for data about coral reefs, with a summary, filters and the first dataset"></a>
+</video>
 
-The picture shows the Chinese page. There is an English one too.
+The video takes one minute and has no sound. It shows our private test, without the waiting. This
+search and its summary took about 10 seconds.
 
 A usual search box finds the words you type. depositar AI also finds datasets that say the same
 in other words or in the other language, and understands "from 2015 to 2020" and "CSV only".

@@ -160,8 +160,9 @@ warns.
 ## Hand out the graphics cards
 
 A plug-in hands our four cards to the Pods of the models, so that Kubernetes counts them. A site
-with the setting `device` for each model [doesn't need it](../guide/operations/models.md). We need
-it until our models [have named cards](#give-the-reranker-a-second-card).
+with the setting `device` for each model [doesn't need it](../guide/operations/models.md). Our
+models have had [named cards](#let-models-share-a-card) since January 2, 2027. They still need the
+rule and the RuntimeClass below.
 
 Install the NVIDIA driver and the NVIDIA container runtime. Then prepare what the plug-in needs:
 
@@ -186,23 +187,25 @@ another name, write it into the list in `admission.yaml` before you apply the fi
 cluster refuses the model Pods. A rule from before `models.question` refuses the Pod of the question
 model, so apply the file again before you use that setting.
 
-### Give the reranker a second card
+### Let models share a card
 
-Kubernetes gives a counted card to one model only. A second copy of the reranker has to share the
-card of the subject check, so all three models need [named
-cards](../guide/operations/models.md#use-a-second-copy-of-the-reranker). We haven't done this on our
-cluster yet.
+Kubernetes gives a counted card to one model only. On our site, one card has the reranker and the
+[question model](../guide/operations/models.md#let-a-small-model-read-the-questions), and another
+one has the subject check and the [second copy of the
+reranker](../guide/operations/models.md#use-a-second-copy-of-the-reranker). So all models need named
+cards. Without a question model, leave out its name and its line below.
 
 1. Ask which cards each model has now, and keep them:
 
     ```sh
-    for name in answer-model scope-model reranker; do
+    for name in answer-model scope-model question-model reranker; do
       echo "$name $(kubectl -n "$SITE_NAMESPACE" exec "deployment/$name" -- printenv NVIDIA_VISIBLE_DEVICES)"
     done
     ```
 
 2. Write a file with these names, because the numbers of the cards can change after a restart. The
-   reranker keeps its card and also gets the one of the subject check:
+   reranker keeps its card and also gets the one of the subject check. The question model gets the
+   first card of the reranker:
 
     ```yaml
     placement:
@@ -211,13 +214,14 @@ cluster yet.
       answer: {device: "GPU-…,GPU-…"}
       scope: {device: "GPU-…"}
       reranker: {device: "GPU-…,GPU-…"}
+      question: {api: ollama, device: "GPU-…"}
     ```
 
-3. [Release it](../guide/operations/release.md#change-a-setting) with the maintenance page, because
-   all models start again. The rule about the GPUs stays as it is: with this RuntimeClass, the chart
-   sets the labels that the rule asks for.
-4. [Check the models](#check-the-models-on-the-gpus). Then look at the memory of the shared card
-   while a few people search. It needs about 8.5 of its 11 GB:
+3. [Release it](../guide/operations/release.md#change-a-setting) with the maintenance page. If the
+   models had no named cards before, all of them start again. The rule about the GPUs stays as it
+   is: with this RuntimeClass, the chart sets the labels that the rule asks for.
+4. [Check the models](#check-the-models-on-the-gpus). Then look at the memory of the cards while a
+   few people search. The fullest one of ours needed 8.2 of its 11 GiB:
 
     ```sh
     nvidia-smi --query-gpu=uuid,memory.used,memory.total --format=csv
@@ -311,7 +315,7 @@ PY
 | `EXPECTED_MANIFEST`, `EXPECTED_DOCUMENTS` | The catalog and its number of datasets |
 
 If the site has a [question model](../guide/operations/models.md#let-a-small-model-read-the-questions),
-add `"question"` to `roles`.
+as ours does, add `"question"` to `roles`.
 
 **Go on only if** the last line is `private API and reranker ready`. If not, look at the Pods of the
 models, or [go back](../guide/operations/release.md#go-back).
