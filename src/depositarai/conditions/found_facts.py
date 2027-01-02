@@ -52,6 +52,16 @@ _END = re.compile(r"[。;!?；！？\n\r]|\.\s")
 _DATE = re.compile(
     r"(?:施工(?:期間為)?)?[\d\s年月日度至到民國中華西元上下期間()/.~,:。–—-]*"
 )
+# The stage of a project, such as "施工階段", doesn't say when it was.
+_STAGE = re.compile(
+    r"階段|阶段|施工[前中後后]|(?<![a-z])(?:stage|phase)s?(?![a-z])", re.I
+)
+# 108 年, 2019, 201904, 20190403, 1080403, 108/4/3
+_YEAR = re.compile(
+    rf"{_NUMERAL}\s*年"
+    r"|(?<!\d)(?:1[5-9]|20)\d\d(?:[01]\d(?:[0-3]\d)?)?(?!\d)"
+    r"|(?<!\d)1\d\d[01]\d[0-3]\d(?!\d)|\d{2}([/.-])\d\d?\1\d"
+)
 
 
 class Found(NamedTuple):
@@ -132,7 +142,7 @@ class Question(NamedTuple):
         The page also checks the saved ones, so that a new rule reaches them.
         """
         found = self._found(passages)
-        if "time" in found and _DATE.fullmatch(found["time"].quote):
+        if "time" in found and not _says_when(found["time"].quote):
             del found["time"]
         return found
 
@@ -143,6 +153,13 @@ class Question(NamedTuple):
             if item in self.items
         }
         return {item: fact for item, fact in found.items() if fact}
+
+
+def _says_when(quote: str):
+    """Tell whether a passage is more than a bare date or a bare stage."""
+    if _DATE.fullmatch(quote):
+        return False
+    return not _STAGE.search(quote) or bool(_YEAR.search(quote))
 
 
 def read_answers(folder: Path) -> Answers:

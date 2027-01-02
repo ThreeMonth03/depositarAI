@@ -226,6 +226,28 @@ def test_the_schedule_of_the_works_is_no_time_of_the_data(notes, found):
     assert bool(question.accepted({"time": notes})) == found
 
 
+@pytest.mark.parametrize(
+    ("notes", "found"),
+    [
+        ("03 施工階段附表.pdf", False),
+        ("堤防工程_施工前生態檢核", False),
+        ("design_stage_2.pdf", False),
+        ("施工階段青年志工名冊", False),
+        ("堤防 2K+820 護岸工程施工階段", False),
+        ("108 年施工階段生態檢核", True),
+        ("Construction phase 2019", True),
+        ("施工前於民國 112/03/05 採樣", True),
+        ("construction_phase_201904.csv", True),
+        ("施工階段水質_20190403.csv", True),
+        ("1080403 施工前照片", True),
+        ("清代河道圖", True),
+    ],
+)
+def test_a_stage_of_a_project_needs_a_year(notes, found):
+    question = Question(("time",), {**RECORD, "notes": notes})
+    assert bool(question.accepted({"time": notes})) == found
+
+
 def test_only_the_time_and_the_place_are_kept():
     """The model reads the whole measured question, and we keep less."""
     question = _ask(missing=("time", "place", "process"))
