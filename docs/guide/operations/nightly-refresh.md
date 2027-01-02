@@ -356,17 +356,22 @@ turn this on, a language model looks for such sentences every night. The [descri
 check](../using-search.md#see-how-complete-a-description-is) then shows them beside the missing entry,
 with a note that AI can be wrong. **The score stays the same.**
 
-Only Gemma 4 26B can do this for now, because no other model passed our test. In December 2026, it
-read 100 records of depositar, and later 200 other ones that have a PDF. We have tested no other
-catalog. Right were:
+**Our own site has it turned off.** We had decided beforehand that 95 % of the sentences must be
+right. In the last count, it was 261 of 300, or 87 %. Places were nearly good enough. But the model
+often took the year of a project or of a course for the period of the data. So if you turn it on,
+read some of the pages yourself first, and see whether the sentences help your readers.
 
-| What it looked for | First 100 records | 200 records with a PDF |
-| --- | ---: | ---: |
-| Place | 52 of 52 sentences | 112 of 116 |
-| Period | 24 of 26 | 47 of 53 |
-| How the data were made | 57 of 61 | 124 of 169 |
+Only Gemma 4 26B can do this for now, because other models did worse in our first test. All tests
+used the catalog of depositar. Two AI models judged each sentence, and a third one decided where they
+disagreed. Right were:
 
-So the page shows only periods and places. After the tests we added two rules for periods. The
+| What it looked for | 100 records, December 2026 | 200 records with a PDF, December 2026 | 300 sentences from the whole catalog, January 2027 |
+| --- | ---: | ---: | ---: |
+| Place | 52 of 52 | 112 of 116 | 169 of 180 |
+| Period | 24 of 26 | 47 of 53 | 92 of 120 |
+| How the data were made | 57 of 61 | 124 of 169 | Not counted |
+
+The page shows only periods and places. Two rules for periods came after the first tests: the
 schedule of building works isn't the period of the data. And the stage of a project, such as "design
 stage", needs a year, because it doesn't say when that was.
 
