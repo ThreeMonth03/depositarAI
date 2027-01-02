@@ -166,10 +166,10 @@ A null verdict gives no evidence of a refusal. A condition edit can succeed with
 
 ### One plan or two
 
-The answer model plans the search, or [the question
-model](../operations/models.md#let-a-small-model-read-the-questions) if the site has one. The API
-counts these calls under `model_calls.planner`, for example
-`{"attempts":2,"queue_ms":1400,"service_ms":3800}`. The two proposals
+The answer model plans the search. If the site has a [question
+model](../operations/models.md#let-a-small-model-read-the-questions), that one plans the
+search for a first question. The API counts the calls to both under `model_calls.planner`.
+In `{"attempts":2,"queue_ms":1400,"service_ms":3800}`, the two proposals
 together waited 1.4 seconds for a free model and held it for 3.8 seconds.
 `planner_retry_reason` says why the API asked again. It stays `null` if the
 API stopped after the first reply.

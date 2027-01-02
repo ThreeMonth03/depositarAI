@@ -22,11 +22,12 @@ from depositarai.operations.deployment.refresh import upload_groups
 from tests.support.dataset_fixtures import IDS
 from tests.support.model_requests import ADDRESS, OurModel, dispatch
 
-# Each of these adds a text to the prompt. which_list has its own prompt.
+# Each of these adds a text to the prompt. which_list has its own prompt, and
+# follow_up only chooses the model.
 NOTES = tuple(
     name
     for name, field in PlannerRequest.model_fields.items()
-    if field.annotation is bool and name != "which_list"
+    if field.annotation is bool and name not in {"which_list", "follow_up"}
 )
 SECOND_TRIES = get_args(
     get_args(PlannerRequest.model_fields["second_try"].annotation)[0]

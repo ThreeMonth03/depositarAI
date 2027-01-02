@@ -185,22 +185,19 @@ def test_a_separate_question_service_is_tested_on_each_change(machine, file):
     replace_key(machine, "reader-key", "example")
     file.write_text(yaml.safe_dump(settings))
     installed(file)
-    plans = [
+    [plan] = [
         q for q in machine.questions if q.url.startswith(reader["address"])
     ]
-    assert len(plans) == 2
     assert len(machine.questions) == FORMS
-    assert all(json.loads(q.body)["reasoning_effort"] == "none" for q in plans)
-    assert all(
-        dict(q.headers)["Authorization"] == "Bearer example" for q in plans
-    )
+    assert json.loads(plan.body)["reasoning_effort"] == "none"
+    assert dict(plan.headers)["Authorization"] == "Bearer example"
     machine.questions.clear()
     installed(file)
     assert not machine.questions
     replace_key(machine, "reader-key", "changed")
     installed(file)
-    assert len(machine.questions) == 2
-    assert all(q.url.startswith(reader["address"]) for q in machine.questions)
+    [plan] = machine.questions
+    assert plan.url.startswith(reader["address"])
     del settings["models"]["question"]
     file.write_text(yaml.safe_dump(settings))
     machine.questions.clear()

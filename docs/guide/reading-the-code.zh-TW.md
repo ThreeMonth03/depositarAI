@@ -100,7 +100,7 @@ flowchart TB
             step_agents["<b>AskAgents</b><br>如果有適合的代理，就交給它回答<br>可能在此結束：已回答<br>模型：回答、向量、重排"]:::color0
         end
         subgraph file1["<b>判斷訪客要什麼</b><br>planning.py"]
-            step_plan["<b>PlanSearch</b><br>決定搜尋主題和每個條件的用途<br>可能在此結束：拒絕回答<br>模型：理解問題"]:::color1
+            step_plan["<b>PlanSearch</b><br>決定搜尋主題和每個條件的用途<br>可能在此結束：拒絕回答<br>模型：理解問題、回答"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>回答關於頁面上資料集的問題<br>模型：回答"]:::color1
         end
         subgraph file2["<b>統計符合你問題的資料集</b><br>catalog_counts.py"]
@@ -311,7 +311,7 @@ def test_both_read_the_long_name(monkeypatch):
 1 = 2016 年（時間）   2 = 臺南（地點）   3 = CSV（格式）
 ```
 
-接著，它請回答模型決定每個號碼的用途，在這個例子裡都是 `include`，並指出主題是「水質」。如果網站另外設定了[理解問題的模型](operations/models.md#let-a-small-model-read-the-questions)（英文），則由該模型決定。模型不會自己寫出年份、地點或格式，因此無法捏造條件。
+接著，它請回答模型決定每個號碼的用途，在這個例子裡都是 `include`，並指出主題是「水質」。如果網站另外設定了[理解問題的模型](operations/models.md#let-a-small-model-read-the-questions)（英文），第一個問題就由該模型決定。模型不會自己寫出年份、地點或格式，因此無法捏造條件。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
@@ -367,7 +367,7 @@ def test_both_read_the_long_name(monkeypatch):
 | 名稱 | 呼叫對象 | 函式 |
 | --- | --- | --- |
 | `scope` | 判斷提問是否在找資料的模型，僅限另外設定了這個模型的網站。排隊名額已滿時，同一個模型會改為回答一次第二意見的前四個選項。 | [backend_operations.py] 的 `run`、[second_opinion.py] 的 `subject` |
-| `conversation_…` | 回答模型。`MODEL_TASKS` 列出所有名稱。如果另外設定了模型，`conversation_plan` 會呼叫理解問題的模型，`conversation_overview` 會呼叫撰寫摘要的模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
+| `conversation_…` | 回答模型。`MODEL_TASKS` 列出所有名稱。如果另外設定了模型，第一個問題的 `conversation_plan` 會呼叫理解問題的模型，`conversation_overview` 會呼叫撰寫摘要的模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
 | `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `retrieve_from_index` |
 | `rerank` | 重排模型 | [backend_operations.py] 的 `run` |
 
@@ -567,4 +567,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry \
 [site_flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/site_flow.py
 [short_names.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/fixtures/short_names.py
 
-<!-- English: a525f128f858 -->
+<!-- English: c63733d3535b -->

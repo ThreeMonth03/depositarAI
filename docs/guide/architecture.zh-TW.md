@@ -13,7 +13,7 @@
 > 找 2024 年臺北市的河川水質監測資料，只要 CSV
 
 1. **確認這是在找資料。** 兩個模型會分別閱讀這句話。如果第一個模型不確定而拒絕，回答模型可以推翻，但下一步的搜尋計畫也必須確認這是在找資料。計畫失敗時，仍以拒絕為準。但如果回答模型已認定這是在找資料，頁面會請訪客再試一次。計畫本身也可能拒絕搜尋。規模較小的網站只由一個模型判斷。
-2. **拆解這句話。** 程式先找出可以作為條件的部分，例如年份、地點、格式，以及目錄中的發布者名稱。這句話裡有「2024 年」、「臺北市」和「CSV」。接著由一個大型語言模型，也就是回答模型，判斷每個部分的作用和要找的主題。在這個例子裡，年份和格式是必要條件，臺北市的資料則優先排列。網站也可以另外用[一個小模型](operations/models.md#let-a-small-model-read-the-questions)（英文）專門處理這一步，我們的網站就是如此。
+2. **拆解這句話。** 程式先找出可以作為條件的部分，例如年份、地點、格式，以及目錄中的發布者名稱。這句話裡有「2024 年」、「臺北市」和「CSV」。接著由一個大型語言模型，也就是回答模型，判斷每個部分的作用和要找的主題。在這個例子裡，年份和格式是必要條件，臺北市的資料則優先排列。如果是第一個問題，網站也可以改由[一個小模型](operations/models.md#let-a-small-model-read-the-questions)（英文）處理這一步，我們的網站就是如此。
 3. **翻譯主題。** 許多資料集只有中文或英文的說明，因此網站會同時用「河川水質」和它的英文名稱搜尋。
 4. **以兩種方式搜尋。** 一種尋找相同的詞，另一種比較意思，因此也能找到寫成「溪流監測」的資料集。兩種方式都會排除明顯不符合條件的資料集，例如只記錄到 2019 年的。接著網站把兩份清單合併，在兩邊都名列前茅的資料集會排在最前面。
 5. **重新排列最符合的資料集。** 重排模型會將搜尋詞或譯詞與每個資料集比對，評估符合的程度，最多處理 40 個。這種做法比前一步準確，但速度較慢，不適合用於整份資料集目錄。用處理器執行時，只處理前 20 個。網站也可以省略這一步，但就不會產生摘要，因為摘要只採用符合程度高的資料集。
@@ -84,8 +84,8 @@
 | 工作 | 模型 | 開發者 | 授權條款 |
 | --- | --- | --- | --- |
 | 判斷是否在找資料 | Ministral 3 8B，並由我們針對這個問題進一步訓練 | Mistral AI | [Apache 2.0](https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b) |
-| 問題模型：判斷問題中每個部分的作用 | Nemotron 3.5 Bolt E4B，並由我們針對這一步進一步訓練 | NVIDIA | [OpenMDW 1.1 和 Apache 2.0](https://huggingface.co/threemonth03/depositarai-question-reader-nemotron-3.5-bolt-e4b) |
-| 回答模型：提供第二個判斷、翻譯和摘要 | gpt-oss-20b | OpenAI | [Apache 2.0](https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE) |
+| 問題模型：判斷第一個問題中每個部分的作用 | Nemotron 3.5 Bolt E4B，並由我們針對這一步進一步訓練 | NVIDIA | [OpenMDW 1.1 和 Apache 2.0](https://huggingface.co/threemonth03/depositarai-question-reader-nemotron-3.5-bolt-e4b) |
+| 回答模型：提供第二個判斷、理解追問、翻譯和摘要 | gpt-oss-20b | OpenAI | [Apache 2.0](https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE) |
 | 比較意思 | EmbeddingGemma 2，270M | Google | [Apache 2.0](https://huggingface.co/google/embeddinggemma-2) |
 | 重排模型 | Llama Nemotron Rerank 1B v2 | NVIDIA | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE) 和 [Llama 條款](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md#licenseterms-of-use)。Built with Llama。 |
 
@@ -109,4 +109,4 @@
 - [各個部分持有的密碼，以及可以互相連線的部分](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#passwords-and-network-rules)（英文）
 - [網站的日常維運](operations.zh-TW.md)
 
-<!-- English: 56c38eb93b22 -->
+<!-- English: 902b63df5d20 -->

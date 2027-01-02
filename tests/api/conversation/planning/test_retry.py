@@ -15,7 +15,7 @@ from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.http_server.app_events import AppEventSink
 from depositarai.model_policy import QUESTION_MODEL, QUESTION_MODEL_DIGEST
 from tests.support.dataset_fixtures import PLAN, FixtureError
-from tests.support.model_requests import OurModel, dispatch
+from tests.support.model_requests import ADDRESS, OurModel, dispatch
 
 from .fixtures import CENSUS, PlannerHTTPCase, PlanningCase, planner_requests
 
@@ -221,6 +221,27 @@ class PlanningBoundaryTests(PlanningCase):
                 self.assertEqual(reply.state.topic, "氣候")
                 # The answer model isn't asked for this plan.
                 self.assertEqual(sent, [url])
+
+    def test_a_follow_up_never_waits_for_the_question_model(self):
+        """Ollama has no question model here, so a request to it fails."""
+        plan = {
+            "topic": "巢位",
+            "kind": "refine",
+            "record": None,
+            "roles": {},
+            "limits": {"period": "keep", "file format": "keep"},
+        }
+        model = OurModel(json.dumps(plan))
+        with (
+            patch.dict("os.environ", SEARCH_API_QUESTION_API="ollama"),
+            question_pod(),
+        ):
+            reply = self.scripted_turn("巢位", model)
+        self.assertEqual("ok", reply.status)
+        self.assertEqual("水鳥 巢位", reply.state.topic)
+        self.assertEqual(
+            [ADDRESS + "/api/chat"], [url for url, _ in model.requests]
+        )
 
     def test_nonsense_from_the_question_model_is_never_a_filter(self):
         for text in ("", '{"topic":', '{"topic":"氣候"}'):

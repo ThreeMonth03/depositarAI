@@ -20,9 +20,9 @@ Suppose that somebody writes:
 2. **It takes the sentence apart.** A program finds the parts that can be a filter: years, places,
    formats, and names of publishers in the catalog. Here these are "2024", "Taipei City" and "CSV".
    A large language model, the answer model, then says what each part is for, and what the topic is.
-   Here, the year and the format are required, and data from Taipei should come first. A site can
-   have [a small model](operations/models.md#let-a-small-model-read-the-questions) for this step
-   alone, as ours does.
+   Here, the year and the format are required, and data from Taipei should come first. For a first
+   question, a site can let [a small
+   model](operations/models.md#let-a-small-model-read-the-questions) do this step, as ours does.
 3. **It translates the topic.** Many datasets are described only in Chinese or only in
    English. So the site looks for "river water quality" and also for its Chinese name.
 4. **It searches in two ways.** One search looks for the same words. The other compares the
@@ -141,8 +141,8 @@ Our own site uses these. The operator of another site can choose others:
 | Task | Model | Made by | Licence |
 | --- | --- | --- | --- |
 | Is this a search for data? | Ministral 3 8B, which we trained further for this question | Mistral AI | [Apache 2.0](https://huggingface.co/threemonth03/depositarai-request-filter-ministral-3-8b) |
-| Question model: say what each part of a question is for | Nemotron 3.5 Bolt E4B, which we trained further for this step | NVIDIA | [OpenMDW 1.1 and Apache 2.0](https://huggingface.co/threemonth03/depositarai-question-reader-nemotron-3.5-bolt-e4b) |
-| Answer model: give a second opinion, translate, summarize | gpt-oss-20b | OpenAI | [Apache 2.0](https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE) |
+| Question model: say what each part of a first question is for | Nemotron 3.5 Bolt E4B, which we trained further for this step | NVIDIA | [OpenMDW 1.1 and Apache 2.0](https://huggingface.co/threemonth03/depositarai-question-reader-nemotron-3.5-bolt-e4b) |
+| Answer model: give a second opinion, read follow-ups, translate, summarize | gpt-oss-20b | OpenAI | [Apache 2.0](https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE) |
 | Compare the meaning | EmbeddingGemma 2, 270M | Google | [Apache 2.0](https://huggingface.co/google/embeddinggemma-2) |
 | Reranker | Llama Nemotron Rerank 1B v2 | NVIDIA | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE) and the [Llama terms](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md#licenseterms-of-use). Built with Llama. |
 

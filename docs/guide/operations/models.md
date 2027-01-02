@@ -6,7 +6,7 @@ the site, you say where each of them runs. This is what you can use today:
 | Model | What it does | What you can use |
 |---|---|---|
 | Answer model | Reads each question, translates it, and writes the AI summary | [Two cards in this machine](#use-two-cards-in-one-machine), [a service on the internet](#use-a-service-on-the-internet), or [an Ollama you already run](#use-a-model-on-your-own-ollama) |
-| Question model, only if you set one | Plans each search instead of the answer model | A small one of ours, [on your own card](#let-a-small-model-read-the-questions), or another one on your own machines |
+| Question model, only if you set one | Plans the search for a first question instead of the answer model | A small one of ours, [on your own card](#let-a-small-model-read-the-questions), or another one on your own machines |
 | Summary model, only if you set one | Writes the AI summary instead of the answer model | [A larger one of a service](#take-another-model-for-the-summary), for example |
 | Subject check | Says whether a message asks for data | Ours, [on your own card](#use-our-model-for-the-subject-check), [the answer model](#let-the-answer-model-do-the-subject-check), or another model of the same two kinds |
 | Reranker | Sorts the results again, and chooses the datasets for the summary | Ours, [on your own card](#use-your-own-card-for-the-reranker), [on the CPU](#the-reranker-on-the-cpu), or [none](#do-without-the-reranker) |
@@ -171,7 +171,7 @@ at most 32 minutes left, because nobody can keep it for longer while the site is
 Before it changes the site, `install` asks each service samples of what a search asks. The answer
 model gets six: a search, a follow-up, the purpose of a message, a translation, a quote and the
 choice of a file. If it also writes the summary, that is the seventh. A question model gets the
-first two instead. The model for the subject check gets two of its own, and a separate model for the
+first one instead. The model for the subject check gets two of its own, and a separate model for the
 summary gets one. If the service refuses a sample, `install` stops and says which. A search has
 other forms too, and a service can still refuse one of those.
 
@@ -369,10 +369,16 @@ step, so that the results come sooner:
 | Half of the plans took less than | 3.1 seconds | 0.57 seconds |
 
 The plans are about as good. But the two models fail on different messages, so some searches will
-give other results than before. In [a second
-test](https://github.com/ThreeMonth03/depositarAI-research/blob/main/reports/question-reader.md#decision),
-later messages that ask for another search got a helpful reply a little less often, perhaps by
-chance.
+give other results than before.
+
+**The small model reads only first questions,** also the one after **New search**. A follow-up such
+as "only CSV" still goes to the answer model, which reads these better. On January 2, 2027, each
+model planned the same 140 messages of 45 conversations, and two AI judges read the replies that
+differed. For 83 later messages, one judge found 18 good replies with the small model and 32 with
+the answer model, and the other judge 21 and 31. For 25 first ones, both found 22 and 19. This was
+one test with AI judges, but [an earlier
+one](https://github.com/ThreeMonth03/depositarAI-research/blob/main/reports/question-reader.md#decision)
+had the same weak point.
 
 **Don't use it**
 
@@ -420,9 +426,9 @@ hands out its cards in another way.
 4. [Test the models](#test-the-models).
 
 **If the small model is slow, away or writes nonsense,** the answer model doesn't step in. A first
-question usually gets a plain search, and a follow-up works if it changes nothing but the filters.
-But the site keeps a decision that it has already made about the message, and other follow-ups can
-end with a request to try again.
+question usually gets a [plain search](../architecture.md#from-a-question-to-a-list). If the subject
+check had refused it, nothing is searched, and the page may ask to try again. Follow-ups work as
+always, because they don't need the small model.
 
 **To go back,** delete both lines, and start `install` again. With `make release`, set
 `models.question` to `null` instead, because the site [keeps its
@@ -433,7 +439,7 @@ model. An older version refuses both lines. With `make release`, the one under `
 **On an Ollama that you already run,** [add our
 model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#question-model)
 there, and give its `address` without `/v1` instead of `device`. You don't need the line under
-`requests`. `install` then asks the model for two plans before it changes the site.
+`requests`. `install` then asks the model for one plan before it changes the site.
 
 **Another model** can do this step too, if it runs on your own machines and speaks the format of
 OpenAI. It takes the settings [from above](#use-a-service-on-the-internet), but `provider` must be
@@ -642,7 +648,7 @@ calls, and `--pause 60` waits a minute between two questions.
 |---|---|
 | Answer model | 4. One more if the search quotes files, or two if it also translates the question for them. One more if the site asks [for a second plan](../reference/questions.md#without-a-usable-answer) |
 | Subject check | 1, or 2 before it refuses a question. None with `use: answer`. |
-| Question model, if you set one | 1, or 2 with a second plan. The answer model then needs one less, and none for a second plan. |
+| Question model, if you set one | For a first question 1, or 2 with a second plan. The answer model then needs one less, and none for a second plan. For a follow-up none. |
 | Model for the summary, if you set one | 1. The answer model then needs one less. |
 
 A free account often allows about a hundred calls a day and a few thousand tokens a minute, for
@@ -665,7 +671,7 @@ summaries got no passages from files in this test, so a search with passages tak
 question can take more, too.
 
 The first `install` needs 6 calls for the answer model, or 7 if it also writes the summary. So does
-each change of its settings or its key. With a question model, two of them go to that one. Some
+each change of its settings or its key. With a question model, one of them goes to it instead. Some
 services count the 4,096 tokens that a reply may have in advance, so each of these calls can take up
 to 6,000 tokens of a limit per minute. If the service then says to wait for up to a minute,
 `install` does so, once for each question.
@@ -776,8 +782,8 @@ Pods that use it don't get ready. What visitors notice depends on the model:
 | Model on this card | What visitors get | Until the new card is there |
 |---|---|---|
 | Reranker | The results in the order of the index, and no summary. With [a second copy](#use-a-second-copy-of-the-reranker), usually only a longer wait | [Do without it](#do-without-the-reranker) |
-| Answer model | A plain search for a first question. A follow-up works only if it changes nothing but the filters. With `scope: {use: answer}`, no results at all | [Use a service](#use-a-service-on-the-internet), or [search without a language model](#search-without-a-language-model) |
-| Question model | The same as when it is [slow or away](#let-a-small-model-read-the-questions) | [Go back to the answer model](#let-a-small-model-read-the-questions) |
+| Answer model | A plain search for a first question. If you have a [question model](#let-a-small-model-read-the-questions), this search has its filters, but its topic isn't translated. A follow-up works only if it changes nothing but the filters. With `scope: {use: answer}`, no results at all | [Use a service](#use-a-service-on-the-internet), or [search without a language model](#search-without-a-language-model) |
+| Question model | A plain search for a first question. Follow-ups work [as always](#let-a-small-model-read-the-questions). | [Go back to the answer model](#let-a-small-model-read-the-questions) |
 | Subject check | No results, only a message that the search doesn't work | [Let the answer model do it](#let-the-answer-model-do-the-subject-check) |
 
 When you change the card:

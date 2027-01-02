@@ -159,6 +159,7 @@ class _ScopeTransport(ModelTransport):
 def _role(operation: str):
     if operation == "scope":
         return "subject check"
+    # Each question here starts a search, so a question model plans it.
     own = {"conversation_plan": "question", "conversation_overview": "summary"}
     role = own.get(operation, "answer")
     return f"{role if has_own_model(role) else 'answer'} model"

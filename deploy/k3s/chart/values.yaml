@@ -78,7 +78,8 @@ placement:
 # address and leave device empty. For search without a language model,
 # set answer to null and omit question, summary and scope.address.
 # With question: {api: ollama, device: "1"}, a small model of ours plans
-# each search instead of the answer model. It needs a card.
+# the search for a first question instead of the answer model. It needs
+# a card.
 # To use a separate summary service, keep the reranker on. Set api to
 # openai and give address, model and provider as for answer. Use effort,
 # temperature and keySecret only if needed. See

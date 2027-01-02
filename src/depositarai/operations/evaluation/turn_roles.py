@@ -169,12 +169,19 @@ def _effects(read: MessageReading, roles: Sequence[str]):
     return effects
 
 
+def _ask(
+    planner: AnswerModelClient | None, request: PlannerRequest, *, think: str
+):
+    """Ask this planner, or the model that the site would ask."""
+    return generate(planner or planner_client(request), request, think=think)
+
+
 class _Replay:
     """Supply the planner backend, recording each attempt in order."""
 
     def __init__(
         self,
-        planner: AnswerModelClient,
+        planner: AnswerModelClient | None,
         read: MessageReading,
         hints: bool,
         think: str,
@@ -205,7 +212,7 @@ class _Replay:
         start = time.monotonic()
         try:
             result = CallDeadline(timeout).run(
-                partial(generate, think=self.think), self.planner, request
+                partial(_ask, think=self.think), self.planner, request
             )
             raw = result["visible_output"]
             call.update(
@@ -300,7 +307,7 @@ class _Replay:
 
 
 def replay(
-    planner: AnswerModelClient,
+    planner: AnswerModelClient | None,
     turn: RecordedTurn,
     order: Order = tuple,
     *,
@@ -368,7 +375,7 @@ def replay(
         before=Before(request.record_question if shown else None),
         allowed=allowed,
     )
-    result = generate(planner, question, think=think)
+    result = _ask(planner, question, think=think)
     raw = result["visible_output"]
     error, reply = plan_reply(question, result).get("error"), Reply()
     if not error:
@@ -426,7 +433,6 @@ def main(
     )
     args = parser.parse_args(argv)
     turns = list(read_turns(args.turns.read_text("utf-8").split("\n")))
-    planner = planner or planner_client()
     order = partial(rotated, args.rotate_enums)
     failed = fields = roles = 0
     # Without a clock, 去年 and other relative periods only reach a notice.

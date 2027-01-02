@@ -26,8 +26,8 @@ ANSWER_MODEL = "gpt-oss:20b"
 ANSWER_MODEL_DIGEST = (
     "17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7"
 )
-# With models.question, this small model plans the searches instead. We trained
-# it for the prompt in turn/prompts.py, so test it again before that changes.
+# With models.question, this small model plans each first search. We trained it
+# for the prompt in turn/prompts.py, so test it again before that changes.
 # Another file needs another name, because a site keeps the files of this one.
 QUESTION_MODEL = "bolt-e4b:question-v1-q4-k-m"
 QUESTION_MODEL_DIGEST = (
