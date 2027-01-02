@@ -221,7 +221,7 @@ cards. Without a question model, leave out its name and its line below.
    models had no named cards before, all of them start again. The rule about the GPUs stays as it
    is: with this RuntimeClass, the chart sets the labels that the rule asks for.
 4. [Check the models](#check-the-models-on-the-gpus). Then look at the memory of the cards while a
-   few people search. The fullest one of ours needed 8.2 of its 11 GiB:
+   few people search. The fullest one of ours needed 8.3 of its 11 GiB:
 
     ```sh
     nvidia-smi --query-gpu=uuid,memory.used,memory.total --format=csv

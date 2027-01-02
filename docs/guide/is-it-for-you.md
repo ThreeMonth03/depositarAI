@@ -95,7 +95,7 @@ Both sizes are for one Linux machine (x86-64) with k3s, a small version of Kuber
 | Part | To try it, without a graphics card | Our own site |
 | --- | --- | --- |
 | Language models | A service on the internet, which then gets the full text of every question, or models of your own. [Without any](operations/models.md#search-without-a-language-model), visitors choose the filters by hand and get no summary. | Our models, on this machine |
-| Graphics cards | None. The example leaves out the reranker and the AI summary. You can run the reranker on the CPU, but it is slow there. | Four from NVIDIA. No card used more than about 8.2 GiB of its memory, even when several people asked at once. |
+| Graphics cards | None. The example leaves out the reranker and the AI summary. You can run the reranker on the CPU, but it is slow there. | Four from NVIDIA. No card used more than about 8.3 GiB of its memory, even when several people asked at once. |
 | Processor | 4 cores | 11.5 cores always reserved, 2.5 more during an update, and at most 59 when everything is busy |
 | Memory | 16 GB | 108 GiB reserved, and 2 GiB more during an update. About 13 GiB were in use when a few people searched. |
 | Disk | 60 GB | About 75 GB: 28 for the models, 12 for the programs, and 35 for the search index and the sessions. Earlier versions of the catalog need some more, which we haven't measured. |
