@@ -102,6 +102,17 @@ def test_a_private_site_hears_that_its_limits_do_nothing(machine, file):
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_a_private_site_names_the_switch_for_logging_addresses(
+    machine, file, flags
+):
+    with file.open("a") as settings:
+        settings.write("entryPolicy: {observability_access: 'false'}\n")
+    code, _, err = invoke(file, *flags)
+    assert code == 1 and not machine.changes
+    assert "entryPolicy.observability_access: use true or false" in err
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
 def test_install_needs_a_listener_for_public_entry(machine, file, flags):
     values = visitor_settings(file, "Turn on the entry")
     del values["entry"]["proxy"], values["images"]

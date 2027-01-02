@@ -186,6 +186,8 @@ running=    # the commit of the line with "deployed"
 
 4. Copy the settings from before, and set `refresh: {enabled: false}` in the copy, without `start`,
    so that the timers stay off.
+   If AI looks for missing entries at night, also set `inputs: {foundFacts: ""}`, and keep the
+   other lines under `inputs`.
    If you have renamed the catalog since, keep the present `site.name` in the copy, because the
    version before compares it with the name of the first copy.
    If the listener stays open, look at the settings of the old version. This shows them in your
