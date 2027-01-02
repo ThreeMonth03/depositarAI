@@ -40,8 +40,8 @@ it. After that, the reply is `busy`, and the question doesn't count. The subject
 limit.
 
 If you already have a topic or are browsing the catalog, the API skips step 3.
-Only the answer model can tell a new topic from a follow-up. The same rule covers a
-change in the condition bar and a search you ask for after a refusal.
+Only the model that plans the search can tell a new topic from a follow-up. The same rule
+covers a change in the condition bar and a search you ask for after a refusal.
 
 The page shows the results first. When one search runs at a time and the summary
 shares its only model slot, the API asks the page to try the summary again if
@@ -324,8 +324,12 @@ Requests to models [at the same address][same address] wait in one line, and `an
 counts for all of them.
 
 **Higher numbers don't make a full GPU faster.** Two searches then take the time from
-each other, and both get slower. More people need more GPUs. After a change of the
-hardware, try it in this order:
+each other, and both get slower. More people need more GPUs. Our site runs two searches at
+once since it has a [question
+model](../operations/models.md#let-a-small-model-read-the-questions) and a [second copy of the
+reranker](../operations/models.md#use-a-second-copy-of-the-reranker). With these, four people who
+searched together got their lists and summaries sooner than with one search at a time. After a change
+of the hardware, try it in this order:
 
 1. Raise only `max_inflight_turns`, [release](../operations/release.md#the-steps), and
    measure.
