@@ -414,7 +414,7 @@ class PlaceTests(ModelsCase):
 
 
 class QuestionTests(ModelsCase):
-    """A second model that plans each search."""
+    """A second model that plans each first search."""
 
     def test_our_model_can_share_the_card_of_the_reranker(self):
         before = render(*on_cards())

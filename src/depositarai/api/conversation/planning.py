@@ -232,7 +232,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
     optional = ("count",)
     usual = "planned"
     retry_counts = True
-    possible_models = ("question",)
+    possible_models = ("question", "answer")
 
     async def run(self, turn: TurnContext[TurnRequest], value: Judged):
         if not value.allowed_kinds:

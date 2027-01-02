@@ -184,6 +184,8 @@ class PlannerRequest(StrictModel):
     limits: bool = False
     earlier: bool = False
     which_list: bool = False
+    # Only says which model to ask, so the model never sees it.
+    follow_up: bool = False
     # Tell the model why it must plan again so it can revise its reply.
     second_try: (
         Literal[
@@ -218,6 +220,7 @@ def planner_request(
         counts=any(kind in allowed for kind in COUNT_KINDS),
         limits=bool(asked_limits(query, mentions, state, *before.searches)),
         earlier=bool(before.searches),
+        follow_up=state.has_search or bool(shown),
     )
 
 
@@ -235,6 +238,7 @@ def list_request(
         message=json.dumps(given, ensure_ascii=False),
         reply_schema=closed_object({"words": words, "list": subject}),
         which_list=True,
+        follow_up=True,
     )
 
 

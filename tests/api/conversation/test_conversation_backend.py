@@ -30,7 +30,11 @@ from depositarai.api.shared.backend_contract import (
     BackendTimeout,
     CallDeadline,
 )
-from depositarai.api.shared.model_slots import ModelSlots, current_model_slots
+from depositarai.api.shared.model_slots import (
+    ModelSlots,
+    current_model_slots,
+    held_model,
+)
 from depositarai.api.shared.stage_contract import TurnStages
 from depositarai.api.shared.stages import ModelStage, capture_stages
 from depositarai.model_policy import QUESTION_MODEL, QUESTION_MODEL_DIGEST
@@ -227,7 +231,7 @@ def test_our_question_model_replies_without_thinking(monkeypatch):
     assert json.loads(body) == json.loads(old_body) | small
 
 
-def test_only_the_plan_of_a_search_uses_the_question_model(monkeypatch):
+def test_only_the_plan_of_a_first_search_uses_the_question_model(monkeypatch):
     monkeypatch.setenv("SEARCH_API_QUESTION_API", "openai")
     monkeypatch.setenv("SEARCH_API_QUESTION_ADDRESS", "https://reader.test/v1")
     monkeypatch.setenv("SEARCH_API_QUESTION_MODEL", "reader")
@@ -247,6 +251,67 @@ def test_only_the_plan_of_a_search_uses_the_question_model(monkeypatch):
         model = OurModel(json.dumps(expected))
         assert dispatch(operation, payload, model) == expected
         assert model.requests == [(ADDRESS + "/api/chat", body)]
+
+
+@pytest.mark.parametrize("small", [True, False])
+@pytest.mark.parametrize(
+    ("asked", "follows"),
+    [
+        (planner_request("birds", SearchState(), (), {}), False),
+        (planner_request("owls", SearchState(topic="birds"), (), {}), True),
+        (planner_request("owls", SearchState(browse=True), (), {}), True),
+        # A second plan leaves out the titles and keeps the numbers.
+        (planner_request("owls", SearchState(), (), {1: ""}), True),
+        (list_request("The birds?", "rain", ["birds"]), True),
+    ],
+    ids=["first", "after a search", "after a list", "shown", "which list"],
+)
+def test_a_follow_up_takes_the_answer_model_and_its_slot(
+    monkeypatch, small, asked, follows
+):
+    if small:
+        monkeypatch.setenv("SEARCH_API_QUESTION_API", "ollama")
+    monkeypatch.setattr(
+        model_transport, "service_address", lambda host, _: f"http://{host}"
+    )
+    slots, taken = ModelSlots(answer=2), []
+    model = OurModel(PLAN_TEXT)
+    model.models.append(
+        {"name": QUESTION_MODEL, "digest": QUESTION_MODEL_DIGEST}
+    )
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        busy = [key for key, slot in slots._slots.items() if slot._active]
+        taken.append((held_model.get(), busy))
+        return model
+
+    monkeypatch.setattr(model_slots, "UrllibTransport", transport)
+    token = current_model_slots.set(slots)
+    try:
+        CallDeadline(5).run(
+            dispatch, "conversation_plan", asked.model_dump(), model
+        )
+    finally:
+        current_model_slots.reset(token)
+    role = "question" if small and not follows else "answer"
+    assert taken == [(role, [role])]
+    [(url, body)] = model.requests
+    address = {"question": "http://question-model", "answer": ADDRESS}
+    assert url == address[role] + "/api/chat"
+    assert (json.loads(body)["model"] == QUESTION_MODEL) == (
+        role == "question"
+    )
+
+
+def test_the_model_never_sees_whether_a_message_follows_a_search():
+    request = planner_request("owls", SearchState(topic="birds"), (), {})
+    model = OurModel(PLAN_TEXT)
+    for follow_up in (True, False):
+        payload = {**request.model_dump(), "follow_up": follow_up}
+        dispatch("conversation_plan", payload, model)
+    [with_it, without] = model.requests
+    assert with_it == without
 
 
 def test_a_planner_at_the_limit_works_without_a_trace():

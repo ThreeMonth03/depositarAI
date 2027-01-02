@@ -22,8 +22,10 @@ from .overview import ask as overview
 from .turn.ask import PlannerRequest, generate
 
 
-def planner_client(role: str = "question"):
-    """Return the client of the model that plans searches."""
+def planner_client(request: PlannerRequest):
+    """Return the client of the model that plans this message."""
+    # The small model reads later messages worse than the answer model.
+    role = "answer" if request.follow_up else "question"
     transport = ModelTransport(role, keep_alive=-1)
     if transport.role == "question" and transport.pinned:
         return AnswerModelClient(
@@ -35,9 +37,7 @@ def planner_client(role: str = "question"):
 def plan(payload: Mapping[str, Any]):
     """Return the planner's reply as text; the engine validates it."""
     request = PlannerRequest.model_validate(payload)
-    # Which list a question means isn't part of the plan of a search.
-    role = "answer" if request.which_list else "question"
-    return plan_reply(request, generate(planner_client(role), request))
+    return plan_reply(request, generate(planner_client(request), request))
 
 
 def plan_reply(request: PlannerRequest, result: dict[str, Any]):

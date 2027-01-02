@@ -302,6 +302,35 @@ def test_first_turn_has_no_previous_search_or_pending_question():
         assert "effects" not in message["conditions"]["1"]
 
 
+@pytest.mark.parametrize("production", [False, True])
+@pytest.mark.parametrize("state", [{}, STATE])
+def test_replay_asks_the_model_that_the_site_would_ask(
+    monkeypatch, production, state
+):
+    asked = []
+
+    def client(request):
+        asked.append(request.follow_up)
+        return FakePlanner(("ok", "{}"))
+
+    monkeypatch.setattr(turn_roles, "planner_client", client)
+    turn = turn_roles.RecordedTurn(query="owls", state=state)
+    turn_roles.replay(None, turn, production=production)
+    # The site asks once more after an unreadable reply.
+    assert asked == [bool(state)] * (1 + production)
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_replay_asks_only_the_planner_that_it_is_given(
+    monkeypatch, production
+):
+    monkeypatch.delattr(turn_roles, "planner_client")
+    planner = FakePlanner(*[("ok", "{}")] * (1 + production))
+    turn = turn_roles.RecordedTurn(query="owls", state=STATE)
+    turn_roles.replay(planner, turn, production=production)
+    assert len(planner.requests) == 1 + production
+
+
 def test_replay_skips_blank_lines():
     [turn] = turn_roles.read_turns(["  ", '{"query":"birds"}', "\n"])
     assert turn.query == "birds"

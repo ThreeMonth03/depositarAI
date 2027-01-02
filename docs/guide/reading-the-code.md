@@ -134,7 +134,7 @@ flowchart TB
             step_agents["<b>AskAgents</b><br>Let an agent of this site answer, if one fits the question<br>Can end here: answered<br>Models: answer, embedding, reranker"]:::color0
         end
         subgraph file1["<b>Decide what the visitor wants</b><br>planning.py"]
-            step_plan["<b>PlanSearch</b><br>Choose the subject of the search and the role of each filter<br>Can end here: refused<br>Models: question"]:::color1
+            step_plan["<b>PlanSearch</b><br>Choose the subject of the search and the role of each filter<br>Can end here: refused<br>Models: question, answer"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>Answer a question about a dataset on the page<br>Models: answer"]:::color1
         end
         subgraph file2["<b>Count datasets that match the visitor’s question</b><br>catalog_counts.py"]
@@ -362,10 +362,10 @@ def test_both_read_the_long_name(monkeypatch):
 1 = 2016 年 (time)   2 = 臺南 (place)   3 = CSV (format)
 ```
 
-It asks the answer model, or the [question
-model](operations/models.md#let-a-small-model-read-the-questions) if the site has one, to give each
-number a role, here `include` for all three, and to name the topic, 水質 (water quality). The model
-never writes a year, a place or a format, so it can't invent one.
+It asks the answer model to give each number a role, here `include` for all three, and to name the
+topic, 水質 (water quality). For a first question, it asks the [question
+model](operations/models.md#let-a-small-model-read-the-questions) instead, if the site has one. The
+model never writes a year, a place or a format, so it can't invent one.
 
 | What happens | Function | File |
 | --- | --- | --- |
@@ -445,7 +445,7 @@ calls `LocalBackend.call` in [backend.py], which runs the work in a thread.
 | Name | Goes to | Function |
 | --- | --- | --- |
 | `scope` | The [subject check](reference/questions.md#when-a-message-is-refused). When the line is full, the same model reads the first four choices of the second opinion once. | `run` in [backend_operations.py], `subject` in [second_opinion.py] |
-| `conversation_…` | Answer model. `MODEL_TASKS` lists the names. `conversation_plan` goes to the question model and `conversation_overview` to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
+| `conversation_…` | Answer model. `MODEL_TASKS` lists the names. `conversation_plan` of a first question goes to the question model and `conversation_overview` to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
 | `retrieve` | OpenSearch and the embedding model | `retrieve_from_index` in [index.py] |
 | `rerank` | Reranker | `run` in [backend_operations.py] |
 

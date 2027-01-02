@@ -466,21 +466,21 @@ def test_install_tests_our_question_model_on_another_machine(monkeypatch):
     listed.append({"name": name, "digest": digest})
     sent.clear()
     models.check(roles, {}, Pod())
-    assert sent == [address + "/api/tags", address + "/api/chat"] * 2
+    assert sent == [address + "/api/tags", address + "/api/chat"]
 
 
-def test_only_the_question_service_gets_the_two_plans(service):
+def test_only_the_question_service_gets_the_first_search(service):
     reader = role(service, model="reader", effort="none")
     check(service, answer=role(service), question=reader)
     asked = [
         (body["model"], fields(body).split()[0])
         for _, _, body in service.requests
     ]
-    assert asked[-2:] == [("reader", "reply"), ("reader", "topic")]
-    # The answer model gets the rest, and a sample of a summary.
-    assert [name for name, _ in asked[:-2]] == [MODEL] * (FORMS - 1)
-    for _, _, body in service.requests[-2:]:
-        assert body["reasoning_effort"] == "none"
+    assert asked[-1] == ("reader", "reply")
+    assert service.requests[-1][2]["reasoning_effort"] == "none"
+    # The answer model gets a follow-up, the rest, and a sample of a summary.
+    assert asked[0] == (MODEL, "topic")
+    assert [name for name, _ in asked[:-1]] == [MODEL] * FORMS
 
 
 def test_a_shared_service_gets_the_forms_of_each_role(service):

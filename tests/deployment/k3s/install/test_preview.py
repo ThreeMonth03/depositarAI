@@ -387,7 +387,7 @@ def test_check_names_the_question_model(machine, file):
     assert (status, err) == (0, "")
     # The answer model still judges each message.
     assert "Each question goes in full to Example Ltd." in out
-    assert "Your question model plans each search." in out
+    assert "Your question model plans a first search, but no follow-up." in out
 
 
 def test_check_uses_the_final_web_and_api_settings(machine, file, monkeypatch):

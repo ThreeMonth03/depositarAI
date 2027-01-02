@@ -109,11 +109,9 @@ _PURPOSE = {
 }
 # Samples of the steps of a search that ask each role.
 QUESTIONS: dict[str, dict[str, Ask]] = {
-    "question": {
-        "a search": _first_search,
-        "a follow-up": _follow_up,
-    },
+    "question": {"a search": _first_search},
     "answer": {
+        "a follow-up": _follow_up,
         **_PURPOSE,
         "a translation": _step(
             translation.ENGLISH_PROMPT,

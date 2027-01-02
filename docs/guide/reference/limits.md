@@ -301,14 +301,14 @@ start both with an empty cache. Ctrl+C stops the tool at any time and ends its s
 | `queue` | Nothing. The search waits. |
 | `scope`, `conversation_second_opinion` | Two models judge whether this is a search for data. |
 | `conversation_site_section` | Only for a [question about the site](questions.md#questions-about-the-site): the answer model finds the section that answers it. |
-| `conversation_plan` | The answer model, or the question model if there is one, reads the topic and the kind of the message. |
+| `conversation_plan` | The answer model reads the topic and the kind of the message. For a first question, the question model does this, if there is one. |
 | `conversation_translate` | The answer model translates the topic. |
 | `search_retrieve` | The search by words and the search by meaning |
 | `search_condition_states` | The conditions are checked against the catalog. |
 | `search_rerank` | The reranker scores the datasets. |
 
-The API keeps scores of the reranker for each conversation. So a follow-up about the
-same topic is faster than the first search.
+The API keeps the scores of the reranker for each conversation. So in a follow-up about the same
+topic, the reranker scores only the datasets that it hasn't scored for this topic yet.
 
 ## Let more searches run at once
 

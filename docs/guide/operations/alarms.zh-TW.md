@@ -254,11 +254,11 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 ### Many searches show only plain results
 
-**意思。** 回答模型負責理解訪客的條件，例如年份或格式。如果網站另外設定了[理解問題的模型](models.md#let-a-small-model-read-the-questions)（英文），則由該模型負責。最近 30 分鐘內，至少有三次搜尋未能使用這個模型，而且占需要這個模型的搜尋一半以上。這些搜尋只得到[簡易搜尋](../architecture.zh-TW.md#from-a-question-to-a-list)的結果，也就是依文字和語意搜尋，但沒有套用條件。
+**意思。** 回答模型負責理解訪客的條件，例如年份或格式。如果網站另外設定了[理解問題的模型](models.md#let-a-small-model-read-the-questions)（英文），第一個問題就由該模型負責。最近 30 分鐘內，至少有三次搜尋需要其中一個模型卻未能使用，而且占這類搜尋的一半以上。這些搜尋只得到[簡易搜尋](../architecture.zh-TW.md#from-a-question-to-a-list)的結果，也就是依文字和語意搜尋，但沒有套用條件。
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
-**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示這個模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再依原因統計簡易搜尋的次數：
+**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再依原因統計簡易搜尋的次數：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
@@ -275,7 +275,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 | `unreadable reply`、`refinement without a change`、`topic from elsewhere`、`refused beside titles` | 模型有回應，但搜尋無法使用它的計畫。如果剛更換模型或修改它的設定，請改回原本的設定。 |
 | 其他原因 | 請閱讀完整的紀錄，先不要重新啟動任何程式。 |
 
-**重新啟動模型之前，請先確認它是否仍能完成呼叫。** 自己搜尋一次，再列出最近使用這個模型的搜尋，最新的一筆在最後。每一行依序是搜尋的結果、等候模型的時間和模型處理的時間，時間的單位是毫秒。中途停止的搜尋可能缺少其中一項時間：
+**重新啟動模型之前，請先確認它是否仍能完成呼叫。** 自己開始一次新的搜尋，再於同一個對話中追問另一個主題。搜尋的人多時，單次搜尋也可能失敗，所以兩種都請做三次。再列出最近需要搜尋計畫的搜尋，最新的一筆在最後。每一行依序是搜尋的結果、等候模型的時間和模型處理的時間，時間的單位是毫秒。中途停止的搜尋可能缺少其中一項時間：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 10m --tail=-1 \
@@ -284,11 +284,16 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 10m --tail=-1 \
     | [.status, .model_calls.planner.queue_ms, .model_calls.planner.service_ms] | @tsv' | tail
 ```
 
-如果最後幾行中有以 `ok` 開頭的搜尋，代表模型仍有回應，只是同時搜尋的人數過多，請不要重新啟動。如果每一行都以 `degraded` 開頭，包括你自己的那次搜尋，才代表模型沒有回應。
+| 你的搜尋 | 三行都以這個結果開頭時，模型沒有回應 | 這個模型在設定中的位置 |
+| --- | --- | --- |
+| 新的搜尋 | `degraded` | `models.question`，沒有這一行時則是 `models.answer` |
+| 追問 | `unavailable` | `models.answer` |
 
-這些搜尋使用設定中 `models.question` 的模型。沒有這一行時，使用的是 `models.answer` 的模型。**如果這個模型有 `address`**，它就不在這裡執行，請到它所在的地方查看是否正常運作。如果是外部服務，也請確認金鑰是否仍然有效，以及使用額度是否已經用完。
+三行中只要有一行以 `ok` 開頭，就代表模型仍有回應，只是同時搜尋的人數過多，請不要重新啟動。
 
-**只有在模型沒有回應，而且在你的叢集中執行時，** 才刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有簡易搜尋的結果，因此模型正常時不要這麼做：
+**如果這個模型有 `address`**，它就不在這裡執行，請到它所在的地方查看是否正常運作。如果是外部服務，也請確認金鑰是否仍然有效，以及使用額度是否已經用完。
+
+**只有在模型沒有回應，而且在你的叢集中執行時，** 才刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間需要這個模型的搜尋只有簡易搜尋的結果，或是無法完成，因此模型正常時不要這麼做：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
@@ -489,4 +494,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。它的 `overview` 紀錄�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: ede4d0028d66 -->
+<!-- English: 0a20ea7c91e8 -->

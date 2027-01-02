@@ -326,16 +326,17 @@ it](#follow-one-request) to the part that failed.
 
 ### Many searches show only plain results
 
-**What it means.** The answer model reads what a visitor wants, for example a year or a format, or
-[the question model](models.md#let-a-small-model-read-the-questions) does if the site has one. In
-the last 30 minutes, at least three searches, and at least half of those that need the model, had to
-do without it. The fallback uses words and meaning without planned filters.
+**What it means.** The answer model reads what a visitor wants, for example a year or a format. If
+the site has a [question model](models.md#let-a-small-model-read-the-questions), that one reads the
+first questions. In the last 30 minutes, at least three searches, and at least half of those that
+need one of the two, had to do without it. The fallback uses words and meaning without planned
+filters.
 
 **Is it urgent?** Yes, act now. Visitors still get results, but worse ones, and it doesn't end by
 itself if the model hangs.
 
 **First,** read the reason in the e-mail. With `queue`, too many people searched at once: the line
-was full, or the wait too long. With `planner`, this model gave no plan for the search. Then
+was full, or the wait too long. With `planner`, the model gave no plan for the search. Then
 count the plain results by cause. Run this on the host, with the [names in the
 commands](../operations.md#names-in-the-commands):
 
@@ -354,10 +355,11 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 | `unusable count` | The site searched the question as written because it had no usable search plan after a count. |
 | Any other | Read the whole lines, and don't restart anything yet. |
 
-**Before you restart a model, see whether its calls still end.** Search for something yourself. Then
-list the last searches that asked this model, the newest one at the bottom. Each line has the
-result, the wait for the model, and the time that it worked, both in milliseconds. A search that was
-cut off can lack a time:
+**Before you restart a model, see whether its calls still end.** Start a new search yourself, and
+then ask for another subject in the same conversation. Do both three times, because a single search
+can also fail when many people search. Then list the last searches that needed a plan, the newest one
+at the bottom. Each line has the result, the wait for the model, and the time that it worked, both
+in milliseconds. A search that was cut off can lack a time:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 10m --tail=-1 \
@@ -366,18 +368,20 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 10m --tail=-1 \
     | [.status, .model_calls.planner.queue_ms, .model_calls.planner.service_ms] | @tsv' | tail
 ```
 
-If one of the last lines begins with `ok`, the model still answers, and too many people search at
-once. Don't restart it. If all of them begin with `degraded`, also the one of your own search, the
-model doesn't answer.
+| Your searches | The model doesn't answer if all three lines begin with | This model is in your settings under |
+| --- | --- | --- |
+| New searches | `degraded` | `models.question`, or `models.answer` if there is no such line |
+| Follow-ups | `unavailable` | `models.answer` |
 
-These searches ask the model under `models.question` in your settings, or the one under
-`models.answer` if there is no such line. **If it has an `address`,** it runs elsewhere, so look there
-whether it works. If that is a service, see also whether your key is still valid, and whether your
-quota is used up.
+If one of the three begins with `ok`, the model still answers, and too many people search at once.
+Don't restart it.
+
+**If the model has an `address`,** it runs elsewhere, so look there whether it works. If that is
+a service, see also whether your key is still valid, and whether your quota is used up.
 
 **Only then, and only if the model runs in your cluster,** delete its Pod. The cluster starts
-a new one. Until the model is in the GPU again, all searches show plain results for some minutes, so
-this does harm if the model is well:
+a new one. It takes some minutes until the model is in the GPU again. Until then, the searches that
+need this model show plain results or fail, so this does harm if the model is well:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model

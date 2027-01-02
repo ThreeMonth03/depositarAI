@@ -79,6 +79,13 @@ def test_shared_model_server_has_no_crowded_route(monkeypatch):
     assert "-.->" not in picture(site.steps, site.summary)
 
 
+def test_the_picture_names_both_models_that_plan():
+    site = extensions_from_environment()
+    shown = picture(site.steps, site.summary).splitlines()
+    (box,) = (line for line in shown if "<b>PlanSearch</b>" in line)
+    assert '<br>Models: question, answer"]' in box
+
+
 def test_the_diagram_names_missing_summary_rows(tmp_path):
     shutil.copy(SITE_FLOW / "no_summary.py", tmp_path)
     (tmp_path / "flow.yaml").write_text(
