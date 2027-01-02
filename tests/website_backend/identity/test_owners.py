@@ -155,6 +155,14 @@ class OwnerSessionTests(unittest.TestCase):
         now[0] = 10
         self.assertNotEqual(store.create(ALICE), first)
 
+    def test_a_class_behind_one_address_fits(self):
+        store = Sessions()
+        for visitor in range(50):
+            store.create(f"guest:{visitor:064x}", network="203.0.113.0/24")
+        with self.assertRaises(SessionError) as caught:
+            store.create("guest:" + "f" * 64, network="203.0.113.0/24")
+        self.assertEqual("session_capacity", caught.exception.code)
+
     def test_a_capped_network_holds_only_its_share_of_sessions(self):
         store = Sessions(network_capacity=2)
         for subject in (ALICE, BOB):
