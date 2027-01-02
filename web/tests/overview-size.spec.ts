@@ -4,7 +4,53 @@ import { expect, test } from "@playwright/test";
 import { ask, stopScrollAnchoring, submitWithEnter, summaryNews } from "./ask";
 import { fixture, reply, search } from "./english-fixture";
 
-test("a short summary gives its rest back, but not under the pointer", async ({
+const shortSummaries = {
+  "of one line": ["Rivers."],
+  "of two lines": [`${"River stations ".repeat(10)}.`],
+  "folded to two lines": [
+    `${"River stations ".repeat(10)}.`,
+    `${"Lake stations ".repeat(20)}.`,
+  ],
+};
+
+for (const [name, texts] of Object.entries(shortSummaries))
+  test(`a summary ${name} gives its rest back, but not under the pointer`, async ({
+    page,
+  }) => {
+    const arrival = Promise.withResolvers<void>();
+    await fixture(page, (route) => reply(route));
+    await page.route("**/api/overview", async (route) => {
+      await arrival.promise;
+      const sentences = texts.map((text) => ({ text, sources: [1] }));
+      await route.fulfill({
+        json: { version: 1, overview: { status: "ok", sentences } },
+      });
+    });
+    await page.goto("/?lang=en");
+    await search(page);
+    const card = page.locator(".result-card").first();
+    // Its upper edge is in view. After a scroll, the rest could go at once.
+    await card.hover({ position: { x: 20, y: 20 } });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const before = (await card.boundingBox())!;
+    arrival.resolve();
+    await expect(page.locator(".overview-footer button").first()).toBeVisible();
+    expect(await card.boundingBox()).toEqual(before);
+    await page.mouse.move(0, 0);
+    await expect
+      .poll(async () => (await card.boundingBox())!.y)
+      .toBeLessThan(before.y - 20);
+    // The box ends below its buttons as it begins above its heading.
+    const box = (await page.locator(".overview").boundingBox())!;
+    const start = (await page.locator(".overview-header").boundingBox())!;
+    const end = (await page.locator(".overview-footer").boundingBox())!;
+    expect(box.y + box.height - end.y - end.height).toBeCloseTo(
+      start.y - box.y,
+      0,
+    );
+  });
+
+test("the rest goes without moving the card that has the focus", async ({
   page,
 }) => {
   const arrival = Promise.withResolvers<void>();
@@ -15,21 +61,21 @@ test("a short summary gives its rest back, but not under the pointer", async ({
   });
   await page.goto("/?lang=en");
   await search(page);
-  const card = page.locator(".result-card").first();
-  // Its upper edge is in view. After a scroll, the rest could go at once.
-  await card.hover({ position: { x: 20, y: 20 } });
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  const before = (await card.boundingBox())!;
-  arrival.resolve();
-  await expect(page.locator(".overview-text")).toBeVisible();
-  expect(await card.boundingBox()).toEqual(before);
+  await stopScrollAnchoring(page);
+  const button = page.locator(".result-card button").first();
+  await button.focus();
   await page.mouse.move(0, 0);
-  await expect
-    .poll(async () => (await card.boundingBox())!.y)
-    .toBeLessThan(before.y - 20);
-  const box = (await page.locator(".overview").boundingBox())!;
-  const end = (await page.locator(".overview-footer").boundingBox())!;
-  expect(box.y + box.height - end.y - end.height).toBeLessThan(40);
+  const place = page.locator(".overview");
+  const { height } = (await place.boundingBox())!;
+  await page.evaluate((y) => {
+    window.scrollTo(0, y);
+  }, height);
+  await expect(place).toBeInViewport();
+  const before = (await button.boundingBox())!.y;
+  arrival.resolve();
+  await expect(place).toHaveAttribute("data-reserved", "false");
+  expect((await place.boundingBox())!.height).toBeLessThan(height - 20);
+  expect(Math.abs((await button.boundingBox())!.y - before)).toBeLessThan(1);
 });
 
 test.describe("on a touch screen", () => {
@@ -63,7 +109,7 @@ test.describe("on a touch screen", () => {
       arrival.resolve();
       await expect(page.locator(".overview-text")).toBeVisible();
     };
-    return { card, top, arrive };
+    return { top, arrive };
   }
 
   test("the rest of a short summary goes when the list can stay", async ({
@@ -116,10 +162,10 @@ test.describe("on a touch screen", () => {
     await expect(page).toHaveURL(/-2$/);
   });
 
-  test("at the top of the page it goes when it is out of sight", async ({
+  test("at the top of the page it goes after a short scroll", async ({
     page,
   }) => {
-    const { card, top, arrive } = await waitForSummary(page);
+    const { top, arrive } = await waitForSummary(page);
     const before = await top();
     await arrive();
     expect(await top()).toBe(before);
@@ -127,13 +173,19 @@ test.describe("on a touch screen", () => {
     await expect(
       page.getByRole("button", { name: "Show full summary" }),
     ).toHaveCount(0);
-    await card.evaluate((element) => element.scrollIntoView());
-    const read = await top();
-    await expect(page.locator(".overview")).toHaveAttribute(
-      "data-reserved",
-      "false",
-    );
-    expect(Math.abs((await top()) - read)).toBeLessThan(1);
+    const place = page.locator(".overview");
+    const { height } = (await place.boundingBox())!;
+    await page.emulateMedia({ media: "print" });
+    expect((await place.boundingBox())!.height).toBeLessThan(height - 40);
+    await page.emulateMedia({ media: "screen" });
+    await expect(place).toHaveAttribute("data-reserved", "true");
+    await stopScrollAnchoring(page);
+    await page.evaluate((y) => {
+      window.scrollTo(0, y);
+    }, height);
+    await expect(place).toHaveAttribute("data-reserved", "false");
+    await expect(place).toBeInViewport();
+    expect(Math.abs((await top()) - (before - height))).toBeLessThan(1);
   });
 });
 

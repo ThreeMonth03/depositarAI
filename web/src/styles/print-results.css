@@ -33,6 +33,10 @@
     opacity: 1;
   }
 
+  .overview[data-reserved="true"] {
+    min-block-size: 0;
+  }
+
   .card-title {
     break-inside: avoid;
     break-after: avoid;
