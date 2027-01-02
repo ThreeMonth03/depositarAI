@@ -790,11 +790,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         states = (within, scope) if within else (scope,)
         basis = _basis(states, subject, lang)
         visible = _visible_scope(scope, within)
-        shows_page = (
-            visible is not None
-            and turn.count_pages
-            and "list_matches" in self.connected
-        )
+        shows_page = visible is not None and "list_matches" in self.connected
         scan = await asyncio.to_thread(
             scan_count,
             turn.settings,

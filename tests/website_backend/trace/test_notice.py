@@ -70,12 +70,8 @@ class ConsentedWebsiteTests(TraceFixture):
             policy["trace_policy"],
             {
                 "available": True,
-                # An old page sends this one, and this page the version of
-                # its own words, if it is in the list.
                 "consent_version": "search-trace-v3",
                 "consent_versions": ["search-trace-v3", NOTICE_VERSION],
-                "notice_version": "search-trace-v3",
-                "notice_versions": ["search-trace-v3", NOTICE_VERSION],
                 "retention_days": 7.0,
             },
         )
@@ -109,7 +105,7 @@ class ConsentedWebsiteTests(TraceFixture):
     def test_a_record_names_the_version_that_the_person_read(self):
         client = self.start()
         for field, version in (
-            ("notice_version", "search-trace-v3"),
+            ("consent_version", "search-trace-v3"),
             ("consent_version", NOTICE_VERSION),
         ):
             opened = client.post(
@@ -118,11 +114,6 @@ class ConsentedWebsiteTests(TraceFixture):
                 headers=self.headers,
             ).json()
             self.assertEqual(version, opened["trace"]["consent_version"])
-            self.assertEqual(version, opened["trace"]["notice_version"])
-            self.assertEqual(
-                opened["trace"]["shared_search_id"],
-                opened["trace"]["test_session_id"],
-            )
             headers = {
                 **self.headers,
                 "Authorization": "Bearer " + opened["token"],
@@ -142,7 +133,6 @@ class ConsentedWebsiteTests(TraceFixture):
             {
                 "available": False,
                 "consent_version": "search-trace-v2",
-                "notice_version": "search-trace-v2",
                 "retention_days": 7.0,
             },
             access.json()["trace_policy"],
@@ -165,7 +155,8 @@ class ConsentedWebsiteTests(TraceFixture):
             headers={"Authorization": headers["Authorization"]},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(set(response.json()), {"trace"})
+        self.assertEqual(set(response.json()), {"trace", "resume"})
+        self.assertEqual([], response.json()["resume"]["searches"])
         self.assertNotIn("氣候", response.text)
         self.assertEqual(client.get("/api/session").status_code, 401)
         self.assertEqual(

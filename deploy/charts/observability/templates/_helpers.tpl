@@ -27,7 +27,7 @@ app.kubernetes.io/instance: {{ . | quote -}}
 {{- define "observability.questionLogs" -}}
 {{- $logs := dict "retentionDays" 365 "quotaGiB" 24 "ingestionMiBPerSecond" 0.1 -}}
 {{- $given := .Values.questionLogs | default dict -}}
-{{- /* Remove after 2027-03-31: Helm merges chart defaults before rendering. */}}
+{{- /* Remove after 2027-03-31, with qa: Helm merges chart defaults before rendering. */}}
 {{- range $key, $value := .Values.qa -}}
   {{- if not (hasKey $logs $key) -}}
     {{- fail "unknown setting below qa" -}}

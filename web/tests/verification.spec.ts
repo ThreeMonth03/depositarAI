@@ -428,7 +428,7 @@ test("a private access reply drops a pending guest query without creating a sess
   const calls: string[] = [];
   await page.addInitScript(
     ([query, cooldown]) => {
-      sessionStorage.setItem(query, "河川水質");
+      sessionStorage.setItem(query, JSON.stringify({ draft: "河川水質" }));
       sessionStorage.setItem(cooldown, String(Date.now()));
     },
     [queryKey, cooldownKey] as const,

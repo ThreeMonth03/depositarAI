@@ -57,7 +57,6 @@ from .overview import (
 from .public_reply import (
     SUMMARY_HEADER,
     browser_turn,
-    current_page,
     filter_headers,
     public_reply,
 )
@@ -114,14 +113,11 @@ class WebsiteView(APIView):
                 response.data = browser_turn(
                     response.data,
                     state["key_file"],
-                    current=current_page(request),
                 )
                 if state["summary_on_request"]:
                     response[SUMMARY_HEADER] = "manual"
             else:
-                response.data = public_reply(
-                    shape, response.data, request=request
-                )
+                response.data = public_reply(shape, response.data)
         filter_headers(response.headers)
         return response
 

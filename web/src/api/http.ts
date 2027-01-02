@@ -18,6 +18,7 @@ function retryAfter(response: Response, value: string, until: number) {
   return Number.isFinite(seconds) ? Math.max(0, Math.ceil(seconds)) : undefined;
 }
 
+// Remove after 2027-03-31: an older server leaves out fields without it.
 export const currentPage = { Accept: "application/json; depositar-fields=1" };
 
 export function requestId(response: Response) {

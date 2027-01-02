@@ -7,8 +7,6 @@ from math import gcd
 from typing import Any
 
 from depositarai.environment import number_fault
-from depositarai.operations.deployment.release.commands import ReleaseError
-from depositarai.operations.deployment.release.retired_settings import migrate
 
 from .policy import QUOTA_DEFAULTS, EntryQuotas
 from .quota import CEILINGS, WINDOWS
@@ -176,12 +174,6 @@ def _parse_abuse_settings(value: Mapping[str, Any], parsed: dict[str, Any]):
 
 def validate_entry_policy(value: Mapping[str, Any]):
     """Validate ``entryPolicy``. A field without a value has its default."""
-    # Remove after 2027-03-31: callers can supply a policy on its own.
-    if isinstance(value, dict):
-        try:
-            value = migrate({"entryPolicy": value})["entryPolicy"]
-        except ReleaseError as error:
-            raise PublicEntryError("public_entry_fields", str(error)) from None
     quotas = {field.name for field in fields(EntryQuotas)}
     allowed = quotas | {"abuse_allowlist", "observability_access"}
     _require(

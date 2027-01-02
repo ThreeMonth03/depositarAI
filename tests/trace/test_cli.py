@@ -421,34 +421,3 @@ class CLITests(unittest.TestCase):
         self.assertEqual(2, code, result)
         self.assertEqual("trace_operation_failed", result["error"])
         self.assertFalse((self.base / "quality").exists())
-
-
-def test_both_command_names_read_a_shared_search(
-    tmp_path, monkeypatch, capsys
-):
-    from depositarai.operations import cli
-
-    store = TraceStore(tmp_path)
-    store.append(event(1))
-    reports = []
-    for command, option in (
-        ("shared-searches", "--shared-search-id"),
-        ("search-traces", "--session"),
-        ("trace", "--session"),
-    ):
-        monkeypatch.setattr(
-            "sys.argv",
-            [
-                "depositarai",
-                command,
-                "inspect",
-                "--root",
-                str(tmp_path),
-                option,
-                IDENTIFIER,
-            ],
-        )
-        assert cli.main() == 0
-        reports.append(json.loads(capsys.readouterr().out))
-    assert reports[0]["sessions"]
-    assert reports[0] == reports[1] == reports[2]

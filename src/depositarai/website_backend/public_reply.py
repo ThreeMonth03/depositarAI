@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any, get_args
 
 from django.http.response import ResponseHeaders
-from rest_framework.request import Request
 
 from depositarai.api.shared.admission import CHARGED_HEADER
 from depositarai.catalog.policy import SHA256_RE
@@ -66,50 +65,13 @@ _WARNINGS = dict.fromkeys(
 ) | {code: code for code in get_args(PublicWarning)}
 
 
-def _session_fields(reply: dict[str, Any], request: Request | None):
-    if request is None or request.headers.get("Accept") == (
-        "application/json; depositar-session=2"
-    ):
-        return
-    reply.pop("extensions", None)
-    if "resume" in reply:
-        # Older pages require a saved search in every resume.
-        if not reply["resume"]["searches"]:
-            del reply["resume"]
-        else:
-            reply["resume"].pop("extensions", None)
-
-
-def public_reply(
-    name: str, value: Mapping[str, Any], *, request: Request | None = None
-):
+def public_reply(name: str, value: Mapping[str, Any]):
     """Serialize only the selected model's public fields."""
-    reply = (
+    return (
         PUBLIC_RESPONSES[name]
         .model_validate(value)
         .model_dump(mode="json", exclude_unset=True)
     )
-    # Remove after 2027-03-31: open pages require the old reply fields.
-    if name in {"session", "sessionStatus"}:
-        _session_fields(reply, request)
-    if name == "access":
-        reply["can_search"] = reply["access_verified"]
-    if "condition_editor" in reply:
-        reply["condition_tools"] = reply["condition_editor"]
-    policy = reply if name == "tracePolicy" else reply.get("trace_policy")
-    if policy is not None:
-        policy["notice_version"] = policy["consent_version"]
-        if "consent_versions" in policy:
-            policy["notice_versions"] = policy["consent_versions"]
-    trace = reply.get("trace")
-    if trace is not None:
-        trace["notice_version"] = trace["consent_version"]
-        trace["test_session_id"] = trace["shared_search_id"]
-        if trace["capture_status"] == "network_limit" and request is not None:
-            asked: Any = request.data
-            if "notice_version" in asked:
-                trace["capture_status"] = "visitor_limit"
-    return reply
 
 
 def filter_headers(headers: ResponseHeaders | MutableMapping[str, str]):
@@ -133,28 +95,8 @@ def data_version(manifest: object, key: str):
     )
 
 
-def current_page(request: Request):
-    return (
-        request.headers.get("Accept") == "application/json; depositar-fields=1"
-    )
-
-
-def _browser_search(search: dict[str, Any], key_file: Path, current: bool):
+def _browser_search(search: dict[str, Any], key_file: Path):
     search = search.copy()
-    # Remove after 2027-03-31: open pages know only card counts and the
-    # offers of a short list.
-    if not current:
-        search["cards"] = [
-            {
-                key: value
-                for key, value in card.items()
-                if key not in {"place_relation", "format_match"}
-            }
-            for card in search.get("cards", ())
-        ]
-        search.pop("alternatives", None)
-        if not search.get("cards"):
-            search.pop("filter_suggestions", None)
     # Older committed replies can contain the full private result.
     catalog = search.get("catalog_manifest_sha256")
     search.pop("data_version", None)
@@ -195,13 +137,11 @@ def _browser_notices(result: dict[str, Any]):
         )
 
 
-def browser_turn(
-    value: Mapping[str, Any], key_file: Path, *, current: bool = False
-):
+def browser_turn(value: Mapping[str, Any], key_file: Path):
     """Project a live or recovered reply without mutating its stored result."""
     result = value["result"].copy()
     _browser_notices(result)
     search = result.get("search")
     if isinstance(search, dict):
-        result["search"] = _browser_search(search, key_file, current)
+        result["search"] = _browser_search(search, key_file)
     return public_reply("turn", {**value, "result": result})

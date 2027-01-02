@@ -116,11 +116,8 @@ def test_manual_runs_do_not_change_the_record(site, options):
     assert site.check() == "refresh_failed"
 
 
-@pytest.mark.parametrize(
-    "code",
-    ["catalog_datasets_to_embed_limit", "catalog_shadow_cache_miss_limit"],
-)
-def test_the_alert_says_when_the_index_needs_rebuilding(site, code):
+def test_the_alert_says_when_the_index_needs_rebuilding(site):
+    code = "catalog_datasets_to_embed_limit"
     assert site.refresh(CatalogBuildError(code)) == 1
     record = json.loads(site.status_file.read_bytes())
     assert record["reason"] == code
@@ -159,11 +156,6 @@ def test_refusals_are_readable_as_failures(site, code):
         site.status_file.write_text(json.dumps({**saved, "status": status}))
         last = refresh_status.last_refresh()
         assert last["status"] == "failed" and last["reason"] == code
-
-
-def test_previous_timer_still_records_a_result(site):
-    site.refresh(ValueError("blocked"), options=("--scheduled",))
-    assert site.check() == "refresh_failed"
 
 
 def test_missing_run_alerts_after_the_next_window(site):

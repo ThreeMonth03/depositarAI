@@ -47,7 +47,6 @@ export type Zh1 = string;
 export type En1 = string;
 export type Providers = string[];
 export type Agents = PublicDataUser[];
-export type DeletionContact = string;
 export type UnavailableReason = "unavailable" | "deletion_contact_missing";
 export type Start = string;
 export type End = string;
@@ -608,7 +607,6 @@ export interface PublicTracePolicy {
   ai_services?: PublicServices;
   features?: PublicFeatures;
   agents?: Agents;
-  deletion_contact?: DeletionContact;
   unavailable_reason?: UnavailableReason;
 }
 export interface PublicSite {

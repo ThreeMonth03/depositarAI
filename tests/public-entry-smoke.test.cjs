@@ -12,15 +12,6 @@ const {
   parseOptions,
 } = require("../scripts/operations/public-entry-smoke.cjs");
 
-test("the previous filename still runs the same command", () => {
-  const old = require("../scripts/operations/office-smoke.cjs");
-  assert.equal(old.parseOptions, parseOptions);
-  assert.equal(
-    old.runCommand,
-    require("../scripts/operations/public-entry-smoke.cjs").runCommand,
-  );
-});
-
 const entry = new URL(`https://${randomUUID()}/`);
 
 function fixtureDirectory(t) {

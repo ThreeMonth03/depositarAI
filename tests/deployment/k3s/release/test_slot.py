@@ -4,7 +4,6 @@ from copy import deepcopy
 
 from depositarai.operations.deployment.release import commands
 from depositarai.operations.deployment.release import run as release
-from depositarai.operations.deployment.release.slot import stored_slot
 
 from .stand_in_commands import (
     NEW,
@@ -167,12 +166,6 @@ class SlotTests(ReleaseFixture):
         fake, out = self.successful_release("helm-first")
         self.assertNotIn(7, fake.history)
         self.assertIn("release_revision=7", out)
-        conflict = {
-            "refresh": {"slot": SLOT},
-            "cutover": {"refreshSlot": "seed"},
-        }
-        with self.assertRaisesRegex(commands.ReleaseError, "disagree"):
-            stored_slot(conflict)
 
     def test_unplanned_renders_and_failed_revisions_refuse_first(self):
         for mode, guard, promoted in (

@@ -24,17 +24,11 @@ from .wire.types import (
 )
 
 
-def check_dataset(
-    settings: Settings, identifier: str, *, found: bool = False
-) -> DatasetReply:
-    """Answer in the same way for every dataset that nobody may see.
-
-    :param found: add the passages that a model found for missing entries.
-    """
+def check_dataset(settings: Settings, identifier: str) -> DatasetReply:
+    """Answer in the same way for every dataset that nobody may see."""
     try:
         bundle = sealed_bundle(settings)
-        folder = settings.found_facts_root if found else None
-        check = _check(bundle, identifier, folder)
+        check = _check(bundle, identifier, settings.found_facts_root)
         # Read the list last, because it can change in the meantime.
         withdrawn = withdrawals(settings).ids
     except (CatalogError, OSError, EligibilityError):

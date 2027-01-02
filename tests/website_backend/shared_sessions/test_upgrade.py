@@ -82,7 +82,6 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
             UserOverview(version=1),
             mock.Mock(),
             latest=mock.AsyncMock(return_value=session),
-            include_fields=False,
             client="a" * 64,
             network=None,
         )
@@ -131,7 +130,6 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wire["version"], 1)
         self.assertEqual(wire["result"]["state"]["topic"], "water")
         self.assertNotIn("api_version", wire["result"]["search"])
-        self.assertEqual(wire["condition_editor"], wire["condition_tools"])
 
     async def test_count_snapshot_survives_the_redis_round_trip(self):
         store = RedisSessions("fixture", "fixture")

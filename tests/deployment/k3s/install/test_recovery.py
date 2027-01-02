@@ -328,13 +328,6 @@ def test_a_refreshed_site_goes_back_before_reading_its_settings(
     machine.saved[2] = copy.deepcopy(machine.values)
     machine.saved[3] = copy.deepcopy(machine.values)
     machine.saved[3]["refresh"]["slot"] = slot
-    if status == "failed":
-        # The previous chart still calls this slot cutover.refreshSlot.
-        old = machine.saved[3]
-        old["cutover"] = {
-            "nodeName": old.pop("placement")["nodeName"],
-            "refreshSlot": old.pop("refresh")["slot"],
-        }
     machine.helm = ["superseded", "superseded", good, status]
     machine.values["inputs"]["catalogTLS"] = "never-stored"
     machine.saved[3]["nameOverride"] = name

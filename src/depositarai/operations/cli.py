@@ -261,13 +261,10 @@ def parser():
         commands.add_parser(name, help=description)
     _notice_parser(commands)
     _index_tls_parser(commands)
-    # Remove after 2027-03-31: older scripts call sync.
     sync = commands.add_parser(
         "stage-catalog",
-        aliases=["sync"],
         help="stage a local catalog without changing the live index",
     )
-    sync.set_defaults(command="stage-catalog")
     sync.add_argument(
         "--state-root",
         type=_real_path,
@@ -439,11 +436,6 @@ def _run_module(command: str, arguments: Sequence[str]):
 
 def main(argv: Sequence[str] | None = None):
     argv = sys.argv[1:] if argv is None else argv
-    # Remove after 2027-03-31: installed timers may use the old command.
-    if argv and argv[0] in {"trace", "search-traces"}:
-        return _run_module("shared-searches", argv[1:])
-    if argv and argv[0] == "k3s-visibility":
-        return _run_module("withdrawals", argv[1:])
     if argv and argv[0] in MODULES:
         return _run_module(argv[0], argv[1:])
     arguments = parser()

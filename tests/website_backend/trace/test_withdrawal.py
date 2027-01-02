@@ -143,9 +143,8 @@ class ConsentedWebsiteTests(TraceFixture):
         )
         self.assertEqual(200, reply.status_code)
         self.assertEqual((), session.history)
-        self.assertNotIn(
-            "resume", client.get("/api/session", headers=headers).json()
-        )
+        resumed = client.get("/api/session", headers=headers).json()["resume"]
+        self.assertEqual([], resumed["searches"])
         response = client.post(
             "/api/turn",
             headers=headers,

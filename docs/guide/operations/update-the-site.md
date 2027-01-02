@@ -56,8 +56,17 @@ there as `site.yaml`, together with the files that it names.
 
 Only the newest release gets security fixes. First [keep what runs now](#keep-what-runs-now). Then
 read the [notes of the releases](https://github.com/ThreeMonth03/depositarAI/releases) since your
-version, and [check for retired settings](release.md#retired-settings). These commands take the
-newest release, or `main` until there is a first one, and install it:
+version, and [check for retired settings](release.md#retired-settings).
+
+**A site older than January 2, 2027 needs a version in between.** First update it to exactly the
+commit `0cbd765ef500d10e00c136ec99a535800c1e643a`: put this in place of
+`"${version:-refs/remotes/origin/main}"` in the commands below. Then
+[finish that release](release.md#finish), because this writes the services of the timers again, with
+the commands that newer versions know. If you have the monitoring, update it to this commit, too:
+an older one loses an alarm about the models without a message. After that, go on with the newest
+version.
+
+These commands take the newest release, or `main` until there is a first one, and install it:
 
 ```sh
 cd ~/depositarAI &&

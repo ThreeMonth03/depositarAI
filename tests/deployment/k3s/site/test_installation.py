@@ -66,11 +66,10 @@ def test_install_without_unit(site, capsys):
 def test_refresh_settings_outside_the_site_folder(
     site, capsys, monkeypatch, stored_root
 ):
-    site.chart = "depositarai-shadow" if stored_root else site.chart
     site.config = site.config.rename(site.root / "settings.json")
     site.unit.write_text(
         "[Service]\nExecStart=/python -I -B /scripts/depositarai.py "
-        f'k3s-refresh "{site.config}" --scheduled\n'
+        f'k3s-refresh "{site.config}" --record-scheduled-result\n'
     )
     folder = site.root.parent / "site"
     folder.mkdir()
@@ -128,7 +127,6 @@ def test_unrelated_timer_cannot_select_the_installation_or_disk(
 
 def test_releases_from_service(site, capsys):
     site.install = False
-    site.chart = "depositarai-shadow"
     site.unit.write_text(
         "[Service]\nExecStart=/python -I -B /scripts/depositarai.py "
         f'k3s-refresh "{site.config}" --record-scheduled-result\n'

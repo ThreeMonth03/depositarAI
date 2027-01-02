@@ -71,11 +71,7 @@ class SlotSync(ReleaseCommands):
             raise ReleaseError("incumbent chart required for slot-sync")
         chart = str(Path(saved_chart).resolve())
         target = deepcopy(config)
-        # Remove after 2027-03-31: render the incumbent with its own keys.
-        if "cutover" in target and "slot" not in target.get("refresh", {}):
-            target["cutover"]["refreshSlot"] = self.slot
-        else:
-            target.setdefault("refresh", {})["slot"] = self.slot
+        target.setdefault("refresh", {})["slot"] = self.slot
         latest, state = self.resume or previous, "failed"
         with TemporaryDirectory() as directory:
             values = Path(directory) / "values.json"
@@ -150,15 +146,6 @@ def _slot(release: Mapping[str, Any]):
 
 def stored_slot(config: Mapping[str, Any]):
     refresh = config.get("refresh") or {}
-    # Remove after 2027-03-31: rollback restores the old chart and values.
-    cutover = config.get("cutover") or {}
-    if "refreshSlot" in cutover:
-        slot = cutover["refreshSlot"]
-        _require(
-            refresh.get("slot", slot) == slot,
-            "cutover.refreshSlot and refresh.slot disagree",
-        )
-        return slot
     return refresh.get("slot")
 
 

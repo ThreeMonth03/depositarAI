@@ -292,7 +292,6 @@ def test_example_count_names_the_words_it_counted(
             },
         },
         key,
-        current=True,
     )
     assert public["result"]["followup_notice"] == {"text": answer}
     assert len(public["result"]["search"]["cards"]) == 3

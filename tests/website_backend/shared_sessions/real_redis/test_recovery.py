@@ -76,7 +76,6 @@ class SharedSessionsTests(SharedSessionsFixture):
                 "trace",
                 "interaction",
                 "condition_editor",
-                "condition_tools",
                 "search_versions",
             },
         )

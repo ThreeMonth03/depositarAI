@@ -1,7 +1,7 @@
 """Count private API contract changes and check the readiness reply.
 
 Release checks compare the version from /v1/version. For individual turns,
-the API uses the presence of X-Depositar-Turn-Contract to choose fields.
+the API uses X-Depositar-Turn-Contract to choose fields.
 """
 
 # Add an entry for each change of the contract. The first one is version 5.
@@ -103,31 +103,10 @@ CHANGES = (
     "This page can be the help on using the page itself.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
-# Remove after 2027-03-31: a site can go back to these versions, or update
-# from them. Two different contracts had the number 35. What we send to it
-# suits both.
-OLDEST_VERSION = 32
-CITATION_VERSION = 35
-PLACE_CHOICES_VERSION = 36
-TURN_LOCALE_VERSION = 37
-OVERVIEW_FIELDS_VERSION = 38
-REMOVAL_OFFERS_VERSION = 38
-RESULT_NOTE_VERSION = 38
-SEARCH_WORDS_VERSION = 38
-ALTERNATIVES_VERSION = 38
-PLACE_RELATION_VERSION = 38
-COUNT_SELECTION_VERSION = 39
-FORMAT_MATCH_VERSION = 40
-COUNT_PAGE_VERSION = 40
-EARLIER_SEARCHES_VERSION = 40
-FOUND_FACTS_VERSION = 41
 ABOUT_SITE_VERSION = 42
 PAGE_HELP_VERSION = 43
-SUPPORTED_CONTRACTS = (
-    OLDEST_VERSION,
-    CITATION_VERSION,
-    PLACE_CHOICES_VERSION,
-    *range(TURN_LOCALE_VERSION, CONVERSATION_CONTRACT_VERSION + 1),
+SUPPORTED_CONTRACTS = tuple(
+    range(ABOUT_SITE_VERSION, CONVERSATION_CONTRACT_VERSION + 1)
 )
 
 

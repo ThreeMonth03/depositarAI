@@ -660,62 +660,58 @@ test("a later reply replaces just its own saved search", async () => {
 });
 
 for (const order of ["before", "between", "after"]) {
-  for (const suffix of ["", ":+0"]) {
-    test(`commit ${order} the reads with suffix "${suffix}"`, async () => {
-      const original = globalThis.fetch;
-      const clock = Date.now;
-      const now = clock();
-      const { state } = results();
-      const id = "a".repeat(32);
-      const key = "depositar.search";
-      const stored = new Map([
-        [key, `${now - 1000}:session:1:10:${id}${suffix}`],
-      ]);
-      installStorage(stored);
-      const calls: string[] = [];
-      let version = order === "before" ? 2 : 1;
-      Date.now = () => now;
-      globalThis.fetch = async (_url, init) => {
-        expect(init?.method).toBe("GET");
-        if (new Headers(init?.headers).has("X-Search-Turn")) {
-          calls.push("lookup");
-          Date.now = () => now + 3500;
-          if (version === 2)
-            return Response.json({ status: "committed", version });
-          if (order === "between") version++;
-          return new Response(null, { status: 204 });
-        }
-        calls.push("status");
-        Date.now = () => now + 5000;
-        const searches = [{ version: 1, state }];
-        const resume = {
-          version,
-          extensions: 1,
-          expires_in: 1200,
-          max_turns: 20,
-          searches,
-        };
-        version = 2;
-        return Response.json({ trace, resume });
-      };
-      try {
-        const handle = readReload(true);
-        expect(handle?.lookup?.ids).toEqual([id]);
-        const { signal } = new AbortController();
-        const saved = await resumeSearch(handle!, signal);
-        expect(calls).toEqual(["lookup", "status"]);
-        expect(saved?.session.version).toBe(order === "after" ? 1 : 2);
-        expect(saved?.extensions).toBe(1);
-        // The remaining lifetime belongs to the status request.
-        expect(saved?.expiresAt).toBe(now + 3500 + 1200_000);
-        expect(saved?.searches).toEqual([{ version: 1, state }]);
-      } finally {
-        Date.now = clock;
-        globalThis.fetch = original;
-        clearStorage();
+  test(`commit ${order} the reads`, async () => {
+    const original = globalThis.fetch;
+    const clock = Date.now;
+    const now = clock();
+    const { state } = results();
+    const id = "a".repeat(32);
+    const key = "depositar.search";
+    const stored = new Map([[key, `${now - 1000}:session:1:10:${id}`]]);
+    installStorage(stored);
+    const calls: string[] = [];
+    let version = order === "before" ? 2 : 1;
+    Date.now = () => now;
+    globalThis.fetch = async (_url, init) => {
+      expect(init?.method).toBe("GET");
+      if (new Headers(init?.headers).has("X-Search-Turn")) {
+        calls.push("lookup");
+        Date.now = () => now + 3500;
+        if (version === 2)
+          return Response.json({ status: "committed", version });
+        if (order === "between") version++;
+        return new Response(null, { status: 204 });
       }
-    });
-  }
+      calls.push("status");
+      Date.now = () => now + 5000;
+      const searches = [{ version: 1, state }];
+      const resume = {
+        version,
+        extensions: 1,
+        expires_in: 1200,
+        max_turns: 20,
+        searches,
+      };
+      version = 2;
+      return Response.json({ trace, resume });
+    };
+    try {
+      const handle = readReload(true);
+      expect(handle?.lookup?.ids).toEqual([id]);
+      const { signal } = new AbortController();
+      const saved = await resumeSearch(handle!, signal);
+      expect(calls).toEqual(["lookup", "status"]);
+      expect(saved?.session.version).toBe(order === "after" ? 1 : 2);
+      expect(saved?.extensions).toBe(1);
+      // The remaining lifetime belongs to the status request.
+      expect(saved?.expiresAt).toBe(now + 3500 + 1200_000);
+      expect(saved?.searches).toEqual([{ version: 1, state }]);
+    } finally {
+      Date.now = clock;
+      globalThis.fetch = original;
+      clearStorage();
+    }
+  });
 }
 
 for (const flag of ["manual", "auto", "offered"] as const) {

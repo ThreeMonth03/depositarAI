@@ -433,8 +433,6 @@ def test_scrape_pairs_the_most_overdue_call_with_its_own_limit(monkeypatch):
             clock.return_value = 130
             samples = slots.metrics()
             assert 'elapsed_seconds{role="answer"} 20\n' in samples
-            # The name that the alarm of an older monitoring reads.
-            assert 'model_age_seconds{role="answer"} 20\n' in samples
             assert 'limit_seconds{role="answer"} 5\n' in samples
         return reply
 

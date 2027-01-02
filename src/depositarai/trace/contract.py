@@ -93,16 +93,13 @@ UNAVAILABLE_TRACE = [
 ]
 
 
-# Remove after 2027-03-31: open pages and saved traces use these keys.
+# Remove after 2027-03-31: the manifests of shared searches use the old key.
 _SEARCH_ID = AliasChoices("shared_search_id", "test_session_id")
-_CONSENT = AliasChoices("consent_version", "notice_version")
 
 
 class CaptureChoice(StrictModel):
     capture: bool = False
-    consent_version: ConsentVersion | None = Field(
-        default=None, validation_alias=_CONSENT
-    )
+    consent_version: ConsentVersion | None = None
 
 
 class WithdrawChoice(StrictModel):
@@ -126,7 +123,11 @@ def utc_timestamp(value: str):
 
 
 class Consent(StrictModel):
-    consent_version: ConsentVersion = Field(validation_alias=_CONSENT)
+    # Remove after 2027-01-31: shared searches from before December 26, 2026
+    # have notice_version, and a list would leave them out.
+    consent_version: ConsentVersion = Field(
+        validation_alias=AliasChoices("consent_version", "notice_version")
+    )
     consented_at: str = Field(min_length=20, max_length=40)
 
     valid_stamp = field_validator("consented_at")(utc_timestamp)

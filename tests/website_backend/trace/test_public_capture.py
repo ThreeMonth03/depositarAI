@@ -307,18 +307,13 @@ class ConsentedWebsiteTests(TraceFixture):
             self.public_policy(client),
             {
                 "available": True,
-                # An old page sends this one, and this page the version of
-                # its own words, if it is in the list.
                 "consent_version": "search-trace-v3",
                 "consent_versions": ["search-trace-v3", NOTICE_VERSION],
-                "notice_version": "search-trace-v3",
-                "notice_versions": ["search-trace-v3", NOTICE_VERSION],
                 "retention_days": 7.0,
                 "operator": {
                     "name": OPERATOR.name,
                     "email": OPERATOR.email,
                 },
-                "deletion_contact": OPERATOR.email,
             },
         )
         self.assertEqual(self.public_policy(client), self.disclosure(client))
@@ -403,23 +398,20 @@ class ConsentedWebsiteTests(TraceFixture):
         self.assertEqual(response.status_code, 200, response.text)
 
         other_visitor = public_headers(subject=BOB)
-        # An old page refuses a reply with a version that it doesn't know.
         value = client.post(
             "/api/session",
-            json={"capture": True, "notice_version": "search-trace-v3"},
+            json={"capture": True, "consent_version": "search-trace-v3"},
             headers=other_visitor,
         ).json()
         self.assertEqual("search-trace-v3", value["trace"]["consent_version"])
-        self.assertEqual("visitor_limit", value["trace"]["capture_status"])
+        self.assertEqual("network_limit", value["trace"]["capture_status"])
         value, headers = self.session(client, headers=other_visitor)
         self.assertEqual(
             value["trace"],
             {
                 "enabled": False,
                 "shared_search_id": None,
-                "test_session_id": None,
                 "consent_version": NOTICE_VERSION,
-                "notice_version": NOTICE_VERSION,
                 "retention_days": 7.0,
                 "capture_status": "network_limit",
                 "deletion_status": "none",

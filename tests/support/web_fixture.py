@@ -684,8 +684,8 @@ def conversation(slot: SearchSlot | None = None):
                 ),
                 patch(
                     "depositarai.api.conversation.app.check_dataset",
-                    lambda _, identifier, found: check_dataset(
-                        described.settings, identifier, found=found
+                    lambda _, identifier: check_dataset(
+                        described.settings, identifier
                     ),
                 ),
             ):

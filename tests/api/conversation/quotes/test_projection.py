@@ -54,7 +54,6 @@ def public_file_reply(engine, backend, hit, term: str):
             },
         },
         engine.settings.key_file,
-        current=True,
     )["result"]
 
 

@@ -21,8 +21,8 @@
     "productPodSelector": {},
     "productNamespace": {},
     "scrapeSearchApi": {},
-    "scrapeWithdrawals": {"$comment": "Remove after 2027-03-31."},
-    "scrapeEligibility": {"$comment": "Remove after 2027-03-31."},
+    "scrapeWithdrawals": {"$comment": "Remove after 2027-03-31: older monitoring values have it."},
+    "scrapeEligibility": {"$comment": "Remove after 2027-03-31: older monitoring values have it."},
     "scrapeK3sCertificates": {},
     "imageFilesystem": {"$comment": "A template says what replaces it."},
     "apiServer": {
@@ -36,7 +36,7 @@
       "properties": {"retentionDays": {}, "quotaGiB": {}}
     },
     "questionLogs": {"$ref": "#/definitions/store"},
-    "qa": {"$comment": "Remove after 2027-03-31.", "$ref": "#/definitions/store"},
+    "qa": {"$comment": "Remove after 2027-03-31: older monitoring values have it.", "$ref": "#/definitions/store"},
     "access": {"$ref": "#/definitions/store"},
     "geoip": {
       "type": "object",

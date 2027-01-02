@@ -21,13 +21,9 @@ from typing import Any, TypeVar, cast
 
 import httpx
 
-from depositarai.api.conversation.wire.condition_edits import (
-    ConditionEditRequest,
-)
 from depositarai.api.conversation.wire.older_websites import (
     OVERVIEW_PUBLISHER_HEADER,
     TURN_CONTRACT_HEADER,
-    downgrade_count,
 )
 from depositarai.api.conversation.wire.public_replies import (
     OVERVIEW_COUNTS_HEADER,
@@ -78,16 +74,7 @@ from depositarai.http_server.request_audit import (
 )
 from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
-from depositarai.transport.version import (
-    CONVERSATION_CONTRACT_VERSION,
-    COUNT_PAGE_VERSION,
-    COUNT_SELECTION_VERSION,
-    EARLIER_SEARCHES_VERSION,
-    OLDEST_VERSION,
-    PLACE_CHOICES_VERSION,
-    PLACE_RELATION_VERSION,
-    TURN_LOCALE_VERSION,
-)
+from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 
 from .settings import WebSettings
 
@@ -100,18 +87,11 @@ TURN_TIMEOUT = TURN_DEADLINE_S + _REPLY_MARGIN_S
 OVERVIEW_TIMEOUT = OVERVIEW_DEADLINE_S + _REPLY_MARGIN_S
 OVERVIEW_BUDGET = 55
 READ_MARGIN_SECONDS = 3
-# The first contract with each of these fields.
-_FIRST_VERSIONS = {
-    "locale": TURN_LOCALE_VERSION,
-    "earlier_searches": EARLIER_SEARCHES_VERSION,
-    "previous_count": COUNT_PAGE_VERSION,
-}
 
 
 @dataclass
 class _TurnBudget:
     end: float
-    version: dict[str, Any] | None = None
 
 
 _budget = ContextVar[_TurnBudget | None]("turn_budget", default=None)
@@ -280,43 +260,6 @@ def retry_hint(value: str | None):
     return 2
 
 
-def _has_search_words(payload: Mapping[str, Any], texts: Sequence[str]):
-    return any("search_words" in (payload.get(name) or {}) for name in texts)
-
-
-def _downgrade_edit(payload: dict[str, Any], version: int, group: str):
-    edit = payload.get("edit") or {}
-    if version <= OLDEST_VERSION:
-        payload.pop("earlier_topics", None)
-        if group.startswith("file_access_"):
-            raise UpstreamError(422)
-    # Repeat on the resolved state to keep the saved translations and
-    # avoid reinterpreting a saved search as a new question.
-    if edit.get("op") == "restore" and version <= OLDEST_VERSION:
-        payload["state"] = edit["state"]
-        payload["edit"] = {"op": "repeat"}
-    elif group == "place_choice":
-        request = ConditionEditRequest.model_validate(payload)
-        payload["state"] = request.plan().apply(request.state).model_dump()
-        payload["edit"] = {"op": "repeat"}
-    elif edit.get("op") == "restore":
-        payload["edit"] = {
-            **edit,
-            "state": _older_state(edit["state"], version),
-        }
-    if "state" in payload:
-        payload["state"] = _older_state(payload["state"], version)
-
-
-def _older_state(state: Mapping[str, Any], version: int):
-    # Dropping an active filter would silently broaden the search.
-    if version <= OLDEST_VERSION and state.get("file_access"):
-        raise UpstreamError(422)
-    return {
-        key: value for key, value in state.items() if key != "place_choices"
-    }
-
-
 def _admission_headers(
     client: str | None, network: str | None, capture_stages: bool
 ):
@@ -362,7 +305,7 @@ class Upstream:
         headers.update(self._score_headers(session))
         return await self._post(
             "/v1/turn",
-            await self._turn_payload(payload),
+            payload,
             TurnResponse,
             MAX_TURN_DOWNLOAD_BYTES,
             TURN_TIMEOUT,
@@ -419,13 +362,6 @@ class Upstream:
         network: str | None = None,
     ):
         headers = _admission_headers(client, network, capture_stages)
-        if (
-            "place" in payload
-            and await self._contract() < PLACE_RELATION_VERSION
-        ):
-            payload = {
-                key: value for key, value in payload.items() if key != "place"
-            }
         if on_dispatch is not None:
             on_dispatch()
         return await self._post(
@@ -448,64 +384,10 @@ class Upstream:
             raise UpstreamError() from None
         return value
 
-    async def _contract(self):
-        budget = _budget.get()
-        info = budget.version if budget is not None else None
-        if info is None:
-            info = await self._version()
-        version = info.get("conversation_contract_version")
-        return version if type(version) is int else OLDEST_VERSION
-
-    async def _turn_payload(self, payload: Mapping[str, Any]):
-        """Leave out what an API of the previous release would refuse."""
-        edit = payload.get("edit") or {}
-        state = payload.get("state") or {}
-        value = edit.get("value") or {}
-        group = edit.get("group") or value.get("group", "")
-        texts = ("retrieval_text", "previous_search")
-        # Both came with one contract. An older API would rank the count,
-        # and search the whole years of the period.
-        newest = any((payload.get("count_selection"), value.get("period")))
-        if not (
-            newest
-            or payload.get("previous_count")
-            or payload.get("locale")
-            or payload.get("earlier_topics")
-            or payload.get("earlier_searches")
-            or state.get("place_choices")
-            or state.get("file_access")
-            or edit.get("op") == "restore"
-            or group == "place_choice"
-            or group.startswith("file_access_")
-            or _has_search_words(payload, texts)
-        ):
-            return payload
-        version = await self._contract()
-        if version < COUNT_SELECTION_VERSION and newest:
-            raise UpstreamError(422)
-        old = {
-            name: value
-            for name, value in payload.items()
-            if version >= _FIRST_VERSIONS.get(name, 0)
-        }
-        if version < COUNT_PAGE_VERSION:
-            downgrade_count(old)
-        if version >= TURN_LOCALE_VERSION:
-            return old
-        for name in texts:
-            if name in old and old[name] is not None:
-                old[name] = dict(old[name])
-                old[name].pop("search_words", None)
-        if version < PLACE_CHOICES_VERSION:
-            _downgrade_edit(old, version, group)
-        return old
-
     async def catalog_snapshot(self) -> tuple[str, str] | None:
         """Name the catalog and the withdrawals that a reply was made from."""
         try:
             version = await self._version()
-            if (budget := _budget.get()) is not None:
-                budget.version = version
             manifest = version["catalog_manifest_sha256"]
             withdrawals = version["eligibility"]["sha256"]
             for digest in (manifest, withdrawals):

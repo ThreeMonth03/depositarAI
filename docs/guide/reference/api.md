@@ -244,11 +244,11 @@ A question with a new topic, such as “How many tide datasets are there?”, st
 from the whole catalog, as does a question with its own topic, place and year.
 If other words could point at the shown list, a search answers instead.
 
-With the header `X-Depositar-Turn-Contract: 40`, the reply lists the datasets when
-at least one match is certain and the filters fit in one search. Its `state` is the
-`scope` of `count_selection`. Save this selection with the list, and send it back
-unchanged with a `repeat` or `restore` [edit](#conditions). With 39, the reply has only
-the number and the selection, and a `restore` edit with its `scope` lists the datasets.
+The reply lists the datasets when at least one match is certain and the filters fit
+in one search. Its `state` is then the `scope` of `count_selection`. Save this
+selection with the list, and send it back unchanged with a `repeat` or `restore`
+[edit](#conditions). If a reply has the selection but no list, a `restore` edit with
+its `scope` lists the datasets.
 
 For water quality rivers, all three words must occur across the title and
 description. Regular singular and plural forms count alike. For “water
@@ -405,11 +405,10 @@ The reply has a `status`: `ok` with `sentences`, `none` if no sentence passed th
 sentence has `text` and `sources`, the places of its datasets in your list. The website server
 turns them into the numbers of the cards. In the example with A, B and C, source 3 is card 4.
 
-Send `X-Depositar-Turn-Contract: 38` to receive the optional `field` of a sentence
-with one source. For example, `"sources": [3], "field": "column"` points to a
-column name on card 4. The field can be `title`, `description`, `publisher`,
-`period`, `place`, `format`, `filename`, `column` or `excerpt`. The API leaves it
-out when the checks cannot name one field.
+A sentence with one source can have a `field`. For example, `"sources": [3], "field": "column"`
+points to a column name on card 4. The field can be `title`, `description`, `publisher`, `period`,
+`place`, `format`, `filename`, `column` or `excerpt`. The API leaves it out when the checks cannot
+name one field.
 
 ## Other addresses
 
@@ -417,7 +416,7 @@ out when the checks cannot name one field.
 | --- | --- |
 | `GET /healthz` | The process runs. No key is needed. |
 | `GET /readyz` | The catalog and the models answer. If not, the log says `not ready:` with the reason. |
-| `POST /v1/dataset` | With `{"dataset_id": "…"}`, [how complete the description of a dataset is](../using-search.md#see-how-complete-a-description-is). The website makes the page `/dataset/` and the ID from it. `status` is `ok`, `not_found` or, with a 503, `unavailable`. From contract 41, a missing entry can have `found`, the sentences about it that [AI found elsewhere in the record](../operations/nightly-refresh.md#let-ai-look-for-missing-entries). |
+| `POST /v1/dataset` | With `{"dataset_id": "…"}`, [how complete the description of a dataset is](../using-search.md#see-how-complete-a-description-is). The website makes the page `/dataset/` and the ID from it. `status` is `ok`, `not_found` or, with a 503, `unavailable`. A missing entry can have `found`, the sentences about it that [AI found elsewhere in the record](../operations/nightly-refresh.md#let-ai-look-for-missing-entries). |
 | `GET /v1/version` | The versions of the code, the catalog and the contract, and the list of [withdrawn datasets](catalog.md#datasets-that-disappear) |
 
 <a id="if-the-connection-breaks"></a>
@@ -438,8 +437,9 @@ The question and its conditions stay out of logs and shared records.
 `conversation_contract_version` in `/v1/version` is the number of the contract. During a
 release, the website server of the previous version still asks the new search API for a short
 time. It names its number in `X-Depositar-Turn-Contract`, and the API answers in the form of that
-number. Always send this header, because without it you get an older form. `SUPPORTED_CONTRACTS` in
-[version.py] lists the numbers that work. To change a field:
+number. Always send this header with the number from `/v1/version`. Without it, you get the oldest
+form that still works. `SUPPORTED_CONTRACTS` in [version.py] lists the numbers that work. To change
+a field:
 
 1. Change the types. For a card, these are `Card` in [schemas.py] and `_card` in
    [results.py], which fills it.
@@ -449,7 +449,7 @@ number. Always send this header, because without it you get an older form. `SUPP
    before it goes on working: `SUPPORTED_CONTRACTS` keeps it, and the tests read replies in its
    form. An older website refuses a field that it doesn't know, so
    [older_websites.py] takes a new one out of its reply. If a field takes work to fill, ask
-   `reader_version` before that work, as `CheckDataset` in [app.py] does.
+   `reader_version` before that work.
 4. Save the new form once. In the [Python checkout](../development.md#set-up-the-python-checkout),
    run `PYTHONPATH=src:. python -B scripts/ci/source/freeze_contract.py`. It writes a file to
    `tests/website_backend/schemas`, which nobody changes afterwards.
@@ -469,5 +469,4 @@ must stay for one more release.
 [results.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/results.py
 [public_models.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py
 [version.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/transport/version.py
-[app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py
 [older_websites.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/wire/older_websites.py

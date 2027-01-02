@@ -95,7 +95,8 @@ export async function reportInteraction(
   );
 }
 
-// A previous server ignores this preference and omits the extension count.
+// Remove the Accept header after 2027-03-31: an older server sends the
+// extension count only with it.
 export async function requestSession(
   signal: AbortSignal,
   choice: object | undefined,

@@ -53,7 +53,7 @@ class CatalogQuestions(CatalogCase):
         self.assertNotIn("count_version", result)
         self.assertEqual(reply.followup_notice, result["followup_notice"])
 
-    def test_contract_controls_count_before_the_index_is_read_again(self):
+    def test_a_count_lists_its_datasets_for_both_supported_websites(self):
         from depositarai.api.conversation.app import Turn, _respond
         from depositarai.api.conversation.execute import browse
         from depositarai.api.conversation.wire.older_websites import (
@@ -78,29 +78,17 @@ class CatalogQuestions(CatalogCase):
                     reply = asyncio.run(
                         view.run_turn(question, "test", (None, None, None))
                     )
-                self.assertEqual(version >= 40, listing.called)
+                listing.assert_called_once()
                 data = _respond(reply, headers).data
                 received = TurnResponse.model_validate(data)
                 session = Session(expires=1)
                 _settle(session, received, question)
                 page = _project_result(session, received)
                 self.assertEqual(1, session.version)
-                if version >= 40:
-                    self.assertTrue(page["search"]["cards"])
-                    self.assertEqual(
-                        received.count_selection, session.current_count
-                    )
-                    continue
-                self.assertIsNone(data["search"])
-                self.assertIsNone(data["plan"])
+                self.assertTrue(page["search"]["cards"])
                 self.assertEqual(
-                    "The catalog has 5 datasets.", data["message"]
+                    received.count_selection, session.current_count
                 )
-                self.assertEqual(SearchState(), session.state)
-                self.assertEqual(version == 39, "count_selection" in data)
-                self.assertNotIn("count_selection", page)
-                if version == 39:
-                    self.assertTrue(page["catalog_count"])
 
     def test_final_eligibility_failure_keeps_only_the_answer(self):
         self.backend.plan = {"kind": "count"}

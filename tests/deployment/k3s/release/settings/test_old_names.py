@@ -9,21 +9,6 @@ from depositarai.operations.deployment.release.slot import stored_slot
 from tests.deployment.k3s.chart.render import render
 
 
-@pytest.mark.parametrize(
-    "name", ["refresh.capacityReader", "eligibility.writer", "notice.writer"]
-)
-def test_an_old_name_of_the_refresh_user_stops_the_release(
-    site, folder, capsys, name
-):
-    part, field = name.split(".")
-    installed = {"images": {}, part: {field: "fixture"}}
-    (folder / "installed.json").write_text(json.dumps(installed))
-    with pytest.raises(ValueError, match=f"^refresh.user must .* {name}$"):
-        site[0](capsys)
-    assert not (folder / "settings.json").exists()
-    assert site[0](capsys, refresh={"user": "fixture"})[1]
-
-
 @pytest.mark.parametrize("preview", [False, True])
 def test_release_names_only_retired_site_settings(tmp_path, capsys, preview):
     given = tmp_path / "site.yaml"
@@ -176,5 +161,4 @@ def test_installed_values_move_before_new_overrides(tmp_path):
     new.write_text(json.dumps(expected))
     assert render("-f", tmp_path / "normalized.json") == render("-f", new)
     assert json.loads(installed.read_text()) == previous
-    assert stored_slot(previous) == "seed"
     assert stored_slot(result) == "0123456789abcdef"

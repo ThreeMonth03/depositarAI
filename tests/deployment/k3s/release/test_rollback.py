@@ -1,6 +1,5 @@
 """A release that fails brings back what ran before."""
 
-from copy import deepcopy
 from unittest.mock import patch
 
 from depositarai.operations.deployment.refresh import record as refresh_record
@@ -28,30 +27,6 @@ from .stand_in_commands import (
 
 
 class RollbackTests(ReleaseFixture):
-    def test_rollback_restores_the_old_keys_of_the_synced_chart(self):
-        def previous_chart(fake):
-            config = fake.previous["config"]
-            config["cutover"] = {
-                "refreshSlot": config.pop("refresh")["slot"],
-                "publicOrigin": "https://search.example.org",
-                "nodeName": "fixture",
-                "office": {"precheck": True},
-            }
-            config["monitoring"] = False
-            config["sourceLogExpiryReady"] = True
-            config["entryPolicy"] = {"session_limit": 7}
-
-        self.change = previous_chart
-        fake, code, _, err = self.run_release("failed", promoted=True)
-        self.assertEqual(1, code)
-        self.assertIn("release_rollback=ok", err)
-        old = deepcopy(fake.previous["config"])
-        old["cutover"]["refreshSlot"] = SLOT
-        self.assertEqual(old, fake.history[7]["config"])
-        self.assertEqual(old, fake.current["config"])
-        self.assertEqual(SLOT, fake.live_slot)
-        self.assertIn(("upgrade", NEW), fake.mutations)
-
     def test_failed_upgrade_rolls_back_to_sync_and_restores_drain(self):
         fake, code, out, err = self.run_release("failed", promoted=True)
         self.assertEqual(1, code)

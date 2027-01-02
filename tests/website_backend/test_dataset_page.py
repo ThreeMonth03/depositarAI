@@ -487,9 +487,9 @@ def test_only_the_whole_lowercase_id_reaches_the_checker(site, monkeypatch):
     identifier = "abcdef12-0000-4000-8000-000000000001"
     seen = []
 
-    def check(settings, dataset_id, found):
+    def check(settings, dataset_id):
         seen.append(dataset_id)
-        return dataset_check.check_dataset(settings, dataset_id, found=found)
+        return dataset_check.check_dataset(settings, dataset_id)
 
     monkeypatch.setattr(api, "check_dataset", check)
     for suffix in ("", "/other", "0"):
@@ -844,9 +844,7 @@ def test_each_of_the_five_entries_can_have_a_sentence(tmp_path):
         DescribedDatasets([record], {}, found_facts_root=folder)
     ) as catalog:
         catalog.answer(folder, {GAPS: sentences})
-        check = dataset_check.check_dataset(
-            catalog.settings, GAPS, found=True
-        ).check
+        check = dataset_check.check_dataset(catalog.settings, GAPS).check
     for language, words in (("en", "“{}”"), ("zh-TW", "「{}」")):
         page = dataset_page._Page(language, "/dataset/x")
         html = page.check(check).decode()
@@ -889,25 +887,25 @@ def test_an_old_sentence_is_never_shown(site, monkeypatch):
     assert "ten minutes" not in reply.text
 
 
-@pytest.mark.parametrize("version", [None, "40", "41"])
-def test_an_older_website_gets_no_new_field(site, version, monkeypatch):
+@pytest.mark.parametrize("version", ["42", "43"])
+def test_both_websites_get_what_a_model_found(site, version, monkeypatch):
     site.answer(FOUND)
     read = Mock(wraps=found_facts.read_answers)
     monkeypatch.setattr(dataset_check, "read_answers", read)
-    headers = {"Authorization": f"Bearer {KEY}"}
-    if version:
-        headers["X-Depositar-Turn-Contract"] = version
+    headers = {
+        "Authorization": f"Bearer {KEY}",
+        "X-Depositar-Turn-Contract": version,
+    }
     with ASGITestClient(site.server.app) as client:
         reply = client.post(
             "/v1/dataset", json={"dataset_id": LONG}, headers=headers
         )
     items = reply.json()["check"]["items"]
-    # The website of contract 40 refuses every other field.
     known = {"state", "words", "source"}
     more = {key for key, item in items.items() if item.keys() - known}
-    assert more == ({"place"} if version == "41" else set())
-    assert read.called == (version == "41")
-    _validate(41, "DatasetReply", reply.json())
+    assert more == {"place"}
+    assert read.called
+    _validate(int(version), "DatasetReply", reply.json())
 
 
 @pytest.mark.parametrize(

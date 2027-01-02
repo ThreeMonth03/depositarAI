@@ -63,13 +63,12 @@ visitor read. The policy lists the accepted `consent_versions`. The `trace` of t
 `shared_search_id` for deletion. If its `capture_status` is `network_limit`, this search isn't
 shared.
 
-For extensions, send `Accept: application/json; depositar-session=2` when starting or
-resuming. Once `version` is above 0, a GET without `X-Search-Turn` gives the seconds
-left in `resume.expires_in`, even if `resume.searches` is empty. An expired
-search gets 410.
-If the reply or its `resume` includes `extensions`, send that count in a PATCH,
-for example `{"extensions": 0}`. The reply gives the new count and seconds left in
-`extension`. Repeat the same count after a lost reply. See [limits](limits.md#open-conversations).
+Once `version` is above 0, a GET without `X-Search-Turn` gives the seconds left in
+`resume.expires_in`, even if `resume.searches` is empty. An expired search gets 410.
+To extend a search, send its count of `extensions` in a PATCH, for example `{"extensions": 0}`.
+The count is in the reply to `POST /api/session`, and later in `resume`. The PATCH gives the new
+count and seconds left in `extension`. Repeat the same count after a lost reply. See
+[limits](limits.md#open-conversations).
 
 On a message or edit, send the page language in `locale` (`en` or `zh-TW`). The answer to a count stands in
 `followup_notice`, above the cards. If it has a `count_version` instead, the site couldn't list the
@@ -88,8 +87,7 @@ to `/api/overview`. An automatic request gets 409 `overview_unavailable` here.
 
 The replies leave out what only operators need, such as the versions of the code and the
 time of each step. [public-schema.json] describes them, and `make format` writes the
-TypeScript types from it. A reply can have more fields than this schema, because pages that are
-still open read their old names. So ignore a field that you don't know.
+TypeScript types from it. A newer version can add fields, so ignore a field that you don't know.
 
 **On your own site,** open the [way to the site](../operations/install.md#open-a-way-to-the-site)
 with `kubectl port-forward`, and put `http://127.0.0.1:18083` into `site`. This way needs no puzzle,

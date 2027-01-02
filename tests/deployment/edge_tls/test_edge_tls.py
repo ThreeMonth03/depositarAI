@@ -207,14 +207,6 @@ class EdgeTransportTests(unittest.TestCase):
         self.assertNotEqual(missing.returncode, 0)
         self.assertEqual(missing.stdout, b"")
         self.assertIn(b"--allow-client-cidr", missing.stderr)
-        old = [*cli]
-        old[2] = "render-vm"
-        result = subprocess.run(
-            [*python, *old, "--origin-address", edge.LOOPBACK],
-            capture_output=True,
-            check=False,
-        )
-        self.assertIn(b"--allow-client-cidr", result.stderr)
         cli.extend(("--allow-client-cidr", f"{edge.LOOPBACK}/32"))
         render = subprocess.run(
             [

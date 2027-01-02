@@ -6,7 +6,6 @@ import argparse
 import re
 import secrets
 import shutil
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -133,9 +132,6 @@ def main():
     parser.add_argument("action", choices=("create-ca", *generations))
     parser.add_argument("ca", type=Path)
     parser.add_argument("generation", type=Path, nargs="?")
-    # Remove after 2027-03-31: older runbooks call issue-office-hop.
-    if sys.argv[1:2] == ["issue-office-hop"]:
-        sys.argv[1] = "issue-front-machine-hop"
     options = parser.parse_args()
     try:
         if options.action == "create-ca" and options.generation is None:

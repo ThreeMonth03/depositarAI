@@ -3212,10 +3212,6 @@
           "title": "Agents",
           "type": "array"
         },
-        "deletion_contact": {
-          "title": "Deletion Contact",
-          "type": "string"
-        },
         "unavailable_reason": {
           "enum": [
             "unavailable",

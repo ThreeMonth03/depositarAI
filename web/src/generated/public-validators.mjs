@@ -556,10 +556,6 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"title": "Agents",
 				"type": "array"
 			},
-			"deletion_contact": {
-				"title": "Deletion Contact",
-				"type": "string"
-			},
 			"unavailable_reason": {
 				"title": "Unavailable Reason",
 				"type": "string"
@@ -2025,12 +2021,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															var valid0 = _errs20 === errors;
 														} else var valid0 = true;
 														if (valid0) {
-															if (data.deletion_contact !== void 0) {
+															if (data.unavailable_reason !== void 0) {
 																const _errs23 = errors;
-																if (typeof data.deletion_contact !== "string") {
+																if (typeof data.unavailable_reason !== "string") {
 																	validate62.errors = [{
-																		instancePath: instancePath + "/deletion_contact",
-																		schemaPath: "#/properties/deletion_contact/type",
+																		instancePath: instancePath + "/unavailable_reason",
+																		schemaPath: "#/properties/unavailable_reason/type",
 																		keyword: "type",
 																		params: { type: "string" },
 																		message: "must be string"
@@ -2039,22 +2035,6 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																}
 																var valid0 = _errs23 === errors;
 															} else var valid0 = true;
-															if (valid0) {
-																if (data.unavailable_reason !== void 0) {
-																	const _errs25 = errors;
-																	if (typeof data.unavailable_reason !== "string") {
-																		validate62.errors = [{
-																			instancePath: instancePath + "/unavailable_reason",
-																			schemaPath: "#/properties/unavailable_reason/type",
-																			keyword: "type",
-																			params: { type: "string" },
-																			message: "must be string"
-																		}];
-																		return false;
-																	}
-																	var valid0 = _errs25 === errors;
-																} else var valid0 = true;
-															}
 														}
 													}
 												}
@@ -2092,7 +2072,6 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"ai_services": true,
 			"features": true,
 			"agents": true,
-			"deletion_contact": true,
 			"unavailable_reason": true
 		},
 		"dynamicProps": false,
@@ -5939,12 +5918,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															var valid0 = _errs20 === errors;
 														} else var valid0 = true;
 														if (valid0) {
-															if (data.deletion_contact !== void 0) {
+															if (data.unavailable_reason !== void 0) {
 																const _errs23 = errors;
-																if (typeof data.deletion_contact !== "string") {
+																if (typeof data.unavailable_reason !== "string") {
 																	validate132.errors = [{
-																		instancePath: instancePath + "/deletion_contact",
-																		schemaPath: "#/properties/deletion_contact/type",
+																		instancePath: instancePath + "/unavailable_reason",
+																		schemaPath: "#/properties/unavailable_reason/type",
 																		keyword: "type",
 																		params: { type: "string" },
 																		message: "must be string"
@@ -5953,22 +5932,6 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																}
 																var valid0 = _errs23 === errors;
 															} else var valid0 = true;
-															if (valid0) {
-																if (data.unavailable_reason !== void 0) {
-																	const _errs25 = errors;
-																	if (typeof data.unavailable_reason !== "string") {
-																		validate132.errors = [{
-																			instancePath: instancePath + "/unavailable_reason",
-																			schemaPath: "#/properties/unavailable_reason/type",
-																			keyword: "type",
-																			params: { type: "string" },
-																			message: "must be string"
-																		}];
-																		return false;
-																	}
-																	var valid0 = _errs25 === errors;
-																} else var valid0 = true;
-															}
 														}
 													}
 												}
@@ -6006,7 +5969,6 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"ai_services": true,
 			"features": true,
 			"agents": true,
-			"deletion_contact": true,
 			"unavailable_reason": true
 		},
 		"dynamicProps": false,
@@ -6043,7 +6005,6 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"ai_services": true,
 			"features": true,
 			"agents": true,
-			"deletion_contact": true,
 			"unavailable_reason": true
 		},
 		"dynamicProps": false,

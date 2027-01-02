@@ -120,8 +120,6 @@ def test_summary_switch_keeps_quotas_and_syncs_the_website(
         for action, stored in (
             ("summaries-on-request", "manual"),
             ("summaries-automatic", "automatic"),
-            ("manual", "manual"),
-            ("automatic", "automatic"),
         ):
             assert cli.main(["entry", action]) == 0
             assert data == {"open": start, "other": "keep", "summary": stored}

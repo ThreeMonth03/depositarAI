@@ -21,13 +21,15 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
         withdrawn = self.management("session-withdraw", account)
         for response in (status, withdrawn):
             self.assertEqual(response["status"], 200, response)
-            self.assertEqual(set(response["value"]), {"trace"})
+            # After a search, the page also learns how to go on from a reload.
+            self.assertEqual(set(response["value"]) - {"resume"}, {"trace"})
             trace = response["value"]["trace"]
             self.assertFalse(trace["enabled"])
             self.assertIsNone(trace["shared_search_id"])
             self.assertEqual(trace["capture_status"], "disabled")
             self.assertEqual(trace["deletion_status"], "none")
-        self.assertEqual(status["value"], withdrawn["value"])
+        self.assertNotIn("resume", withdrawn["value"])
+        self.assertEqual(status["value"]["trace"], withdrawn["value"]["trace"])
 
     def management_accounts(self):
         owners = ["management-guest", "management-other"]

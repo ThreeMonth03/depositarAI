@@ -40,12 +40,11 @@ case $command in
       echo "Error: $NO_VALUES" >&2
       exit 1
     fi
-    printf '{"inputs": {"antibotStore": "old", "notice": "own"}, '
-    printf '"refresh": {"capacityReader": "old"}, "notice": {"writer": "old"}, '
-    printf '"eligibility": {"writer": "old", "metricsRelease": "own"}, '
+    printf '{"inputs": {"notice": "own"}, '
+    printf '"monitoringAccess": {"release": "own"}, '
     printf '"sourceRevision": "%s", "images": {%s, %s, %s, %s}}\n' \
       "${INSTALLED:?}" '"web": "web@sha256:old"' '"antibot": "old@sha256:pin"' \
-      '"reranker": "reranker@sha256:same"' '"office-origin": "own@sha256:pin"'
+      '"reranker": "reranker@sha256:same"' '"frontMachineListener": "own@sha256:pin"'
     ;;
   'helm --namespace '*' template '* | 'helm template '*)
     if [[ -n ${REAL_CHECK-} ]]; then

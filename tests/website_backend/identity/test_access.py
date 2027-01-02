@@ -11,12 +11,10 @@ def access_payload(*, kind="guest", subject=ALICE, mode="anonymous"):
         "mode": mode,
         "principal": {"kind": kind, "id": subject},
         "access_verified": True,
-        "can_search": True,
         "limits": {"turns": 10, "window_seconds": 86400},
         "trace_policy": {
             "available": False,
             "consent_version": "search-trace-v2",
-            "notice_version": "search-trace-v2",
             "retention_days": 7.0,
         },
     }

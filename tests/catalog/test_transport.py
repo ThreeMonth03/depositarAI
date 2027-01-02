@@ -279,19 +279,6 @@ class OperatorTransportTests(unittest.TestCase):
                 self.client.request(method, path)
         self.factory.assert_not_called()
 
-    def test_the_user_of_an_old_installation_can_only_be_deleted(self):
-        for path in transport.OLD_USER_PATHS:
-            with self.subTest(path=path):
-                for method in ("GET", "PUT"):
-                    with self.assertRaisesRegex(
-                        ValueError, "operation_invalid"
-                    ):
-                        self.client.request(method, path)
-                self.response = Response()
-                self.assertEqual(
-                    (200, {"ok": True}), self.client.request("DELETE", path)
-                )
-
     def test_only_admin_can_delete_the_three_fixed_query_resources(self):
         for kind in ("rolesmapping", "internalusers", "roles"):
             path = transport.SECURITY + kind + "/" + QUERY_USER

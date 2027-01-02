@@ -75,11 +75,6 @@ class OverviewRoundTripTests(unittest.TestCase):
             yield
 
         async def exchange(request):
-            if request.method == "GET":
-                clock.now += 6
-                return httpx.Response(
-                    200, json={"conversation_contract_version": 999}
-                )
             ends["api"] = (
                 clock.now
                 + int(
@@ -127,8 +122,8 @@ class OverviewRoundTripTests(unittest.TestCase):
             reply = asyncio.run(ask())
         self.assertEqual("degraded", reply.status)
         self.assertEqual(122, ends["api"])
-        self.assertEqual(112, ends["conversation_plan"])
-        self.assertEqual(122, ends["retrieve"])
+        self.assertEqual(110, ends["conversation_plan"])
+        self.assertEqual(120, ends["retrieve"])
         self.assertLessEqual(max(ends.values()), 125)
 
     def test_land_use_summary_states_the_confirmed_record(self):
@@ -217,6 +212,7 @@ class OverviewRoundTripTests(unittest.TestCase):
         self.assertEqual(
             {
                 "status": "ok",
+                "output_language": "zh-TW",
                 "sentences": [
                     {
                         "text": "〈Water quality and multi-scale landscape "

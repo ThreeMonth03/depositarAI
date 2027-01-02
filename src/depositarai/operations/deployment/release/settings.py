@@ -373,29 +373,6 @@ def _page(values: Mapping[str, Any]):
         raise ReleaseError(str(error)) from None
 
 
-def require_refresh_user(folder: str | Path, values: Mapping[str, Any]):
-    """Stop if the site still names the user of its refresh as before.
-
-    The old names gave this user fewer rights. So the operator has to give the
-    name again. Remove after 2027-03-31: every site has released with it.
-    """
-    installed = strict_json(Path(folder, "installed.json").read_bytes())
-    old = [
-        f"{part}.{name}"
-        for part, name in (
-            ("refresh", "capacityReader"),
-            ("eligibility", "writer"),
-            ("notice", "writer"),
-        )
-        if (installed.get(part) or {}).get(name)
-    ]
-    _require(
-        not old or (values.get("refresh") or {}).get("user"),
-        "refresh.user must name the Kubernetes user of the nightly refresh. "
-        f"It replaces {', '.join(old)}",
-    )
-
-
 def installed_inputs(folder: str | Path):
     installed = strict_json(Path(folder, "installed.json").read_bytes())
     return installed.get("inputs") or {}
@@ -408,8 +385,7 @@ def show_images(folder: str | Path):
         for name in ("installed.json", "images.json")
     )
     print("Images that change (- installed, + new):")
-    # Remove the old key after 2027-03-31.
-    pins = {"frontMachineListener", "office-origin"}
+    pins = {"frontMachineListener"}
     for name in sorted({*installed, *new} - pins):
         if installed.get(name) != new.get(name):
             print(f"- {name}: {installed.get(name, 'none')}")
@@ -826,7 +802,6 @@ def main(*arguments: str):
     ):
         _dictionary(namespace, values)
     public, logo = _page(values)
-    require_refresh_user(folder, values)
     chosen = Path(folder, "settings.json")
     files = _entry_files(namespace, values, public["title"])
     if not files:

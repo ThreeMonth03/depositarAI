@@ -25,7 +25,7 @@ from depositarai.api.conversation.wire.public_replies import (
     UNAVAILABLE,
 )
 from depositarai.api.retrieval.results import card_fields
-from depositarai.transport.version import OLDEST_VERSION
+from depositarai.transport.version import ABOUT_SITE_VERSION
 from tests.api.conversation.fixtures.quotes import (
     NOTHING,
     entry,
@@ -510,7 +510,7 @@ def test_a_dataset_without_files(about):
     )
     assert both.message.count("Licence — CC BY 4.0") == 1
     data = reply.model_dump(mode="json")
-    downgrade_turn(data, {TURN_CONTRACT_HEADER: str(OLDEST_VERSION)})
+    downgrade_turn(data, {TURN_CONTRACT_HEADER: str(ABOUT_SITE_VERSION)})
     assert data["message"] == reply.message
 
 

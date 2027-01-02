@@ -44,7 +44,7 @@ def test_recovery_checks_only_offers_with_examples(eligible):
         upstream.eligible.assert_not_called()
     else:
         upstream.eligible.assert_awaited_once_with([example["dataset_id"]])
-    public = browser_turn(response.data, SETTINGS.key_file, current=True)
+    public = browser_turn(response.data, SETTINGS.key_file)
     shown = public["result"]["search"]["filter_suggestions"]
     if eligible:
         assert len(shown) == 2

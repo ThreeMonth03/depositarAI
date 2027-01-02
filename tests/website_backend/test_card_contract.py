@@ -12,6 +12,6 @@ from .search_replies import full_search_reply
 def test_older_readers_accept_cards_without_file_names(presentation):
     data = full_search_reply().model_dump()
     data["search"]["cards"][0]["presentation"] = presentation
-    sent = _sent(TurnResponse.model_validate(data), 39)
-    _validate(39, "TurnResponse", sent)
+    sent = _sent(TurnResponse.model_validate(data), 42)
+    _validate(42, "TurnResponse", sent)
     assert sent["search"]["cards"][0].get("presentation") == presentation

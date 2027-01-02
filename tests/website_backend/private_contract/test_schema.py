@@ -17,10 +17,6 @@ from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
-    FOUND_FACTS_VERSION,
-    OLDEST_VERSION,
-    OVERVIEW_FIELDS_VERSION,
-    PLACE_CHOICES_VERSION,
     SUPPORTED_CONTRACTS,
 )
 from depositarai.website_backend.sessions import Session, Sessions
@@ -55,9 +51,7 @@ def test_private_contract_is_frozen():
     assert actual == expected, message
     for version in SUPPORTED_CONTRACTS:
         item = _read(version)["$defs"].get("CheckedItem", {})
-        assert ("found" in item.get("properties", {})) == (
-            version >= FOUND_FACTS_VERSION
-        )
+        assert "found" in item["properties"]
     current = CONVERSATION_CONTRACT_VERSION
     changes = list(_changes(_read(current), reader_schema()))
     assert not changes, f"Contract {current}: {', '.join(changes)}. {message}"
@@ -101,19 +95,15 @@ def test_replies_reach_the_frozen_reader(reply, version):
     elif isinstance(reply, TurnResponse):
         assert "about_site" not in sent
     if isinstance(reply, OverviewResponse):
-        assert sent["sentences"][1].get("resource_id") == (
+        assert sent["sentences"][1]["resource_id"] == (
             reply.sentences[1].resource_id
-            if version >= OVERVIEW_FIELDS_VERSION
-            else None
         )
-        assert sent.get("output_language") == (
-            "en" if version >= OVERVIEW_FIELDS_VERSION else None
-        )
+        assert sent["output_language"] == "en"
 
 
 @reply_cases
 def test_missing_contract_header_uses_the_minimum_supported_version(reply):
-    assert _sent(reply) == _sent(reply, OLDEST_VERSION)
+    assert _sent(reply) == _sent(reply, SUPPORTED_CONTRACTS[0])
 
 
 @reply_cases
@@ -214,11 +204,7 @@ def _requests():
 )
 def test_requests_reach_the_frozen_reader(outgoing, version):
     upstream = Upstream(SETTINGS)
-    info = {"conversation_contract_version": version}
-    with (
-        patch.object(upstream, "_version", AsyncMock(return_value=info)),
-        patch.object(upstream, "_post", AsyncMock()) as post,
-    ):
+    with patch.object(upstream, "_post", AsyncMock()) as post:
         original = outgoing.model_dump()
         send = (
             upstream.overview
@@ -229,20 +215,4 @@ def test_requests_reach_the_frozen_reader(outgoing, version):
         data = json.loads(json.dumps(post.await_args.args[1]))
         _validate(version, type(outgoing).__name__, data)
         assert original == outgoing.model_dump()
-        if version == CONVERSATION_CONTRACT_VERSION:
-            assert data == original
-        if (
-            version < PLACE_CHOICES_VERSION
-            and original.get("edit", {}).get("value", {}).get("group")
-            == "place_choice"
-        ):
-            assert data["edit"] == {"op": "repeat"}
-            assert data["state"]["place"] == "county:10002"
-            assert data["state"]["place_source"] == "text"
-            assert data["state"]["topic"] == "Rivers"
-        if (
-            version == OLDEST_VERSION
-            and original.get("edit", {}).get("op") == "restore"
-        ):
-            assert data["state"]["topic"] == "Rain"
-            assert data["retrieval_text"]["query"] == "Rain"
+        assert data == original

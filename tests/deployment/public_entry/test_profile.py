@@ -110,31 +110,6 @@ class PublicEntryTests(unittest.TestCase):
         self.assertNotEqual(retry.returncode, 0)
         self.assertEqual(retry.stderr, b"quota_redis_disk_capacity\n")
 
-    def test_old_policy_keeps_the_same_limits_and_counters(self):
-        ceilings = {name: QUOTA_DEFAULTS[name] // 2 for name in CEILINGS}
-        old = dict(ceilings)
-        old["session_limit"] = old.pop("session_per_guest")
-        self.assertEqual(
-            routes(
-                session_limit=10,
-                quota_individual_window_seconds=1800,
-                tightened_quotas=old,
-            ),
-            routes(
-                session_per_guest=10,
-                quota_guest_window_seconds=1800,
-                tightened_quotas=ceilings,
-            ),
-        )
-        self.assertEqual(
-            self.identity_options(quota_individual_window_seconds=1800)[
-                "windows"
-            ]["Individual"],
-            1800,
-        )
-        self.rejects("fields", session_limit=10, session_per_guest=9)
-        self.rejects("fields", tightened_quotas=old | {"session_per_guest": 4})
-
     def test_the_entry_can_close_without_smaller_quotas(self):
         assets = entry()
         nginx = assets["antibot-nginx.conf"]

@@ -83,12 +83,6 @@ function parseLookup(parts: string[]): TurnLookup | undefined {
 function parseAttempt(
   parts: string[],
 ): Pick<Handle, "summary" | "lookup"> | undefined {
-  // Remove after 2027-03-31: older tabs saved an outstanding PATCH count.
-  const oldCount = /^\+[0-9]+$/.test(String(parts.at(-1)))
-    ? Number(parts.pop())
-    : undefined;
-  if (oldCount !== undefined && oldCount >= limits.searchExtensions)
-    return undefined;
   if (!parts.length) return {};
   const flag = parts.at(-1);
   const summary =
