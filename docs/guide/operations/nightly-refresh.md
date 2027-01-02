@@ -366,8 +366,9 @@ catalog. Right were:
 | Period | 24 of 26 | 47 of 53 |
 | How the data were made | 57 of 61 | 124 of 169 |
 
-So the page shows only periods and places. After the second test we added a rule: the schedule of
-building works isn't the period of the data.
+So the page shows only periods and places. After the tests we added two rules for periods. The
+schedule of building works isn't the period of the data. And the stage of a project, such as "design
+stage", needs a year, because it doesn't say when that was.
 
 You need the [nightly refresh](#the-settings) and an [answer model on a card of this
 machine](models.md#use-two-cards-in-one-machine). Gemma uses the same cards at night, and doesn't
